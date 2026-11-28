@@ -59,7 +59,7 @@
 	const seq = $derived(entries(m, notes));
 	const at = $derived(notes.open ? seq.findIndex((e) => e.id === notes.open) : -1);
 	/** What the stepper and the list count: annotations, or items where changes are among them. */
-	const things = $derived((n: number) => frame.toolbar.reading.count(n, seq.some((e) => e.c)));
+	const things = $derived(frame.toolbar.reading.counted(seq.length, seq.some((e) => e.c)));
 	/** What Comments counts: the annotations here; the changes among them in the list have their own count. */
 	const said = $derived(seq.filter((e) => e.a).length);
 	/** How many files link here: what the Notes list beside the item holds. */
@@ -245,7 +245,12 @@
 	{#if seq.length}
 		{#if changes}<span class="sep" aria-hidden="true"></span>{/if}
 		<button type="button" class="tool" title={r.prev} aria-label={r.prevName(of)} aria-keyshortcuts="k" data-testid="step-prev" onclick={() => step(-1)}><Icon name="left" size={14} /></button>
-		<span class="count" data-testid="step-count">{at >= 0 ? r.at(at + 1, seq.length) : things(seq.length)}</span>
+		<!-- as wide as the widest it can say, the forms it is not saying drawn unseen in the same cell, so the row does not shift as a mark opens or closes -->
+		<span class="count-box">
+			<span class="count" data-testid="step-count">{#if at >= 0}{r.at(at + 1, seq.length)}{:else}{seq.length}<span class="count-word">{` ${things}`}</span>{/if}</span>
+			<span class="count" aria-hidden="true">{r.at(seq.length, seq.length)}</span>
+			<span class="count" aria-hidden="true">{seq.length}<span class="count-word">{` ${things}`}</span></span>
+		</span>
 		<button type="button" class="tool" title={r.next} aria-label={r.nextName(of)} aria-keyshortcuts="j" data-testid="step-next" onclick={() => step(1)}><Icon name="right" size={14} /></button>
 	{/if}
 	{#if changes || seq.length}<span class="sep" aria-hidden="true"></span>{/if}
@@ -331,6 +336,15 @@
 	/* a document with no pending changes draws no Changes menu, and nothing then stands before the divider */
 	.annotate-bar > .sep:first-child {
 		display: none;
+	}
+	.count-box {
+		display: inline-grid;
+	}
+	.count-box > * {
+		grid-area: 1 / 1;
+	}
+	.count-box > [aria-hidden] {
+		visibility: hidden;
 	}
 	.count {
 		min-width: 3.2em;

@@ -1,13 +1,13 @@
 <script lang="ts">
 	// A pane's toolbar, one row in the pane's own flow beneath its tabs, drawn by every pane for every kind, dimmer in the one not focused. At its left the item's views; at its right **Ask your agent**, which opens the box that copies a request about the item (`agents/AskAgent`), then **New note**, for the whole item, where the kind can be linked to and a publisher runs it, then **Annotate**, where the kind has tools that write, which shows them right after it in the same row or puts them away, then the kind's bar, a document's **history ▾**, compare's counter and stop while the two panes are compared, then **view ▾**, the menu holding every other control in full words, which always ends with turning every annotation in this pane off or on, a control with no key, since a stray letter must never hide what a reader is looking at. What the tool in hand does is one quiet line under the row, over the page's head. Each control acts on its own pane only; compare, started from a draft's history, is the one that reaches across.
 	//
-	// The row never runs past its end: as it narrows, Ask your agent and New note lose their words, then Annotate, Changes, Comments and Notes, then the groups of tools move, the last first, into the menu a ˅ after the tools opens (`fold.ts`); the bar, clipped at its left, gives way only once every group is there.
+	// The row never runs past its end: as it narrows, Ask your agent and New note lose their words, then Annotate, Changes, Comments and Notes, then the groups of tools move, the last first, into the menu a ˅ after the tools opens, then the stepper keeps its number alone (`fold.ts`); the bar, clipped at its left, gives way only past that. Each fit leaves `SLACK` free, and the stepper's count is as wide as the widest it can say, so the row does not shift as a mark opens or closes.
 	import { flushSync, untrack, type Snippet } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Popover from '$lib/components/Popover.svelte';
 	import { annotateTools } from './annotateTools.svelte';
 	import CompareControls from './CompareControls.svelte';
-	import { foldedAt, MOST, WORDS, type ToolsAt } from './fold';
+	import { COUNT, foldedAt, MOST, SLACK, WORDS, type ToolsAt } from './fold';
 	import PaneViews from './PaneViews.svelte';
 	import ToolbarItem from './ToolbarItem.svelte';
 	import ToolbarMenu from './ToolbarMenu.svelte';
@@ -96,7 +96,17 @@
 		return over(end) || over(barBox);
 	}
 
-	// fold the row as far as it must and no further, measured on every change of its width or of what stands on it; a change inside a menu or popup open from it moves nothing, and none is made while a pointer is pressed, so a control never slides from under a press between its down and its up
+	/** The px free on the row between the views and the controls at its right; below 0 when anything on it is cut. */
+	function room(): number {
+		const row = end?.parentElement;
+		if (!end || !row || cut()) return -1;
+		const style = getComputedStyle(row);
+		const before = end.previousElementSibling;
+		const from = before ? before.getBoundingClientRect().right + (parseFloat(style.columnGap) || 0) : row.getBoundingClientRect().left + row.clientLeft + (parseFloat(style.paddingLeft) || 0);
+		return end.getBoundingClientRect().left - from;
+	}
+
+	// fold the row as far as it must to leave `SLACK` free and no further, measured on every change of its width or of what stands on it and once the faces it is drawn in have loaded; a change inside a menu or popup open from it moves nothing, and none is made while a pointer is pressed, so a control never slides from under a press between its down and its up
 	$effect(() => {
 		const el = end;
 		const row = el?.parentElement;
@@ -105,8 +115,10 @@
 		let fitting = false;
 		let pressed = false;
 		let owed = false;
+		let gone = false;
+		const fits = () => room() >= SLACK;
 		const fit = () => {
-			if (fitting) return;
+			if (fitting || gone) return;
 			if (pressed) {
 				owed = true;
 				return;
@@ -116,13 +128,13 @@
 				while (fold > 0) {
 					fold -= 1;
 					flushSync();
-					if (cut()) {
+					if (!fits()) {
 						fold += 1;
 						flushSync();
 						break;
 					}
 				}
-				while (fold < MOST && cut()) {
+				while (fold < MOST && !fits()) {
 					fold += 1;
 					flushSync();
 				}
@@ -149,7 +161,13 @@
 		window.addEventListener('pointerdown', down, true);
 		window.addEventListener('pointerup', up, true);
 		window.addEventListener('pointercancel', up, true);
+		// a face loaded after the first fit changes every word's width and no box the observers watch
+		const fonts = document.fonts;
+		fonts?.addEventListener('loadingdone', fit);
+		void fonts?.ready.then(fit);
 		return () => {
+			gone = true;
+			fonts?.removeEventListener('loadingdone', fit);
 			ro.disconnect();
 			mo.disconnect();
 			window.removeEventListener('pointerdown', down, true);
@@ -160,7 +178,7 @@
 </script>
 
 <div class="toolbars" role="group" aria-label={frame.toolbar.controls(name)} data-testid="item-controls">
-<div class="toolbar" class:brief={fold >= 1} class:terse data-testid="toolbar-row" data-fold={fold}>
+<div class="toolbar" class:brief={fold >= 1} class:terse class:bare={fold >= COUNT} data-testid="toolbar-row" data-fold={fold}>
 	<PaneViews index={pane.index} />
 	<span class="end" bind:this={end}>
 		{#if ask}
@@ -278,7 +296,8 @@
 		padding: 0 6px;
 	}
 	.brief .first .fold-word,
-	.terse :global(.fold-word) {
+	.terse :global(.fold-word),
+	.bare :global(.count-word) {
 		display: none;
 	}
 	.row-toggle:hover {

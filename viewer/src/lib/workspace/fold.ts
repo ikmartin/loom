@@ -6,13 +6,19 @@ export type ToolsAt = { menu: boolean; folded: number };
 /** The row's place with nothing folded, for a bar drawn outside a toolbar. */
 export const ROW: ToolsAt = { menu: false, folded: 0 };
 
-/** How far the toolbar folds: 1 drops the words of Ask your agent and New note, `WORDS` those of Annotate, Changes, Comments and Notes too, and each step after it moves one more group of tools into the menu. */
+/** How far the toolbar folds: 1 drops the words of Ask your agent and New note, `WORDS` those of Annotate, Changes, Comments and Notes too, each step after it moves one more group of tools into the menu, and `COUNT`, once every group is there, drops the stepper's word, leaving its number. */
 export const WORDS = 2;
-export const MOST = WORDS + 3;
+/** The most groups of tools a kind has: a PDF's two annotating groups and its drawing tools. */
+export const GROUPS = 3;
+export const COUNT = WORDS + GROUPS + 1;
+export const MOST = COUNT;
+
+/** The room, in px, a fit leaves free at the row's end, so a word or a count a little wider than the one measured is never cut before the next fit. */
+export const SLACK = 8;
 
 /** How many groups of tools a fold puts in the menu. */
 export function foldedAt(fold: number): number {
-	return Math.max(0, fold - WORDS);
+	return Math.min(GROUPS, Math.max(0, fold - WORDS));
 }
 
 /**

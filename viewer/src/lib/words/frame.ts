@@ -342,9 +342,9 @@ export const frame = {
 			prevName: (of: string) => `Previous annotation in ${of}`,
 			next: 'Next (J)',
 			nextName: (of: string) => `Next annotation in ${of}`,
-			/** The stepper's count: where the open one stands, or how many there are. */
+			/** The stepper's count: where the open one stands, or how many there are, a number and then its word, which a narrow toolbar drops. */
 			at: (i: number, n: number) => `${i} of ${n}`,
-			count: (n: number, items: boolean) => (items ? `${n} ${n === 1 ? 'item' : 'items'}` : `${n} ${n === 1 ? 'annotation' : 'annotations'}`),
+			counted: (n: number, items: boolean) => (items ? (n === 1 ? 'item' : 'items') : n === 1 ? 'annotation' : 'annotations'),
 			comments: 'Comments',
 			commentsHover: 'The annotations here in reading order, with the changes among them',
 			commentsName: (of: string, n: number) => `Comments in ${of}, ${n}`

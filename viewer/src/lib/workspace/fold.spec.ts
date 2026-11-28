@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnAt, foldedAt, MOST, ROW, WORDS } from './fold';
+import { COUNT, drawnAt, foldedAt, GROUPS, MOST, ROW, WORDS } from './fold';
 
 /** Which of `n` groups each place draws at a fold. */
 const split = (fold: number, n: number) => {
@@ -20,6 +20,12 @@ describe('folding the tools that write', () => {
 		// a bar with two groups is all in the menu before the toolbar's last fold
 		expect(split(WORDS + 2, 2)).toEqual({ row: [], menu: [0, 1] });
 		expect(split(MOST, 2)).toEqual({ row: [], menu: [0, 1] });
+	});
+
+	it('drops the stepper\'s word only once every group is in the menu', () => {
+		expect(foldedAt(COUNT - 1)).toBe(GROUPS);
+		expect(split(COUNT, 3)).toEqual({ row: [], menu: [0, 1, 2] });
+		expect(COUNT).toBeLessThanOrEqual(MOST);
 	});
 
 	it('draws a bar outside a toolbar whole, in the row', () => {
