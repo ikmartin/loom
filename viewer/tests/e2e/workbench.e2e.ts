@@ -2,6 +2,9 @@
 import { expect, test } from '@playwright/test';
 import { manifest, serve } from '../manifest';
 
+// a poll still in a handler that fetches the served fragment reads its body before the context that holds it closes, and none starts after
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'wait' }));
+
 test('the column lists the working drafts and no landmarks, which Review › History links', async ({ page }) => {
 	// a list rather than a dropdown: a dropdown shows one name at a time and cannot say which draft is conflicted; a landmark is reached through its draft's history
 	await page.goto('/');

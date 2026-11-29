@@ -5,6 +5,8 @@ import { REFEREE, saying, serveKept } from '../manifest';
 
 // these are about annotations and the page; the fixture's pending changes are left out, and tested apart (changes.e2e.ts)
 test.beforeEach(({ page }) => serveKept(page));
+// a poll still in a handler that fetches the served fragment reads its body before the context that holds it closes, and none starts after
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'wait' }));
 
 /** A computed CSS colour's channels, in whichever form the browser serialises it: `rgb(r, g, b)`, `rgba(r, g, b, a)` or `color(srgb r g b / a)`. */
 function channels(colour: string): { r: number; g: number; b: number; a: number } {

@@ -3,6 +3,9 @@ import { expect, test } from '@playwright/test';
 import { beside, pane } from '../workspace';
 import { REFEREE, saying, serve } from '../manifest';
 
+// a poll still in a handler that fetches the served fragment reads its body before the context that holds it closes, and none starts after
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'wait' }));
+
 /** The block at the top of a pane's body, by its `data-src`, and how far below the top it stands. */
 function topBlock(el: Element): { src: string; below: number } {
 	const r = el.getBoundingClientRect();
