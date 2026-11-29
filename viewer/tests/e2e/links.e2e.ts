@@ -165,11 +165,12 @@ test.describe('the one rule', () => {
 		await pane(page, 1).getByTestId('message-1').locator('a').click();
 		const box = pane(page, 0).getByTestId('ann-popup');
 		await expect(box).toBeVisible();
-		// the reader closes it and reads on, well away from it
+		// the reader closes it and goes back to the beginning, well away from it; at the top no block above them is yet to be laid out, so the offset is the place, where at the end the last blocks, never on screen until the scroll, are drawn a frame later at their real height and bring the end up under the reader
 		await pane(page, 0).locator('.fragment').first().press('Escape');
 		await expect(box).toHaveCount(0);
 		const body = pane(page, 0).locator('> .body');
-		await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+		await body.evaluate((el) => el.scrollTo(0, 0));
+		await expect(pane(page, 0).locator('.fragment mark.annotation[data-annotation~="a-2026-09-16-ecnav2"]').first()).not.toBeInViewport();
 		const at = await body.evaluate((el) => el.scrollTop);
 		// and the quilt changes under them
 		revision = 1;
