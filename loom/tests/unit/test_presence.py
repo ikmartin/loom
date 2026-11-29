@@ -12,6 +12,8 @@ import sys
 import threading
 from pathlib import Path
 
+import pytest
+
 from loom.presence import FORMAT, Presence, live, record_path
 from tests.unit._agent_server import CLIENT, AgentServer
 from tests.unit._quilts import demo
@@ -42,6 +44,18 @@ def test_a_client_that_sends_initialize_is_recorded_from_it_and_sigterm_removes_
         assert record["client"] == {"name": "codex-mcp-client", "version": "0.9"}
         assert record["protocol"] == "2025-11-25" and record["conversation"] is None
         assert server.stop(signal.SIGTERM) == -signal.SIGTERM
+        assert not server.record.exists()
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+def test_a_signal_the_kernel_hands_to_another_thread_still_ends_the_server(tmp_path: Path, sig: signal.Signals) -> None:
+    """The main thread sleeps in the event loop while standard input's reader blocks in a read; a signal that lands on the reader must wake the loop, or the server outlives its app's stop. The ping's answer leaves the server idle, so the signal most often finds the loop asleep."""
+    q = demo(tmp_path)
+    with AgentServer(q, elsewhere=True) as server:
+        server.initialize()
+        server.request("ping", meta=False)
+        assert server.record.exists()
+        assert server.stop(sig) == -sig
         assert not server.record.exists()
 
 

@@ -22,6 +22,22 @@ META = {
 }
 
 
+#: `loom` with the signals the server ends on blocked in its main thread and open in every other, so the kernel hands each one to a thread that is not the main one, as Linux does now and then: the reader of standard input, most often.
+ELSEWHERE = """
+import signal, sys, threading
+ENDS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+inner = threading.Thread._bootstrap_inner
+def opened(self):
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
+    inner(self)
+threading.Thread._bootstrap_inner = opened
+signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
+sys.argv[0] = "loom"
+from loom.cli import main
+main()
+"""
+
+
 def _signals_as_an_app_leaves_them() -> None:
     """In the child, the signals the server ends on at their defaults, as an app's spawn leaves them (libuv, under Node, resets each): a suite started as a shell's background job has SIGINT ignored, and the server keeps a signal it inherits ignored."""
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -29,15 +45,18 @@ def _signals_as_an_app_leaves_them() -> None:
 
 
 class AgentServer:
-    """One `loom mcp --as NAME` process in quilt `q`, with `env` over the test's own environment, less the conversation an agent running the tests may be in."""
+    """One `loom mcp --as NAME` process in quilt `q`, with `env` over the test's own environment, less the conversation an agent running the tests may be in; `elsewhere` starts it as `ELSEWHERE` does, so a signal lands on another thread than the main one."""
 
-    def __init__(self, q: Path, name: str = "Test Agent", env: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, q: Path, name: str = "Test Agent", env: dict[str, str] | None = None, *, elsewhere: bool = False
+    ) -> None:
         from loom.presence import CONVERSATION, ENTRYPOINT
 
         self.q = q
         base = {k: v for k, v in os.environ.items() if k not in (CONVERSATION, ENTRYPOINT)}
+        start = ["-P", "-c", ELSEWHERE] if elsewhere else ["-m", "loom"]
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "loom", "mcp", "--as", name],
+            [sys.executable, *start, "mcp", "--as", name],
             cwd=q,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 from datetime import datetime
@@ -62,7 +63,7 @@ def serve(root: Path, name: str) -> None:
     with contextlib.suppress(Exception):  # the records are the viewer's; none of them may stop the server
         prune(root)
     here = Presence(root, name)
-    _end_on_signals(here)
+    taken = _end_on_signals(here)
     specs = {s.name: s for s in tools()}
     listed = [
         types.Tool(
@@ -264,8 +265,11 @@ def serve(root: Path, name: str) -> None:
     server.middleware.append(noted)
 
     async def main() -> None:
-        async with stdio_server() as (read, write):
-            await server.run(read, write, server.create_initialization_options())
+        async with anyio.create_task_group() as tg:
+            await tg.start(_ended_by_signals, here, taken)
+            async with stdio_server() as (read, write):
+                await server.run(read, write, server.create_initialization_options())
+            tg.cancel_scope.cancel()
 
     try:
         anyio.run(main)
@@ -285,21 +289,38 @@ def _client(ctx: Any) -> tuple[dict[str, str] | None, str | None]:
     return said or None, str(protocol) if protocol else None
 
 
-def _end_on_signals(here: Any) -> None:
-    """Remove the presence record when the app stops the server, then end as the signal's default does: Claude Code sends SIGINT, then SIGTERM, and never closes stdin, so nothing else would remove it.
+def _end_on_signals(here: Any) -> tuple[signal.Signals, ...]:
+    """Remove the presence record when the app stops the server, then end as the signal's default does: Claude Code sends SIGINT, then SIGTERM, and never closes stdin, so nothing else would remove it. Returns the signals taken, which `_ended_by_signals` takes over once the event loop runs.
 
-    SIGINT ends the process too, where Python's own handler would leave it waiting on standard input's reader thread. A `loom` command running for a call is a process of its own and finishes its write. A signal already ignored stays ignored.
+    This handler covers start-up only: once standard input's reader thread runs, the kernel may hand a signal to that thread, and a Python handler waits for the main thread, asleep in the event loop with nothing to wake it. SIGINT ends the process too, where Python's own handler would leave it waiting on that thread. A `loom` command running for a call is a process of its own and finishes its write. A signal already ignored stays ignored.
     """
-    import signal
 
     def handler(signum: int, frame: Any) -> None:
-        here.end()
-        signal.signal(signum, signal.SIG_DFL)
-        os.kill(os.getpid(), signum)
+        _end(here, signum)
 
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        if signal.getsignal(sig) != signal.SIG_IGN:
-            signal.signal(sig, handler)
+    taken = tuple(
+        sig for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP) if signal.getsignal(sig) != signal.SIG_IGN
+    )
+    for sig in taken:
+        signal.signal(sig, handler)
+    return taken
+
+
+async def _ended_by_signals(here: Any, taken: tuple[signal.Signals, ...], *, task_status: Any) -> None:
+    """`_end_on_signals`'s ending, received in the event loop: the loop's wakeup pipe is written from whichever thread the signal lands on, so the main thread wakes and the server ends."""
+    import anyio
+
+    with anyio.open_signal_receiver(*taken) as received:
+        task_status.started()
+        async for signum in received:
+            _end(here, signum)
+
+
+def _end(here: Any, signum: int) -> None:
+    """Remove the record, then end by `signum` at its default."""
+    here.end()
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
 
 
 async def _run(root: Path, words: list[str], session: str | None = None) -> subprocess.CompletedProcess[bytes]:
