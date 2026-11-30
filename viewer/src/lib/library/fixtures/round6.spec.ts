@@ -60,7 +60,7 @@ describe("round six's fixture", () => {
 		const src = fixtureSource();
 		const c = ok<ReviewCounts>(await src.call('review-counts', {}));
 		expect([c.everything, c.agents]).toEqual([29, 6]);
-		expect(c.kinds).toEqual({ questions: 2, fetch: 3, cited: 4, check: 5, attest: 2, 'accepted-changed': 6, 'attested-changed': 2, edits: 5 });
+		expect(c.kinds).toEqual({ questions: 2, moved: 0, fetch: 3, cited: 4, check: 5, attest: 2, 'accepted-changed': 6, 'attested-changed': 2, edits: 5 });
 		expect(c.drafts).toEqual([{ doc: 'drafting/main.tex', n: 20 }, { doc: 'drafting/bounds.tex', n: 9 }]);
 		const l = ok<ReviewList>(await src.call('review-list', { kind: 'all' }));
 		expect(l.groups.map((g) => g.kind)).toEqual(['questions', 'fetch', 'cited', 'check', 'attest', 'accepted-changed', 'attested-changed', 'edits', 'agents']);

@@ -8,7 +8,7 @@ const sha = (of: string) => 'sha256:' + Array.from({ length: 64 }, (_, i) => '01
 const BOUNDS = 'drafting/bounds.tex';
 
 /** The kinds in the order the list draws them under Everything: by who is waiting. */
-export const LIST_ORDER: ReviewKind[] = ['questions', 'fetch', 'cited', 'check', 'attest', 'accepted-changed', 'attested-changed', 'edits'];
+export const LIST_ORDER: ReviewKind[] = ['questions', 'moved', 'fetch', 'cited', 'check', 'attest', 'accepted-changed', 'attested-changed', 'edits'];
 
 /** What Review holds: its rows (a work's results to check are added from the Library's part as asked), the tasks, the rows' bodies and the fragments they draw. */
 export interface ReviewFixture {
