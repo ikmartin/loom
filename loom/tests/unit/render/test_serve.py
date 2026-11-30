@@ -116,6 +116,30 @@ def test_serve_republishes_on_change(session) -> None:  # type: ignore[no-untype
     assert s.builds >= 2
 
 
+def test_a_suggestion_the_person_types_in_is_kept_by_loom_and_drawn_no_more(session) -> None:  # type: ignore[no-untyped-def]
+    """The words of an agent's suggested edit typed into the paper by hand: the server records it kept as loom's own act and publishes again, so no row waits on it."""
+    from tests.helpers import json_of
+
+    s, d = session
+    made = json_of("suggest", "dm-0002", "--quote", "one or two points", "--with", "at most two points", "--as", "Referee Agent", "--json", cwd=d, env={"AI_AGENT": "1"})  # fmt: skip
+    edit = made["edit"]
+    node = d / "drafting" / "nodes" / "dm-0002.tex"
+    time.sleep(0.3)
+    node.write_text(node.read_text().replace("one or two points", "at most two points"))
+    os.utime(node, None)
+    deadline = time.time() + PATIENCE
+    ids = [edit]
+    while time.time() < deadline:
+        _, _, body = get(s.url + "build/manifest.json")
+        ids = [c["id"] for c in json.loads(body).get("changes", [])]
+        if edit not in ids and "at most two points" in body.decode():
+            break
+        time.sleep(0.2)
+    assert edit not in ids
+    log = (d / ".loom/records/edits/log.jsonl").read_text()
+    assert [json.loads(line)["author"] for line in log.splitlines() if '"kept"' in line] == ["loom"]
+
+
 def test_serve_no_notification_sent(session, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
     s, d = session
     calls: list[str] = []
