@@ -32,3 +32,9 @@ export function edited(base: Record<string, Value>, edits: Record<string, Value>
 export function pending(base: Record<string, Value>, edits: Record<string, Value>): Record<string, Value> {
 	return Object.fromEntries(Object.entries(edits).filter(([k, v]) => k in base && !same(base[k], v)));
 }
+
+/** A folder chosen or typed for `notes.dir` as the draft keeps it: quilt-relative with no slash at either end, '' for the default folder `fallback`. */
+export function notesDir(folder: string, fallback: string): string {
+	const dir = folder.trim().replace(/^\/+|\/+$/g, '');
+	return dir === fallback ? '' : dir;
+}

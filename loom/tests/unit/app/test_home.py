@@ -106,6 +106,28 @@ def test_a_folder_chosen_is_put_on_the_list_only_when_it_is_a_quilt(
     assert call(home, "quilt-choose", {"purpose": "place"})[1] == {"folder": str(tmp_path / "somewhere")}
 
 
+def test_the_folder_dialog_takes_its_prompt_and_start_as_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The prompt and the folder it opens in are arguments to the script, never spliced into it; a start that is no folder is left out."""
+    import subprocess
+
+    ran: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=f"{tmp_path}/\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    odd = tmp_path / 'a "quoted" folder'
+    odd.mkdir()
+    assert server.choose_folder('Pick "this"', odd) == tmp_path
+    assert ran[-1][0] == "osascript" and ran[-1][-2:] == ['Pick "this"', str(odd)]
+    assert "default location" in " ".join(ran[-1]) and str(odd) not in " ".join(ran[-1][:-1])
+    server.choose_folder("Pick", tmp_path / "missing")
+    assert ran[-1][-1] == "Pick" and "default location" not in " ".join(ran[-1])
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 1, stdout="", stderr=""))
+    assert server.choose_folder("Pick", tmp_path) is None
+
+
 def test_a_quilts_server_names_the_home_page(home: Home, tmp_path: Path) -> None:
     """So a page whose server stopped can send the person back to the home page."""
     entry = quilt(tmp_path / "q")

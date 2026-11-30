@@ -46,9 +46,9 @@ class HomeRunning(Exception):
     """Another home runs on this machine already: it holds the home's lock."""
 
 
-def choose_folder(prompt: str) -> Path | None:
-    """The folder the person picks in the system's folder dialog, on their click; None when they cancel."""
-    return _dialog("folder", prompt)
+def choose_folder(prompt: str, start: Path | None = None) -> Path | None:
+    """The folder the person picks in the system's folder dialog, opened at `start` when it is a folder, on their click; None when they cancel."""
+    return _dialog("folder", prompt, start)
 
 
 def choose_file(prompt: str) -> Path | None:
@@ -56,16 +56,17 @@ def choose_file(prompt: str) -> Path | None:
     return _dialog("file", prompt)
 
 
-def _dialog(what: str, prompt: str) -> Path | None:
-    """The system's dialog for a `folder` or a `file`; ApiError `no-dialog` where there is none."""
+def _dialog(what: str, prompt: str, start: Path | None = None) -> Path | None:
+    """The system's dialog for a `folder` or a `file`; ApiError `no-dialog` where there is none.
+
+    The prompt and the starting folder reach the script as data (`on run argv`), never spliced into it; a start that is not a folder is left out, since the dialog fails on one.
+    """
+    at = start is not None and start.is_dir()
+    where = " default location ((POSIX file (item 2 of argv)) as alias)" if at else ""
+    script = ("on run argv", f"return POSIX path of (choose {what} with prompt (item 1 of argv){where})", "end run")
+    argv = ["osascript", *(part for line in script for part in ("-e", line)), prompt, *([str(start)] if at else [])]
     try:
-        done = subprocess.run(
-            ["osascript", "-e", f"POSIX path of (choose {what} with prompt {json.dumps(prompt)})"],
-            capture_output=True,
-            text=True,
-            timeout=3600,
-            check=False,
-        )
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=3600, check=False)
     except FileNotFoundError as exc:
         raise ApiError("no-dialog", f"this system has no {what} dialog loom can show", status=501) from exc
     return Path(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else None

@@ -1,9 +1,10 @@
 <script lang="ts">
-	// Settings › Notes: the folder new notes go in, picked from the quilt's folders and saved in config.toml with the other quilt settings (a draft until Save); and the new-note command, the person's own, read and saved at once through `notes-settings`, never through config.toml or the manifest, and set by no agent.
+	// Settings › Notes: the folder new notes go in, chosen in the system's folder dialog (`notes-choose`), or typed where loom has none, and saved in config.toml with the other quilt settings (a draft until Save); and the new-note command, the person's own, read and saved at once through `notes-settings`, never through config.toml or the manifest, and set by no agent.
 	import { refusalOf } from '$lib/library/said';
 	import { store } from '$lib/manifest/client.svelte';
 	import { notes as words } from '$lib/words/notes';
-	import { can, write, type WriteResult } from '$lib/write';
+	import { can, known, write, type WriteResult } from '$lib/write';
+	import { notesDir } from './draft';
 	import { draft } from './draft.svelte';
 	import Row from './Row.svelte';
 
@@ -11,17 +12,28 @@
 
 	const fallback = $derived(store.manifest?.config?.notes?.default ?? 'notes');
 	const chosen = $derived(String(draft.value('notes.dir') ?? ''));
-	// every folder of the quilt the Files tree shows, from its files' paths
-	const folders = $derived.by(() => {
-		const out = new Set<string>();
-		for (const f of store.manifest?.files ?? []) {
-			const parts = f.path.split('/').slice(0, -1);
-			for (let i = 1; i <= parts.length; i++) out.add(parts.slice(0, i).join('/'));
-		}
-		if (chosen) out.add(chosen);
-		out.delete(fallback);
-		return [...out].sort();
+
+	// the dialog where the publisher serves it; a typed path where it does not, or once loom says it has no dialog to show
+	let dialog = $state(known('notes-choose') ?? true);
+	let choosing = $state(false);
+	let pickRefused = $state('');
+	$effect(() => {
+		void can('notes-choose').then((ok) => (dialog = ok));
 	});
+
+	async function choose(): Promise<void> {
+		choosing = true;
+		pickRefused = '';
+		const res: WriteResult & { folder?: string; cancelled?: boolean } = await write('notes-choose', {});
+		choosing = false;
+		if (res.ok) {
+			if (!res.cancelled && typeof res.folder === 'string') draft.set('notes.dir', notesDir(res.folder, fallback));
+			return;
+		}
+		const code = res.error?.code;
+		if (code === 'no-dialog') dialog = false;
+		pickRefused = code === 'no-dialog' ? words.settings.noDialog : code === 'outside-quilt' ? words.settings.outside : code === 'quilt-itself' ? words.settings.itself : code === 'hidden' ? words.settings.hidden : refusalOf(res.error);
+	}
 
 	let served = $state(false);
 	let command = $state('');
@@ -54,11 +66,26 @@
 </script>
 
 <div class="card">
-	<Row id="notes.dir" refused={draft.refused['notes.dir']}>
-		<select value={chosen} disabled={!editable} aria-label={words.settings.dirPick} onchange={(e) => draft.set('notes.dir', e.currentTarget.value)} data-testid="config-notes.dir">
-			<option value="">{words.settings.dirDefault(fallback)}</option>
-			{#each folders as path (path)}<option value={path}>{path}/</option>{/each}
-		</select>
+	<Row id="notes.dir" refused={draft.refused['notes.dir'] || pickRefused}>
+		{#if dialog}
+			<span class="folder" data-testid="notes-dir"><span class="path">{chosen || fallback}/</span>{#if !chosen}<span class="default">{words.settings.dirDefault}</span>{/if}</span>
+			<button class="btn" type="button" disabled={!editable || choosing} title={words.settings.chooseHover} onclick={() => void choose()} data-testid="notes-dir-choose">{choosing ? words.settings.choosing : words.settings.choose}</button>
+		{:else}
+			<input
+				class="text mono"
+				value={chosen}
+				placeholder={fallback}
+				disabled={!editable}
+				spellcheck="false"
+				autocomplete="off"
+				aria-label={words.settings.dirType}
+				onchange={(e) => {
+					pickRefused = '';
+					draft.set('notes.dir', notesDir(e.currentTarget.value, fallback));
+				}}
+				data-testid="config-notes.dir"
+			/>
+		{/if}
 	</Row>
 	<Row id="notes.command" stack refused={refused}>
 		{#if served}
@@ -80,6 +107,23 @@
 </div>
 
 <style>
+	.folder {
+		min-width: 0;
+		font-size: 13px;
+		overflow-wrap: anywhere;
+	}
+	.path {
+		font-family: var(--mono);
+		font-size: 12.5px;
+		color: var(--ink);
+	}
+	.default {
+		color: var(--ink-faint);
+		margin-left: 6px;
+	}
+	.btn {
+		flex: none;
+	}
 	.command {
 		display: flex;
 		gap: 8px;
