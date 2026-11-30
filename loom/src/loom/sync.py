@@ -425,8 +425,9 @@ def _changes(
 ) -> Changes:
     """Whose changes the update brought, read by commit over everything each commit changed, never by which lines survive.
 
-    `scans` are the quilt before the act (its files here), as the last update left the files Overleaf changed (`base`), and after the act; `texts` the text after the act of each file the update brought or wrote. A block whose words are not the last update's is changed by the commits that touched its lines over the update (`git log -L` over the whole block, which sees a line a commit removed though another later rewrote its neighbour); one whose words are the last update's but not those here held a change made here, written over. A change that falls in no changed block is a place: the preamble, text between results, a result removed, or a file that is no document, with the commits that touched it. A block or a place is left out only where every commit that touched it is one the person alone is named for (`me`).
+    `scans` are the quilt before the act (its files here), as the last update left the files Overleaf changed (`base`), and after the act; `texts` the text after the act of each file the update brought or wrote. A block whose words are not the last update's is changed by the commits that touched its lines over the update (`git log -L` over the whole block, which sees a line a commit removed though another later rewrote its neighbour), unless only its comment lines moved, which is no one's change to review; one whose words are the last update's but not those here held a change made here, written over. A change that falls in no changed block is a place: the preamble, text between results, a result removed, or a file that is no document, with the commits that touched it. A block or a place is left out only where every commit that touched it is one the person alone is named for (`me`).
     """
+    from loom.scan.hashing import mathematical_hash
     from loom.scan.owntext import own_text
     from loom.scan.source import decode
 
@@ -462,6 +463,8 @@ def _changes(
             keep({"file": local, "place": "removed"}, _commits(clone, state, "--", remote))
             continue
         last = Counter(own_text(base, n) for n in blocks(base, local))
+        # a block whose mathematics the last update's text holds already changed only in its comment lines
+        same = {mathematical_hash(words) for words in last}
         had = Counter(own_text(before, n) for n in blocks(before, local))
         hunks = _hunks(clone, state, remote)
         taken = [False] * len(hunks)
@@ -471,19 +474,21 @@ def _changes(
             words = own_text(after, node)
             first, final = _line(text, node.start), _line(text, max(node.start, node.end - 1))
             if words not in last:
-                changed.append((node.key, first, final))
+                changed.append((node.key, first, final, mathematical_hash(words) in same))
             elif words not in had:
                 out.here.append(node.key)
         # the innermost changed block a change falls in is the one it belongs to: a section around a changed result is not changed by it
-        for key, first, final in changed:
+        for key, first, final, unchanged in changed:
             inner = [
-                (f, e) for k, f, e in changed if k != key and first <= f and e <= final and (f, e) != (first, final)
+                (f, e) for k, f, e, _ in changed if k != key and first <= f and e <= final and (f, e) != (first, final)
             ]
             for i, (_, _, start, length) in enumerate(hunks):
                 lo, hi = (start, start + length - 1) if length else (start, start + 1)
                 inside = (lo <= final and hi >= first) if length else (first <= lo and hi <= final)
                 if inside and not any(f <= lo and hi <= e for f, e in inner):
                     taken[i] = True
+            if unchanged:
+                continue
             keep(
                 key,
                 _touched(clone, state, remote, first, min(final, max(lines, 1)))
