@@ -605,7 +605,7 @@ def _finish(
 
     # a Markdown file's links are judged on the page just drawn of it
     drawn = attach_files(result, manifest, files, _marks_by_file(result, records))
-    manifest["diagnostics"] += [d.to_dict() for d in markdown_links(result, drawn)]
+    manifest["diagnostics"] += [d.to_dict() for d in markdown_links(result, drawn, moved=True)]
     manifest["diagnostics"] += [d.to_dict() for d in link_words_missing(result, manifest.get("backlinks", []))]
     from loom.render.threads import last_active
 

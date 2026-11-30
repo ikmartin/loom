@@ -84,6 +84,8 @@ class Diagnostic:
     owner: str | None = None
     # "latex", "model" or "internal": what kind of problem it is (`scan.diagnostics`); its code's class unless the emitter says
     class_: str = ""
+    # a link that goes nowhere because its file moved: the move's old place, which Review's Moved files follows (`moves.explained`); a build alone sets it
+    moved: str | None = None
 
     def __post_init__(self) -> None:
         if not self.class_:
@@ -102,6 +104,7 @@ class Diagnostic:
             d.get("subject"),
             d.get("owner"),
             str(d.get("class") or ""),
+            d.get("moved"),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -124,6 +127,8 @@ class Diagnostic:
             out["subject"] = self.subject
         if self.owner:
             out["owner"] = self.owner
+        if self.moved:
+            out["moved"] = self.moved
         return out
 
 

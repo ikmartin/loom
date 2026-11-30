@@ -250,3 +250,29 @@ def test_undo_takes_only_a_move(tmp_path: Path) -> None:
     append(q, {"event": "edited", "id": "a-2026-11-30-pdf001", "when": "2026-11-30T00:00:00Z", "author": "x", "kind": "human", "target": "notes/companions/p.pdf", "moved": {"act": other, "from": "elsewhere.pdf"}})  # fmt: skip
     moves.undo(q, load_quilt(q).history_dir, other, writer=WRITER)
     assert (q / "index.md").read_bytes() == b"ticked\n"
+
+
+def test_problems_leave_out_what_a_pending_move_explains_and_lint_still_reports_it(tmp_path: Path) -> None:
+    from loom.scan.lint import markdown_links
+
+    q = _quilt(tmp_path)
+    with (q / "index.md").open("ab") as f:
+        f.write(b"\r\nAnd [nowhere](quilt:gone/x.md).\r\n")
+    os.rename(q / "notes", q / "scratch")
+    result = open_scan(str(q))
+    missing = [d for d in markdown_links(result, moved=True) if d.code == "loom:link-target-missing"]
+    assert sorted((d.locations[0].file, d.locations[0].line, d.moved) for d in missing) == [
+        ("index.md", 3, "notes"),
+        ("index.md", 3, "notes"),
+        ("index.md", 5, None),
+        ("scratch/a.md", 3, "notes"),
+        ("scratch/a.md", 3, "notes"),
+    ]
+    assert missing[0].to_dict()["moved"] == "notes"
+    # as `loom lint` reads them: every one reported, none marked
+    plain = [d for d in markdown_links(result) if d.code == "loom:link-target-missing"]
+    assert len(plain) == len(missing) and not any(d.moved for d in plain)
+    # moved back by hand, the move is gone, and so are its links' problems
+    os.rename(q / "scratch", q / "notes")
+    again = [d for d in markdown_links(open_scan(str(q)), moved=True) if d.code == "loom:link-target-missing"]
+    assert [(d.locations[0].file, d.moved) for d in again] == [("index.md", None)]

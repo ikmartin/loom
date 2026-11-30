@@ -879,7 +879,9 @@ export const review = {
 		/** In place of the person's problems, where the quilt holds no document of theirs: nothing has been checked, so nothing is said to be right. */
 		noDocument: 'There is no document of yours yet, so there is no LaTeX to check.',
 		/** Under the person's problems, where Review waits on their citations, before the link to that kind: why those are not counted here. */
-		cited: (n: number) => `What loom asks about your citations is not a fault in your LaTeX, so it is not counted here: ${n === 1 ? 'one waits' : `${n} wait`} under`
+		cited: (n: number) => `What loom asks about your citations is not a fault in your LaTeX, so it is not counted here: ${n === 1 ? 'one waits' : `${n} wait`} under`,
+		/** Under the person's problems, where links go nowhere because their files moved, before the link to Moved files: how many are left out, and that Moved files follows them. */
+		moved: (n: number) => `${n === 1 ? 'One link goes' : `${n} links go`} nowhere because ${n === 1 ? 'its file' : 'their files'} moved, so ${n === 1 ? 'it is' : 'they are'} not counted here: one press follows ${n === 1 ? 'it' : 'them all'} under`
 	},
 	help: {
 		review: {
@@ -896,7 +898,7 @@ export const review = {
 		},
 		problems: {
 			title: 'What the problems page shows',
-			body: "What is wrong in your own LaTeX, a document that did not compile among it, by whose it is to put right. Your files come first, and are what Review counts; an agent document is the agent's, or yours to leave out when you take it back. What loom notices about its own picture of the quilt is your agent's to keep, and is not shown here.",
+			body: "What is wrong in your own LaTeX, a document that did not compile among it, by whose it is to put right. Your files come first, and are what Review counts; an agent document is the agent's, or yours to leave out when you take it back. What loom notices about its own picture of the quilt is your agent's to keep, and is not shown here. A link that goes nowhere because its file moved is not shown here either while Moved files offers to follow it.",
 			states: [
 				['error', 'a reader would notice it: a document that did not compile, a reference to nothing'],
 				['warning', 'probably a mistake, though the document still reads'],
