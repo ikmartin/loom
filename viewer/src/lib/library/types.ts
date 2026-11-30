@@ -214,7 +214,7 @@ export interface WriteDone extends Gen {
 // ---- Review (`docs/specs/library-views.md` §4; which rows each kind holds, and the asks' shapes, are `evidence.md`'s) ----
 
 /** A kind of row waiting for the person; the tasks waiting for an agent are `agents`, apart from these. */
-export type ReviewKind = 'accepted-changed' | 'questions' | 'attested-changed' | 'cited' | 'check' | 'attest' | 'fetch' | 'edits';
+export type ReviewKind = 'accepted-changed' | 'questions' | 'moved' | 'attested-changed' | 'cited' | 'check' | 'attest' | 'fetch' | 'edits';
 
 /** What the column counts (`review-counts`): a row once whatever it holds; a draft the rows that concern it. */
 export interface ReviewCounts extends Gen {
@@ -356,7 +356,30 @@ export interface EditRow extends RowBase {
 	state: string;
 }
 
-export type ReviewRow = AcceptedChangedRow | QuestionRow | AttestedChangedRow | CitedRow | CheckRow | AttestRow | FetchRow | EditRow;
+/** A file or folder moved outside loom that links and annotations still name by its old path (`evidence.md` §6's `moved`): where it is now, or, where loom found its name in several places, null and the places to choose among. */
+export interface MovedRow extends RowBase {
+	kind: 'moved';
+	old: string;
+	new: string | null;
+	folder: boolean;
+	how: 'content' | 'name' | 'placed' | null;
+	/** How many links, the files holding them, and annotations still name the old place. */
+	links: number;
+	files: number;
+	records: number;
+	/** Whether new notes go in the old folder (`[notes] dir`). */
+	notes: boolean;
+	candidates: string[];
+}
+
+/** What following a move changes (`review-row`'s body for `moved`, and `move-plan`'s preview): every link, the annotations by the file they are on after, and the lines naming the old place in words, which it leaves. */
+export interface MovedBody {
+	files: { path: string; links: { line: number; from: string; to: string }[] }[];
+	records: { path: string; count: number }[];
+	mentions: { path: string; line: number; text: string }[];
+}
+
+export type ReviewRow = AcceptedChangedRow | QuestionRow | AttestedChangedRow | CitedRow | CheckRow | AttestRow | FetchRow | EditRow | MovedRow;
 
 /** A task waiting for an agent: what was asked (`evidence.md` §4.1's `what`), where, by ids, and the ask's own fields by its `what`, from which the viewer names it. */
 export interface TaskRow extends RowBase {
