@@ -288,7 +288,9 @@ class DocumentHtml:
         if page.lines is not None:
             self._restale(tree)
             self._remake(tree)
-        self.body = self._sections(self._inclusions(self._shape(tree)))
+        shaped = self._shape(tree)
+        self._overlays = self._drawn_overlays(shaped)
+        self.body = self._sections(self._inclusions(shaped))
         for k in self.body:
             for e in _walk(k) if isinstance(k, El) else ():
                 e.attrs.pop("data-head", None)  # what kind of heading TeX made, needed only to find the sections
@@ -655,7 +657,10 @@ class DocumentHtml:
                     j += 1
                 rel = self._rel(k.attrs.get("data-file", ""))
                 inner = self._inclusions(kids[i + 1 : j])
-                if j < len(kids) and rel in self.r.asm.nodes and rel in self.files:
+                drawn = self._overlays.get(rel) if j < len(kids) and _pictures_only(inner) else None
+                if drawn is not None:
+                    out.append(El("img", {"src": drawn, "alt": ""}, []))
+                elif j < len(kids) and rel in self.r.asm.nodes and rel in self.files:
                     size = len(self.files[rel].text)
                     out.append(
                         El(
@@ -676,6 +681,27 @@ class DocumentHtml:
             out.append(k)
             i += 1
         return out
+
+    def _drawn_overlays(self, kids: list[El | str]) -> dict[str, str]:
+        """Each included figure file that writes labels over a graphic (`overlays.is_overlay`), drawn whole by TeX: its published path, by the file's quilt-relative path.
+
+        TeX4ht draws such a file as pictures apart, the graphic lost; the drawing stands in their place (`_inclusions`).
+        """
+        from loom.render.overlays import is_overlay
+
+        root = self.result.quilt.root
+        files = sorted(
+            {
+                rel
+                for k in kids
+                if isinstance(k, El)
+                for e in _walk(k)
+                if "loom-file" in e.classes and is_overlay(root, rel := self._rel(e.attrs.get("data-file", "")))
+            }
+        )
+        if not files:
+            return {}
+        return {rel: d for rel, d in zip(files, self.r.overlays(self.owner, files), strict=True) if d is not None}
 
     def _display_source(self, at: tuple[str, int], tex: str) -> tuple[str, int, int, str | None] | None:
         """Where in the source a display TeX4ht set begins and ends, with its environment (None for `\\[`): the one near the line it said that reads as it does, else the first of its kind from that line; never one already taken.
@@ -976,6 +1002,22 @@ _WORDLESS = (
 _WORDLESS_AFTER = re.compile(_BETWEEN + _WORDLESS, re.DOTALL)
 _WORDLESS_ANY = re.compile(_WORDLESS, re.DOTALL)
 _ONLY_BETWEEN = re.compile(_BETWEEN + r"\Z")
+
+
+def _pictures_only(kids: list[El | str]) -> bool:
+    """Whether `kids` hold pictures and nothing else, through any paragraph TeX4ht wrapped them in: an overlay figure as TeX4ht drew it."""
+    found = False
+    for k in kids:
+        if isinstance(k, str):
+            if k.strip():
+                return False
+        elif k.tag == "img":
+            found = True
+        elif k.tag == "p" and _pictures_only(k.kids):
+            found = True
+        else:
+            return False
+    return found
 
 
 def _wordless(k: El | str) -> bool:
