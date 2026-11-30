@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -203,8 +203,10 @@ def _regions(result: ScanResult, n: NodeRec) -> list[tuple[str, int, int]]:
     return out
 
 
-def _input_hash(result: ScanResult, key: str, keying: _Keying | None = None) -> tuple[str, list[tuple[str, int, int]]]:
-    """The cache key of a node or master fragment, and the regions of source whose places its offsets name (`_regions`; none for a master).
+def _input_hash(
+    result: ScanResult, key: str, keying: _Keying | None = None, reach: list[list[str]] | None = None
+) -> tuple[str, list[tuple[str, int, int]]]:
+    """The cache key of a node or master fragment, and the regions of source whose places its offsets name: its own (`_regions`) and those its last rendering reached into (`reach`, `_extents`); none for a master.
 
     A master's key is loom's version and code, the text of every file it reaches, what each of its citations reaches in the library (`library.citations`), the numbering (`keys.aux_bytes`) and its page's digest. A node's is what its fragment says apart from where it stands: loom's version and code, the node as the scan reads it, its regions' text and their citations, the preamble of each document reaching it, the numbers, labels and citation labels its text names, and for each document reaching it the digest of its page as TeX made it and which of its lines, or the lines beside them, changed since (`_Keying.span`); so a save makes again only the blocks whose own text, a number or reference they show, or the preamble changed, and moves the offsets of the rest (`_moved`).
     """
@@ -229,7 +231,7 @@ def _input_hash(result: ScanResult, key: str, keying: _Keying | None = None) -> 
         return h.hexdigest(), []
     from loom.scan.owntext import own_text
 
-    regions = _regions(result, n)
+    regions = _regions(result, n) + _extents(result, reach or [])
     h.update(
         repr(
             (key, n.kind, n.id, n.env, n.taxon, n.style, n.level, n.title, n.labels, n.of, n.reached_by, n.external)
@@ -278,8 +280,46 @@ def _input_hash(result: ScanResult, key: str, keying: _Keying | None = None) -> 
     return h.hexdigest(), regions
 
 
-#: The offsets a fragment carries: a block's `data-src`, a command's `data-at`, and a reference's `id`, `cite-FILE-OFFSET-TARGET`.
+#: A tag of a fragment as `fromhtml.html_of` writes it, its attribute values escaped.
+_TAG = re.compile(r"<(/?)([A-Za-z][A-Za-z0-9]*)([^>]*)>")
+_VOID = frozenset({"br", "hr", "img", "input", "meta", "link", "wbr", "col", "area", "source"})
+#: The offsets a tag carries: a block's `data-src`, a command's `data-at`, and a reference's `id`, `cite-FILE-OFFSET-TARGET`.
 _PLACED = re.compile(r'\b(?:data-src="([^"]*):(\d+):(\d+)"|data-at="(\d+)"|id="cite-([^"]*)")')
+
+#: A place a fragment carries: its file (None for a `data-at` outside every block), and the stretch, a point for a command.
+Place = tuple[str | None, int, int]
+
+
+def _places(
+    html: str, change: Callable[[str | None, re.Match[str]], str | None] | None = None
+) -> tuple[list[Place], str]:
+    """Every offset `html` carries, each `data-at` read in the file of the block round it; and `html` with each offset `change` rewrote (None leaves it)."""
+    out: list[Place] = []
+    pieces: list[str] = []
+    files: list[str | None] = []
+    pos = 0
+    for tag in _TAG.finditer(html):
+        if tag[1]:
+            if files:
+                files.pop()
+            continue
+        file = files[-1] if files else None
+        own = re.search(r'\bdata-src="([^"]*):\d+:\d+"', tag[3])
+        if own is not None:
+            file = own[1]
+        for m in _PLACED.finditer(tag[3]):
+            if m[1] is not None:
+                out.append((m[1], int(m[2]), int(m[3])))
+            elif m[4] is not None:
+                out.append((file, int(m[4]), int(m[4])))
+            if change is not None and (said := change(file, m)) is not None:
+                at = tag.start(3) + m.start()
+                pieces.append(html[pos:at] + said)
+                pos = tag.start(3) + m.end()
+        if not tag[3].rstrip().endswith("/") and tag[2].lower() not in _VOID:
+            files.append(file)
+    pieces.append(html[pos:])
+    return out, "".join(pieces)
 
 
 def _moved(html: str, was: list[tuple[str, int, int]], now: list[tuple[str, int, int]]) -> str | None:
@@ -297,19 +337,19 @@ def _moved(html: str, was: list[tuple[str, int, int]], now: list[tuple[str, int,
 
     failed = False
 
-    def one(m: re.Match[str]) -> str:
+    def one(file: str | None, m: re.Match[str]) -> str | None:
         nonlocal failed
         if m[1] is not None:
             d = by(m[1], int(m[2]), int(m[3]))
             if d is None:
                 failed = True
-                return m[0]
+                return None
             return f'data-src="{m[1]}:{int(m[2]) + d}:{int(m[3]) + d}"'
         if m[4] is not None:
-            d = by(None, int(m[4]))
+            d = by(file, int(m[4]))
             if d is None:
                 failed = True
-                return m[0]
+                return None
             return f'data-at="{int(m[4]) + d}"'
         from loom.render.markup import slug
 
@@ -317,13 +357,50 @@ def _moved(html: str, was: list[tuple[str, int, int]], now: list[tuple[str, int,
             head = f"{slug(g)}-"
             rest = m[5][len(head) :] if m[5].startswith(head) else ""
             at = re.match(r"(\d+)-", rest)
-            if at is not None and (d := by(g, int(at[1]))) is not None:
+            if at is not None and (file is None or file == g) and (d := by(g, int(at[1]))) is not None:
                 return f'id="cite-{head}{int(at[1]) + d}{rest[at.end(1) :]}"'
         failed = True
-        return m[0]
+        return None
 
-    out = _PLACED.sub(one, html)
+    _, out = _places(html, one)
     return None if failed else out
+
+
+def _reach(result: ScanResult, n: NodeRec, html: str) -> list[list[str]]:
+    """Where a fragment holds text outside its node's own regions (`_regions`), as `[file, from, to]`, each end the key of the node it begins at, '' for the file's own: a section TeX's page runs on past a heading whose words it set otherwise, into an `appendix`, or over footnotes TeX prints at the page's end; a command matched after its block's end.
+
+    Each place is widened to the nodes round it and places whose stretches meet are one; kept beside the fragment's key, so the next build's key takes that text in (`_extents`).
+    """
+    own = _regions(result, n)
+    outside: dict[str, list[tuple[int, int]]] = {}
+    for f, a, b in _places(html)[0]:
+        if f is not None and f in result.files and not any(g == f and x <= a and b <= y for g, x, y in own):
+            outside.setdefault(f, []).append((a, b))
+    reach = []
+    for f, places in sorted(outside.items()):
+        starts = sorted((m.start, k) for k, m in result.nodes.items() if m.file == f and m.kind != "master")
+        at = [x for x, _k in starts]
+        spans: list[list[int]] = []
+        for a, b in sorted(places):
+            lo, hi = bisect_right(at, a) - 1, bisect_left(at, max(b, a + 1))
+            if spans and lo <= spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], hi)
+            else:
+                spans.append([lo, hi])
+        reach += [[f, starts[lo][1] if lo >= 0 else "", starts[hi][1] if hi < len(starts) else ""] for lo, hi in spans]
+    return reach
+
+
+def _extents(result: ScanResult, reach: list[list[str]]) -> list[tuple[str, int, int]]:
+    """The stretches a fragment's reach (`_reach`) names, as the scan places them now: from the start of its first node, or the file's, to the start of its last, or the file's end."""
+    out = []
+    for f, lo, hi in reach:
+        if f not in result.files:
+            continue
+        a = result.nodes[lo].start if lo in result.nodes and result.nodes[lo].file == f else 0
+        b = result.nodes[hi].start if hi in result.nodes and result.nodes[hi].file == f else len(result.files[f].text)
+        out.append((f, a, max(a, b)))
+    return out
 
 
 def _canon_hash(doc, root: Path) -> str:  # type: ignore[no-untyped-def]
@@ -463,8 +540,10 @@ def _write_transcripts(root: Path, files: dict[str, str | bytes]) -> set[str]:
 _TRANSCRIPTS: dict[Path, tuple[tuple[int, int], frozenset[str]]] = {}
 
 
-#: The fragments' input hashes and regions for the last scan built from, what else they were hashed with (the numbering, each page's digest and edited lines), and what the hashing shared; a build from the same scan (`reuse`) reads them rather than hashing every file again.
-_INPUT_HASHES: tuple[ScanResult | None, bytes, dict[str, tuple[str, list[tuple[str, int, int]]]], _Keying] = (
+#: The fragments' input hashes and regions for the last scan built from, by key and the reach each was hashed with, what else they were hashed with (the numbering, each page's digest and edited lines), and what the hashing shared; a build from the same scan (`reuse`) reads them rather than hashing every file again.
+_INPUT_HASHES: tuple[
+    ScanResult | None, bytes, dict[tuple[str, str], tuple[str, list[tuple[str, int, int]]]], _Keying
+] = (
     None,
     b"",
     {},
@@ -638,6 +717,8 @@ def _build(
         )
 
     jobs: list[tuple[str, str, str, str]] = []
+    # the regions each node rendered here was keyed over, written beside its key with where its text reached
+    placing: dict[str, list[tuple[str, int, int]]] = {}
     aux = aux_bytes(numbers, cite_labels)
     seen = (
         aux + repr(sorted((m, p.digest, sorted(p.edited.items())) for m, p in pages.items() if p is not None)).encode()
@@ -651,31 +732,38 @@ def _build(
         rel = fragment_path(result, key)
         label = key if kind == "node" else f"{kind}:{key}"
         fragments[label] = rel
-        if key not in hashes:
-            hashes[key] = _input_hash(result, key, keying)
-        what, regions = hashes[key]
-        digest = what + _marks_hash(marks, key, result, regions)
-        where = json.dumps(regions, separators=(",", ":")) if regions else ""
         stored = index.get(rel, "")
+        digest_was, _, said = stored.partition("@")
+        try:
+            placed = json.loads(said) if said else [[], []]
+            was = [(str(f), int(x), int(y)) for f, x, y in placed[0]]
+            reach = [[str(x) for x in r] for r in placed[1]]
+        except (ValueError, TypeError, IndexError):
+            was, reach = [], []
+        memo = (key, json.dumps(reach))
+        if memo not in hashes:
+            hashes[memo] = _input_hash(result, key, keying, reach)
+        what, regions = hashes[memo]
+        digest = what + _marks_hash(marks, key, result, regions)
         existing = build_dir / rel
         if (wanted is not None and key not in wanted) or (
-            not force and stored == f"{digest}@{where}" and existing.exists()
+            not force and digest_was == digest and was == regions and existing.exists()
         ):
             report.skipped.append(key)
             continue
-        if not force and where and stored.startswith(f"{digest}@") and existing.exists():
+        if not force and regions and digest_was == digest and existing.exists():
             # the same words, numbers and marks standing elsewhere in their files: the offsets moved, nothing else did
             try:
-                was = [(str(f), int(a), int(b)) for f, a, b in json.loads(stored[len(digest) + 1 :])]
                 moved = _moved(existing.read_text(encoding="utf-8"), was, regions)
-            except (OSError, ValueError, TypeError):
+            except OSError:
                 moved = None
             if moved is not None:
                 files[rel] = moved
-                index[rel] = f"{digest}@{where}"
+                index[rel] = f"{digest}@{json.dumps([regions, reach], separators=(',', ':'))}"
                 report.moved.append(key)
                 continue
-        jobs.append((key, kind, rel, f"{digest}@{where}"))
+        jobs.append((key, kind, rel, digest))
+        placing[rel] = regions
     canon_renderer = CanonRenderer(renderer)
     canon_entries: list[dict[str, Any]] = []
     canon_jobs: list[tuple[Any, str, str]] = []
@@ -719,6 +807,10 @@ def _build(
     for (key, _kind, rel, digest), (html_out, _, noted) in zip(jobs, node_done, strict=True):
         files[rel] = html_out
         index[rel] = digest
+        if placing.get(rel):
+            # a node's: the places its offsets are counted from, and where its text reached past its node (`_reach`), which the next build's key takes in
+            reached = _reach(result, result.nodes[key], html_out)
+            index[rel] = f"{digest}@{json.dumps([placing[rel], reached], separators=(',', ':'))}"
         uses[rel] = in_cache(root, noted)
         report.rendered.append(key)
     for (doc, rel, digest), (html_out, _, noted) in zip(canon_jobs, canon_done, strict=True):

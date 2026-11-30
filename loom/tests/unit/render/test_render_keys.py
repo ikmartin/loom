@@ -185,3 +185,26 @@ def test_a_page_made_before_a_save_keys_a_block_as_it_did_while_current_unless_t
     assert text.split("\n")[heading - 2] == "" and text.split("\n")[heading - 3].startswith("\\input")
     assert key({MAIN: [(heading - 2, heading - 2)]}, "dm-0011") != key({}, "dm-0011")
     assert key({MAIN: [(heading - 4, heading - 4)]}, "dm-0011") == key({}, "dm-0011")
+
+
+def test_text_a_fragment_reached_past_its_node_is_in_its_next_key(tmp_path: Path) -> None:
+    """A section TeX's page runs on past the next heading (one whose words TeX set otherwise, or inside an `appendix`) holds text outside its node; where its fragment reached is kept beside its key, so an edit there renders it again."""
+    from loom.render.build import _extents, _input_hash, _reach
+    from loom.scan.scan import scan
+
+    d = demo(tmp_path)
+    result = scan(load_quilt(d))
+    setup, remark = result.nodes["dm-0010"], result.nodes["dm-0004"]
+    assert setup.end <= remark.start
+    html = (
+        f'<section data-src="{MAIN}:{setup.start}:{setup.end}"><h2>Setup</h2>'
+        f'<div data-src="{MAIN}:{remark.start}:{remark.end}"><a class="ref" data-at="{remark.start + 40}">1</a></div></section>'
+    )
+    reach = _reach(result, setup, html)
+    assert reach == [[MAIN, "dm-0004", "dm-0005"]]
+    assert _extents(result, reach) == [(MAIN, remark.start, result.nodes["dm-0005"].start)]
+    without, with_reach = _input_hash(result, "dm-0010")[0], _input_hash(result, "dm-0010", None, reach)[0]
+    edit(d / MAIN, "a merely continuous", "an only continuous")
+    again = scan(load_quilt(d))
+    assert _input_hash(again, "dm-0010")[0] == without
+    assert _input_hash(again, "dm-0010", None, reach)[0] != with_reach
