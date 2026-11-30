@@ -1353,7 +1353,9 @@ class ServeSession:
                     with Progress("rebuilding") as shown:
                         report = build(self.quilt, reuse=reuse, progress=shown.told, tex=self.compile_masters)
                 else:
-                    report = build(self.quilt, reuse=reuse, progress=progress, tex=self.compile_masters)
+                    # the first publication shows the documents as soon as their blocks are made; Review's previews follow
+                    early = self._published_early if first else None
+                    report = build(self.quilt, reuse=reuse, progress=progress, tex=self.compile_masters, early=early)
                 self._sweep_due = True
                 self.last_report = report = report.kept()
                 self.builds += 1
@@ -1391,6 +1393,10 @@ class ServeSession:
             if due:
                 self.compiles.want(due)
         self._settle()
+
+    def _published_early(self) -> None:
+        """The first build published the documents ahead of Review's previews, its manifest marked `preparing`: the stream says so, and the whole publication follows under the same build's number."""
+        self.publications.published(0)
 
     def _draft(self, changed: list[Path], n: int) -> None:
         """Say the blocks a save changed, as source, before build `n` publishes them (`render.quick`); a failure here says so and builds all the same."""
