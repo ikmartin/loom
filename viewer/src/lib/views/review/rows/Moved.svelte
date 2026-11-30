@@ -52,8 +52,8 @@
 		busy = false;
 	}
 
-	async function undo(act: string): Promise<Undone> {
-		const quilt = (await capabilities())?.quilt;
+	/** Puts back the move `act`, in the quilt it was followed in, which loom refuses in any other. */
+	async function undo(act: string, quilt: string | undefined): Promise<Undone> {
 		const done = await write('move-undo', { act, quilt });
 		if (done.ok) {
 			await fresh();
@@ -66,6 +66,7 @@
 	async function apply(): Promise<void> {
 		if (!move?.new) return;
 		busy = true;
+		const quilt = (await capabilities())?.quilt;
 		const done: WriteResult & { act?: string; links?: number; files?: number; records?: number; notes?: boolean } = await write('move-apply', { old: move.old, new: move.new, notes: move.notes && notes });
 		busy = false;
 		if (!done.ok || !done.act) {
@@ -73,7 +74,7 @@
 			return;
 		}
 		const act = done.act;
-		message.post(words.moved.done(done.links ?? 0, done.files ?? 0, done.records ?? 0, !!done.notes), () => undo(act));
+		message.post(words.moved.done(done.links ?? 0, done.files ?? 0, done.records ?? 0, !!done.notes), () => undo(act, quilt));
 		chosen = null;
 		await fresh();
 	}

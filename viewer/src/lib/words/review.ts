@@ -99,7 +99,7 @@ export const review = {
 			return parts.length ? `${listed(parts)} still ${one ? 'names' : 'name'} it` : '';
 		},
 		/** A lost path's quiet line. */
-		places: (n: number) => `a file of its name is in ${n} places`,
+		places: (n: number) => (n === 1 ? 'a file of its name is elsewhere, its content changed' : `a file of its name is in ${n} places`),
 		/** Over a move's preview: how loom found it. */
 		how: { content: 'Loom found it by its name and its content.', name: 'Loom found it by the name of the file.', placed: 'You placed it.' },
 		/** Over the links in a move's preview. */
@@ -129,7 +129,7 @@ export const review = {
 		/** Hover text on Locate…. */
 		locateHover: 'Choose where the file is now; the files that moved beside it follow it.',
 		/** Over the places a lost file's name was found. */
-		candidatesHead: (n: number) => `A file of this name is in ${n} places. Which is it?`,
+		candidatesHead: (n: number) => (n === 1 ? 'A file of this name is elsewhere, but its content is not what it was. Is it this one?' : `A file of this name is in ${n} places. Which is it?`),
 		/** Chooses one of those places. */
 		choose: 'This one',
 		/** The column's message once a move is followed. */
@@ -145,6 +145,7 @@ export const review = {
 			'not-gone': 'The old place is there again, so nothing was changed.',
 			'not-there': 'That file is not there any more, so nothing was changed.',
 			'nothing-moved': 'Nothing names the old place now, so nothing was changed.',
+			'config-refused': 'Your settings file is laid out in a way loom cannot change line by line, so nothing was changed. Untick where new notes go, or change it in Settings.',
 			'outside-quilt': 'That file is not in this quilt.',
 			'no-dialog': 'This computer has no file dialog loom can show.',
 			changed: 'A file changed while it was being updated, so nothing was changed. Look again, and update again.',

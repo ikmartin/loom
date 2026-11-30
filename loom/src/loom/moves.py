@@ -26,8 +26,8 @@ _SUFFIX = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,7}$")
 _RELATIVE = re.compile(r"\]\(\s*<?([^)\s>#?]+)")
 #: An address that is not a relative path: a scheme, a root path, a place or a query.
 _NOT_RELATIVE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:|/|#|\?)")
-#: What may follow a link's path where the link goes on or ends: a place, a query, the link's end, or a sentence's punctuation.
-_ENDS = r"(?=[#?)\]>\s\"'.,;:!*_~=`]|$)"
+#: What may follow a link's path where the link goes on or ends: a place, a query, the link's end, or a sentence's punctuation where nothing of a path follows it, so `notes/a.md` is never read inside `notes/a.md.txt`.
+_ENDS = r"(?=[#?)\]>\s\"'`]|[.,;:!*_~=]+(?:[\s)\]>\"'`]|$)|$)"
 #: The kinds of shown file whose text is read for links: Markdown, and plain text such as org.
 _READ = frozenset({"markdown", "text"})
 #: A file larger than this is not read for links.
@@ -108,7 +108,7 @@ class Move:
 
 @dataclass
 class Lost:
-    """A path links or records name that no file holds, found by its name in more than one place: loom cannot tell which, so the person locates it."""
+    """A path links or records name that no file holds, found by its name in more than one place, or in one whose content differs from what loom holds of it: loom cannot tell, so the person chooses or locates it."""
 
     old: str
     candidates: list[str]
@@ -225,7 +225,7 @@ def _sha(path: Path) -> str | None:
 def lift(root: Path, old: str, new: str) -> tuple[str, str]:
     """The mapping a file found at `new` in place of `old` gives its siblings: the two files where the folder `old` was in is still there or either sits at the quilt's top, else the two folders, taken up while their names agree and the old one is gone."""
     o, n = posixpath.dirname(old), posixpath.dirname(new)
-    if not o or not n or not vacated(root, o):
+    if not o or not n or not vacated(root, o) or posixpath.basename(old) != posixpath.basename(new):
         return old, new
     while (
         posixpath.basename(o) == posixpath.basename(n)
@@ -270,9 +270,12 @@ def _infer(seen: _Seen) -> tuple[dict[str, tuple[str, str]], list[Lost]]:
         how = "name"
         hashes = {m.artifact for m in marks if m.artifact}
         if hashes and found:
+            # a file whose content loom knows is never taken by itself for another of its name whose content differs: the person chooses
             same = [c for c in found if _sha(seen.root / c) in hashes]
-            if same:
-                found, how = same, "content"
+            if not same:
+                ambiguous[path] = sorted(found)
+                continue
+            found, how = same, "content"
         if len(found) == 1:
             old, new = lift(seen.root, path, found[0])
             held = proposals.setdefault(old, {})
@@ -398,8 +401,9 @@ def plan(result: ScanResult, old: str, new: str, *, how: str = "placed") -> Move
     """
     root = result.quilt.root
     for p in (old, new):
-        if not p or p.startswith("/") or ".." in p.split("/"):
+        if not p or p.startswith("/") or "\\" in p or ".." in p.split("/") or posixpath.normpath(p) in (".", ""):
             raise MoveRefused("bad-field", f"{p!r} is not a path in the quilt", status=400)
+    old, new = posixpath.normpath(old), posixpath.normpath(new)
     if (root / old).exists():
         raise MoveRefused("not-gone", f"{old} is still there, so nothing moved")
     if not (root / new).exists():
@@ -418,15 +422,29 @@ def _rewrite(root: Path, rel: str, text: str, old: str, new: str) -> tuple[str, 
         if to is None or not (root / to).is_file():
             continue
         if n.quilt:
-            pattern = re.compile(r"quilt:" + re.escape(n.written) + _ENDS)
+            pattern = re.compile(r"()quilt:" + re.escape(n.written) + _ENDS)
             put = "quilt:" + _new_key(n.written, n.path, to)
         else:
             pattern = re.compile(r"(\]\(\s*<?)" + re.escape(n.written) + r"(?=[#?)\s>])")
-            put = r"\g<1>" + _new_relative(rel, n.written, n.path, to).replace("\\", "\\\\")
+            put = _new_relative(rel, n.written, n.path, to)
         line = lines[n.line - 1]
-        lines[n.line - 1], k = pattern.subn(put, line)
+        lines[n.line - 1], k = pattern.subn(lambda m: m.group(1) + put, line)  # noqa: B023 -- used at once, inside this turn
         count += k
     return "\n".join(lines), count
+
+
+def _notes_dir(text: str | None) -> str:
+    """Where new notes go by `config.toml`'s text now: its `[notes] dir`, else the default."""
+    import tomllib
+
+    from loom.scan.quilt import NOTES_DIR
+
+    try:
+        table = tomllib.loads(text or "").get("notes")
+    except tomllib.TOMLDecodeError:
+        return ""
+    given = str(table.get("dir", "")).strip().rstrip("/") if isinstance(table, dict) else ""
+    return given or NOTES_DIR
 
 
 @dataclass
@@ -506,10 +524,15 @@ def apply(result: ScanResult, old: str, new: str, *, notes: bool, writer: tuple[
                     },
                 )
                 records += 1
-        set_notes = notes and move.notes and quilt.config.notes_dir.rstrip("/") == move.old
+        set_notes = notes and move.folder and _notes_dir(w.text(CONFIG)) == move.old
         if set_notes:
-            with writes.staging(w):
-                config_edit.set_values(quilt, {"notes.dir": move.new})
+            try:
+                with writes.staging(w):
+                    config_edit.set_values(quilt, {"notes.dir": move.new})
+            except config_edit.ConfigRefused as exc:
+                raise MoveRefused(
+                    "config-refused", "config.toml cannot take where new notes go; nothing was changed"
+                ) from exc
             if w.after.get(CONFIG) is None:
                 set_notes = False
         if not files and not records and not set_notes:
@@ -602,18 +625,24 @@ def undo(root: Path, history: Path, act: str, *, writer: tuple[str, str]) -> App
     akind, aid = writer
     with writes.act(root, history, UNDO, aid) as w:
         entry = _begun(root, act)
+        if entry is not None and entry.get("kind") != ACT:
+            entry = None
         lines, undone = _moved_lines(root, act)
         if undone:
             raise MoveRefused("undone", "that move was undone already, so nothing was changed")
-        if (entry is None or entry.get("kind") != ACT) and not lines:
+        if entry is None and not lines:
             raise MoveRefused("no-such-act", "loom holds no move by that id here, so nothing was undone", status=404)
+        now = {a.id: a.target_key for record in load_records(root)[0] for a in record.annotations}
+        back = [
+            e for e in lines if isinstance(e["moved"].get("from"), str) and now.get(str(e.get("id"))) == e.get("target")
+        ]
         files = 0
         if entry is not None:
             why = writes.untrusted(root, history, entry)
             if why:
                 raise MoveRefused("no-such-act", f"that move's record cannot be used: {why}")
             written = writes._written(entry)
-            if lines == [] and written and all(writes.digest(w.read(rel)) == ab[0] for rel, ab in written.items()):
+            if not back and written and all(writes.digest(w.read(rel)) == ab[0] for rel, ab in written.items()):
                 raise MoveRefused("undone", "that move was undone already, so nothing was changed")
             for rel, ab in sorted(written.items()):
                 before, after = ab
@@ -624,12 +653,9 @@ def undo(root: Path, history: Path, act: str, *, writer: tuple[str, str]) -> App
                     raise MoveRefused("changed-since", f"loom no longer holds {rel} as it was, so nothing was undone")
                 w.replace(rel, data)
                 files += 1
-        now = {a.id: a.target_key for record in load_records(root)[0] for a in record.annotations}
         records = 0
-        for e in lines:
-            was = e["moved"].get("from")
-            if not isinstance(was, str) or now.get(str(e.get("id"))) != e.get("target"):
-                continue
+        for e in back:
+            was = e["moved"]["from"]
             w.log(
                 root / ANNOTATION_LOG,
                 {

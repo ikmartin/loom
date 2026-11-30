@@ -123,6 +123,7 @@ describe("a moved file's row", () => {
 		const lost = moved({ old: 'notes/README.md', new: null, folder: false, how: null, links: 1, files: 0, records: 0, candidates: ['README.md', 'x/README.md', 'y/README.md'] });
 		expect(line(lost, none)).toBe('notes/README.md is not where it was');
 		expect(quiet(lost)).toBe('a file of its name is in 3 places');
+		expect(quiet(moved({ new: null, candidates: ['refs/p.pdf'] }))).toBe('a file of its name is elsewhere, its content changed');
 	});
 
 	it('says after an update what was updated', () => {

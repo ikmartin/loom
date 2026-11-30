@@ -196,3 +196,57 @@ def test_nothing_named_is_nothing_to_follow(tmp_path: Path) -> None:
     with pytest.raises(moves.MoveRefused) as nothing:
         moves.apply(open_scan(str(q)), "notes", "scratch", notes=False, writer=WRITER)
     assert nothing.value.code == "nothing-moved"
+
+
+def test_a_longer_path_that_starts_with_the_moved_one_is_left_as_it_is(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    (q / "notes" / "a.md.txt").write_text("kept\n", encoding="utf-8")
+    (q / "longer.md").write_text(
+        "[a](quilt:notes/a.md) and [t](quilt:notes/a.md.txt), quilt:notes/a.md.\n", encoding="utf-8"
+    )
+    (q / "archive").mkdir()
+    os.rename(q / "notes" / "a.md", q / "archive" / "a.md")
+    done = moves.apply(open_scan(str(q)), "notes/a.md", "archive/a.md", notes=False, writer=WRITER)
+    assert (q / "longer.md").read_text(encoding="utf-8") == (
+        "[a](quilt:archive/a.md) and [t](quilt:notes/a.md.txt), quilt:archive/a.md.\n"
+    )
+    assert done.links == 4  # two in longer.md, one in index.md, one relative in b.md
+
+
+def test_a_renamed_file_placed_by_hand_is_taken_as_placed(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    os.rename(q / "notes", q / "scratch")
+    os.rename(q / "scratch" / "a.md", q / "scratch" / "a-renamed.md")
+    m = moves.plan(open_scan(str(q)), "notes/a.md", "scratch/a-renamed.md")
+    assert (m.old, m.new, m.folder) == ("notes/a.md", "scratch/a-renamed.md", False)
+    assert [(f, after) for f, _line, _before, after in m.links] == [("index.md", "scratch/a-renamed.md")]
+
+
+def test_a_file_whose_content_loom_knows_is_never_taken_by_itself_for_another_of_its_name(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    (q / "notes" / "companions" / "p.pdf").unlink()
+    (q / "refs").mkdir()
+    (q / "refs" / "p.pdf").write_bytes(b"%PDF-1.4 another paper\n")
+    found, [lost] = moves.find(open_scan(str(q)))
+    assert found == [] and (lost.old, lost.candidates, lost.records) == ("notes/companions/p.pdf", ["refs/p.pdf"], 1)
+
+
+def test_a_path_is_read_as_its_normal_form_and_never_as_the_quilt_itself(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    os.rename(q / "notes", q / "scratch")
+    assert moves.plan(open_scan(str(q)), "notes/", "scratch/").new == "scratch"
+    with pytest.raises(moves.MoveRefused) as dot:
+        moves.plan(open_scan(str(q)), "notes", ".")
+    assert dot.value.code == "bad-field"
+
+
+def test_undo_takes_only_a_move(tmp_path: Path) -> None:
+    from loom import writes
+
+    q = _quilt(tmp_path)
+    with writes.act(q, load_quilt(q).history_dir, "tick", "A. Author") as w:
+        w.replace("index.md", b"ticked\n")
+        other = w.id
+    append(q, {"event": "edited", "id": "a-2026-11-30-pdf001", "when": "2026-11-30T00:00:00Z", "author": "x", "kind": "human", "target": "notes/companions/p.pdf", "moved": {"act": other, "from": "elsewhere.pdf"}})  # fmt: skip
+    moves.undo(q, load_quilt(q).history_dir, other, writer=WRITER)
+    assert (q / "index.md").read_bytes() == b"ticked\n"
