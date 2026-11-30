@@ -15,8 +15,8 @@ from loom.tex.align import Source, rendered_words, run_positions
 
 #: The files of a source read as text.
 TEXT_EXTS = (".tex", ".sty", ".cls", ".ltx", ".def", ".clo")
-#: One index per work, kept for the scan it was made for: a build publishes every annotation on a work from one.
-_INDEX: dict[tuple[str, str], tuple[ScanResult, list[_File] | None]] = {}
+#: One index per work, by the scan it was last asked for and the stored source it was read from (`Node.tex`, a digest, so the same source reads the same): a build publishes every annotation on a work from one, and a later build reads it again only when the work holds another source.
+_INDEX: dict[tuple[str, str], tuple[ScanResult, str | None, list[_File] | None]] = {}
 
 
 @dataclass
@@ -34,17 +34,20 @@ def _index(result: ScanResult, ref: str) -> list[_File] | None:
     key = (str(root), ref)
     kept = _INDEX.get(key)
     if kept is not None and kept[0] is result:
-        return kept[1]
-    out: list[_File] | None = None
+        return kept[2]
     from loom.library.store import read
 
     node = read(root, ref)
-    if node is not None and node.tex:
+    tex = node.tex if node is not None and node.tex else None
+    out: list[_File] | None = None
+    if kept is not None and kept[1] == tex:
+        out = kept[2]
+    elif tex is not None:
         try:
-            out = _read(root, node.tex)
+            out = _read(root, tex)
         except Exception:  # a source loom cannot read is no source; the page stands alone
             out = None
-    _INDEX[key] = (result, out)
+    _INDEX[key] = (result, tex, out)
     return out
 
 

@@ -52,3 +52,61 @@ def test_a_save_s_changed_statement_is_said_as_source_before_its_build_publishes
     }
     assert f'data-src="{draft["blocks"][0]["src"]}"' in published
     assert node.read_text(encoding="utf-8") == saved
+
+
+def test_a_save_made_while_a_build_holds_the_publication_is_said_at_once(session) -> None:  # type: ignore[no-untyped-def]
+    """A save seen while another build holds the publication lock is said before that build ends, numbered for the build that begins next, which reads it; that build then publishes it."""
+    import threading
+
+    s, d = session
+    node = d / "drafting" / "nodes" / "dm-0002.tex"
+    old = node.read_text(encoding="utf-8")
+    holding, release = threading.Event(), threading.Event()
+
+    def build_under_way() -> None:
+        # what a build through TeX does to the lock, and what it reads (`ServeSession._building`)
+        with s.lock:
+            with s._ahead:
+                s._building = dict(s.published)
+                s._begun += 1
+            holding.set()
+            release.wait(PATIENCE)
+            with s._ahead:
+                s._building = None
+            s.publications.published(s._begun)
+
+    with urllib.request.urlopen(s.url + "_api/stream", timeout=PATIENCE) as resp:
+        while resp.readline() != b"event: built\n":
+            pass
+        resp.readline(), resp.readline()
+        holder = threading.Thread(target=build_under_way)
+        holder.start()
+        assert holding.wait(PATIENCE)
+        under_way = s._begun
+        node.write_text(old.replace("one or two points", "one or two marked points"), encoding="utf-8")
+        os.utime(node, None)
+        event, draft = "", None
+        deadline = time.monotonic() + PATIENCE
+        while draft is None and time.monotonic() < deadline:
+            line = resp.readline()
+            if line.startswith(b"event: "):
+                event = line[len(b"event: ") :].strip().decode()
+            elif line.startswith(b"data: ") and event == "drafted":
+                draft = json.loads(line[len(b"data: ") :])
+        # said while the build under way still holds the lock
+        assert holder.is_alive() and draft is not None and draft["build"] == under_way + 1
+        assert [b["kind"] for b in draft["blocks"]] == ["env"]
+        release.set()
+        holder.join(PATIENCE)
+        while time.monotonic() < deadline:
+            line = resp.readline()
+            if line.startswith(b"event: "):
+                event = line[len(b"event: ") :].strip().decode()
+            elif line.startswith(b"data: ") and event == "built":
+                built = json.loads(line[len(b"data: ") :])
+                if built["published"] >= draft["build"]:
+                    break
+    assert built["published"] == draft["build"]
+    assert "one or two marked points" in (d / ".loom/cache/site/fragments/nodes/dm-0002.html").read_text(
+        encoding="utf-8"
+    )

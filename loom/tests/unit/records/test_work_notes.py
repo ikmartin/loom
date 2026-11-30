@@ -280,3 +280,30 @@ def test_a_mark_on_a_work_with_its_source_is_published_with_where_its_words_stan
     result = open_scan(str(q))
     Records(q, result.quilt.history_dir).apply(result, manifest)
     assert manifest["annotations"][bellamy]["source"] is None
+
+
+@pytest.mark.poppler
+def test_a_work_s_source_is_read_once_while_the_work_holds_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every save scans the quilt again; the source a mark on Arden24 is aligned to, stored by its digest, is read once for all of them."""
+    from loom.cli._quilt import open_scan
+    from loom.records.store import Records
+    from loom.refs import sourcemap
+
+    q = showcase(tmp_path)
+    quote = "a saturated sublattice of the lattice of weightings"
+    ok("annotate", "Arden24", "Why saturated?", "--page", "2", "--quote", quote, "--as", "A. Author", cwd=q)
+    event = _log(q)[-1]
+    read: list[str] = []
+    real = sourcemap._read
+
+    def reading(root: Path, tex: str) -> Any:
+        read.append(tex)
+        return real(root, tex)
+
+    monkeypatch.setattr(sourcemap, "_read", reading)
+    for _ in range(2):
+        result = open_scan(str(q))
+        manifest: dict[str, Any] = {"nodes": {}, "keys": {}, "diagnostics": []}
+        Records(q, result.quilt.history_dir).apply(result, manifest)
+        assert manifest["annotations"][event["id"]]["source"]["exact"] == quote
+    assert len(read) == 1

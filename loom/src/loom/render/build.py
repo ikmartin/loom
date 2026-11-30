@@ -1,6 +1,6 @@
 """`loom build`: scan, read records, read numbering, render, write the manifest, publish.
 
-Rendering is cached by an input hash per fragment (the text of the files it draws on plus the numbering), so a build after a one-line edit re-renders one node and its masters. The hash carries loom's version, and in a checkout — whose version does not move between edits — a fingerprint of loom's own code, so changing the converter does not leave yesterday's HTML on disk. `--force` renders everything regardless.
+Rendering is cached by an input hash per fragment (`_input_hash`): a node's is its own text, the numbers and references it shows and the preamble it is read under, never where it stands, so a build after a one-line edit re-renders that node and its masters and moves the offsets of the blocks after it (`_moved`). The hash carries loom's version, and in a checkout — whose version does not move between edits — a fingerprint of loom's own code, so changing the converter does not leave yesterday's HTML on disk. `--force` renders everything regardless.
 """
 
 from __future__ import annotations
@@ -9,6 +9,8 @@ import copy
 import hashlib
 import json
 import os
+import re
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -41,9 +43,10 @@ from loom.render.uses import noting
 from loom.render.versions import Gone, attach_versions, gone_annotations, gone_marks
 from loom.scan.memo import forget, reading
 from loom.scan.model import Diagnostic
+from loom.scan.nodes import NodeRec
 from loom.scan.quilt import Quilt
 from loom.scan.scan import ScanResult, scan
-from loom.tex.aux import read_cite_labels, read_numbers
+from loom.tex.aux import AuxNumber, read_cite_labels, read_numbers
 from loom.version import __version__
 
 
@@ -53,6 +56,8 @@ class BuildReport:
     manifest: dict[str, Any]
     rendered: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    #: The fragments whose words stood still while their offsets moved, written again with the offsets as they stand (`_moved`), not rendered.
+    moved: list[str] = field(default_factory=list)
     diagnostics: list[Diagnostic] = field(default_factory=list)
     #: The digest of the index this build wrote (`lifetimes.write_index`): a sweep after it sweeps the cache only while that index is the one on disk.
     index: str = ""
@@ -92,46 +97,233 @@ def fragment_path(result: ScanResult, key: str) -> str:
     return f"fragments/keys/{quote(key, safe='')}.html"
 
 
-def _input_hash(
-    result: ScanResult, key: str, aux: bytes, texts: dict[str, str] | None = None, pages: dict[str, Any] | None = None
-) -> str:
-    """The cache key of a node or master fragment: loom's version and code, the text of every file it draws on (its own, its claimants', and every file a section's span runs through) and what each of its citations reaches in the library (`library.citations`), `aux` from `keys.aux_bytes`, and the digest of each page as TeX made it that the fragment may be cut from.
+#: An argument as a command takes it, `{...}` or `[...]`, holding no group of its own: where a label or a citation key a block names stands, whichever command names it, a macro of the preamble's included.
+_ARGS = re.compile(r"[{\[]([^{}\[\]]*)[}\]]")
 
-    `texts` holds each file's text hash, filled as files are met, so a file many nodes draw on is hashed once per scan rather than once per node; `pages` maps each document to its current page, or None.
+
+@dataclass
+class _Keying:
+    """What every fragment's key reads that one build shares: the numbering, each document's preamble and each file's text hashed once, the citations by key and by file, and each page's digest and edited lines.
+
+    `aux` is `keys.aux_bytes` over `numbers` and `cite_labels`, which a master's key hashes whole.
     """
-    texts = {} if texts is None else texts
+
+    numbers: dict[str, dict[str, AuxNumber]] = field(default_factory=dict)
+    cite_labels: dict[str, dict[str, str]] = field(default_factory=dict)
+    aux: bytes = b""
+    equations: set[str] = field(default_factory=set)
+    pages: dict[str, Any] = field(default_factory=dict)
+    texts: dict[str, str] = field(default_factory=dict)
+    preambles: dict[str, str] = field(default_factory=dict)
+    cites: dict[str, list[Any]] | None = None
+    targets: dict[str, list[tuple[str, str]]] | None = None
+    lines: dict[str, list[int]] = field(default_factory=dict)
+    blank: dict[str, list[bool]] = field(default_factory=dict)
+
+    def file_hash(self, result: ScanResult, f: str) -> str:
+        """`f`'s text with what each citation in it reaches (a stub made since, or a node digested, changes a citation's `data-target` though the text has not)."""
+        if f not in self.texts:
+            reached = sorted((c.offset, c.citekey, c.postnote or "", c.target or "") for c in self.in_file(result, f))
+            self.texts[f] = hashlib.sha256(
+                result.files[f].text.encode("utf-8", errors="replace") + repr(reached).encode()
+            ).hexdigest()
+        return self.texts[f]
+
+    def in_file(self, result: ScanResult, f: str) -> list[Any]:
+        if self.cites is None:
+            self.cites = {}
+            for c in result.edges.cites:
+                self.cites.setdefault(c.file, []).append(c)
+        return self.cites.get(f, [])
+
+    def reached(self, result: ScanResult, citekey: str) -> list[tuple[str, str]]:
+        """What each citation of `citekey` anywhere reaches, by its postnote: a block's citation takes the first target any citation with its key and note has (`FragmentRenderer.cite_target`)."""
+        if self.targets is None:
+            self.targets = {}
+            for c in result.edges.cites:
+                if c.target:
+                    self.targets.setdefault(c.citekey, []).append((c.postnote or "", c.target))
+        return self.targets.get(citekey, [])
+
+    def preamble(self, result: ScanResult, master: str | None) -> str:
+        """The preamble a text of `master`'s is read under, as written and as its closure gathers it from local files; for no document, the quilt's theorems."""
+        key = master or ""
+        if key not in self.preambles:
+            h = hashlib.sha256()
+            src = result.files.get(master) if master else None
+            if master is None or src is None:
+                h.update(repr(sorted((env, getattr(t, "name", env)) for env, t in result.taxa.items())).encode())
+            else:
+                begin = _BEGIN_DOCUMENT.search(src.clean)
+                h.update(src.text[: begin.start() if begin else len(src.text)].encode("utf-8", errors="replace"))
+                closure = result.closures.get(master)
+                if closure is not None:
+                    h.update(closure.raw_text().encode("utf-8", errors="replace"))
+            self.preambles[key] = h.hexdigest()
+        return self.preambles[key]
+
+    def span(self, result: ScanResult, f: str, a: int, b: int) -> tuple[int, int]:
+        """The lines `[a, b)` of `f` stand on, widened over the blank and comment lines either side to the line beyond them: a block made again on a page made before a save is set after the last block before it (`fromhtml._set_in`), and TeX dates a heading by a line or two before it, so a block made again there may land in this fragment."""
+        if f not in self.lines:
+            text = result.files[f].text
+            self.lines[f] = [m.start() for m in re.finditer("\n", text)]
+            self.blank[f] = [not line.strip() or line.lstrip().startswith("%") for line in text.split("\n")]
+        blank = self.blank[f]
+        first, last = bisect_left(self.lines[f], a) + 1, bisect_left(self.lines[f], b) + 1
+        while first > 1 and blank[first - 2]:
+            first -= 1
+        while last < len(blank) and blank[last]:
+            last += 1
+        return max(1, first - 1), min(len(blank), last + 1)
+
+
+_BEGIN_DOCUMENT = re.compile(r"\\begin\s*\{document\}")
+
+
+def _regions(result: ScanResult, n: NodeRec) -> list[tuple[str, int, int]]:
+    """The stretches of source a node's fragment is made of, each `(file, start, end)`: its own text, a statement's proofs, which its fragment holds, and whole every other file its text runs through or its children stand in."""
+    out = [(n.file, n.start, n.end)]
+    if n.kind == "environment":
+        for p in n.proofs:
+            pn = result.nodes.get(p)
+            if pn is not None and pn.file in result.files:
+                out.append((pn.file, pn.start, pn.end))
+    others: set[str] = set()
+    for master, (a, b) in n.exp_ranges.items():
+        expansion = result.expansions.get(master)
+        if expansion is not None:
+            others.update(seg.file for seg in expansion.segments if seg.exp_start < b and seg.exp_end > a)
+    todo = list(n.claimants)
+    while todo:
+        child = result.nodes.get(todo.pop())
+        if child is not None:
+            others.add(child.file)
+            todo.extend(child.claimants)
+    out += [(f, 0, len(result.files[f].text)) for f in sorted(others - {r[0] for r in out}) if f in result.files]
+    return out
+
+
+def _input_hash(result: ScanResult, key: str, keying: _Keying | None = None) -> tuple[str, list[tuple[str, int, int]]]:
+    """The cache key of a node or master fragment, and the regions of source whose places its offsets name (`_regions`; none for a master).
+
+    A master's key is loom's version and code, the text of every file it reaches, what each of its citations reaches in the library (`library.citations`), the numbering (`keys.aux_bytes`) and its page's digest. A node's is what its fragment says apart from where it stands: loom's version and code, the node as the scan reads it, its regions' text and their citations, the preamble of each document reaching it, the numbers, labels and citation labels its text names, and for each document reaching it the digest of its page as TeX made it and which of its lines, or the lines beside them, changed since (`_Keying.span`); so a save makes again only the blocks whose own text, a number or reference they show, or the preamble changed, and moves the offsets of the rest (`_moved`).
+    """
+    keying = keying or _Keying()
     n = result.nodes[key]
     h = hashlib.sha256()
     h.update(__version__.encode())
     h.update(code_hash().encode())
-    files = {n.file}
     if n.kind in ("master", "file"):
+        files = {n.file}
         for exp in result.expansions.values():
             if exp.master == key:
                 files |= set(exp.reached)
-    for ck in n.claimants:
-        files.add(result.nodes[ck].file)
-    # a section's text runs through the files it includes, the text they hold around their own nodes too
-    for master, (a, b) in n.exp_ranges.items():
-        expansion = result.expansions.get(master)
-        if expansion is not None:
-            files.update(seg.file for seg in expansion.segments if seg.exp_start < b and seg.exp_end > a)
-    for f in sorted(files):
-        if f not in texts:
-            # a stub made since, or a node digested, changes what a citation's `data-target` names though the text has not
-            reached = sorted(
-                (c.offset, c.citekey, c.postnote or "", c.target or "") for c in result.edges.cites if c.file == f
-            )
-            texts[f] = hashlib.sha256(
-                result.files[f].text.encode("utf-8", errors="replace") + repr(reached).encode()
-            ).hexdigest()
-        h.update(f.encode())
-        h.update(texts[f].encode())
-    h.update(aux)
-    for m in [key] if n.kind == "master" else n.reached_by:
-        page = (pages or {}).get(m)
+        for ck in n.claimants:
+            files.add(result.nodes[ck].file)
+        for f in sorted(files):
+            h.update(f.encode())
+            h.update(keying.file_hash(result, f).encode())
+        h.update(keying.aux)
+        page = keying.pages.get(key)
+        h.update(f"{key}:{page.digest if page is not None else '-'}".encode())
+        return h.hexdigest(), []
+    from loom.scan.owntext import own_text
+
+    regions = _regions(result, n)
+    h.update(
+        repr(
+            (key, n.kind, n.id, n.env, n.taxon, n.style, n.level, n.title, n.labels, n.of, n.reached_by, n.external)
+        ).encode()
+    )
+    h.update(own_text(result, n).encode("utf-8", errors="replace"))
+    names = {n.id or "", *n.labels}
+    for f, a, b in regions:
+        text = result.files[f].text[a:b]
+        h.update(f"{f}|{b - a}|".encode())
+        h.update(text.encode("utf-8", errors="replace"))
+        names.update(t.strip() for m in _ARGS.finditer(text) for t in m[1].split(","))
+        cites = sorted(
+            (c.offset - a, c.citekey, c.postnote or "", c.target or "")
+            for c in keying.in_file(result, f)
+            if a <= c.offset < b
+        )
+        h.update(repr(cites).encode())
+    names.discard("")
+    labels = result.assembly.labels
+    for name in sorted(names):
+        said = [f"{m}={keying.numbers[m][name].number}" for m in sorted(keying.numbers) if name in keying.numbers[m]]
+        said += [
+            f"{m}~{keying.cite_labels[m][name]}" for m in sorted(keying.cite_labels) if name in keying.cite_labels[m]
+        ]
+        target = labels.get(name)
+        if said or target is not None or keying.reached(result, name):
+            h.update(repr((name, said, target, target in keying.equations, keying.reached(result, name))).encode())
+    for m in n.reached_by or [result.default_master or ""]:
+        h.update(keying.preamble(result, m or None).encode())
+    for m in n.reached_by:
+        page = keying.pages.get(m)
         h.update(f"{m}:{page.digest if page is not None else '-'}".encode())
-    return h.hexdigest()
+        if page is None:
+            continue
+        # a page made before a file last changed has the lines changed since made again as snippets (`DocumentHtml._remake`)
+        for f, a, b in regions:
+            if not page.edited.get(f):
+                continue
+            first, last = keying.span(result, f, a, b)
+            touched = [
+                (max(x, first) - first, min(y, last) - first) for x, y in page.edited[f] if x <= last and first <= y
+            ]
+            if touched:
+                h.update(repr(touched).encode())
+    return h.hexdigest(), regions
+
+
+#: The offsets a fragment carries: a block's `data-src`, a command's `data-at`, and a reference's `id`, `cite-FILE-OFFSET-TARGET`.
+_PLACED = re.compile(r'\b(?:data-src="([^"]*):(\d+):(\d+)"|data-at="(\d+)"|id="cite-([^"]*)")')
+
+
+def _moved(html: str, was: list[tuple[str, int, int]], now: list[tuple[str, int, int]]) -> str | None:
+    """`html`, a fragment made from regions standing at `was`, with each offset it carries moved to where the same regions stand `now`; None where one lies in no region, or in two that moved apart.
+
+    `was` and `now` hold the same regions in order, each the same length in both, as equal keys (`_input_hash`) guarantee.
+    """
+    if [(f, b - a) for f, a, b in was] != [(f, b - a) for f, a, b in now]:
+        return None
+    shifts = [(f, a, b, c - a) for (f, a, b), (_g, c, _d) in zip(was, now, strict=True)]
+
+    def by(f: str | None, *at: int) -> int | None:
+        found = {d for g, a, b, d in shifts if (f is None or g == f) and all(a <= x <= b for x in at)}
+        return found.pop() if len(found) == 1 else None
+
+    failed = False
+
+    def one(m: re.Match[str]) -> str:
+        nonlocal failed
+        if m[1] is not None:
+            d = by(m[1], int(m[2]), int(m[3]))
+            if d is None:
+                failed = True
+                return m[0]
+            return f'data-src="{m[1]}:{int(m[2]) + d}:{int(m[3]) + d}"'
+        if m[4] is not None:
+            d = by(None, int(m[4]))
+            if d is None:
+                failed = True
+                return m[0]
+            return f'data-at="{int(m[4]) + d}"'
+        from loom.render.markup import slug
+
+        for g, _a, _b, _d in shifts:
+            head = f"{slug(g)}-"
+            rest = m[5][len(head) :] if m[5].startswith(head) else ""
+            at = re.match(r"(\d+)-", rest)
+            if at is not None and (d := by(g, int(at[1]))) is not None:
+                return f'id="cite-{head}{int(at[1]) + d}{rest[at.end(1) :]}"'
+        failed = True
+        return m[0]
+
+    out = _PLACED.sub(one, html)
+    return None if failed else out
 
 
 def _canon_hash(doc, root: Path) -> str:  # type: ignore[no-untyped-def]
@@ -149,14 +341,18 @@ def _canon_hash(doc, root: Path) -> str:  # type: ignore[no-untyped-def]
     return h.hexdigest()
 
 
-def _marks_hash(marks: dict[str, list[MarkEntry]], key: str, result: ScanResult) -> str:
+def _marks_hash(
+    marks: dict[str, list[MarkEntry]], key: str, result: ScanResult, regions: list[tuple[str, int, int]] | None = None
+) -> str:
+    """What a fragment's marks add to its key: each mark's place counted from the start of the region holding it (`_regions`), so a fragment that only moved keeps its key."""
     n = result.nodes[key]
     keys = [key] if n.kind != "master" else [k for k, node in result.nodes.items() if key in node.reached_by]
     h = hashlib.sha256()
     for k in sorted(keys):
         for m in marks.get(k, []):
+            base = next((a for f, a, b in regions or () if f == m.file and a <= m.start and m.end <= b), 0)
             h.update(
-                f"{m.ann_id}|{m.start}|{m.end}|{m.in_doc or ''}|{m.gone}|{m.lead}|{m.quote if m.gone else ''}".encode()
+                f"{m.ann_id}|{m.start - base}|{m.end - base}|{m.in_doc or ''}|{m.gone}|{m.lead}|{m.quote if m.gone else ''}".encode()
             )
     return h.hexdigest()[:16]
 
@@ -267,8 +463,13 @@ def _write_transcripts(root: Path, files: dict[str, str | bytes]) -> set[str]:
 _TRANSCRIPTS: dict[Path, tuple[tuple[int, int], frozenset[str]]] = {}
 
 
-#: The fragments' input hashes for the last scan built from, the numbering they were hashed with, and each file's text hash; a build from the same scan (`reuse`) reads them rather than hashing every file again.
-_INPUT_HASHES: tuple[ScanResult | None, bytes, dict[str, str], dict[str, str]] = (None, b"", {}, {})
+#: The fragments' input hashes and regions for the last scan built from, what else they were hashed with (the numbering, each page's digest and edited lines), and what the hashing shared; a build from the same scan (`reuse`) reads them rather than hashing every file again.
+_INPUT_HASHES: tuple[ScanResult | None, bytes, dict[str, tuple[str, list[tuple[str, int, int]]]], _Keying] = (
+    None,
+    b"",
+    {},
+    _Keying(),
+)
 
 
 def build(
@@ -438,22 +639,43 @@ def _build(
 
     jobs: list[tuple[str, str, str, str]] = []
     aux = aux_bytes(numbers, cite_labels)
+    seen = (
+        aux + repr(sorted((m, p.digest, sorted(p.edited.items())) for m, p in pages.items() if p is not None)).encode()
+    )
     global _INPUT_HASHES
-    if _INPUT_HASHES[0] is not result or _INPUT_HASHES[1] != aux:
-        _INPUT_HASHES = (result, aux, {}, {})
-    hashes, texts = _INPUT_HASHES[2], _INPUT_HASHES[3]
+    if _INPUT_HASHES[0] is not result or _INPUT_HASHES[1] != seen:
+        keying = _Keying(numbers, cite_labels, aux, renderer.equations, pages)
+        _INPUT_HASHES = (result, seen, {}, keying)
+    hashes, keying = _INPUT_HASHES[2], _INPUT_HASHES[3]
     for key, kind in targets:
         rel = fragment_path(result, key)
         label = key if kind == "node" else f"{kind}:{key}"
         fragments[label] = rel
         if key not in hashes:
-            hashes[key] = _input_hash(result, key, aux, texts, pages)
-        digest = hashes[key] + _marks_hash(marks, key, result)
+            hashes[key] = _input_hash(result, key, keying)
+        what, regions = hashes[key]
+        digest = what + _marks_hash(marks, key, result, regions)
+        where = json.dumps(regions, separators=(",", ":")) if regions else ""
+        stored = index.get(rel, "")
         existing = build_dir / rel
-        if (wanted is not None and key not in wanted) or (not force and index.get(rel) == digest and existing.exists()):
+        if (wanted is not None and key not in wanted) or (
+            not force and stored == f"{digest}@{where}" and existing.exists()
+        ):
             report.skipped.append(key)
             continue
-        jobs.append((key, kind, rel, digest))
+        if not force and where and stored.startswith(f"{digest}@") and existing.exists():
+            # the same words, numbers and marks standing elsewhere in their files: the offsets moved, nothing else did
+            try:
+                was = [(str(f), int(a), int(b)) for f, a, b in json.loads(stored[len(digest) + 1 :])]
+                moved = _moved(existing.read_text(encoding="utf-8"), was, regions)
+            except (OSError, ValueError, TypeError):
+                moved = None
+            if moved is not None:
+                files[rel] = moved
+                index[rel] = f"{digest}@{where}"
+                report.moved.append(key)
+                continue
+        jobs.append((key, kind, rel, f"{digest}@{where}"))
     canon_renderer = CanonRenderer(renderer)
     canon_entries: list[dict[str, Any]] = []
     canon_jobs: list[tuple[Any, str, str]] = []

@@ -1272,6 +1272,8 @@ class ServeSession:
         #: Whether the last build succeeded and nothing has been swept since (`lifetimes`), which the server does at rest; and how many builds have begun, so a sweep can tell that one began while it looked.
         self._sweep_due = False
         self._begun = 0
+        #: The files as the build under way read them (`snapshot`), None between builds: what a save drawn ahead of it is checked against (`_draft_ahead`). Set and read with the build's number and its report under `_counting`, so a save drawn ahead sees the three of one moment.
+        self._building: dict[Path, float] | None = None
         self.httpd: ThreadingHTTPServer | None = None
         #: Whether this server asked the library's listener for its quilt (`library.listen`), which `stop` gives back once.
         self._listening = False
@@ -1320,6 +1322,13 @@ class ServeSession:
         root = self.quilt.root
         if self._stopping:
             return
+        ahead = False
+        if changed is not None:
+            if self.lock.acquire(blocking=False):
+                self.lock.release()
+            else:
+                # a build holds the publication: the save is drawn now rather than once that build is done
+                ahead = self._draft_ahead(changed)
         with self.lock:
             if self._stopping or (answered is not None and self._begun >= answered):
                 return
@@ -1346,6 +1355,7 @@ class ServeSession:
             self._sweep_due = False
             # numbered, then told how many writes were answered: a write that names this number was counted first (`upcoming`)
             with self._counting:
+                self._building = seen
                 self._begun += 1
                 n, wrote = self._begun, self._wrote
             # a file of the person's that the scan reads, saved since the last publication and not yet built, is read now rather than marked published unread; loom's own files a write moves (its journal, the history) a build from the last scan reads again or never reads
@@ -1355,7 +1365,7 @@ class ServeSession:
                 if records and self.last_report is not None and self._scanned == wrote and scan_unread(root, theirs)
                 else None
             )
-            if changed is not None and not records:
+            if changed is not None and not records and not ahead:
                 self._draft(changed, n)
             try:
                 if records and reuse is None:
@@ -1370,7 +1380,9 @@ class ServeSession:
                     early = self._published_early if first else None
                     report = build(self.quilt, reuse=reuse, progress=progress, tex=self.compile_masters, early=early)
                 self._sweep_due = True
-                self.last_report = report = report.kept()
+                with self._counting:
+                    self._building = None
+                    self.last_report = report = report.kept()
                 if reuse is None:
                     self._scanned = wrote
                 self.builds += 1
@@ -1385,6 +1397,9 @@ class ServeSession:
                 # a page waiting on this build is told it ended, and why
                 self.publications.failed(n, failure(exc))
                 raise
+            finally:
+                with self._counting:
+                    self._building = None
             self.publications.published(n)
             self.library_moved(report.result)
             if self.unasked is not None:
@@ -1441,9 +1456,21 @@ class ServeSession:
         """The first build published the documents ahead of Review's previews, its manifest marked `preparing`: the stream says so, and the whole publication follows under the same build's number."""
         self.publications.published(0)
 
-    def _draft(self, changed: list[Path], n: int) -> None:
-        """Say the blocks a save changed, as source, before build `n` publishes them (`render.quick`); a failure here says so and builds all the same."""
-        last = self.last_report
+    def _draft_ahead(self, changed: list[Path]) -> bool:
+        """Say the blocks a save changed while another build holds the publication lock, numbered for the next build to begin, which reads the save; whether it was said.
+
+        Not said while no build is under way (a write's act, a build's last steps), nor where the build under way reads one of `changed` as changed since the last publication, whose page will not be the text the blocks are placed in: the save's own build says them then, under the lock.
+        """
+        with self._counting:
+            building, last, n = self._building, self.last_report, self._begun + 1
+        if building is None or last is None or any(building.get(p) != self.published.get(p) for p in changed):
+            return False
+        self._draft(changed, n, last)
+        return True
+
+    def _draft(self, changed: list[Path], n: int, last: BuildReport | None = None) -> None:
+        """Say the blocks a save changed, as source, before build `n` publishes them (`render.quick`), against `last`, the publication they are placed in (default the last build's); a failure here says so and builds all the same."""
+        last = last or self.last_report
         if last is None:
             return
         from loom.render.quick import drafted

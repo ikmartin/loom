@@ -185,9 +185,8 @@ def test_build_incremental_by_hash(tmp_path: Path) -> None:
     node.write_text(node.read_text().replace("one or two points", "one or two points at most"))
     third = build(load_quilt(d))
     assert "dm-0002" in third.rendered and "drafting/main.tex" in third.rendered and "dm-0001" not in third.rendered
-    for name in ("dm-0001", "dm-0003"):
-        f = d / "drafting" / "nodes" / f"{name}.tex"
-        f.write_text(f.read_text() + "\n% touched\n")
+    for name, env in (("dm-0001", "definition"), ("dm-0003", "theorem")):
+        edit(d / "drafting" / "nodes" / f"{name}.tex", f"\\end{{{env}}}", f"Touched.\n\\end{{{env}}}")
     fourth = build(load_quilt(d), keys=["dm-0003"])
     assert set(fourth.rendered) == {"dm-0003", "drafting/main.tex"}
     fifth = build(load_quilt(d))

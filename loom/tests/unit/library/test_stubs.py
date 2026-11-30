@@ -111,10 +111,10 @@ def test_a_fragment_is_made_again_when_what_its_citations_reach_changes(tmp_path
     root = quilt(tmp_path)
     first = gathered(root)
     key = next(k for k, n in first.nodes.items() if n.kind == "master")
-    before = _input_hash(first, key, b"")
+    before = _input_hash(first, key)
     make(first)
-    after = _input_hash(gathered(root), key, b"")
-    assert before != after and _input_hash(gathered(root), key, b"") == after
+    after = _input_hash(gathered(root), key)
+    assert before != after and _input_hash(gathered(root), key) == after
 
 
 #: The review's D-20: a kind the work holds no result of at that number, two kinds numbered apart, and one note over two works.
