@@ -55,7 +55,7 @@
 		box-sizing: border-box;
 		height: calc(12px * 1.4 + 6px);
 		margin: 0;
-		padding: 3px 6px 2px 4px;
+		padding: 3px 2px 2px 4px;
 		font: inherit;
 		font-size: 12px;
 		line-height: 1.4;
@@ -76,7 +76,7 @@
 	}
 	/* a top-level row starts where the head's word does, as in today's shelf */
 	.rows {
-		padding: 0 6px 6px 4px;
+		padding: 0 2px 6px 4px;
 	}
 	/* folded, the gap under the head: closed, and opened about 12 px on hover, which moves everything below it down */
 	.peek {

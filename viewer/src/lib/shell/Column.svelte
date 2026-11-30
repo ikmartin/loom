@@ -387,7 +387,7 @@
 	.panel {
 		background: var(--leaf);
 		border-right: 1px solid var(--rule);
-		padding: var(--gap) 14px;
+		padding: var(--gap) 5px var(--gap) 14px;
 		position: sticky;
 		z-index: 10;
 		top: 0;
@@ -397,6 +397,22 @@
 		gap: var(--gap-hair);
 		overflow: hidden;
 		z-index: 20;
+	}
+	/* What scrolls in the column runs to its edge, where its bar's strip is kept narrow, so its names come within a few pixels of the line; the rest stands 5px inside. Chromium draws the -webkit- bar only while neither standard property is set, so both are cleared here, while scrolling too. */
+	.panel :global(.rail-scroll),
+	.panel :global(.rail-scroll.is-scrolling) {
+		scrollbar-width: auto;
+		scrollbar-color: auto;
+	}
+	.panel :global(.rail-scroll) {
+		margin-right: -5px;
+	}
+	.panel :global(.rail-scroll::-webkit-scrollbar) {
+		width: 4px;
+	}
+	.panel :global(.rail-scroll::-webkit-scrollbar-thumb) {
+		border: 0;
+		border-radius: 2px;
 	}
 	.sections {
 		flex: 1;

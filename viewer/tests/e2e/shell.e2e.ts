@@ -68,9 +68,15 @@ test('a scrollbar shows only while its panel or pane is being scrolled', async (
 	// hidden at rest, whether or not the pointer is over it; shown while it moves, and gone again a moment after
 	await page.setViewportSize({ width: 1440, height: 340 });
 	await page.goto('/master/drafting/main');
-	const hidden = 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)';
-	const color = (el: import('@playwright/test').Locator) => el.evaluate((e) => getComputedStyle(e).scrollbarColor);
-	for (const region of [page.getByTestId('docs-part'), page.getByTestId('pane-0').locator('> .body')]) {
+	// the column draws its narrow bar through the -webkit- thumb, a pane through the standard property
+	const shown = (el: import('@playwright/test').Locator, thumb: boolean) =>
+		el.evaluate((e, thumb) => {
+			const c = thumb ? getComputedStyle(e, '::-webkit-scrollbar-thumb').backgroundColor : getComputedStyle(e).scrollbarColor;
+			return !/^(rgba\(0, 0, 0, 0\) ?)+$/.test(c);
+		}, thumb);
+	for (const [region, thumb] of [[page.getByTestId('docs-part'), true], [page.getByTestId('pane-0').locator('> .body'), false]] as const) {
+		const color = (el: typeof region) => shown(el, thumb);
+		const hidden = false;
 		await expect(region).toBeVisible();
 		expect(await color(region)).toBe(hidden);
 		await region.hover();
