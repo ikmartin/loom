@@ -272,7 +272,7 @@ def test_accept_master_uses_that_documents_reachability_and_preamble(tmp_path: P
         "\\newcommand{\\ToyMacro}{one}\n"
         "\\begin{document}\n"
         "\\input{nodes/dm-0001}\n"
-        "\\begin{lemma}\\label{dm-0098}Toy only.\\end{lemma}\n"
+        "\\begin{lemma}\\label{dm-0098}Toy only: \\ToyMacro.\\end{lemma}\n"
         "\\end{document}\n",
         encoding="utf-8",
     )
@@ -1318,9 +1318,31 @@ def test_a_changed_preamble_is_still_found_in_the_document_it_moved_to(tmp_path:
     d = demo(tmp_path)
     ok("accept", "dm-0001", "--force", *AS, cwd=d)
     ok("linearize", *FLAT, cwd=d)
-    edit(d / "drafting" / "main-flat.tex", "\\begin{document}", "\\newcommand{\\widgetset}{W}\n\\begin{document}")
+    edit(d / "drafting" / "main-flat.tex", "{\\operatorname{Fix}}", "{\\operatorname{Fixed}}")
     causes = status_json(d)["keys"]["dm-0001"]["acceptance"]["causes"]
     assert [c["kind"] for c in causes] == ["preamble-changed"]
+
+
+def test_a_preamble_change_stales_only_what_it_defines_for(tmp_path: Path) -> None:
+    """A package loaded or a command nothing uses leaves an acceptance fresh; a definition the key uses, directly or through another definition, or a theorem declaration, makes it stale."""
+    d = demo(tmp_path)
+    ok("accept", "dm-0001", "--force", *AS, cwd=d)
+    main = d / "drafting" / "main.tex"
+    edit(main, "\\begin{document}", "\\usepackage{hyperref}\n\\newcommand{\\Unused}{u}\n\\begin{document}")
+    assert status_json(d)["keys"]["dm-0001"]["acceptance"]["fresh"] is True
+    edit(
+        main,
+        "\\newcommand{\\Fix}{\\operatorname{Fix}}",
+        "\\newcommand{\\FixName}{Fix}\n\\newcommand{\\Fix}{\\operatorname{\\FixName}}",
+    )
+    assert status_json(d)["keys"]["dm-0001"]["acceptance"]["fresh"] is False
+    ok("accept", "dm-0001", "--force", *AS, cwd=d)
+    edit(main, "\\newcommand{\\FixName}{Fix}", "\\newcommand{\\FixName}{Fixed}")
+    causes = status_json(d)["keys"]["dm-0001"]["acceptance"]["causes"]
+    assert [c["kind"] for c in causes] == ["preamble-changed"]
+    ok("accept", "dm-0001", "--force", *AS, cwd=d)
+    edit(main, "\\newtheorem{proposition}[theorem]{Proposition}", "\\newtheorem{proposition}{Proposition}")
+    assert status_json(d)["keys"]["dm-0001"]["acceptance"]["fresh"] is False
 
 
 def test_accept_stale_after_a_linearize_records_the_new_document_and_is_fresh(tmp_path: Path) -> None:

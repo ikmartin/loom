@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+import functools
 import hashlib
 import json
 import os
@@ -181,6 +182,26 @@ def written_in(result: ScanResult, ann: Annotation) -> str:
 _ACCEPTANCE: dict[tuple[str | None, str], tuple[ScanResult, dict[str, KeyState], dict[str, str]]] = {}
 
 
+#: A theorem declaration or the style in force for one, which number and name every result of its kind.
+_THEOREMS = re.compile(r"\\(?:newtheoremstyle|theoremstyle|newtheorem|declaretheorem|declaretheoremstyle)\b\*?[^\n]*")
+
+
+@functools.lru_cache(maxsize=16)
+def _notation(preamble: str) -> tuple[dict[str, tuple[str, str]], tuple[str, ...]]:
+    """A preamble's definitions as `evidence.web.used_rows` reads them (each command and environment by its definition's hash and text), and its theorem declarations with their spaces folded.
+
+    Read by `Records.preamble_moved`, which compares the preamble an acceptance was made under with the document's now; cached since every stale key of a document asks for the same two.
+    """
+    from loom.evidence.web import environments, macro_hash
+    from loom.scan.macros import parse_macros
+    from loom.scan.source import blank_comments
+
+    clean = blank_comments(preamble)
+    defs = {n: (macro_hash(m), f"{m.body} {m.default or ''}") for n, m in parse_macros(clean).items()}
+    defs.update(environments(clean))
+    return defs, tuple(" ".join(m.group().split()) for m in _THEOREMS.finditer(clean))
+
+
 def _fresh(states: dict[str, KeyState]) -> dict[str, KeyState]:
     """A copy of each state for the review facts to fill in: those write only the fact fields, so the causes and the row are shared."""
     return {k: replace(ks, open=dict(ks.open)) for k, ks in states.items()}
@@ -267,6 +288,26 @@ class Records:
     def preamble_hash(result: ScanResult, master: str | None) -> str:
         closure = result.closures.get(master) if master else None
         return hash_text(closure.raw_text()) if closure else ""
+
+    def preamble_moved(self, result: ScanResult, key: str, before: str, document: str | None) -> bool:
+        """Whether the preamble accepted (`before`, a snapshot's digest) and `document`'s now differ in what `key` is read with: a definition its text or its closure's uses, or one those use in turn (`evidence.web.used_rows`), or a theorem declaration.
+
+        A change that defines nothing the key uses (a package loaded, the title, a command another result uses) leaves it fresh. A snapshot loom cannot read, or a document with no closure, counts as moved.
+        """
+        old = self.snapshot(before)
+        closure = result.closures.get(document) if document else None
+        if old is None or closure is None:
+            return True
+        (was_defs, was_theorems), (now_defs, now_theorems) = _notation(old), _notation(closure.raw_text())
+        if was_theorems != now_theorems:
+            return True
+        from loom.evidence.web import used_rows
+        from loom.scan.source import blank_comments
+
+        texts = [own_text(result, result.nodes[key])] if key in result.nodes else []
+        texts += [t for d in result.dependencies.closure(key) if (t := result.dependencies.texts.get(d))]
+        clean = [blank_comments(t) for t in texts]
+        return used_rows(clean, was_defs) != used_rows(clean, now_defs)
 
     @staticmethod
     def closure_hashes(result: ScanResult, key: str) -> dict[str, str]:
@@ -403,7 +444,11 @@ class Records:
                     ks.causes.append(Cause("document-gone", id=result.document_trail(row.master)[-1]))
                 else:
                     pre = self.preamble_hash(result, document)
-                    if row.preamble and row.preamble != pre:
+                    if (
+                        row.preamble
+                        and row.preamble != pre
+                        and self.preamble_moved(result, key, row.preamble, document)
+                    ):
                         ks.causes.append(Cause("preamble-changed", before=row.preamble, after=pre))
             states[key] = ks
         # A stable direct dependency is an acceptance boundary. Its own unresolved edit
