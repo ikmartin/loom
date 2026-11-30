@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -280,7 +281,11 @@ def test_acceptance_is_read_from_the_ledger(root: Path) -> None:
     write_acceptance(scan(load_quilt(root)), [_key(_web(root))], "A. Author")
     assert _status(root, reviewer="A. Author").accepted == "fresh"
     assert _status(root, reviewer="Someone else").accepted is None
+    # an edit where agents may write could be anyone's, so it stales the acceptance; the person's own, where agents are denied, keeps it
     _edit(root, "on a tree vanishes", "on a forest vanishes")
+    assert _status(root, reviewer="A. Author").accepted == "fresh"
+    config = root / "config.toml"
+    config.write_text(re.sub(r"(?m)^deny = .*$", "deny = []", config.read_text(encoding="utf-8")), encoding="utf-8")
     assert _status(root, reviewer="A. Author").accepted == "changed"
 
 
