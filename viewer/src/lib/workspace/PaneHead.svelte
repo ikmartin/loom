@@ -14,7 +14,7 @@
 
 	const pane = $derived(workspace.panes[index]);
 	const lone = $derived(workspace.panes.length === 1 && (pane?.items.length ?? 0) === 1);
-	/** The other pane's front tab, which a tab's ⇄ swaps places with; null with one pane, where ⇄ splits. */
+	/** The other pane's front tab, which names the pane a tab's ⇄ moves it into; null with one pane, where ⇄ splits. */
 	const other = $derived(workspace.panes.length === 2 ? workspace.active(1 - index) : null);
 	const otherName = $derived(other && store.manifest ? tabOf(other, store.manifest) : (other?.id ?? ''));
 
@@ -77,8 +77,8 @@
 							<button
 								type="button"
 								class="move"
-								title={other ? frame.tabs.swap : frame.tabs.split}
-								aria-label={other ? frame.tabs.swapLabel(name, otherName) : frame.tabs.splitLabel(name)}
+								title={other ? frame.tabs.move : frame.tabs.split}
+								aria-label={other ? frame.tabs.moveLabel(name, otherName) : frame.tabs.splitLabel(name)}
 								data-testid="tab-move"
 								onclick={() => workspace.move(index, key)}>⇄</button
 							>

@@ -54,9 +54,9 @@ export const frame = {
 		/** A tab's ⇄ with one pane: its hover text, and its accessible name with the tab's name. */
 		split: 'Split: open in a second pane beside',
 		splitLabel: (name: string) => `Split: open ${name} in a second pane beside`,
-		/** A tab's ⇄ with two panes, where it takes the other pane's front tab's place and that tab takes its. */
-		swap: 'Swap with the other pane',
-		swapLabel: (name: string, other: string) => `Swap ${name} with ${other}, in the other pane`,
+		/** A tab's ⇄ with two panes, where it goes into the other pane as its front tab: its hover text, and its accessible name with the tab's name and the other pane's front tab's. */
+		move: 'Move to the other pane',
+		moveLabel: (name: string, other: string) => `Move ${name} to the other pane, the one showing ${other}`,
 		/** A tab's × : its hover text, and its accessible name with the tab's name. */
 		close: 'Close',
 		closeLabel: (name: string) => `Close ${name}`

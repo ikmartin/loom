@@ -251,21 +251,22 @@ test.describe('the arrangement', () => {
 		await expect(pane(page, 1)).toHaveClass(/focused/);
 	});
 
-	test('⇄ with two panes swaps them, never folding them into tabs, named for what it does', async ({ page }) => {
+	test('⇄ with two panes moves the tab into the other pane, named for what it does, and a pane left empty folds the two into one', async ({ page }) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/master/drafting/main' + beside('/master/drafting/talk'));
 		await expect(tabs(page, 1)).toHaveText([/talk\.tex/]);
-		const swap = tabs(page, 0).first().getByTestId('tab-move');
-		await expect(swap).toHaveAttribute('title', 'Swap with the other pane');
-		await expect(swap).toHaveAccessibleName('Swap main.tex with talk.tex, in the other pane');
-		await swap.click();
-		await expect(tabs(page, 0)).toHaveText([/talk\.tex/]);
-		await expect(tabs(page, 1)).toHaveText([/main\.tex/]);
-		await expect(pane(page, 1)).toHaveClass(/focused/);
-		// and back again from the other side
-		await tabs(page, 1).first().getByTestId('tab-move').click();
+		const move = tabs(page, 1).first().getByTestId('tab-move');
+		await expect(move).toHaveAttribute('title', 'Move to the other pane');
+		await expect(move).toHaveAccessibleName('Move talk.tex to the other pane, the one showing main.tex');
+		await move.click();
+		await expect(pane(page, 1)).toHaveCount(0);
+		await expect(tabs(page, 0)).toHaveText([/main\.tex/, /talk\.tex/]);
+		await expect(tabs(page, 0).nth(1)).toHaveClass(/\bon\b/);
+		// and split again: the tab stands alone in the new pane
+		await tabs(page, 0).nth(1).getByTestId('tab-move').click();
 		await expect(tabs(page, 0)).toHaveText([/main\.tex/]);
 		await expect(tabs(page, 1)).toHaveText([/talk\.tex/]);
+		await expect(pane(page, 1)).toHaveClass(/focused/);
 	});
 
 	test('at 1440 with two panes, each pane keeps its margin marks inside it and inside the window', async ({ page }) => {
