@@ -289,6 +289,39 @@ class Records:
         closure = result.closures.get(master) if master else None
         return hash_text(closure.raw_text()) if closure else ""
 
+    def _foreign(self, result: ScanResult) -> dict[str, list[tuple[str, str]]]:
+        """What brought other people's words into each block, by its key now: `(when, text)` for each text taken in from Overleaf or an agent's copy (`review_origins`, its `text` the hash of the block it brought, '' unrecorded) and `(when, '')` for each agent's suggested edit kept on it."""
+        from loom.records.edits import replay
+        from loom.review_origins import read
+
+        out: dict[str, list[tuple[str, str]]] = {}
+        for key, origin in read(self.root).items():
+            out.setdefault(result.named(key) or key, []).append(
+                (str(origin.get("when") or ""), str(origin.get("text") or ""))
+            )
+        for edit in replay(self.root)[0]:
+            if edit.author_kind == "agent" and edit.status == "kept":
+                kept = next((a for a in reversed(edit.acts) if a.get("event") == "kept"), {})
+                out.setdefault(result.named(edit.target_key) or edit.target_key, []).append(
+                    (str(kept.get("when") or ""), "")
+                )
+        return out
+
+    def persons_own(
+        self, result: ScanResult, key: str, row: AcceptRow, foreign: dict[str, list[tuple[str, str]]]
+    ) -> bool:
+        """Whether every change to `key`'s own text since `row` was accepted is the person's, so the acceptance holds for the new text: the block lies where agents are denied, which is the person's own (`agents.denied_by`), and nothing of anyone else's came into it since (`_foreign`).
+
+        Something taken in counts as since unless the row accepted the very text it brought, or was written after it; one with no time recorded always counts, as does a kept suggestion of the same second. What uses the block is judged on its own: a dependent's acceptance still goes stale when this block's text moves.
+        """
+        from loom.agents import denied_by
+
+        if denied_by(result.quilt.config, result.nodes[key].file) is None:
+            return False
+        return not any(
+            not (text and text == row.text) and not (when and row.date > when) for when, text in foreign.get(key, [])
+        )
+
     def preamble_moved(self, result: ScanResult, key: str, before: str, document: str | None) -> bool:
         """Whether the preamble accepted (`before`, a snapshot's digest) and `document`'s now differ in what `key` is read with: a definition its text or its closure's uses, or one those use in turn (`evidence.web.used_rows`), or a theorem declaration.
 
@@ -386,6 +419,7 @@ class Records:
         current_hashes = dict(self._hash_cache[1])
         current_hashes.update({k: hash_text(t) for k, t in result.dependencies.texts.items() if t is not None})
         placed = self.placed(result)
+        foreign = self._foreign(result)
         for key, n in result.nodes.items():
             if n.kind not in kinds:
                 continue
@@ -402,7 +436,9 @@ class Records:
                 ks.state = "incomplete" if n.incomplete else "accepted"
                 current = current_hashes[key]
                 closure_now = self.closure_hashes(result, key)
-                if not self.same_mathematics(result, key, row.text, current):
+                if not self.same_mathematics(result, key, row.text, current) and (
+                    n.external or not self.persons_own(result, key, row, foreign)
+                ):
                     # What moved under an external node is loom's copy of somebody else's theorem, not the author's
                     # own text, and the cause is the useful half of the seal: the transcription you checked has moved.
                     moved = "transcription-changed" if n.external else "own-text-changed"

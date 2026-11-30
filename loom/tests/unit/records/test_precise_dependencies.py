@@ -8,11 +8,14 @@ from loom.review_queue import fingerprint
 from loom.scan.quilt import load_quilt
 from loom.scan.scan import scan
 from tests.helpers import ok
+from tests.unit._quilts import opened
 
 
 def quilt(tmp_path: Path):
     root = tmp_path / "q"
     ok("init", str(root), "--demo", cwd=tmp_path)
+    # an edit in a place agents may write is no one's loom can name, and stales what it changes
+    opened(root)
     path = root / "drafting" / "main.tex"
     path.write_text(r"""\documentclass{article}
 \usepackage{amsmath}
