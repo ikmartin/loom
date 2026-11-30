@@ -48,6 +48,8 @@ export function line(r: ReviewRow, n: Names): string {
 		}
 		case 'edits':
 			return words.at(words.file(r.doc), r.where);
+		case 'moved':
+			return r.new === null ? words.moved.lost(r.old) : words.moved.line(r.old, r.new, r.folder);
 	}
 }
 
@@ -82,6 +84,8 @@ export function quiet(r: ReviewRow): string {
 			return r.resting.length ? words.attested.used(r.resting.length) : r.changed === 'statement' ? words.attested.statement(words.day(r.attested_at)) : words.attested.uses;
 		case 'edits':
 			return r.by ? words.edits.by(r.by) : '';
+		case 'moved':
+			return r.new === null ? words.moved.places(r.candidates.length) : words.moved.quiet(r.links, r.files, r.records);
 		default:
 			return '';
 	}
@@ -104,7 +108,7 @@ export function marks(r: ReviewRow): [MarkKind | null, MarkKind | null] {
 }
 
 /** The kinds whose rows open in this build; a papers-to-fetch row never does. */
-const OPENS = new Set<ReviewRow['kind']>(['questions', 'accepted-changed', 'edits', 'check', 'cited', 'attest', 'attested-changed']);
+const OPENS = new Set<ReviewRow['kind']>(['questions', 'accepted-changed', 'edits', 'check', 'cited', 'attest', 'attested-changed', 'moved']);
 export const opens = (r: ReviewRow): boolean => OPENS.has(r.kind);
 
 /** A task's sentence, from what was asked and of what, each named by its id; an ask of a kind loom does not make here is drawn with the words it carries. */

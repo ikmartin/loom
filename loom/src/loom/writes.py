@@ -1647,6 +1647,8 @@ KINDS = {
     "agents": "the agent layer's files",
     "settle": "a settling",
     "formal": "turning formalization on",
+    "moved": "following a moved file",
+    "moved-undo": "an undo of following a moved file",
 }
 
 
@@ -2264,7 +2266,7 @@ def act(root: Path, history: Path, kind: str, actor: str | None = None) -> Itera
     history : Path
         The quilt's history directory (`[quilt] history`): the text store is there; the lock and the journal are in `.loom/local/`.
     kind : str
-        What the act is: `keep`, `undo`, `discard`, `restore`, `put-back`, `tick`, `settings`, `adopt`, `pull`, `mv`, `atomize`, `linearize`, `import`, `restore-to`, `fork`, `new`, `page`, `pdf-save`, `patch`, `id`, `deloom`, `agents`, `settle`, `formal` (`KINDS` names each as a person does).
+        What the act is: `keep`, `undo`, `discard`, `restore`, `put-back`, `tick`, `settings`, `adopt`, `pull`, `mv`, `atomize`, `linearize`, `import`, `restore-to`, `fork`, `new`, `page`, `pdf-save`, `patch`, `id`, `deloom`, `agents`, `settle`, `formal`, `moved`, `moved-undo` (`KINDS` names each as a person does).
     actor : str, optional
         Who asked for it, for the journal.
 

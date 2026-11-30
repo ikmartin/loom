@@ -22,6 +22,7 @@ Three rules hold beside the list. No screen shows a command, a flag, an endpoint
 | a saved state of a file | version; putting one back is restore | |
 | Review's page of versions, sessions and acts | History | |
 | what is wrong in the person's own files | Problems, a problem | diagnostics |
+| a file or folder the person moved outside loom, which links and annotations still name by its old place | moved file (Review's list: Moved files); following it is Update all, saying where it is is Locate… | lost media, broken link |
 | a conversation an agent worked in | session | |
 | a way of working an agent is given | mode | |
 | the drawing of what results rest on | graph | |

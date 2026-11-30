@@ -107,3 +107,27 @@ describe("an agent's correction", () => {
 		expect(correctionAnswers({ ...row, refusal: 'tq-0201 uses tq-0999, which the library no longer holds' })).toEqual(['decline']);
 	});
 });
+
+describe("a moved file's row", () => {
+	const none: Names = { work: () => undefined, node: () => undefined, result: () => undefined };
+	const moved = (over: Partial<Extract<ReviewRow, { kind: 'moved' }>>): ReviewRow => ({ kind: 'moved', row: 'moved:notes', docs: [], old: 'notes', new: 'scratch', folder: true, how: 'name', links: 75, files: 12, records: 8, notes: true, candidates: [], ...over });
+
+	it('says what moved where and what still names the old place', () => {
+		expect(line(moved({}), none)).toBe('notes/ is now scratch/');
+		expect(quiet(moved({}))).toBe('75 links in 12 files and 8 annotations still name it');
+		expect(line(moved({ old: 'notes/a.md', new: 'archive/a.md', folder: false }), none)).toBe('notes/a.md is now archive/a.md');
+		expect(quiet(moved({ links: 1, files: 1, records: 0 }))).toBe('1 link in 1 file still names it');
+	});
+
+	it('says where a name was found in several places, for the person to choose', () => {
+		const lost = moved({ old: 'notes/README.md', new: null, folder: false, how: null, links: 1, files: 0, records: 0, candidates: ['README.md', 'x/README.md', 'y/README.md'] });
+		expect(line(lost, none)).toBe('notes/README.md is not where it was');
+		expect(quiet(lost)).toBe('a file of its name is in 3 places');
+		expect(quiet(moved({ new: null, candidates: ['refs/p.pdf'] }))).toBe('a file of its name is elsewhere, its content changed');
+	});
+
+	it('says after an update what was updated', () => {
+		expect(words.moved.done(75, 12, 8, true)).toBe('Updated 75 links in 12 files, 8 annotations and where new notes go.');
+		expect(words.moved.done(0, 0, 1, false)).toBe('Updated 1 annotation.');
+	});
+});

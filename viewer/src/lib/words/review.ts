@@ -8,6 +8,9 @@ const file = (doc: string) => doc.split('/').pop() ?? doc;
 /** Names joined as a sentence lists them: "Theorem 2.3", "Theorem 2.3 and Corollary 4.2", "Lemma 1, Lemma 2 and Lemma 3". */
 const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
+/** A count with its noun: "1 link", "3 links". */
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 /** A result's word for two of them, where adding an s will not do. */
 const PLURAL: Record<string, string> = { Corollary: 'Corollaries', Hypothesis: 'Hypotheses', Lemma: 'Lemmas' };
 
@@ -41,6 +44,7 @@ export const review = {
 		cited: { name: "Cited results loom can't read", hover: 'Results your drafts cite that loom could not read by itself: have an agent read them, or locate one yourself. Then citations that name no result, where loom asks which one the text rests on; none is a fault in your LaTeX.' },
 		check: { name: 'Results to check', hover: "Loom's copies of results, each waiting for you to check it against its paper." },
 		attest: { name: 'Lean statements to attest', hover: "Results whose statement, or a definition under it, changed since you attested the Lean come first: say whether the Lean still states each. Then those Lean has accepted that you never attested. To attest is to give your word that the Lean statement says what your result says; only then does the result read 'formalized'." },
+		moved: { name: 'Moved files', hover: 'Files and folders you moved outside loom that links and annotations still name by their old place. Look at everything following a move changes, then update it all at once; Undo puts it back.' },
 		fetch: { name: 'Papers to add', hover: 'Papers an agent needs and could not download. Open each page, download the paper, and drop the file anywhere in loom.' },
 		edits: { name: 'Proposed edits', hover: "Agents' suggestions, edits to your LaTeX since your look, and agent documents to take in. Keep or discard each." },
 		agents: { name: 'Agents still working', hover: 'Work you asked of an agent that none has finished. Nothing here needs you.' }
@@ -84,6 +88,75 @@ export const review = {
 	},
 	/** Pieces of a row's quiet line, joined by a middle dot. */
 	quiet: (parts: string[]) => parts.filter(Boolean).join(' · '),
+	/** A moved file's row (`MovedRow`) and its body: what moved where, how loom found it, what following it changes, and the column's message after. Paths are the person's own folders and files, never loom's. */
+	moved: {
+		/** A move's first line: the old place and the new. */
+		line: (old: string, now: string, folder: boolean) => (folder ? `${old}/ is now ${now}/` : `${old} is now ${now}`),
+		/** The first line of a path loom found in several places. */
+		lost: (old: string) => `${old} is not where it was`,
+		/** A move's quiet line: what still names the old place. */
+		quiet: (links: number, files: number, records: number) => {
+			const parts = [links ? `${count(links, 'link')} in ${count(files, 'file')}` : '', records ? count(records, 'annotation') : ''].filter(Boolean);
+			const one = parts.length === 1 && (links ? links : records) === 1;
+			return parts.length ? `${listed(parts)} still ${one ? 'names' : 'name'} it` : '';
+		},
+		/** A lost path's quiet line. */
+		places: (n: number) => (n === 1 ? 'a file of its name is elsewhere, its content changed' : `a file of its name is in ${n} places`),
+		/** Over a move's preview: how loom found it. */
+		how: { content: 'Loom found it by its name and its content.', name: 'Loom found it by the name of the file.', placed: 'You placed it.' },
+		/** Over the links in a move's preview. */
+		linksHead: (links: number, files: number) => `${count(links, 'link')} in ${count(files, 'file')} will name the new place:`,
+		/** One file's line in the preview: its path and how many links in it change. */
+		fileLinks: (n: number) => count(n, 'link'),
+		/** One link in the preview, by its line in the file. */
+		link: (line: number, from: string, to: string) => `line ${line}: ${from} → ${to}`,
+		/** Over the annotations in a move's preview. */
+		recordsHead: (n: number) => `${count(n, 'annotation')} will be drawn on the file again:`,
+		/** One file's annotations in the preview. */
+		recordsOn: (path: string, n: number) => `${count(n, 'annotation')} on ${path}`,
+		/** The box that also points New note at the new folder. */
+		notes: (now: string) => `New notes go in ${now}/ from now on`,
+		/** Hover text on that box. */
+		notesHover: (old: string) => `New note puts a note in ${old}/ now, which would make that folder again.`,
+		/** Over the lines that name the old place in words. */
+		mentionsHead: (n: number) => (n === 1 ? 'One line names the old place in words. Loom leaves it as it is:' : `${n} lines name the old place in words. Loom leaves them as they are:`),
+		/** One such line. */
+		mention: (path: string, line: number) => `${path}, line ${line}`,
+		/** The button that follows the move. */
+		apply: 'Update all',
+		/** While it is followed. */
+		applying: 'Updating…',
+		/** Opens the system's file dialog to say where the file is now. */
+		locate: 'Locate…',
+		/** Hover text on Locate…. */
+		locateHover: 'Choose where the file is now; the files that moved beside it follow it.',
+		/** Over the places a lost file's name was found. */
+		candidatesHead: (n: number) => (n === 1 ? 'A file of this name is elsewhere, but its content is not what it was. Is it this one?' : `A file of this name is in ${n} places. Which is it?`),
+		/** Chooses one of those places. */
+		choose: 'This one',
+		/** The column's message once a move is followed. */
+		done: (links: number, files: number, records: number, notes: boolean) => {
+			const parts = [links ? `${count(links, 'link')} in ${count(files, 'file')}` : '', records ? count(records, 'annotation') : '', notes ? 'where new notes go' : ''].filter(Boolean);
+			return `Updated ${listed(parts)}.`;
+		},
+		/** The column's message once that is undone. */
+		undone: 'Put back as it was.',
+		/** Why a move was not followed, or its undo not done, or Locate… found nothing, by loom's refusal code. */
+		why: {
+			'author-only': 'Only you can follow a moved file; loom does not take it from an agent.',
+			'not-gone': 'The old place is there again, so nothing was changed.',
+			'not-there': 'That file is not there any more, so nothing was changed.',
+			'nothing-moved': 'Nothing names the old place now, so nothing was changed.',
+			'config-refused': 'Your settings file is laid out in a way loom cannot change line by line, so nothing was changed. Untick where new notes go, or change it in Settings.',
+			'outside-quilt': 'That file is not in this quilt.',
+			'no-dialog': 'This computer has no file dialog loom can show.',
+			changed: 'A file changed while it was being updated, so nothing was changed. Look again, and update again.',
+			'changed-since': 'A file it updated has changed since, so nothing was put back. Restore a version from History instead.',
+			undone: 'That was put back already.',
+			'no-such-act': 'Loom has no record of that here, so nothing was put back.',
+			'other-quilt': 'That was done in another quilt, so nothing was put back.'
+		} as Record<string, string>
+	},
 	cited: {
 		/** Over the cited results, where the kind is shown alone. */
 		head: (n: number) => `${n} results your drafts cite that loom could not digest by itself`,

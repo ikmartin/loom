@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 #: Each kind, by its key, in its rank by who waits: an agent stopped until the person acts first, then what a draft rests on, then the rest (the integrator's ruling). The column draws them alphabetically by the viewer's words; this order is the list's under Everything.
 KINDS: tuple[str, ...] = (
     "questions",
+    "moved",
     "fetch",
     "cited",
     "check",
@@ -669,6 +670,16 @@ def _edits(result: ScanResult, reviewer: str | None, manifest: dict[str, Any]) -
     return out
 
 
+def _moved(result: ScanResult) -> list[Row]:
+    """Each move of the person's files that links or records still name the old place of, and each missing path found in several places that the person locates (`loom.moves`); concerns no draft."""
+    from loom.moves import find
+
+    moves, lost = find(result)
+    rows = [Row(f"moved:{m.old}", "moved", (), fields=m.fields(), body=m.body()) for m in moves]
+    empty: dict[str, Any] = {"files": [], "records": [], "mentions": []}
+    return rows + [Row(f"moved:{x.old}", "moved", (), fields=x.fields(), body=empty) for x in lost]
+
+
 def gather(
     root: Path, result: ScanResult, manifest: dict[str, Any], *, reviewer: str | None = None, web: Web | None = None
 ) -> Gathered:
@@ -711,6 +722,7 @@ def gather(
     gathered = Gathered()
     gathered.rows = {
         "questions": _questions(asks, asks_log.replay(root).asks),
+        "moved": _moved(result),
         "fetch": _fetch(asks),
         "cited": _cited(root, drafts, manifest, evidence, library),
         "check": _check(root, evidence, web, library, lean_now),

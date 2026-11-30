@@ -14,6 +14,7 @@
 	import Citation from './rows/Citation.svelte';
 	import Attest from './rows/Attest.svelte';
 	import AttestedChanged from './rows/AttestedChanged.svelte';
+	import Moved from './rows/Moved.svelte';
 
 	let { row }: { row: ReviewRow } = $props();
 	const open = $derived(rv.open.has(row.row));
@@ -30,7 +31,7 @@
 	{#if meta}<span class="meta">{meta}</span>{/if}
 {/snippet}
 
-<div class="rr" class:open data-testid="review-row" data-kind={row.kind} data-ref={row.kind === 'fetch' ? row.ref : undefined}>
+<div class="rr" class:open data-testid="review-row" data-kind={row.kind} data-ref={row.kind === 'fetch' ? row.ref : undefined} data-old={row.kind === 'moved' ? row.old : undefined}>
 	{#if openable}
 		<button type="button" class="rr-h" aria-expanded={open} onclick={() => rv.toggle(row.row)}>
 			{@render head()}<span class="chev"><Icon name={open ? 'caret' : 'right'} size={16} /></span>
@@ -44,7 +45,7 @@
 	{/if}
 	{#if open}
 		<div class="rr-b">
-			{#if row.kind === 'questions'}<Question {row} />{:else if row.kind === 'check' && row.correction !== undefined}<Correction {row} />{:else if row.kind === 'check'}<Check {row} />{:else if row.kind === 'cited' && row.citation !== undefined}<Citation {row} />{:else if row.kind === 'cited'}<Cited {row} />{:else if row.kind === 'attest'}<Attest {row} />{:else if row.kind === 'attested-changed'}<AttestedChanged {row} />{/if}
+			{#if row.kind === 'questions'}<Question {row} />{:else if row.kind === 'check' && row.correction !== undefined}<Correction {row} />{:else if row.kind === 'check'}<Check {row} />{:else if row.kind === 'cited' && row.citation !== undefined}<Citation {row} />{:else if row.kind === 'cited'}<Cited {row} />{:else if row.kind === 'attest'}<Attest {row} />{:else if row.kind === 'attested-changed'}<AttestedChanged {row} />{:else if row.kind === 'moved'}<Moved {row} />{/if}
 		</div>
 	{/if}
 </div>

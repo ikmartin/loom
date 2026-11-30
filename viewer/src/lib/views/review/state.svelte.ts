@@ -7,10 +7,10 @@ import type { ReviewCounts, ReviewKind, ReviewList } from '$lib/library/types';
 import type { ShownKind } from './rows';
 
 /** The kinds as the column lists them: alphabetically by their names. Lean statements to attest holds the attested results that changed too (`joined`). */
-export const COLUMN_ORDER: Exclude<ShownKind, 'agents'>[] = ['questions', 'cited', 'attest', 'fetch', 'edits', 'accepted-changed', 'check'];
+export const COLUMN_ORDER: Exclude<ShownKind, 'agents'>[] = ['questions', 'cited', 'attest', 'moved', 'fetch', 'edits', 'accepted-changed', 'check'];
 
 /** The groups' order under Everything, by who waits, as `review-list` answers them; the two kinds drawn from the manifest (`yours.ts`) take their places in it. */
-export const RANK: ShownKind[] = ['questions', 'fetch', 'cited', 'check', 'attest', 'accepted-changed', 'edits', 'agents'];
+export const RANK: ShownKind[] = ['questions', 'moved', 'fetch', 'cited', 'check', 'attest', 'accepted-changed', 'edits', 'agents'];
 
 /** The kinds of loom's that one entry of the column reads, in the order its list shows them. */
 export const READS: Partial<Record<ReviewKind, ReviewKind[]>> = { attest: ['attested-changed', 'attest'] };
