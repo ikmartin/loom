@@ -63,7 +63,9 @@ def test_the_whole_publication_is_the_one_a_build_without_it_makes(tmp_path: Pat
     one, two = _manifest(q), _manifest(other)
     for m in (one, two):
         m.pop("generated")
-    assert json.dumps(one, sort_keys=True).replace(str(q), "") == json.dumps(two, sort_keys=True).replace(str(other), "")
+    assert json.dumps(one, sort_keys=True).replace(str(q), "") == json.dumps(two, sort_keys=True).replace(
+        str(other), ""
+    )
     files = sorted(p.relative_to(q / SITE).as_posix() for p in (q / SITE).rglob("*") if p.is_file())
     assert files == sorted(p.relative_to(other / SITE).as_posix() for p in (other / SITE).rglob("*") if p.is_file())
 
