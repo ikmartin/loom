@@ -296,6 +296,7 @@ def test_an_accepted_result_that_changed_is_listed_from_the_published_ledger(roo
     from loom.scan.quilt import save_author
 
     save_author("A. Author")
+    opened(root)  # an edit loom cannot say is the person's
     key = _key(root, "lem:balanced")
     write_acceptance(scan(load_quilt(root)), [key], "A. Author")
     assert _rows(_gather(root, build(load_quilt(root)).manifest), "accepted-changed") == []

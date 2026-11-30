@@ -107,6 +107,8 @@ class SyncState:
     review_local_changed: dict[str, bool] = field(default_factory=dict)
     review_by: dict[str, list[str]] = field(default_factory=dict)
     review_here: dict[str, bool] = field(default_factory=dict)
+    review_when: dict[str, str] = field(default_factory=dict)
+    review_text: dict[str, str] = field(default_factory=dict)
 
     @property
     def master(self) -> str:
@@ -149,6 +151,8 @@ class SyncState:
                 state.review_local_changed[key] = bool(row.get("local_before"))
                 state.review_by[key] = [str(n) for n in row.get("by") or []]
                 state.review_here[key] = bool(row.get("here"))
+                state.review_when[key] = str(row.get("when") or "")
+                state.review_text[key] = str(row.get("text") or "")
         return state
 
     def write(self, root: Path) -> None:
@@ -171,6 +175,8 @@ class SyncState:
                 "label": "Taken in from Overleaf",
                 "by": self.review_by.get(key, []),
                 "here": self.review_here.get(key, False),
+                "when": self.review_when.get(key, ""),
+                "text": self.review_text.get(key, ""),
             }
         if origins or self.last_pull:
             write(root, origins)
@@ -606,6 +612,8 @@ def _incorporate(quilt: Quilt, state: SyncState, w: Any, who: str | None, me: li
     from loom.history.acts import FILE_VERSION
     from loom.history.ledger import append_entry
     from loom.review_queue import fingerprint
+    from loom.scan.hashing import hash_text
+    from loom.scan.owntext import own_text
     from loom.scan.scan import scan
     from loom.scan.source import decode
 
@@ -676,6 +684,10 @@ def _incorporate(quilt: Quilt, state: SyncState, w: Any, who: str | None, me: li
         state.review_local_changed[key] = key in changes.here
         state.review_by[key] = changes.blocks.get(key, [])
         state.review_here[key] = key in changes.here
+        state.review_when[key] = stamp()
+        state.review_text[key] = (
+            hash_text(own_text(incorporated, incorporated.nodes[key])) if key in incorporated.nodes else ""
+        )
     state.integrated = state.incoming
     state.write(root)
     return {

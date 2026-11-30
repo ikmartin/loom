@@ -420,6 +420,27 @@ def test_text_written_in_and_edited_since_reads_as_taken_and_keep_writes_nothing
     assert taken_how(*placed(q, rep)) is None
 
 
+def test_a_suggestion_the_person_typed_in_is_kept_by_loom_and_waits_no_more(tmp_path: Path) -> None:
+    """Its words already in the text, loom records it kept as its own act and writes nothing, so the agent's `since` says it was kept; keeping it again is done, not refused."""
+    from loom.cli._quilt import open_scan
+    from loom.pending import keep_typed, suggested
+
+    q = demo(tmp_path)
+    a = suggest(q, "--quote", "one or two points", "--with", "at most two points", who="Referee Agent", env=AGENT)
+    json_of("since", "--as", "Referee Agent", "--json", cwd=q, env=AGENT)  # the agent's marker, past the suggestion
+    before = (q / LEMMA).read_text()
+    edit(q / LEMMA, "one or two points", "at most two points")
+    typed = (q / LEMMA).read_text()
+    assert keep_typed(open_scan(str(q)), "") == [a]
+    assert (q / LEMMA).read_text() == typed != before
+    assert placed(q, a)[1].status == "kept"
+    assert a not in [p.id for p in suggested(open_scan(str(q)))]
+    said = json_of("since", "--as", "Referee Agent", "--json", cwd=q, env=AGENT)["edits"]
+    assert [(e["id"], e["act"], e["by"]) for e in said] == [(a, "kept", "loom")]
+    assert keep_typed(open_scan(str(q)), "") == []
+    ok("changes", "--keep", a, cwd=q)
+
+
 def test_an_edit_goes_with_its_block_when_a_block_put_in_before_it_renumbers_the_keys(tmp_path: Path) -> None:
     """A key named by its place in its file (`#section:2`) names another block once a block is put in before it; the edit goes with the text it was written against, and, that text changed too, with the block its context finds (`records.locate`)."""
     q = demo(tmp_path)

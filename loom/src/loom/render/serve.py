@@ -1266,6 +1266,7 @@ class ServeSession:
         self._stopping = False
         self._settling: threading.Timer | None = None
         self._settling_lock = threading.Lock()
+        self._keeping = threading.Lock()
         #: Whether the last build succeeded and nothing has been swept since (`lifetimes`), which the server does once at rest; and how many builds have begun, so a sweep can tell that one began while it looked.
         self._sweep_due = False
         self._begun = 0
@@ -1385,6 +1386,7 @@ class ServeSession:
                 f"loom serve: rebuilt after change to {names}{' …' if len(changed) > 3 else ''}; {counted(len(report.rendered), 'block')} re-rendered",
                 file=sys.stderr,
             )
+        self._keep_typed(report.result)
         if self.compiles is not None and moved and not first:
             from loom.render.compiles import needs_compiling
 
@@ -1393,6 +1395,33 @@ class ServeSession:
             if due:
                 self.compiles.want(due)
         self._settle()
+
+    def _keep_typed(self, result: Any) -> None:
+        """Have loom keep, in a thread of its own, each suggested edit whose words the published text already reads (`pending.keep_typed`), and publish again when it kept one; one at a time, so a publication it makes finds nothing left to keep."""
+        if self._stopping or result is None or not self._keeping.acquire(blocking=False):
+            return
+
+        def run() -> None:
+            kept: list[str] = []
+            try:
+                from loom.pending import keep_typed
+                from loom.scan.quilt import reviewer_identity
+
+                kept = keep_typed(result, reviewer_identity(self.quilt.root)[0] or "")
+            except Exception as exc:  # noqa: BLE001 -- a suggestion left waiting is still drawn and kept by hand
+                print(f"loom serve: could not record a typed-in suggestion kept: {failure(exc)}", file=sys.stderr)
+            finally:
+                self._keeping.release()
+            if kept and not self._stopping:
+                try:
+                    self.rebuild(records=True)
+                except Exception as exc:  # noqa: BLE001 -- the next save or write publishes it
+                    print(
+                        f"loom serve: a suggestion is recorded kept, but its publication failed: {failure(exc)}",
+                        file=sys.stderr,
+                    )
+
+        threading.Thread(target=run, daemon=True).start()
 
     def _published_early(self) -> None:
         """The first build published the documents ahead of Review's previews, its manifest marked `preparing`: the stream says so, and the whole publication follows under the same build's number."""

@@ -663,13 +663,20 @@ def keep(
     from loom import writes
     from loom.history.acts import KEEP, keep_versions, ledger_line
     from loom.records.carry import carry, carry_all
-    from loom.records.edits import file_text, home, on_file, where_taken
+    from loom.records.edits import file_text, home, on_file, replay, where_taken
 
-    chosen = _chosen(result, who, ids)
+    # a suggested edit loom kept itself, its words typed in (`keep_typed`), is kept: Done in Overleaf keeps after an update that may have
+    by_loom = {
+        e.id
+        for e in replay(result.quilt.root)[0]
+        if e.status == "kept" and (e.acts[-1].get("kind"), e.acts[-1].get("author")) == LOOM
+    }
+    already = [i for i in dict.fromkeys(ids) if i in by_loom]
+    chosen = _chosen(result, who, [i for i in ids if i not in already])
     refused = [{"id": p.id, "why": p.why or p.state} for p in chosen if p.state in ("unplaced", "on-a-copy")]
     chosen = [p for p in chosen if p.state not in ("unplaced", "on-a-copy")]
     if not chosen:
-        return [], refused
+        return already, refused
     before = _kept_texts(result, chosen)
     root, hist = result.quilt.root, result.quilt.history_dir
     edits = [p for p in chosen if p.kind == "edit"]
@@ -735,7 +742,20 @@ def keep(
         lost = set(kept.ids if kept else [])
         refused += [{"id": i, "why": exc.message, "code": exc.code} for i in sorted(lost)]
         done = [i for i in done if i not in lost]
-    return done, refused
+    return done + already, refused
+
+
+#: Who loom records as keeping a suggested edit whose words the person typed in (`keep_typed`).
+LOOM = ("loom", "loom")
+
+
+def keep_typed(result: ScanResult, who: str) -> list[str]:
+    """Record kept, as loom's own act, every open suggested edit whose words its text already reads (`taken`), so it waits on no one and the agent's `since` learns it was kept; nothing is written to a file. Returns the ids kept.
+
+    `loom serve` runs it after each publication. `who` is the reviewer, whose look takes the kept words as Keep's would.
+    """
+    ids = [p.id for p in suggested(result) if p.state == "taken"]
+    return keep(result, who, ids, LOOM)[0] if ids else []
 
 
 @dataclass

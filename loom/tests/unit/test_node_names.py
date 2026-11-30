@@ -7,7 +7,7 @@ from loom.records.store import Records
 from loom.review_queue import fingerprint
 from loom.scan.owntext import key_hash
 from tests.helpers import ok
-from tests.unit._quilts import demo
+from tests.unit._quilts import demo, opened
 
 
 def test_renaming_preserves_own_and_downstream_acceptance_and_review_fingerprint(tmp_path: Path) -> None:
@@ -15,6 +15,7 @@ def test_renaming_preserves_own_and_downstream_acceptance_and_review_fingerprint
 
     save_author("A. Author")
     q = demo(tmp_path)
+    opened(q)  # an edit loom cannot say is the person's
     ok("accept", "dm-0001", "dm-0002", "--proofs", "--as", "A. Author", cwd=q)
     before = open_scan(str(q))
     original = key_hash(before, "dm-0001")
@@ -137,6 +138,7 @@ def test_missing_old_snapshot_never_establishes_name_equivalence(tmp_path: Path)
 
     save_author("A. Author")
     q = demo(tmp_path)
+    opened(q)  # an edit loom cannot say is the person's
     ok("accept", "dm-0001", "--as", "A. Author", cwd=q)
     original = Records(q).latest["dm-0001"].text
     (snapshots_dir(q, q / ".loom" / "records" / "history") / f"{original.split(':')[1]}.tex").unlink()

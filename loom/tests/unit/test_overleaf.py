@@ -540,6 +540,62 @@ def test_a_colleague_s_comment_line_in_a_block_is_no_change_to_review(tmp_path: 
     assert (root / "drafting/main.tex").read_text() == edited
 
 
+PROVED = (
+    mirror.PREAMBLE
+    + "\\begin{document}\n"
+    + "\\begin{lemma}\\label{zk-0001}\nEvery finite tree with two vertices has a leaf.\n\\end{lemma}\n"
+    + "\\begin{proof}\nTake an end of a longest path.\n\\end{proof}\n"
+    + "\\end{document}\n"
+)
+
+
+def accepted_pair(tmp_path: Path) -> tuple[Path, Path]:
+    """A mirroring quilt whose lemma and its proof are accepted; with the project."""
+    from loom.scan.quilt import save_author
+
+    save_author("Tester")
+    root, bare = mirror.paired(tmp_path, {"main.tex": PROVED})
+    ok("accept", "zk-0001", "--proofs", "--force", "--as", "Tester", cwd=root)
+    return root, bare
+
+
+def acceptance(root: Path, key: str) -> list[str]:
+    """The causes that make `key`'s acceptance stale; [] where it is fresh."""
+    return [c["kind"] for c in json_of("status", "--json", cwd=root)["keys"][key]["acceptance"]["causes"]]
+
+
+def test_the_person_s_own_commit_keeps_the_acceptance_and_the_proof_of_a_statement_they_changed_is_asked_again(
+    tmp_path: Path,
+) -> None:
+    root, bare = accepted_pair(tmp_path)
+    mine = mirror.colleague(tmp_path, bare, "mine", who=mirror.PERSON)
+    proof = PROVED.replace("a longest path.", "a longest path, which has no neighbour off it.")
+    mirror.edit(mine, "my proof", {"main.tex": proof}, who=mirror.PERSON)
+    overleaf.update(load_quilt(root))
+    assert (acceptance(root, "zk-0001"), acceptance(root, "zk-0001/proof")) == ([], [])
+    mirror.edit(mine, "my statement", {"main.tex": proof.replace("has a leaf", "has two leaves")}, who=mirror.PERSON)
+    overleaf.update(load_quilt(root))
+    assert acceptance(root, "zk-0001") == []
+    assert acceptance(root, "zk-0001/proof") == ["dependency-changed"]
+
+
+def test_a_colleague_s_change_is_asked_again_and_once_accepted_the_person_s_own_edit_after_it_is_not(
+    tmp_path: Path,
+) -> None:
+    root, bare = accepted_pair(tmp_path)
+    theirs = PROVED.replace("has a leaf", "has at least one leaf")
+    mirror.edit(mirror.colleague(tmp_path, bare), "theirs", {"main.tex": theirs})
+    overleaf.update(load_quilt(root))
+    assert acceptance(root, "zk-0001") == ["own-text-changed"]
+    ok("accept", "zk-0001", "--force", "--as", "Tester", cwd=root)
+    mine = mirror.colleague(tmp_path, bare, "mine", who=mirror.PERSON)
+    mirror.edit(
+        mine, "mine", {"main.tex": theirs.replace("at least one leaf", "a leaf of degree one")}, who=mirror.PERSON
+    )
+    overleaf.update(load_quilt(root))
+    assert acceptance(root, "zk-0001") == []
+
+
 def test_of_two_commits_only_the_colleague_s_blocks_are_listed(tmp_path: Path) -> None:
     root, bare = two_lemmas(tmp_path)
     mine = mirror.colleague(tmp_path, bare, "mine", who=mirror.PERSON)

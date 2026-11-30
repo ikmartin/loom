@@ -12,7 +12,7 @@ import pytest
 
 from loom.since import marker_path
 from tests.helpers import json_of, ok
-from tests.unit._quilts import demo, new_session
+from tests.unit._quilts import demo, new_session, opened
 
 WHO = "A. Author"
 AGENT = "Referee Agent"
@@ -140,6 +140,7 @@ def test_a_person_deleting_an_agents_annotation_is_said_to_that_agent_once(q: Pa
 
 
 def test_an_acceptance_and_a_key_gone_stale_are_each_reported_once(q: Path) -> None:
+    opened(q)  # an edit loom cannot say is the person's, which stales what it changes
     look(q)
     # staleness is the local reviewer's, as `loom status` shows it, so the acceptance is theirs
     config = Path(os.environ["XDG_CONFIG_HOME"]) / "loom" / "config.toml"

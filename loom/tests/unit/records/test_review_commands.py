@@ -12,6 +12,7 @@ import pytest
 from loom.paths import document_build
 from loom.scan.quilt import NO_AUTHOR_MESSAGE
 from tests.helpers import edit, exits, flat, json_of, ok, refused, the
+from tests.unit._quilts import opened
 
 REPO = Path(__file__).resolve().parents[3]
 AUTHOR = ["--author", "Markas Hecht"]
@@ -118,6 +119,7 @@ def test_reaccepting_unchanged_intermediate_resolves_indirect_staleness(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     d = demo(tmp_path)
+    opened(d)
     c = d / "drafting" / "nodes" / "dm-0002.tex"
     c.write_text(c.read_text().replace("one or two points", "one or two points (Definition~\\ref{dm-0001})"))
     monkeypatch.setenv("LOOM_FIXED_TIME", "2026-09-21T12:00:00Z")
@@ -162,8 +164,32 @@ def test_build_publishes_rendered_comparison_and_citation(tmp_path: Path) -> Non
     assert comparison["accepted_spans"] and comparison["current_spans"]
 
 
+def test_the_person_s_own_edit_keeps_its_acceptance_and_what_uses_it_is_asked_again(tmp_path: Path) -> None:
+    """An edit where agents are denied is the person's: the block they edited keeps its acceptance for its new words, and a block whose statement uses it is asked again, as after anyone's edit."""
+    d = demo(tmp_path)
+    edit(d / "drafting/nodes/dm-0002.tex", "one or two points", "one or two points (Definition~\\ref{dm-0001})")
+    ok("accept", "dm-0001", "dm-0002", "dm-0003", "--proofs", "--force", *AS, cwd=d)
+    edit(d / "drafting/nodes/dm-0001.tex", "Its \\emph{fixed locus} is", "Its \\emph{fixed locus}, a subset of $X$, is")
+    keys = status_json(d)["keys"]
+    assert keys["dm-0001"]["acceptance"]["fresh"] is True
+    assert [c["kind"] for c in keys["dm-0002"]["acceptance"]["causes"]] == ["dependency-changed"]
+    assert keys["dm-0002"]["acceptance"]["causes"][0]["id"] == "dm-0001"
+
+
+def test_an_agent_s_suggested_edit_the_person_keeps_is_not_their_own_edit(tmp_path: Path) -> None:
+    """Keeping writes an agent's words: the block is asked again, though it lies where agents are denied."""
+    d = demo(tmp_path)
+    ok("accept", "dm-0001", "--force", *AS, cwd=d)
+    ok("suggest", "dm-0001", "--quote", "fixed locus", "--with", "fixed-point set", "--as", "Referee Agent", cwd=d, env={"AI_AGENT": "1"})  # fmt: skip
+    (suggested,) = [c["id"] for c in json_of("changes", "--json", cwd=d)["changes"] if c["kind"] == "suggested"]
+    ok("changes", "--keep", suggested, cwd=d)
+    causes = status_json(d)["keys"]["dm-0001"]["acceptance"]["causes"]
+    assert [c["kind"] for c in causes] == ["own-text-changed"]
+
+
 def test_observation_date_resets_after_a_cause_disappears(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     d = demo(tmp_path)
+    opened(d)
     ok("accept", "dm-0001", "--force", *AS, cwd=d)
     node = d / "drafting" / "nodes" / "dm-0001.tex"
     original = node.read_text()
@@ -335,6 +361,7 @@ def test_accept_all_live_refuses_other_target_modes(tmp_path: Path, extra: tuple
 
 def test_state_draft_accepted_stale_incomplete_and_causes(tmp_path: Path) -> None:
     d = demo(tmp_path)
+    opened(d)
     ok("accept", "dm-0002", "--proofs", "dm-0003", *AS, cwd=d)
     s = status_json(d)
     assert s["keys"]["dm-0005/proof"]["state"] == "incomplete"
@@ -1347,6 +1374,7 @@ def test_a_preamble_change_stales_only_what_it_defines_for(tmp_path: Path) -> No
 
 def test_accept_stale_after_a_linearize_records_the_new_document_and_is_fresh(tmp_path: Path) -> None:
     d = demo(tmp_path)
+    opened(d)
     ok("accept", "dm-0001", "--force", *AS, cwd=d)
     edit(
         d / "drafting" / "nodes" / "dm-0001.tex",

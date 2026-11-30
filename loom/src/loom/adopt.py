@@ -14,12 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from loom import own
+from loom.clock import stamp
 from loom.history.ledger import History, append_entry, load_history
 from loom.history.steps import free_name, plan_freeze, slug, stamp_document, text_hash, write_step
 from loom.paths import ADOPTION_DECISIONS, ADOPTION_PREVIEWS, documents_named, under
 from loom.reshape.linearize import flatten
 from loom.scan.diagnostics import gates
-from loom.scan.hashing import pair_hash
+from loom.scan.hashing import hash_text, pair_hash
 from loom.scan.labels import next_local, plain_key, rename_labels
 from loom.scan.memo import Memo
 from loom.scan.owntext import own_text
@@ -931,6 +932,9 @@ def _incorporate(result: ScanResult, w: Any, copy: str, token: str, saved: dict[
                     "label": f"Taken in from the agent document “{Path(data['copy']).stem}”",
                     "changed": key in changed,
                     "baseline": fingerprint(after, key),
+                    # when, and the text it brought, by which an acceptance tells it was made since (`Records.persons_own`)
+                    "when": stamp(),
+                    "text": hash_text(own_text(after, after.nodes[key])) if key in after.nodes else "",
                     "local_before": previous.get("local_before", False)
                     or bool(
                         previous.get("baseline")
