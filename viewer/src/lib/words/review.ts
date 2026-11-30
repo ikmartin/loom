@@ -50,6 +50,8 @@ export const review = {
 		empty: 'Nothing waits here.',
 		/** The list while its first answer has not come. */
 		loading: 'Reading what waits for you…',
+		/** The list while a first open's previews are still being made. */
+		preparing: 'Still preparing Review. The documents are ready to read meanwhile.',
 		/** The list when Review's reads failed, with the publisher's reason. */
 		failed: (why: string) => `Review could not be read: ${why}`,
 		/** In place of the list where the publisher does not serve its reads yet. */

@@ -778,3 +778,20 @@ test("the files a document loads beside its text are folded into its row of Prop
 	await expect(main).toHaveCount(0);
 	await expect(count(page, 'review-kind-edits')).toHaveText('4');
 });
+
+test("while a first open's previews are made, Review says it is still being prepared and counts nothing, and lists what waits once the whole publication comes", async ({ page }) => {
+	let preparing = true;
+	await serve(page, (m) => {
+		if (preparing) m.preparing = true;
+	});
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/review?fixture=round6');
+	await expect(page.getByTestId('review-preparing')).toHaveText('Still preparing Review. The documents are ready to read meanwhile.');
+	await expect(rows(page)).toHaveCount(0);
+	await expect(count(page, 'review-kind-all')).toHaveText('');
+	await expect(page.getByTestId('review-column').locator('[data-testid^="review-kind-"]')).toHaveCount(2);
+	preparing = false;
+	await expect(rows(page)).toHaveCount(28);
+	await expect(page.getByTestId('review-preparing')).toHaveCount(0);
+	await expect(count(page, 'review-kind-all')).toHaveText('28');
+});

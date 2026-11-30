@@ -714,6 +714,8 @@ export interface Manifest {
   /** Whether the quilt mirrors an Overleaf project, and how it stands; absent from an older publisher. */
   overleaf?: OverleafState;
   unresolved?: UnresolvedReview[];
+  /** Set on a first open's early publication, made before Review's previews and the section drafts' saved context; absent from the publication that follows with them (specs/manifest.md §1). */
+  preparing?: boolean;
   history?: { steps: HistoryStep[]; acts?: HistoryAct[]; files?: HistoryFile[] };
   regions: Record<string, Region>;
   relations?: Relation[];

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Review's list (`docs/specs/library-views.md` §4.2): under Everything a group for each kind, ordered by who is waiting, each folding, then a rule and the tasks waiting for an agent, folded; a kind alone when the column chooses one; narrowed to a draft when the column chooses one. Read again whenever the library's generation moves. Lean statements to attest holds the attested results that changed, first (`joined`). Results to accept and Proposed edits are drawn from the manifest, whose acts they hold (`Accepting`, `Keeping`, `yours.ts`), and under Everything each is a group while it lists something waiting.
+	// Review's list (`docs/specs/library-views.md` §4.2), or while a first open's previews are made, that Review is still being prepared: under Everything a group for each kind, ordered by who is waiting, each folding, then a rule and the tasks waiting for an agent, folded; a kind alone when the column chooses one; narrowed to a draft when the column chooses one. Read again whenever the library's generation moves. Lean statements to attest holds the attested results that changed, first (`joined`). Results to accept and Proposed edits are drawn from the manifest, whose acts they hold (`Accepting`, `Keeping`, `yours.ts`), and under Everything each is a group while it lists something waiting.
 	import { said } from '$lib/library/said';
 	import './review.css';
 	import { page } from '$app/state';
@@ -19,11 +19,13 @@
 	import Keeping from './Keeping.svelte';
 	import { isYours as yours, yoursCount } from './yours';
 
+	// a first open publishes the documents before Review's previews, and Review waits for them rather than drawing a list without them
+	const preparing = $derived(store.manifest?.preparing === true);
 	$effect(() => {
 		const kind = rv.kind;
 		const doc = rv.doc ?? undefined;
 		void gen.gen;
-		if (!yours(kind)) void rv.list.load(`list:${kind}:${doc ?? ''}`, (s) => readList(kind, doc, s));
+		if (!preparing && !yours(kind)) void rv.list.load(`list:${kind}:${doc ?? ''}`, (s) => readList(kind, doc, s));
 	});
 
 	const groups = $derived(joined(rv.list.value?.groups ?? []).filter((g) => g.rows.length && !yours(g.kind)));
@@ -52,7 +54,9 @@
 <main class="rvw" data-testid="review-view">
 	<div class="scroll">
 	<div class="list">
-		{#if yours(rv.kind)}
+		{#if preparing}
+			<p class="empty" data-testid="review-preparing">{words.list.preparing}</p>
+		{:else if yours(rv.kind)}
 			{#if store.manifest && !yoursCount(rv.kind, store.manifest, acted.map, rv.doc)}<p class="empty" data-testid="review-empty">{words.list.empty}</p>{/if}
 			{#if rv.kind === 'accepted-changed'}<Accepting />{:else}<Keeping />{/if}
 		{:else if rv.list.error}

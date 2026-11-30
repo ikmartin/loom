@@ -14,8 +14,11 @@
 	import { YOURS, isYours, theirs, yoursCount, type YoursKind } from '$lib/views/review/yours';
 	import { yoursCount as problemsCount } from '$lib/diagnostics';
 
+	// no count while a first open's previews are made: Review's list says it is still being prepared
+	const preparing = $derived(store.manifest?.preparing === true);
 	$effect(() => {
 		void gen.gen;
+		if (preparing) return;
 		void rv.counts.load('counts', (s) => api.reviewCounts(s));
 		void rv.whole.load('whole', (s) => api.reviewList('all', undefined, s));
 	});
@@ -24,7 +27,7 @@
 	/** The rows a kind drawn from the manifest lists as waiting, in one draft when given. */
 	const ours = (kind: YoursKind, doc?: string | null) => (m ? yoursCount(kind, m, acted.map, doc) : 0);
 	/** A kind's count: as drawn for the two from the manifest, else loom's, summed over the kinds the entry reads. */
-	const kindCount = (kind: ReviewKind) => (isYours(kind) && m ? ours(kind) : loomCount(kind));
+	const kindCount = (kind: ReviewKind) => (isYours(kind) && m && !preparing ? ours(kind) : loomCount(kind));
 	const loomCount = (kind: ReviewKind) => (READS[kind] ?? [kind]).reduce<number | undefined>((n, k) => (counts?.kinds[k] === undefined ? n : (n ?? 0) + counts.kinds[k]!), undefined);
 	/** A draft's count with its two kinds as drawn: loom's until its rows of them are read. */
 	function draftCount(d: { doc: string; n: number }): number {
@@ -44,7 +47,7 @@
 	/** A draft's entry: what the list would show choosing it, the kind shown in that draft. */
 	const draftShown = (d: { doc: string; n: number }) => (rv.kind === 'all' ? draftCount(d) : inDraft(rv.kind, d.doc));
 
-	const counts = $derived(rv.counts.value);
+	const counts = $derived(preparing ? null : rv.counts.value);
 	const everything = $derived(counts ? counts.everything + YOURS.reduce((n, k) => n + ours(k) - (counts.kinds[k] ?? 0), 0) : undefined);
 	// a draft's whole count is its entry in `drafts`, made what is drawn for the two kinds from the manifest
 	const draft = $derived(rv.doc ? counts?.drafts.find((d) => d.doc === rv.doc) : undefined);

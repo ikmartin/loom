@@ -5,6 +5,7 @@ Rendering is cached by an input hash per fragment (the text of the files it draw
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -278,6 +279,7 @@ def build(
     reuse: ScanResult | None = None,
     progress: Callable[[str, str, int, int | None], None] | None = None,
     tex: bool = True,
+    early: Callable[[], None] | None = None,
 ) -> BuildReport:
     """Scan, read the records, render what changed and publish the build directory.
 
@@ -297,6 +299,8 @@ def build(
         Told `(stage, item, n, total)` as the build moves: `scanning`, `rendering` once per fragment with its place in the count, `recording`, `publishing`; what a caller shows as progress (T6).
     tex : bool, default True
         Whether TeX may run for text no compile makes (snippets, pictures); without it that text comes from the cache or shows as its source.
+    early : callable, optional
+        Given, a build that rendered any fragment publishes once before the section drafts' saved context and Review's previews are made, its manifest marked `preparing` and those previews' files left out, then calls this; the whole publication follows as usual. Default: one publication.
 
     Returns
     -------
@@ -311,7 +315,7 @@ def build(
         # another process built this quilt since this one last did, a `--force` in a terminal among them: what it made again is not what this process remembers
         forget()
     with reading(keep=reuse is not None, build=True), noting() as beside:
-        return _build(quilt, keys, records, force, reuse, progress, tex, beside)
+        return _build(quilt, keys, records, force, reuse, progress, tex, early, beside)
 
 
 #: The build's index as this process last wrote it, by quilt: its inode, modification time and size. One that differs was written by a build in another process, or is gone.
@@ -335,6 +339,7 @@ def _build(
     reuse: ScanResult | None,
     progress: Callable[[str, str, int, int | None], None] | None,
     tex: bool,
+    early: Callable[[], None] | None,
     beside: set[str],
 ) -> BuildReport:
     root = quilt.root
@@ -496,12 +501,73 @@ def _build(
     )
     told("recording")
     records.apply(result, manifest, build_dir)
+    from loom.files import BODIES
+    from loom.render.pending import DIFFS
+
+    prune = ("fragments/", "source/", "transcripts/", f"{BODIES}/", f"{DIFFS}/") if wanted is None else ()
+    if wanted is None:
+        for rel in list(index):
+            if rel not in fragments.values():
+                index.pop(rel)
+    if early is not None and (jobs or canon_jobs):
+        # the documents first: the section drafts' context and Review's previews, each a run of TeX, follow in the publication below
+        ahead, waiting = copy.deepcopy(manifest), dict(files)
+        _attach(result, records, renderer, ahead, waiting, marks, gone, gathered, context=False)
+        renderer.previews.drop()
+        held = {rel for rel, data in waiting.items() if data == "" and rel not in files}
+        shown, _ = _finish(result, records, fragments, ahead, waiting)
+        ahead["preparing"] = True
+        told("publishing")
+        keep = {rel for rel in fragments.values() if rel not in waiting} | shown | held
+        publish(build_dir, {rel: data for rel, data in waiting.items() if rel not in held}, ahead, prune, keep=keep)
+        # a large quilt's manifest runs to tens of megabytes as objects, and the previews below need the room
+        del ahead, waiting
+        early()
+        told("recording")
+    _attach(result, records, renderer, manifest, files, marks, gone, gathered, context=True)
+    # every preview asked for above, made by TeX together, one batch per preamble
+    renderer.previews.make()
+    transcripts, report.diagnostics = _finish(result, records, fragments, manifest, files)
+    report.manifest = manifest
+    # a fragment the cache skipped, or a transcript nobody wrote in since, is already on disk as it should be: kept from the prune, not read back and rewritten
+    told("publishing")
+    keep = {rel for rel in fragments.values() if rel not in files} | transcripts
+    publish(build_dir, files, manifest, prune, keep=keep)
+    own.mkdir(cache_dir, root=root)
+    uses = {rel: uses.get(rel, []) for rel in index}
+    read_beside = in_cache(root, beside)
+    shared = {n[1:] for said in [*uses.values(), read_beside] for n in said if n.startswith("@")}
+    # a group made in this build is as this build made it; one no fragment rendered here took from is as the build that made it left it
+    groups = {
+        g: in_cache(root, renderer.groups[g]) if g in renderer.groups else before.groups.get(g, []) for g in shared
+    }
+    report.index = write_index(root, BuildIndex(index, uses, groups, read_beside, sorted({*files, *keep})))
+    _INDEXED[root] = _index_stamp(root)
+    return report
+
+
+def _attach(
+    result: ScanResult,
+    records: Records,
+    renderer: FragmentRenderer,
+    manifest: dict[str, Any],
+    files: dict[str, str | bytes],
+    marks: dict[str, list[MarkEntry]],
+    gone: list[Gone],
+    gathered: Any,
+    context: bool,
+) -> None:
+    """Add to a manifest whose records are applied everything published beside the fragments, asking the renderer for the previews it draws, in the order each part may rely on.
+
+    `context` False leaves out the section drafts' saved context, the one part here that runs TeX itself; their documents then show as the fragments drew them.
+    """
     from loom.draft_lifecycle import attach_closed
 
     attach_closed(result, manifest, files)
-    from loom.section_drafts import attach_context
+    if context:
+        from loom.section_drafts import attach_context
 
-    attach_context(result, manifest, files, marks)
+        attach_context(result, manifest, files, marks)
     from loom.render.review_compare import attach_comparisons
 
     attach_comparisons(result, records, renderer, manifest, files)
@@ -516,15 +582,25 @@ def _build(
     # what the other parts of loom publish, each by its own function (`render/attach.py`)
     for attach in ATTACH:
         attach(Attaching(result, records, renderer, manifest, files, gathered))
-    # every preview asked for above, made by TeX together, one batch per preamble
-    renderer.previews.make()
+
+
+def _finish(
+    result: ScanResult,
+    records: Records,
+    fragments: dict[str, str],
+    manifest: dict[str, Any],
+    files: dict[str, str | bytes],
+) -> tuple[set[str], list[Diagnostic]]:
+    """Add what follows the previews: the unresolved rows, the source and transcript pages, the files' list, the published config, and every diagnostic stamped with whose it is to fix.
+
+    Returns the transcript pages already on disk as they should be (`_write_transcripts`), and the diagnostics as stamped.
+    """
     from loom.review_queue import rows_for
 
     manifest["unresolved"] = rows_for(result, manifest)
     _write_source(result, fragments, files)
     transcripts = _write_transcripts(result.quilt.root, files)
-    from loom.files import BODIES, attach_files
-    from loom.render.pending import DIFFS
+    from loom.files import attach_files
     from loom.scan.lint import link_words_missing, markdown_links
 
     # a Markdown file's links are judged on the page just drawn of it
@@ -544,26 +620,6 @@ def _build(
     # every diagnostic, lint's, the renderer's and the records', whole and with whose it is to fix
     from loom.scan.diagnostics import stamped
 
-    report.diagnostics = stamped(result, [Diagnostic.from_dict(d) for d in manifest["diagnostics"]])
-    manifest["diagnostics"] = [d.to_dict() for d in report.diagnostics]
-    report.manifest = manifest
-    prune = ("fragments/", "source/", "transcripts/", f"{BODIES}/", f"{DIFFS}/") if wanted is None else ()
-    if wanted is None:
-        for rel in list(index):
-            if rel not in fragments.values():
-                index.pop(rel)
-    # a fragment the cache skipped, or a transcript nobody wrote in since, is already on disk as it should be: kept from the prune, not read back and rewritten
-    told("publishing")
-    keep = {rel for rel in fragments.values() if rel not in files} | transcripts
-    publish(build_dir, files, manifest, prune, keep=keep)
-    own.mkdir(cache_dir, root=root)
-    uses = {rel: uses.get(rel, []) for rel in index}
-    read_beside = in_cache(root, beside)
-    shared = {n[1:] for said in [*uses.values(), read_beside] for n in said if n.startswith("@")}
-    # a group made in this build is as this build made it; one no fragment rendered here took from is as the build that made it left it
-    groups = {
-        g: in_cache(root, renderer.groups[g]) if g in renderer.groups else before.groups.get(g, []) for g in shared
-    }
-    report.index = write_index(root, BuildIndex(index, uses, groups, read_beside, sorted({*files, *keep})))
-    _INDEXED[root] = _index_stamp(root)
-    return report
+    diagnostics = stamped(result, [Diagnostic.from_dict(d) for d in manifest["diagnostics"]])
+    manifest["diagnostics"] = [d.to_dict() for d in diagnostics]
+    return transcripts, diagnostics

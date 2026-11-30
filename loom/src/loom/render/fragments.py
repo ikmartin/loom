@@ -499,6 +499,11 @@ class _Previews:
         """Hand `later`'s markup to `then` once it is made."""
         later.then.append(then)
 
+    def drop(self) -> None:
+        """Forget every preview asked for and not yet made, and what waits on each."""
+        with self._lock:
+            self.asked = []
+
     def make(self) -> None:
         """Make every preview asked for and not yet made, and hand each to what waits on it."""
         from loom.render.changes import preview_html
