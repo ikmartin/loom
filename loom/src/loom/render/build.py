@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from loom import own
 from loom.history.ledger import load_history
-from loom.lifetimes import BuildIndex, in_cache, read_index, write_index
+from loom.lifetimes import BuildIndex, in_cache, read_index, rendering, write_index
 from loom.paths import (
     BLOCK_PREVIEWS,
     BLOCKS,
@@ -314,7 +314,8 @@ def build(
     if quilt.root in _INDEXED and _index_stamp(quilt.root) != _INDEXED[quilt.root]:
         # another process built this quilt since this one last did, a `--force` in a terminal among them: what it made again is not what this process remembers
         forget()
-    with reading(keep=reuse is not None, build=True), noting() as beside:
+    # held while it writes what a build makes, so a sweep in another process leaves that alone meanwhile
+    with rendering(quilt.root), reading(keep=reuse is not None, build=True), noting() as beside:
         return _build(quilt, keys, records, force, reuse, progress, tex, early, beside)
 
 

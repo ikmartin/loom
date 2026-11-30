@@ -13,15 +13,16 @@ from loom import lifetimes
 from loom.lifetimes import DAY
 from loom.paths import CACHE
 from loom.render.serve import ServeSession
+from tests.helpers import PATIENCE
 from tests.unit._quilts import demo
 
 OLD = time.time() - 2 * DAY
 
 
-def _plant(path: Path) -> Path:
+def _plant(path: Path, when: float = OLD) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"x")
-    os.utime(path, (OLD, OLD))
+    os.utime(path, (when, when))
     return path
 
 
@@ -30,7 +31,6 @@ def test_the_server_sweeps_once_at_rest_and_not_after_a_build_that_failed(
 ) -> None:
     q = demo(tmp_path)
     s = serve(q, watch=False)
-    s.SWEEP_EVERY = 0
     planted = _plant(q / CACHE / "blocks/snippets/0123.html")
     from loom.render import serve as serve_mod
 
@@ -54,7 +54,6 @@ def test_the_server_removes_nothing_when_a_build_began_while_it_looked(
     """What the sweep found is judged against the build it followed; one that began since names what it names, so nothing found is removed."""
     q = demo(tmp_path)
     s = serve(q, watch=False)
-    s.SWEEP_EVERY = 0
     planted = _plant(q / CACHE / "blocks/snippets/0123.html")
     real = lifetimes.condemn
 
@@ -78,7 +77,6 @@ def test_the_server_sweeps_nothing_in_the_cache_after_another_process_built(
 
     q = demo(tmp_path)
     s = serve(q, watch=False)
-    s.SWEEP_EVERY = 0
     planted = _plant(q / CACHE / "blocks/snippets/0123.html")
     result = scan(load_quilt(q))
     key = next(k for k, n in result.nodes.items() if n.kind == "environment")
@@ -93,17 +91,31 @@ def test_the_server_sweeps_nothing_in_the_cache_after_another_process_built(
     assert not planted.exists()
 
 
-def test_the_server_sweeps_at_most_once_an_hour(tmp_path: Path, serve: Callable[..., ServeSession]) -> None:
-    """Nothing younger than an hour is removed anyway: a build within the hour leaves the sweep due."""
+def test_the_server_sweeps_after_every_build(tmp_path: Path, serve: Callable[..., ServeSession]) -> None:
+    """What a build no longer names goes at the sweep after it, however recently the last sweep ran and however young the file."""
     q = demo(tmp_path)
     s = serve(q, watch=False)
     first = _plant(q / CACHE / "blocks/snippets/0123.html")
     s.sweep()
     assert not first.exists()
-    second = _plant(q / CACHE / "blocks/snippets/4567.html")
+    second = _plant(q / CACHE / "blocks/snippets/4567.html", when=time.time() - 5)
     s.rebuild()
     s.sweep()
-    assert second.is_file() and s._sweep_due
-    s._swept_at = time.time() - s.SWEEP_EVERY - 1
+    assert not second.exists() and not s._sweep_due
+
+
+def test_the_server_sweeps_a_superseded_publications_pictures_once_their_time_is_past(
+    tmp_path: Path, serve: Callable[..., ServeSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page still showing the publication before may fetch its pictures: the sweep at rest keeps them, and sets itself to look again once `SUPERSEDED` has passed since the publication."""
+    monkeypatch.setattr(lifetimes, "SUPERSEDED", 0.5)
+    q = demo(tmp_path)
+    s = serve(q, watch=False)
+    picture = _plant(q / CACHE / "site/svg/0123456789abcdef.svg", when=time.time() - 5)
+    s.rebuild()
     s.sweep()
-    assert not second.exists()
+    assert picture.is_file() and s._sweep_due and s._settling is not None
+    deadline = time.time() + PATIENCE
+    while picture.exists() and time.time() < deadline:
+        time.sleep(0.05)
+    assert not picture.exists()

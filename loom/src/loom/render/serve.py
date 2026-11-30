@@ -1230,8 +1230,8 @@ def _relief() -> Any:
 class ServeSession:
     #: Seconds after the last rebuild before the server, at rest, gives back what its builds left (`give_back`): long enough that a burst of saves settles once and a write that follows a write does not meet the collection, which holds the interpreter for tens of milliseconds.
     SETTLE_AFTER = 5.0
-    #: Seconds between two sweeps at rest: nothing younger than `lifetimes.FRESH` is removed, so a sweep after every build buys nothing.
-    SWEEP_EVERY = 3600.0
+    #: Seconds a sweep that stopped because a rendering was at work in another process waits before it looks again.
+    SWEEP_AGAIN = 60.0
 
     def __init__(
         self,
@@ -1267,11 +1267,9 @@ class ServeSession:
         self._settling: threading.Timer | None = None
         self._settling_lock = threading.Lock()
         self._keeping = threading.Lock()
-        #: Whether the last build succeeded and nothing has been swept since (`lifetimes`), which the server does once at rest; and how many builds have begun, so a sweep can tell that one began while it looked.
+        #: Whether the last build succeeded and nothing has been swept since (`lifetimes`), which the server does at rest; and how many builds have begun, so a sweep can tell that one began while it looked.
         self._sweep_due = False
         self._begun = 0
-        #: When the last sweep began, by the clock; None before the first.
-        self._swept_at: float | None = None
         self.httpd: ThreadingHTTPServer | None = None
         #: Whether this server asked the library's listener for its quilt (`library.listen`), which `stop` gives back once.
         self._listening = False
@@ -1465,17 +1463,13 @@ class ServeSession:
         give_back()
 
     def sweep(self) -> None:
-        """Sweep the quilt at rest after a build that succeeded, at most once in `SWEEP_EVERY` (`lifetimes`): what goes is found outside the publication lock, which a save waits on, and removed under it only when no build began in between, so none is in flight; a build that raised since sweeps nothing, and after another process's build the cache waits for this server's next one."""
+        """Sweep the quilt at rest after a build that succeeded (`lifetimes`), so what that build no longer names goes after it: what goes is found outside the publication lock, which a save waits on, and removed under it only when no build began in between, so none is in flight; a build that raised since sweeps nothing, and after another process's build the cache waits for this server's next one. A sweep that kept a superseded publication's pictures for a page still showing it (`lifetimes.SUPERSEDED`), or stopped while another process rendered, looks again later (`_sweep_later`)."""
         from loom.lifetimes import Swept, condemn
 
         with self.lock:
             if not self._sweep_due or self.last_report is None:
                 return
-            if self._swept_at is not None and time.time() - self._swept_at < self.SWEEP_EVERY:
-                # left due: the first time the server is at rest after the hour, it sweeps
-                return
             self._sweep_due = False
-            self._swept_at = time.time()
             begun, result, index = self._begun, self.last_report.result, self.last_report.index
         swept = Swept()
         try:
@@ -1492,11 +1486,29 @@ class ServeSession:
                         # a build began since: one that succeeds names what it names and sweeps once it settles, one that failed sweeps nothing
                         break
                     part.remove(swept)
+                if swept.waited:
+                    break
         except Exception as exc:  # noqa: BLE001 -- a sweep is housekeeping; the server keeps serving
             print(f"loom serve: the sweep stopped: {type(exc).__name__}: {exc}", file=sys.stderr)
             return
         if swept.said():
             print(f"loom serve: swept .loom/: {swept.said()}", file=sys.stderr)
+        later = time.time() + self.SWEEP_AGAIN if swept.waited else doomed.again
+        if later is not None and not doomed.stale:
+            self._sweep_later(begun, later)
+
+    def _sweep_later(self, begun: int, when: float) -> None:
+        """Sweep again at `when`, by the clock, while no build has begun since `begun`: a build that does sets its own sweep as it settles."""
+        # under the lock, so no build begins between the look and the timer
+        with self.lock, self._settling_lock:
+            if self._begun != begun or self._stopping:
+                return
+            self._sweep_due = True
+            if self._settling is not None:
+                self._settling.cancel()
+            self._settling = threading.Timer(max(0.0, when - time.time()), self._at_rest)
+            self._settling.daemon = True
+            self._settling.start()
 
     def _reload(self) -> None:
         """Read `config.toml` again, so a setting saved in the viewer or by hand is what the next build uses; a file that no longer parses keeps the last config, and says so."""

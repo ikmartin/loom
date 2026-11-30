@@ -1,6 +1,8 @@
 """How long loom keeps each kind of thing under `.loom/`, and the sweep that removes what has outlived its use.
 
-Records are never deleted by loom, and the library only when the person removes a work. What is derived, in `.loom/cache/`, is kept while the build as it stands names it (`built`, the one reader of the build's index) or while the folder's own rule says what it is still for (`_Rules`); the rest goes in the sweep that follows a build that published, and only while the index on disk is the one that build wrote. An agent's scratch goes `KEEP_DAYS` after its session's last write, and a saved preview `KEEP_DAYS` after it was written. Nothing written in the last `FRESH` seconds is removed, whatever names it, since whatever wrote it may not have named it yet: a step whose page a viewer is about to fetch, or a build in another process, unless that build has run for longer.
+Records are never deleted by loom, and the library only when the person removes a work. What is derived, in `.loom/cache/`, is kept while the build as it stands names it (`built`, the one reader of the build's index) or while the folder's own rule says what it is still for (`_Rules`); the rest goes in the sweep that follows a build that published, and only while the index on disk is the one that build wrote. An agent's scratch goes `KEEP_DAYS` after its session's last write, and a saved preview `KEEP_DAYS` after it was written.
+
+What a build makes (`MADE`: snippets, Review's previews, pictures) goes at the first sweep after the build that stopped naming it, unless it was written after that build published, by a rendering the build did not know of, or is a picture of a publication superseded less than `SUPERSEDED` seconds ago, which a page still open may fetch. While a build or a rendering asked for is at work in any process (`rendering`, `at_work`), what a build makes is judged as everything else in the cache is: nothing written in the last `FRESH` seconds is removed, whatever names it, since whatever wrote it may not have named it yet.
 
 The sweep removes only in the folders of `SWEPT`, found by `_own` without a link on the way, and never in one that is or holds the history. Each file goes by its name in its folder, opened from that home one step at a time without following a link (`_remove_in`), so a folder swapped for a link while the sweep works is never entered; what changed since the sweep looked is left; a failure to remove one file stops nothing; and a system that cannot remove that way removes nothing (`CAN_REMOVE`).
 """
@@ -10,16 +12,19 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import itertools
 import json
 import os
 import re
 import stat
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from loom import own
 from loom.paths import (
     ADOPTION_PREVIEWS,
     ANNOTATION_LOG,
@@ -44,6 +49,7 @@ from loom.paths import (
     MARKS,
     NODE_INDEX,
     REFOUND,
+    RENDERING,
     SCRATCH,
     SESSIONS,
     SITE,
@@ -59,8 +65,12 @@ DAY = 86400.0
 KEEP_DAYS = 14
 #: Seconds a page made when asked for (a comparison's sides, a draft's preview in its paper) outlives the last time its step named it.
 ON_REQUEST = KEEP_DAYS * DAY
-#: Seconds within which a file just written is never removed.
+#: Seconds within which a file just written is never removed, outside `MADE` while no rendering is at work.
 FRESH = 3600.0
+#: Seconds a superseded publication's pictures stay reachable after the publication that replaced it, for a page still showing the one before.
+SUPERSEDED = 60.0
+#: Where, relative to the cache, a build puts what it makes and names: snippets, Review's previews and their pictures, and the site's pictures.
+MADE = ("blocks/", "site/svg/")
 #: The size of one session's scratch above which `loom doctor` reports it.
 LARGE_SCRATCH = 500 * 1000**2
 #: The scratch folder of the MCP server's results for calls that name no session.
@@ -251,8 +261,8 @@ def built(root: Path) -> Named:
     return found[0] if found is not None else _read_named_from([])[0]
 
 
-def _read_named(root: Path) -> tuple[Named, str, bool] | None:
-    """The index on disk read once, a line at a time: what it names, the digest of its bytes (`on_disk`), and whether it is this loom's; None when there is none.
+def _read_named(root: Path) -> tuple[Named, str, bool, float] | None:
+    """The index on disk read once, a line at a time: what it names, the digest of its bytes (`on_disk`), whether it is this loom's, and when it was written; None when there is none.
 
     Every string in it is taken as a name: the paths are what the index holds, a group is written only while a fragment names it, and the hashes and group names besides name no file. JSON written with an indent puts each string of a list or a key on a line of its own, so no line is long.
     """
@@ -261,7 +271,8 @@ def _read_named(root: Path) -> tuple[Named, str, bool] | None:
     except OSError:
         return None
     with f:
-        return _read_named_from(f)
+        written = os.fstat(f.fileno()).st_mtime
+        return (*_read_named_from(f), written)
 
 
 def _read_named_from(lines: Iterable[bytes]) -> tuple[Named, str, bool]:
@@ -278,12 +289,120 @@ def _read_named_from(lines: Iterable[bytes]) -> tuple[Named, str, bool]:
     return Named(names), digest.hexdigest(), ours
 
 
+# ---- what is at work ---------------------------------------------------------------------------------------------------
+
+
+#: A marker's name: the pid of the process at work, and a count of its own.
+_MARKER = re.compile(r"[1-9][0-9]*-[1-9][0-9]*")
+_markers = itertools.count(1)
+#: Every open of a marker never waits on a file that is not one; `own.os_open` follows no link.
+_SAFE = getattr(os, "O_NONBLOCK", 0)
+
+
+@contextmanager
+def rendering(root: Path) -> Iterator[None]:
+    """Hold a marker in `paths.RENDERING` while a build, or a rendering asked for, writes what a build makes (`MADE`), so a sweep in any process meanwhile keeps all it has not named for `FRESH` (`at_work`).
+
+    Parameters
+    ----------
+    root : Path
+        The quilt's root.
+
+    Yields
+    ------
+    None
+        With the marker held; the work goes on without one where it cannot be made, which a sweep in another process then cannot see.
+    """
+    from loom.locks import hold
+
+    fd: int | None = None
+    path = root / RENDERING
+    for _ in range(5):
+        path = root / RENDERING / f"{os.getpid()}-{next(_markers)}"
+        try:
+            fd = own.os_open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600, root=root, make=True)
+        except OSError:
+            break
+        try:
+            hold(fd)
+        except OSError:
+            os.close(fd)
+            fd = None
+            with contextlib.suppress(OSError):
+                own.unlink(path, root=root)
+            break
+        # a sweep that found it unheld in the instant before it was locked removed it: make another
+        if _still_there(fd, path):
+            break
+        os.close(fd)
+        fd = None
+    try:
+        yield
+    finally:
+        if fd is not None:
+            with contextlib.suppress(OSError):
+                own.unlink(path, root=root)
+            os.close(fd)
+
+
+def _still_there(fd: int, path: Path) -> bool:
+    """Whether `path` is still the file `fd` has open: a look that found a marker unheld may have removed it since."""
+    try:
+        held, there = os.fstat(fd), os.lstat(path)
+    except OSError:
+        return False
+    return (held.st_dev, held.st_ino) == (there.st_dev, there.st_ino)
+
+
+def at_work(root: Path) -> bool:
+    """Whether a build or a rendering asked for is at work on the quilt in any process, this one included (`rendering`).
+
+    Parameters
+    ----------
+    root : Path
+        The quilt's root.
+
+    Returns
+    -------
+    bool
+        True while a marker is held, and where the filesystem takes no locks, since nothing then says none is; a marker no process holds is removed.
+    """
+    from loom.locks import held
+
+    where = root / RENDERING
+    try:
+        names = os.listdir(where)
+    except OSError:
+        return False
+    for name in names:
+        if not _MARKER.fullmatch(name):
+            continue
+        try:
+            fd = own.os_open(where / name, os.O_RDONLY | _SAFE, root=root)
+        except OSError:
+            continue
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                continue
+            alive = held(fd)
+            if alive is None or alive:
+                return True
+            # nobody holds it: its process ended without taking it away
+            if _still_there(fd, where / name):
+                own.unlink(where / name, root=root)
+        except OSError:
+            continue
+        finally:
+            os.close(fd)
+    return False
+
+
 # ---- removing ----------------------------------------------------------------------------------------------------------
 
 
 @dataclass
 class Swept:
-    """What one sweep removed: files and links, the bytes they held, folders left empty; what it left because it changed since the sweep looked; removals that failed; and whether this system could remove at all (`CAN_REMOVE`)."""
+    """What one sweep removed: files and links, the bytes they held, folders left empty; what it left because it changed since the sweep looked; removals that failed; whether this system could remove at all (`CAN_REMOVE`); and whether it stopped because a rendering was at work (`Doomed.clear`)."""
 
     files: int = 0
     freed: int = 0
@@ -291,6 +410,7 @@ class Swept:
     changed: int = 0
     failed: int = 0
     unable: bool = False
+    waited: bool = False
 
     def said(self) -> str:
         """One line for a log; '' when nothing was removed or failed."""
@@ -473,13 +593,19 @@ _PAGES = within(LIBRARY_CACHE, LIBRARY_PAGES)
 
 
 class _Rules:
-    """What keeps a file under `.loom/cache/` that the build does not name: each folder's own rule of what it is still for."""
+    """What keeps a file under `.loom/cache/` that the build does not name: each folder's own rule of what it is still for.
 
-    def __init__(self, root: Path, result: Any, named: Named, now: float) -> None:
+    `published` is when the build's index was written; `busy`, whether a rendering was at work as the sweep began (`at_work`), which puts `MADE` under `FRESH` with the rest. `again` is when a picture kept only for `SUPERSEDED` may go.
+    """
+
+    def __init__(self, root: Path, result: Any, named: Named, now: float, published: float, busy: bool) -> None:
         self.root = root
         self.result = result
         self.named = named
         self.now = now
+        self.published = published
+        self.busy = busy
+        self.again: float | None = None
         self._documents: set[str] | None = None
         self._keys: set[str] | None = None
         self._marks: set[tuple[str, int]] | None = None
@@ -488,7 +614,11 @@ class _Rules:
 
     def keeps(self, rel: str, mtime: float) -> bool:
         """Whether the file at `rel`, relative to the cache and last written at `mtime`, stays."""
-        if self.now - mtime < FRESH or self._is_named(rel):
+        if self._is_named(rel):
+            return True
+        if not self.busy and rel.startswith(MADE):
+            return self._made(rel, mtime)
+        if self.now - mtime < FRESH:
             return True
         top, _, rest = rel.partition("/")
         first, _, name = rest.partition("/")
@@ -540,6 +670,19 @@ class _Rules:
             # the index of the library's nodes, and its journal while a write to it is under way, while the library has nodes
             return first in (_NODE_INDEX, f"{_NODE_INDEX}-journal") and (self.root / LIBRARY_NODES).is_dir()
         # `blocks/`, `marks/` and anything else: named by the build or not at all
+        return False
+
+    def _made(self, rel: str, mtime: float) -> bool:
+        """What a build makes and the build as it stands does not name: kept when written since that build published, by a rendering it did not know of, for the sweep after the next build to judge; a picture also while a page the site serves or keeps names it, and while the publication that stopped naming it is younger than `SUPERSEDED`."""
+        if mtime >= self.published:
+            return True
+        if not rel.startswith("site/svg/"):
+            return False
+        if rel.removeprefix("site/svg/") in self.pictures:
+            return True
+        if self.now - self.published < SUPERSEDED:
+            self.again = self.published + SUPERSEDED
+            return True
         return False
 
     def _is_named(self, rel: str) -> bool:
@@ -703,10 +846,15 @@ def _doomed(
 
 @dataclass
 class Doomed:
-    """What a sweep will remove, in the order it goes, a folder after what it holds; `stale` when the cache was not looked at because the index on disk is not the build's own."""
+    """What a sweep will remove, in the order it goes, a folder after what it holds; `stale` when the cache was not looked at because the index on disk is not the build's own.
+
+    `made` is the quilt's root when what goes was judged with no rendering at work, so `MADE` was not kept for `FRESH`: removed only while none is (`clear`). `again` is when a picture kept for `SUPERSEDED` may go, for a sweep then; None when none was.
+    """
 
     dooms: list[Doom] = field(default_factory=list)
     stale: bool = False
+    made: Path | None = None
+    again: float | None = None
 
     @property
     def paths(self) -> list[tuple[Path, Path]]:
@@ -718,11 +866,18 @@ class Doomed:
             parts = path.relative_to(home.path).parts
             self.dooms.append(Doom(home, parts, st.st_ino, st.st_mtime_ns, stat.S_ISDIR(st.st_mode)))
 
+    def clear(self) -> bool:
+        """Whether what goes may go now: no rendering is at work (`at_work`) where the look judged `MADE` without `FRESH`, since one begun after the look may be reading a snippet the look found unnamed."""
+        return self.made is None or not at_work(self.made)
+
     def remove(self, swept: Swept | None = None) -> Swept:
-        """Remove each through its open folder (`_remove_in`), a failure stopping nothing, adding to `swept` when given; on a system that cannot (`CAN_REMOVE`), nothing."""
+        """Remove each through its open folder (`_remove_in`), a failure stopping nothing, adding to `swept` when given; on a system that cannot (`CAN_REMOVE`), nothing; while a rendering is at work (`clear`), nothing, and `Swept.waited`."""
         swept = Swept() if swept is None else swept
         if not CAN_REMOVE:
             swept.unable = True
+            return swept
+        if not self.clear():
+            swept.waited = True
             return swept
         start = 0
         while start < len(self.dooms):
@@ -736,7 +891,7 @@ class Doomed:
     def parts(self, size: int = 1000) -> Iterator[Doomed]:
         """What goes in parts of `size`, in order, so that a caller holding a lock takes it for one part at a time."""
         for i in range(0, len(self.dooms), size):
-            yield Doomed(self.dooms[i : i + size])
+            yield Doomed(self.dooms[i : i + size], made=self.made)
 
 
 def _holds(home: Home | None, result: Any) -> bool:
@@ -750,18 +905,20 @@ def _holds(home: Home | None, result: Any) -> bool:
 def _cache(root: Path, result: Any, built_index: str, now: float, doomed: Doomed) -> None:
     """Every file under `.loom/cache/` that neither the build as it stands nor its folder's rule keeps, then each folder that leaves empty but those loom writes into by name; nothing, and `doomed.stale`, when the index on disk is not `built_index`, the one the caller's build wrote."""
     home = _own(root, CACHE)
+    # asked before the index is read: a rendering that begins after writes only what is newer than the index, or touches a picture it names again (`assets.publish_picture`)
+    busy = at_work(root)
     found = _read_named(root)
     if found is None:
         # no build has said what it names, so nothing here is known to be unnamed
         return
-    named, digest, ours = found
+    named, digest, ours, published = found
     if digest != built_index:
         # another build wrote the index since, at another state of the quilt or of some keys only: its own sweep follows it
         doomed.stale = True
         return
     if home is None or _holds(home, result) or not ours:
         return
-    rules = _Rules(root, result, named, now)
+    rules = _Rules(root, result, named, now, published, busy)
 
     def goes(rel: str, st: os.stat_result, folder: bool) -> bool:
         if folder:
@@ -769,6 +926,8 @@ def _cache(root: Path, result: Any, built_index: str, now: float, doomed: Doomed
         return not rules.keeps(rel, st.st_mtime)
 
     doomed.add(home, _doomed(home.path, "", goes)[0])
+    doomed.made = None if busy else root
+    doomed.again = rules.again
 
 
 # ---- the scratch and the saved previews ---------------------------------------------------------------------------------
@@ -872,7 +1031,7 @@ def condemn(root: Path, result: Any, *, index: str, now: float | None = None) ->
 
     Notes
     -----
-    It only reads, so a server finds outside its publication lock and removes under it, only while no build has begun since (`render.serve`). A build in another process that wrote the index since makes the cache wait (`Doomed.stale`); one still running is kept safe by `FRESH` for its first hour, and no further.
+    It only reads, so a server finds outside its publication lock and removes under it, only while no build has begun since (`render.serve`). A build in another process that wrote the index since makes the cache wait (`Doomed.stale`); one still running, or a rendering asked for, holds its marker (`rendering`), and what a build makes is then kept for `FRESH` as the rest is, and removed only once none is at work (`Doomed.clear`).
     """
     now = time.time() if now is None else now
     doomed = Doomed()
