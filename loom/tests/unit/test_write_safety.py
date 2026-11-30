@@ -1,6 +1,8 @@
 """Writes to the person's files hold up over sequences of acts: seeded runs of suggest, hand edits, Keep, Keep all, Discard and their undo, a tick and a setting, through the write API's handler on a copy of the synthetic quilt, each act checked against the invariants loom promises.
 
 The invariants, checked after every act loom performs: only the files the act names change; the same request sent again changes nothing; every suggested edit's text (each carries a unique word) stands at most once, and a ready one is never already in its file; text the person typed is in a file or in a kept text; and the bytes a write replaced are kept in the history first. The `KNOWN` tests pin damage found by the v0.1 safety study and are expected to fail until it is fixed.
+
+A build beside the acts reads the quilt holding the door's lock, and lets it go before it renders, so it never sees an act half made and an act never waits for its TeX.
 """
 
 from __future__ import annotations
@@ -1000,3 +1002,79 @@ def test_a_keep_cut_short_anywhere_writes_the_edit_once(
     call(q, "change-keep", {"changes": [eid]})
     assert node.read_text().count(new) == 1 and kept_lines(q, eid) == 1 and no_temps(q)
     assert not [p for p in waiting(q) if p.id == eid]
+
+
+# ---- a build beside the acts ------------------------------------------------------------------------------------
+
+
+def test_a_build_reads_an_act_whole_and_waits_only_for_it(q: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The rule the publisher relies on (`docs/design/writes.md`, "What the rebuild may rely on"): a build reads holding the door's lock, so an act stopped between its files and its `done` is waited for, and the scan never sees it half made."""
+    import threading
+
+    from loom import writes
+    from loom.render import build as build_mod
+    from loom.scan.quilt import load_quilt
+
+    eid = suggest(q, "sy-000A", "Each swap fixes nothing.", "--quote", "with the swap.", "--after")
+    inside, go = threading.Event(), threading.Event()
+    real_append, real_scan = writes._append_records, build_mod.scan
+
+    def paused(*args: Any, **kw: Any) -> Any:
+        inside.set()
+        assert go.wait(30)
+        return real_append(*args, **kw)
+
+    unfinished: list[bool] = []
+
+    def scan(quilt: Any) -> Any:
+        unfinished.append(bool(writes.read_journal(q).begun))
+        return real_scan(quilt)
+
+    monkeypatch.setattr(writes, "_append_records", paused)
+    monkeypatch.setattr(build_mod, "scan", scan)
+    keeping = threading.Thread(target=lambda: call(q, "change-keep", {"changes": [eid]}))
+    keeping.start()
+    assert inside.wait(30), "the Keep never reached its records"
+    building = threading.Thread(target=lambda: build_mod.build(load_quilt(q), tex=False))
+    building.start()
+    building.join(0.5)
+    assert building.is_alive() and not unfinished, "the build scanned while an act was half made"
+    go.set()
+    keeping.join(30)
+    building.join(60)
+    assert unfinished == [False]
+
+
+def test_an_act_never_waits_for_a_builds_rendering(q: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The door's lock is let go once the build has read the quilt, so a Keep sent while the build renders lands at once."""
+    import threading
+
+    from loom.render import build as build_mod
+    from loom.scan.quilt import load_quilt
+
+    eid = suggest(q, "sy-000A", "Each swap fixes nothing.", "--quote", "with the swap.", "--after")
+    node = q / "drafting/nodes/sy-000A.tex"
+    rendering, go = threading.Event(), threading.Event()
+    real = build_mod.FragmentRenderer.prepare
+
+    def held(self: Any, keys: list[str]) -> None:
+        rendering.set()
+        assert go.wait(30)
+        real(self, keys)
+
+    monkeypatch.setattr(build_mod.FragmentRenderer, "prepare", held)
+    building = threading.Thread(target=lambda: build_mod.build(load_quilt(q), tex=False, force=True))
+    building.start()
+    assert rendering.wait(60), "the build never reached its rendering"
+    answers: list[dict[str, Any]] = []
+    keeping = threading.Thread(target=lambda: answers.append(call(q, "change-keep", {"changes": [eid]})))
+    keeping.start()
+    keeping.join(30)
+    try:
+        assert not keeping.is_alive(), "the Keep waited for the build's rendering"
+        assert answers[0]["done"] == [eid]
+        assert node.read_text().count("with the swap. Each swap fixes nothing.") == 1
+    finally:
+        go.set()
+        building.join(60)
+    assert not building.is_alive()

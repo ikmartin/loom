@@ -25,6 +25,7 @@ from loom.paths import (
     SITE,
     SITE_SVG,
     SNIPPETS,
+    WRITES_LOCK,
     document_build,
     document_name,
 )
@@ -309,6 +310,8 @@ def build(
 
     Notes
     -----
+    The scan, the records, the history and the landmarks are read holding the door's lock (`paths.WRITES_LOCK`), so they show each act whole or not at all; it is let go before anything is rendered, so an act, in this process or another, waits at most for that reading. What the attaching reads of loom's own logs afterwards may already show an act that landed since, which the next build publishes whole.
+
     A build is one `memo.reading`, so what the scan and the rendering after it derive from a file's text is kept for the next build while the file is unchanged, and let go once it has changed. A build from `reuse` reads no file of the quilt's and keeps what the last build derived, letting go only what it made itself. Every memo is emptied first when the index on disk is not the one this process last wrote: another process has built the quilt since, and a forced build there made again what the memos stand in for.
     """
     if quilt.root in _INDEXED and _index_stamp(quilt.root) != _INDEXED[quilt.root]:
@@ -352,21 +355,32 @@ def _build(
             progress(stage, item, n, total)
 
     told("scanning")
-    result = reuse if reuse is not None else scan(quilt)
-    if reuse is not None:
-        from loom.scan.scan import landmark_documents
-
-        # a version kept since (a keep's, a recorded one) adds a landmark and nothing else the scan reads
-        result.canon_files = landmark_documents(quilt)
-    # the references the drafts' entries want and the stubs their citations want, made before any fragment is drawn, so each citation's target is what this build publishes
     from loom.library.gather import gather
     from loom.library.stubs import make as make_stubs
+    from loom.locks import locked
 
-    gathered = gather(result)
-    make_stubs(result)
-    records = records or Records(root, quilt.history_dir)
-    # the one moment loom can still see both the text an annotation was written against and the text that replaced it
-    freeze_moved(result, records.records)
+    # what an act writes is read under the door's lock, so the build sees each act whole or not at all; the lock goes before any rendering, so an act waits for this reading and never for TeX
+    with locked(root / WRITES_LOCK):
+        result = reuse if reuse is not None else scan(quilt)
+        if reuse is not None:
+            from loom.scan.scan import landmark_documents
+
+            # a version kept since (a keep's, a recorded one) adds a landmark and nothing else the scan reads
+            result.canon_files = landmark_documents(quilt)
+        # the references the drafts' entries want and the stubs their citations want, made before any fragment is drawn, so each citation's target is what this build publishes
+        gathered = gather(result)
+        make_stubs(result)
+        records = records or Records(root, quilt.history_dir)
+        # the one moment loom can still see both the text an annotation was written against and the text that replaced it
+        freeze_moved(result, records.records)
+        history = load_history(quilt.history_dir)
+        canon_docs = load_canon(quilt, result, history)
+        # the person's look, carried to a new name or brought to the `[agents] deny` list in force, is written here if at all, so no act's look is written over by what the attaching reads later
+        from loom.looks import read_look
+        from loom.pending import reviewer
+
+        if who := reviewer(result):
+            read_look(root, who)
     gone = gone_annotations(result, records)
     marks = _marks_by_node(result, records, gone)
     numbers = {m: read_numbers(root, m) for m in result.masters}
@@ -441,8 +455,6 @@ def _build(
             report.skipped.append(key)
             continue
         jobs.append((key, kind, rel, digest))
-    history = load_history(quilt.history_dir)
-    canon_docs = load_canon(quilt, result, history)
     canon_renderer = CanonRenderer(renderer)
     canon_entries: list[dict[str, Any]] = []
     canon_jobs: list[tuple[Any, str, str]] = []

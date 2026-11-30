@@ -210,5 +210,5 @@ READS: tuple[str, ...] = ("adopt-preview", "adopt-paper")
 NO_REBUILD: tuple[str, ...] = (*READS, "adopt-decision", "overleaf-token")
 #: The ones that change records alone, so the publication builds from the last scan.
 RECORD_WRITES: tuple[str, ...] = ("adopt-decision",)
-#: The ones that wait on Overleaf over the network and take the door's lock only to write, so the publisher runs them outside the publication's lock.
-OWN_LOCK: tuple[str, ...] = ("overleaf-pair", "overleaf-token", "overleaf-update", "overleaf-me")
+#: The ones that build or publish the site themselves, which the publisher runs holding its publication's lock, so no build in flight publishes over them.
+PUBLISHES: tuple[str, ...] = ("adopt-close", "adopt-decision")

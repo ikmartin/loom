@@ -141,5 +141,3 @@ READS: tuple[str, ...] = ("move-plan", "move-locate")
 NO_REBUILD: tuple[str, ...] = READS
 #: The ones that change records alone.
 RECORD_WRITES: tuple[str, ...] = ()
-#: The ones run outside the publication's lock: the dialog waits on the person.
-OWN_LOCK: tuple[str, ...] = ("move-locate",)

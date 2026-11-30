@@ -64,5 +64,3 @@ READS: tuple[str, ...] = ()
 NO_REBUILD: tuple[str, ...] = ("paper-receive",)
 #: The ones that change records alone.
 RECORD_WRITES: tuple[str, ...] = ()
-#: The ones run outside the publication's lock: the dialog waits on the person and an import compiles for minutes, while the import's act and the library's intake take their own locks.
-OWN_LOCK: tuple[str, ...] = ("paper-import", "paper-choose")
