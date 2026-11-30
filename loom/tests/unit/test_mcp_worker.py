@@ -1,0 +1,112 @@
+"""The MCP server's warm process (`mcp/worker.py`, `server.Worker`): it answers a call as the call's own process would, sees an edit made between two calls, and hands a call it cannot take to a process of its own."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import anyio
+import pytest
+
+from tests.unit._quilts import demo
+
+PATIENCE = 60.0
+
+
+def warm(q: Path, body: Callable[[Any], Awaitable[None]]) -> None:
+    """Run `body` with a `Worker` for `q` once its process is warm, then close it."""
+    from loom.mcp.server import Worker
+
+    async def main() -> None:
+        async with anyio.create_task_group() as tg:
+            worker = Worker(q)
+            worker.tasks = tg
+            worker.start()
+            with anyio.fail_after(PATIENCE):
+                while not worker.ready:
+                    await anyio.sleep(0.05)
+            try:
+                await body(worker)
+            finally:
+                proc = worker.proc
+                await worker.close()
+                if proc is not None:
+                    with anyio.fail_after(PATIENCE):
+                        await proc.wait()
+
+    anyio.run(main)
+
+
+def no_own_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any call that would start a process of its own, so what follows runs in the warm one."""
+
+    async def refused(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("ran in a process of its own")
+
+    monkeypatch.setattr("loom.mcp.server._run", refused)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [["status"], ["lint", "--json"], ["deps", "dm-9999"], ["status", "--bogus"], ["source", "dm-0002"]],
+    ids=["report", "json", "refusal", "usage", "source"],
+)
+def test_the_warm_process_answers_as_the_calls_own_would(tmp_path: Path, words: list[str]) -> None:
+    from loom.mcp.server import _run
+
+    q = demo(tmp_path)
+
+    async def body(worker: Any) -> None:
+        own = await _run(q, words)
+        got = await worker.run(words)
+        assert (got.returncode, got.stdout, got.stderr) == (own.returncode, own.stdout, own.stderr)
+
+    warm(q, body)
+
+
+def test_an_edit_between_two_calls_is_seen_by_the_second(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    q = demo(tmp_path)
+    no_own_process(monkeypatch)
+    (where,) = [p for p in (q / "drafting").rglob("*.tex") if "\\label{dm-0002}" in p.read_text()]
+
+    async def body(worker: Any) -> None:
+        before = (await worker.run(["source", "dm-0002"])).stdout.decode()
+        assert "Unheardof" not in before
+        where.write_text(where.read_text().replace("\\label{dm-0002}", "\\label{dm-0002}\nUnheardof words."))
+        after = await worker.run(["source", "dm-0002"])
+        assert after.returncode == 0 and "Unheardof words." in after.stdout.decode()
+
+    warm(q, body)
+
+
+def test_a_call_the_warm_process_cannot_take_runs_in_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Busy with another call, or started before loom's code on disk changed: the call starts a process of its own, and an outdated warm process is ended."""
+    import loom.mcp.server as server
+
+    q = demo(tmp_path)
+    ran: list[list[str]] = []
+    own = server._run
+
+    async def counted(root: Path, words: list[str], session: str | None = None) -> Any:
+        ran.append(words)
+        return await own(root, words, session)
+
+    monkeypatch.setattr("loom.mcp.server._run", counted)
+
+    async def body(worker: Any) -> None:
+        worker.busy = True
+        assert (await worker.run(["status"])).returncode == 0 and ran == [["status"]]
+        worker.busy = False
+        await worker.run(["status"], fresh=True)
+        assert len(ran) == 2
+        await worker.run(["status"])
+        assert len(ran) == 2
+        old = worker.proc
+        monkeypatch.setattr(server, "code_stamp", lambda: (0, 0))
+        await worker.run(["status"])
+        assert len(ran) == 3 and worker.proc is not old
+        with anyio.fail_after(PATIENCE):
+            await old.wait()
+
+    warm(q, body)
