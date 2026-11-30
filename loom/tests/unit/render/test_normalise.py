@@ -155,3 +155,15 @@ def test_a_bibliography_is_a_paragraph_to_an_entry_whichever_way_tex4ht_set_it()
         "1.RobinHartshorne,Algebraicgeometry,1977.",
         "2.AndrewKresch.",
     ]
+
+
+def test_a_label_biblatex_prints_is_a_citation_of_its_key() -> None:
+    """biblatex wraps no citation, as BibTeX's `\\cite` is wrapped in `span.cite`: it links each label it prints to its entry, `#cite.0_<key>`. Each such label is the citation of its key, and the brackets and the note stay text."""
+    page = """<html><body><!-- l. 4 --><p>Localization [<a id='x1-3001'></a><a href='#cite.0_ab-moment1984'>AB84</a>] and [<a href='#cite.0_kr-cycle1999'>Kre99</a>, Thm. 2.1; <a href='#cite.0_ab-moment1984'>AB84</a>], see <a href='#x1-3001'>here</a>.</p></body></html>"""
+    h = normalise(page).html
+    cites = re.findall(
+        r'<span class="cite" data-made=""><span class="cite-label" data-citekey="([^"]+)" data-made="">([^<]*)</span></span>',
+        h,
+    )
+    assert cites == [("ab-moment1984", "AB84"), ("kr-cycle1999", "Kre99"), ("ab-moment1984", "AB84")], h
+    assert ", Thm. 2.1; " in h and h.count('class="cite"') == 3

@@ -97,6 +97,8 @@ _FILE_END = re.compile(r"^\s*loom-file-end\s*$")
 #: Where one text of a run of texts begins (`render.snippets`), or `end` after the last.
 _SNIPPET = re.compile(r"^\s*loomsnippet\s+(\d+|end)\s*$")
 _INLINE = re.compile(r"\\\((.*?)\\\)", re.S)
+#: The link biblatex gives each label it prints, `#cite.<refcontext>_<key>` as TeX4ht writes it (`@` under some versions); group 1 the key.
+_BIBLATEX = re.compile(r"#cite\.\d+[_@](.+)")
 #: The shapes a node's stamp has when loom's configuration wrote it; anything else is a document's own, and is emptied.
 _ENV = re.compile(r"[A-Za-z@*]+")
 _PATH = re.compile(r"[\w./ +-]*")
@@ -252,6 +254,8 @@ class _Rebuild(HTMLParser):
         made = self.stack.pop()
         if made == "span cite":
             self.cites -= 1
+        if made == "span biblatex":
+            self.out.append("</span>")
         if made == "bib":
             self.bib -= 1
             return
@@ -377,6 +381,11 @@ class _Rebuild(HTMLParser):
             if self.cites and href.startswith("#X"):
                 # the label TeX printed for a cited work, which TeX4ht links to the bibliography's entry `X<key>`
                 return self._emit("span", {"class": "cite-label", "data-citekey": href[2:], "data-made": ""})
+            if not self.cites and (m := _BIBLATEX.fullmatch(href)) is not None:
+                # biblatex wraps no citation: each label it prints links to its entry, and stands for the citation of that key
+                self._emit("span", {"class": "cite", "data-made": ""})
+                self._emit("span", {"class": "cite-label", "data-citekey": m.group(1), "data-made": ""})
+                return "span biblatex"
             return None
         if tag == "img":
             src = a.get("src", "")
