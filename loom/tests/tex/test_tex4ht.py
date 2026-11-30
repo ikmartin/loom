@@ -72,6 +72,22 @@ def test_every_row_and_every_reference_numbers_as_the_pdf_does_and_each_node_is_
 
 
 @pytest.mark.tex
+def test_a_label_holding_html_s_own_characters_numbers_its_reference(tmp_path: Path) -> None:
+    """arXiv 2009.07720 labels a lemma `Lem: properties of cX->B`: the label TeX4ht's stamp names is escaped, so its `>` ends no tag, the reference prints the number alone and names its label whole."""
+    q = tmp_path / "q"
+    q.mkdir()
+    doc = DOC % ""
+    doc = doc.replace("\\label{l2}", '\\label{l: X->B & "y" <z>}').replace("\\ref{l2}", '\\ref{l: X->B & "y" <z>}')
+    (q / "main.tex").write_text(doc, encoding="utf-8")
+    (q / "part.tex").write_text(PART, encoding="utf-8")
+    res = _html(q)
+    assert res.html is not None, res.first_error
+    n = normalise(res.html.read_text(encoding="utf-8"))
+    refs = dict(re.findall(r'<a class="ref" data-label="([^"]+)" data-made="">\(?([\d.]+)\)?</a>', n.html))
+    assert refs == {"l1": "1.1", "l: X-&gt;B &amp; &quot;y&quot; &lt;z&gt;": "1.4", "r1": "1.2", "r3": "1.3"}, refs
+
+
+@pytest.mark.tex
 def test_nothing_a_quilt_carries_for_tex4ht_runs(tmp_path: Path) -> None:
     """A `.mk4` build file and a `.make4ht` configuration are Lua programs, and `tex4ht.env` names commands; the run removes all three from its copy."""
     marker = tmp_path / "ran"

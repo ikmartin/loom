@@ -116,8 +116,20 @@ ROWS = r"""\ExplSyntaxOn
 \ExplSyntaxOff
 """
 
-#: Where each node begins and in which file, where the reader is when an included file starts and ends, and which label each reference prints, wrapped round the kernel's and hyperref's `\@setref` once every package has defined its own.
-STAMPS = r"""\def\loomfile{\ifx\CurrentFilePath\empty\else\CurrentFilePath/\fi\CurrentFile}
+#: Where each node begins and in which file, where the reader is when an included file starts and ends, and which label each reference prints, wrapped round the kernel's and hyperref's `\@setref` once every package has defined its own; a label is written escaped, since TeX4ht ends a tag at the first `>` in it, as in `\label{lem:X->B}`.
+STAMPS = r"""\ExplSyntaxOn
+\str_new:N \l__loom_attr_str
+\cs_new_protected:Npn \loomattr #1
+  {
+    \str_set:Nn \l__loom_attr_str {#1}
+    \str_replace_all:Nnn \l__loom_attr_str { & } { &amp; }
+    \str_replace_all:Nnn \l__loom_attr_str { < } { &lt; }
+    \str_replace_all:Nnn \l__loom_attr_str { > } { &gt; }
+    \str_replace_all:Nnn \l__loom_attr_str { " } { &quot; }
+    \exp_args:NV \HCode \l__loom_attr_str
+  }
+\ExplSyntaxOff
+\def\loomfile{\ifx\CurrentFilePath\empty\else\CurrentFilePath/\fi\CurrentFile}
 \def\loomnode#1{\ConfigureEnv{#1}{\ifvmode\IgnorePar\fi\EndP\HCode{<div class="loom-node" data-env="#1" data-file="\loomfile" data-line="\the\inputlineno">}}{\ifvmode\IgnorePar\fi\EndP\HCode{</div>}}{}{}}
 \AddToHook{file/before}{\HCode{<!--loom-file \loomfile-->}}
 \AddToHook{file/after}{\HCode{<!--loom-file-end-->}}
@@ -125,7 +137,7 @@ STAMPS = r"""\def\loomfile{\ifx\CurrentFilePath\empty\else\CurrentFilePath/\fi\C
 \makeatletter
 \AddToHook{begindocument/end}{%
 \let\loom@setref\@setref
-\def\@setref#1#2#3{\HCode{<span class="loom-ref" data-label="\detokenize{#3}">}\loom@setref{#1}{#2}{#3}\HCode{</span>}}}
+\def\@setref#1#2#3{\HCode{<span class="loom-ref" data-label="}\loomattr{#3}\HCode{">}\loom@setref{#1}{#2}{#3}\HCode{</span>}}}
 \makeatother
 """
 
