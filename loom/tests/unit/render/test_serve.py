@@ -740,6 +740,32 @@ def test_a_write_of_records_after_a_save_the_last_scan_missed_scans_again(
     assert "Words saved by hand." in s.last_report.result.files[node.relative_to(d).as_posix()].text
 
 
+def test_a_write_counted_while_a_build_from_the_last_scan_decides_is_read_by_the_build_it_names(
+    serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    """A source write answered while a records build decides whether to reuse the last scan names either that build, which then reads it, or a later one: never a build that publishes the last scan under its number."""
+    from loom.render import serve as serve_mod
+
+    d = demo(tmp_path)
+    s = serve(d, watch=False)
+    node = d / "drafting" / "nodes" / "dm-0003.tex"
+    real = serve_mod.scan_unread
+    named: list[int] = []
+
+    def then_a_write(*args, **kwargs):  # type: ignore[no-untyped-def]
+        if not named and sys._getframe(1).f_code.co_name == "rebuild":
+            node.write_text(node.read_text().replace("\\end{", "Kept by an act.\n\\end{", 1))
+            named.append(s.upcoming(records=False))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(serve_mod, "scan_unread", then_a_write)
+    s.rebuild(records=True)
+    assert named, "the build never asked whether it may reuse its scan"
+    assert s.last_report is not None
+    read = "Kept by an act." in s.last_report.result.files[node.relative_to(d).as_posix()].text
+    assert read if named[0] == s._begun else named[0] > s._begun
+
+
 def test_a_build_that_fails_after_a_write_is_said_and_the_write_stands(
     serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # type: ignore[no-untyped-def]

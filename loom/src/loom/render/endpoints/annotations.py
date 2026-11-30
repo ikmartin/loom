@@ -35,6 +35,19 @@ def _delete(root: Path, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _review(root: Path, endpoint: str, body: dict[str, Any]) -> str:
+    """`annotate`, `reply`, `resolve` and `edit`, holding the door's lock from the scan they anchor on to their line in the log.
+
+    A build reads the records under the same lock, so it never sees the text an annotation was written against change without the annotation that names it, and leaves that text unfrozen (`records.lastseen.freeze_moved`).
+    """
+    from loom.locks import locked
+    from loom.paths import WRITES_LOCK
+
+    with locked(root / WRITES_LOCK):
+        return _reviewed(root, endpoint, body)
+
+
+def _reviewed(root: Path, endpoint: str, body: dict[str, Any]) -> str:
+    """`_review`'s work, the lock held."""
     # Imported here rather than at module scope: the CLI package pulls in click and the whole command tree, and a server that is only ever asked for files should not pay for it at startup.
     from loom.cli.review import _annotator, _one_comment, edit_annotation
     from loom.errors import ContentError, EnvError, NotFoundError

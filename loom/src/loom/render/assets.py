@@ -114,7 +114,10 @@ def publish_picture(picture: Path, svg_dir: Path) -> str:
     own.mkdir(svg_dir)
     out = svg_dir / f"{_digest(picture)}{picture.suffix.lower()}"
     if not out.exists():
-        own.copyfile(picture, out, mode=True)
+        # whole or not at all: a build and a write's preview may publish the same picture at once
+        tmp = out.with_name(f".{out.name}.{os.urandom(6).hex()}.tmp")
+        own.copyfile(picture, tmp, mode=True)
+        own.replace(tmp, out)
     else:
         _named_again(out)
     return f"svg/{out.name}"

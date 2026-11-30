@@ -1260,7 +1260,7 @@ class ServeSession:
         # held by every build, and by a write that builds or publishes the site itself (`render.api.PUBLISHES`); reentrant, since such a write may then build
         self.lock = threading.RLock()
         self.builds = 0
-        #: Writes through the API that changed more than records, counted as each is answered (`upcoming`), and how many had been when the last scan published began; a build from that scan stands for a write only while the two agree.
+        #: Writes through the API that changed more than records, counted as each is answered (`upcoming`), and how many had been when the last scan published began; a build from that scan stands for a write only while the two agree. `_counting` holds the count and the builds' numbering together.
         self._wrote = 0
         self._scanned = 0
         self._counting = threading.Lock()
@@ -1329,7 +1329,8 @@ class ServeSession:
                 seen = snapshot(root, self.shown)
             except Exception as exc:
                 # numbered and said all the same, so no later build is given the number a write already waits on
-                self._begun += 1
+                with self._counting:
+                    self._begun += 1
                 self.publications.failed(self._begun, failure(exc))
                 raise
             moved = [p for p, m in seen.items() if self.published.get(p) != m] + [
@@ -1341,22 +1342,23 @@ class ServeSession:
                 if not changed:
                     return
                 records = scan_unread(root, changed)
-            wrote = self._wrote
+            # a build that fails sweeps nothing, until one succeeds
+            self._sweep_due = False
+            # numbered, then told how many writes were answered: a write that names this number was counted first (`upcoming`)
+            with self._counting:
+                self._begun += 1
+                n, wrote = self._begun, self._wrote
             # a file the scan reads, saved since the last publication and not yet built, is read now rather than marked published unread
             reuse = (
                 self.last_report.result
                 if records and self.last_report is not None and self._scanned == wrote and scan_unread(root, moved)
                 else None
             )
-            if records and reuse is None:
-                self._reload()
-            # a build that fails sweeps nothing, until one succeeds
-            self._sweep_due = False
-            self._begun += 1
-            n = self._begun
             if changed is not None and not records:
                 self._draft(changed, n)
             try:
+                if records and reuse is None:
+                    self._reload()
                 if progress is None and changed is not None:
                     from loom.cli.report import Progress
 
@@ -1456,12 +1458,12 @@ class ServeSession:
     def upcoming(self, records: bool = True) -> int:
         """The number of the next build to begin, which a write already recorded names as the one that publishes it: every build counts once it begins, published or failed, and each begins its reading after it is numbered.
 
-        Read without the publication's lock, so the answer never waits on a build in flight. A write that changed more than records (`records` False) is counted first, so no build from the last scan stands for it (`rebuild`).
+        Read without the publication's lock, so the answer never waits on a build in flight; under `_counting`, which a build holds while it takes its number and reads the count, so a write that changed more than records (`records` False) and names a build is counted before that build decides whether to build from the last scan (`rebuild`).
         """
-        if not records:
-            with self._counting:
+        with self._counting:
+            if not records:
                 self._wrote += 1
-        return self._begun + 1
+            return self._begun + 1
 
     def _settle(self) -> None:
         """Sweep what the last build no longer names (`sweep`) and give back what the builds left (`give_back`) once `SETTLE_AFTER` seconds pass with no rebuild, so neither a save nor a write through the API waits for it; nothing is set once the server is stopping, so a build that ends after `stop` leaves no timer behind."""

@@ -266,11 +266,9 @@ def render_snippets(
             for i in batch:
                 s = out.made[i]
                 if s.html is not None:
-                    own.write_text(cache_dir / f"{keys[i]}.html", s.html, encoding="utf-8")
+                    _keep(cache_dir / f"{keys[i]}.html", s.html)
                 else:
-                    own.write_text(
-                        cache_dir / f"{keys[i]}.failed", s.error or "TeX made nothing of it", encoding="utf-8"
-                    )
+                    _keep(cache_dir / f"{keys[i]}.failed", s.error or "TeX made nothing of it")
     for i, k in enumerate(keys):
         if k in first and first[k] != i:
             out.made[i] = out.made[first[k]]
@@ -280,6 +278,16 @@ def render_snippets(
 
 
 _PICTURE = re.compile(rf"""src=['"]({PICTURES}/[^'"]+)['"]""")
+
+
+def _keep(path: Path, text: str) -> None:
+    """Write a cache entry whole: a temp of its own beside it, then a rename.
+
+    A build and a write's preview (`compare`, an adoption's) may make the same key at once, and a reader takes any entry that exists, so neither ever sees one half written.
+    """
+    tmp = path.with_name(f".{path.name}.{os.urandom(6).hex()}.tmp")
+    own.write_text(tmp, text, encoding="utf-8")
+    own.replace(tmp, path)
 
 
 def _note(cache_dir: Path, keys: list[str], made: list[Snippet]) -> None:
