@@ -24,7 +24,7 @@ from urllib.parse import unquote
 
 from loom import layout, own
 from loom.files import FILES_URL, Shown
-from loom.paths import COMPILES, LIBRARY_NODES, SERVE_JSON, SITE, TEX, TEX_ADDRESS, document_build, document_page
+from loom.paths import COMPILES, LIBRARY_NODES, LOOM, SERVE_JSON, SITE, TEX, TEX_ADDRESS, document_build, document_page
 from loom.presence import Watch
 from loom.render.build import BuildReport, build
 from loom.render.watch import Watcher, scan_unread, snapshot
@@ -1348,10 +1348,11 @@ class ServeSession:
             with self._counting:
                 self._begun += 1
                 n, wrote = self._begun, self._wrote
-            # a file the scan reads, saved since the last publication and not yet built, is read now rather than marked published unread
+            # a file of the person's that the scan reads, saved since the last publication and not yet built, is read now rather than marked published unread; loom's own files a write moves (its journal, the history) a build from the last scan reads again or never reads
+            theirs = [p for p in moved if not p.relative_to(root).as_posix().startswith(f"{LOOM}/")]
             reuse = (
                 self.last_report.result
-                if records and self.last_report is not None and self._scanned == wrote and scan_unread(root, moved)
+                if records and self.last_report is not None and self._scanned == wrote and scan_unread(root, theirs)
                 else None
             )
             if changed is not None and not records:
