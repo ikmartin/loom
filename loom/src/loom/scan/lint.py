@@ -550,7 +550,7 @@ def lint(result: ScanResult, edges: EdgeResult, graph: Graph) -> list[Diagnostic
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
-def markdown_links(result: ScanResult, drawn: Drawn | None = None) -> list[Diagnostic]:
+def markdown_links(result: ScanResult, drawn: Drawn | None = None, *, moved: bool = False) -> list[Diagnostic]:
     """`loom:link-target-missing`, `loom:link-place-missing` and `loom:link-work-unknown`: each link or source in a shown Markdown file that its page leaves reaching nothing, on the line that wrote it.
 
     Parameters
@@ -559,6 +559,8 @@ def markdown_links(result: ScanResult, drawn: Drawn | None = None) -> list[Diagn
         The quilt as scanned.
     drawn : Drawn, optional
         The pages' links as a build drew them (`files.attach_files`); drawn here when not given.
+    moved : bool, default False
+        Mark each link that goes nowhere because a pending move left it so with the move's old place (`Diagnostic.moved`), for the viewer's Problems; `loom lint` leaves it off and reports them plainly.
 
     Returns
     -------
@@ -581,6 +583,7 @@ def markdown_links(result: ScanResult, drawn: Drawn | None = None) -> list[Diagn
     state = result.quilt.config.research_state
     recorded = _written_links(result) if state in drawn.links else {}
     out: list[Diagnostic] = []
+    explains: dict[tuple[str, int, str], str] | None = None
     for rel, found in sorted(drawn.links.items()):
         for link in found:
             href = link.drawn
@@ -601,6 +604,12 @@ def markdown_links(result: ScanResult, drawn: Drawn | None = None) -> list[Diagn
                 why = str(exc).removeprefix(f"{href}: ")
                 if exc.part != "work":
                     why = _as_seen(root, href, why)
+                gone = None
+                if moved and exc.part == "target":
+                    from loom.moves import explained, linked_path
+
+                    explains = explained(result) if explains is None else explains
+                    gone = explains.get((rel, link.line, linked_path(rel, link.written) or ""))
                 out.append(
                     Diagnostic(
                         "warning",
@@ -612,6 +621,7 @@ def markdown_links(result: ScanResult, drawn: Drawn | None = None) -> list[Diagn
                         f"a link goes nowhere: {why}",
                         [Location(rel, link.line)],
                         fixes=[Fix("link the work as it is named now", "loom link WORK")] if exc.part == "work" else [],
+                        moved=gone,
                     )
                 )
     disabled = set(result.quilt.config.lint_disable)

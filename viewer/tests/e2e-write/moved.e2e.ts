@@ -1,5 +1,5 @@
-// A folder the person renamed outside loom, under a running `loom serve`: Review draws one row for the move, opens to every link it rewrites and the box for where new notes go, Update all follows it in one act, and the column's Undo puts every byte back.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+// A folder the person renamed outside loom, under a running `loom serve`: Review draws one row for the move, opens to every link it rewrites and the box for where new notes go, Update all follows it in one act, and the column's Undo puts every byte back; while the row stands, Problems leaves its links out and says how many.
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '../served';
 
@@ -41,4 +41,22 @@ test('a renamed folder is one row; Update all follows it in every link, and Undo
 	await expect.poll(() => readFileSync(join(served.root, 'moved-index.md'), 'utf8')).toBe(INDEX);
 	expect(readFileSync(join(served.root, 'config.toml'))).toEqual(config);
 	await expect(row).toHaveCount(1);
+});
+
+test('Problems leaves out the links a pending move left going nowhere and says how many; once nothing explains them they are listed again', async ({ page, served }) => {
+	await page.goto('/review/problems');
+	const yours = page.getByTestId('problems-yours');
+	const ours = yours.getByTestId('problem').filter({ hasText: 'moved-index.md' });
+	await expect(page.getByTestId('problems-moved')).toContainText('2 links go nowhere because their files moved, so they are not counted here: one press follows them all under Moved files.');
+	await expect(ours).toHaveCount(0);
+
+	// moved back by hand: the row goes, and nothing is wrong
+	renameSync(join(served.root, 'scratch'), join(served.root, 'notes'));
+	await expect(page.getByTestId('problems-moved')).toHaveCount(0, { timeout: 60_000 });
+	await expect(ours).toHaveCount(0);
+
+	// gone altogether: no move explains the links, so they are problems again
+	rmSync(join(served.root, 'notes'), { recursive: true });
+	await expect(ours).toHaveCount(2, { timeout: 60_000 });
+	await expect(page.getByTestId('problems-moved')).toHaveCount(0);
 });

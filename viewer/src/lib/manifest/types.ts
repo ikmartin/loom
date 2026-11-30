@@ -596,6 +596,8 @@ export interface Diagnostic {
   owner?: "person" | "copy" | (string & {});
   /** What kind of problem it is: in a document's LaTeX, a failed compile among them; in loom's model of the quilt, an agent's to keep; or loom's own difficulty. Absent means a document's LaTeX. */
   class?: "latex" | "model" | "internal" | (string & {});
+  /** A link that goes nowhere because its file moved: the move's old place, which Review's Moved files follows. Absent on every other. */
+  moved?: string;
 }
 
 export interface Taxon {

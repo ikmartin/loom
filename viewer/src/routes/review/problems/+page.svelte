@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Review › Problems: the problems in a document's LaTeX, one that did not compile among them, filtered by class from the manifest, which keeps loom's model and its own difficulties for agents. The person's files first, open and counted; an agent's copy's and every remark below, each folded and said to be whose it is. Each problem is titled by what is wrong, opens at its place, and offers a fix only where the viewer can do it as a button: never a command. The filters stand in the page; the severity and a code live in the URL, so a link can open it showing one of them.
+	// Review › Problems: the problems in a document's LaTeX, one that did not compile among them, filtered by class from the manifest, which keeps loom's model and its own difficulties for agents; a link a pending move left going nowhere is left out and counted in a line that opens Moved files. The person's files first, open and counted; an agent's copy's and every remark below, each folded and said to be whose it is. Each problem is titled by what is wrong, opens at its place, and offers a fix only where the viewer can do it as a button: never a command. The filters stand in the page; the severity and a code live in the URL, so a link can open it showing one of them.
 	import { refusalOf } from '$lib/library/said';
 	import { barShown } from '$lib/shell/scrollbars';
 	import { page } from '$app/state';
@@ -8,7 +8,7 @@
 	import { landed } from '$lib/manifest/updating.svelte';
 	import type { Diagnostic, Fix } from '$lib/manifest/types';
 	import { isAgentDocument } from '$lib/manifest/documents';
-	import { forPerson, groupProblems, lineUrl, openUrl, partsOf, splitFixes, titleOf, type Group } from '$lib/diagnostics';
+	import { forPerson, groupProblems, lineUrl, movedOut, openUrl, partsOf, splitFixes, titleOf, type Group } from '$lib/diagnostics';
 	import { keyTarget, placeUrl } from '$lib/nav';
 	import { route } from '$lib/paths';
 	import { setQuery } from '$lib/query';
@@ -29,7 +29,9 @@
 	let search = $state('');
 	const words = $derived(search.trim().toLowerCase());
 	const matches = (d: Diagnostic) => (!severity || d.severity === severity) && (!code || d.code === code) && (!words || `${titleOf(d)} ${d.message} ${d.code}`.toLowerCase().includes(words));
-	const shown = $derived(forPerson(m.diagnostics));
+	const shown = $derived(forPerson(m.diagnostics, !!rv.served));
+	// the links a pending move left going nowhere, which Review's Moved files follows: left out, and said how many
+	const moved = $derived(rv.served ? movedOut(m.diagnostics).length : 0);
 	const all = $derived(partsOf(shown));
 	const parts = $derived(partsOf(shown.filter(matches)));
 	const filtered = $derived(!!(severity || code || words));
@@ -135,6 +137,10 @@
 
 	{#if rv.served && cited}
 		<p class="whose" data-testid="problems-cited">{reviewWords.problems.cited(cited)} <a href={route('/review')} onclick={() => rv.choose('cited')} data-testid="problems-cited-link">{reviewWords.kinds.cited.name}</a>.</p>
+	{/if}
+
+	{#if moved}
+		<p class="whose" data-testid="problems-moved">{reviewWords.problems.moved(moved)} <a href={route('/review')} onclick={() => rv.choose('moved')} data-testid="problems-moved-link">{reviewWords.kinds.moved.name}</a>.</p>
 	{/if}
 
 	{#if parts.copy.length}

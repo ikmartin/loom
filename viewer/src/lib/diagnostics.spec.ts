@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classOf, forPerson, groupProblems, ownerOf, partsOf, splitFixes, titleOf, yoursCount } from './diagnostics';
+import { classOf, forPerson, groupProblems, movedOut, ownerOf, partsOf, splitFixes, titleOf, yoursCount } from './diagnostics';
 import type { Diagnostic } from './manifest/types';
 
 const d = (code: string, more: Partial<Diagnostic> = {}): Diagnostic => ({ severity: 'error', code, message: `${code} said`, locations: [], keys: [], ...more });
@@ -31,6 +31,16 @@ describe('Problems', () => {
 		expect(yoursCount(m)).toBe(3);
 		expect(m.diagnostics.map((x) => x.code)).toContain('loom:unattached-proof');
 		expect([titleOf(d('loom:compile-failed')), titleOf(d('loom:compile-errors'))]).toEqual(['A document did not compile', 'A document compiled with errors']);
+	});
+
+	it('leaves out a link a pending move left going nowhere where Review serves Moved files, and counts it apart', () => {
+		const items = [d('loom:link-target-missing', { severity: 'warning', moved: 'notes' }), d('loom:link-target-missing', { severity: 'warning' }), d('loom:compile-failed')];
+		expect(forPerson(items, true).map((x) => x.moved ?? '-')).toEqual(['-', '-']);
+		expect(movedOut(items).map((x) => x.moved)).toEqual(['notes']);
+		expect(yoursCount({ diagnostics: items }, true)).toBe(2);
+		// a viewer without Review's lists has no Moved files to follow it, so it shows every one
+		expect(forPerson(items)).toHaveLength(3);
+		expect(yoursCount({ diagnostics: items })).toBe(3);
 	});
 
 	it("puts the person's errors and warnings first and every remark apart, whoever's it is", () => {

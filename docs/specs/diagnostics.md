@@ -17,6 +17,7 @@ A diagnostic is a structured report of something wrong or notable in a corpus. P
 | `subject` | `source`, `record` | optional; what the diagnostic is about. Absent means `source`. |
 | `owner` | `person`, `copy` | optional; whose it is to put right. Absent means `person`. |
 | `fixes` | list of `{label, command, act?}` | optional; commands that would resolve it, `act` the ones a viewer may do itself |
+| `moved` | string | optional; on a `loom:link-target-missing` a pending move explains, the move's old place |
 
 Viewers group by what is wrong, filter by severity and code, and link locations and keys. A viewer renders unknown codes generically and never fails on one.
 
@@ -27,6 +28,8 @@ Viewers group by what is wrong, filter by severity and code, and link locations 
 **[decided]** `subject` separates what is wrong with the corpus's text from what is wrong with the publisher's own record of it. They are different kinds of work, and a viewer may group them apart; a viewer that ignores the field loses nothing.
 
 **[decided]** `owner` says whose a diagnostic is to put right (plan 0.25.3). `person` is the author's: their documents, their bibliography, their configuration, the records of their review. `copy` is an agent's: every location in an agent document, or every key a result of one; the agent puts it right, or the author leaves it out when taking the agent document back. A diagnostic naming both the author's and an agent document's is the author's. A viewer puts the author's first and counts only theirs; a viewer that ignores the field shows every diagnostic as the author's.
+
+**[decided]** `moved` marks a link that goes nowhere because its file was moved outside loom, where a move loom found (Review's Moved files, `evidence.md` §6) would follow it. Only a build sets it; `loom lint` reports every such link unmarked, since an agent fixes links by what they name. A viewer serving Review's lists leaves a marked link out of a person's problems and their count, and says how many it left out and that Moved files follows them; once the move is followed, or nothing explains the link any longer, the next build drops the mark and the link is listed or gone as it stands. A viewer without Review's lists shows it like any other.
 
 **[decided]** `fixes` are data: each is what an agent does to resolve the diagnostic, a command or an edit described in words. A viewer never runs a command, and among a person's problems it shows none. A fix may also carry `act`, `{endpoint, body}`: the write-API endpoint (`write-api.md`) that does what the command does, and the body to send it. A viewer that serves writes may offer such a fix as a button, through that endpoint and nothing else, and says the endpoint's answer beside it; without a publisher it offers none. The label says what the fix would achieve, so that a reader choosing between two fixes is choosing between outcomes.
 

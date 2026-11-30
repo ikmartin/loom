@@ -55,7 +55,7 @@
 	const kinds = $derived(COLUMN_ORDER.filter((k) => loomCount(k) !== undefined && (k !== 'moved' || loomCount(k)! > 0)));
 	const inList = $derived(page.route.id === '/review');
 	/** The problems in the person's own files, as Review's Problems page counts them. */
-	const problems = $derived(m ? problemsCount(m) : 0);
+	const problems = $derived(m ? problemsCount(m, !!rv.served) : 0);
 	const onProblems = $derived(page.route.id === '/review/problems');
 	/** The entries under Everything: the kinds, and Problems placed among them by its name. */
 	const entries = $derived.by((): ((typeof kinds)[number] | 'problems')[] => {

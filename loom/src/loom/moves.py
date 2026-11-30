@@ -172,16 +172,23 @@ def named_links(root: Path, rel: str, text: str) -> list[Named]:
         path = unquote(key)
         if _gone(root, path):
             out.append(Named(rel, line, key, path, True))
-    here = posixpath.dirname(rel)
     for n, line_text in enumerate(text.split("\n"), start=1):
         for m in _RELATIVE.finditer(line_text):
             written = m.group(1)
-            if _NOT_RELATIVE.match(written):
-                continue
-            path = posixpath.normpath(posixpath.join(here, unquote(written)))
-            if _gone(root, path):
-                out.append(Named(rel, n, written, path, False))
+            to = None if _NOT_RELATIVE.match(written) else linked_path(rel, written)
+            if to is not None and _gone(root, to):
+                out.append(Named(rel, n, written, to, False))
     return out
+
+
+def linked_path(rel: str, written: str) -> str | None:
+    """The quilt-relative path a link in `rel` names, from its address as written: a `quilt:` link's key, a relative address joined to `rel`'s folder; None for any other address."""
+    if written.startswith("quilt:"):
+        return unquote(written[len("quilt:") :].split("#", 1)[0])
+    if _NOT_RELATIVE.match(written):
+        return None
+    bare = re.split(r"[#?]", written, maxsplit=1)[0]
+    return posixpath.normpath(posixpath.join(posixpath.dirname(rel), unquote(bare))) if bare else None
 
 
 def _look(result: ScanResult) -> _Seen:
@@ -373,6 +380,11 @@ def find(result: ScanResult) -> tuple[list[Move], list[Lost]]:
     maps, lost = _infer(seen)
     moves = [_move(seen, old, new, how) for old, (new, how) in sorted(maps.items())]
     return [m for m in moves if m.links or m.records], lost
+
+
+def explained(result: ScanResult) -> dict[tuple[str, int, str], str]:
+    """Each link a pending move explains, as (file, line, path it names), to that move's old place: what Problems leaves out while Review's Moved files row follows it."""
+    return {(f, line, before): move.old for move in find(result)[0] for f, line, before, _after in move.links}
 
 
 def plan(result: ScanResult, old: str, new: str, *, how: str = "placed") -> Move:

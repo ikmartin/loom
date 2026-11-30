@@ -17,9 +17,14 @@ export function classOf(d: Pick<Diagnostic, 'class'>): Class {
 	return d.class === 'model' ? 'model' : d.class === 'internal' ? 'internal' : 'latex';
 }
 
-/** What a person is shown of `items`: the problems in a document's LaTeX, one that did not compile among them, their own and an agent's copy's. Loom's model and its own difficulties are an agent's, which `loom lint` lists; the manifest keeps every one. */
-export function forPerson(items: Diagnostic[]): Diagnostic[] {
-	return items.filter((d) => classOf(d) === 'latex');
+/** What a person is shown of `items`: the problems in a document's LaTeX, one that did not compile among them, their own and an agent's copy's, but, while `moving` (a publisher serving Review's lists), a link a pending move left going nowhere, which Review's Moved files follows (`movedOut`). Loom's model and its own difficulties are an agent's, which `loom lint` lists; the manifest keeps every one. */
+export function forPerson(items: Diagnostic[], moving = false): Diagnostic[] {
+	return items.filter((d) => classOf(d) === 'latex' && !(moving && d.moved));
+}
+
+/** The links of `items` a pending move left going nowhere: what `forPerson` leaves out, since Review's Moved files follows them. */
+export function movedOut(items: Diagnostic[]): Diagnostic[] {
+	return items.filter((d) => classOf(d) === 'latex' && !!d.moved);
 }
 
 /** What each code says is wrong, in words, by the code's name after any publisher's namespace (`ns:name`), so the table names no publisher; `name severity` where one code says two things. Two codes that say one thing share a title, and so a group. */
@@ -142,8 +147,8 @@ export function partsOf(items: Diagnostic[]): Parts {
 }
 
 /** The errors and warnings in the person's own LaTeX: what Problems counts. */
-export function yoursCount(m: Pick<Manifest, 'diagnostics'>): number {
-	return partsOf(forPerson(m.diagnostics)).yours.length;
+export function yoursCount(m: Pick<Manifest, 'diagnostics'>, moving = false): number {
+	return partsOf(forPerson(m.diagnostics, moving)).yours.length;
 }
 
 /** Where `d` is read: its first key's place, else its first location's file at the line, else nothing. A file the viewer does not show (loom's own) has no place. */
