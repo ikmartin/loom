@@ -1078,3 +1078,30 @@ def test_an_act_never_waits_for_a_builds_rendering(q: Path, monkeypatch: pytest.
         go.set()
         building.join(60)
     assert not building.is_alive()
+
+
+def test_a_build_settles_an_act_a_crash_left_before_it_reads(q: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Keep killed between its file and its records is finished by the next build as it takes the door's lock, as the next act would finish it, so the build reads it whole and the history it writes never follows an act in flight."""
+    from loom import writes
+    from loom.render import build as build_mod
+    from loom.scan.quilt import load_quilt
+
+    node = q / "drafting/nodes/sy-000A.tex"
+    eid = suggest(q, "sy-000A", "Each swap fixes nothing.", "--quote", "with the swap.", "--after")
+    assert eid
+    revive = dying(monkeypatch, "between the file and its records")
+    with pytest.raises(Died):
+        call(q, "change-keep", {"changes": [eid]})
+    revive()
+    assert writes.read_journal(q).begun
+    real = build_mod.scan
+    unfinished: list[bool] = []
+
+    def scan(quilt: Any) -> Any:
+        unfinished.append(bool(writes.read_journal(q).begun))
+        return real(quilt)
+
+    monkeypatch.setattr(build_mod, "scan", scan)
+    build_mod.build(load_quilt(q), tex=False)
+    assert unfinished == [False]
+    assert node.read_text().count("Each swap fixes nothing.") == 1 and kept_lines(q, eid) == 1

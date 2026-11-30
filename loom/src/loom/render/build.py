@@ -25,7 +25,6 @@ from loom.paths import (
     SITE,
     SITE_SVG,
     SNIPPETS,
-    WRITES_LOCK,
     document_build,
     document_name,
 )
@@ -310,7 +309,7 @@ def build(
 
     Notes
     -----
-    The scan, the records, the history and the landmarks are read holding the door's lock (`paths.WRITES_LOCK`), so they show each act whole or not at all; it is let go before anything is rendered, so an act, in this process or another, waits at most for that reading. What the attaching reads of loom's own logs afterwards may already show an act that landed since, which the next build publishes whole.
+    The scan, the records, the history and the landmarks are read holding the door's lock (`writes.held`, which settles what a crash left first), so they show each act whole or not at all; it is let go before anything is rendered, so an act, in this process or another, waits at most for that reading. What the attaching reads of loom's own logs afterwards may already show an act that landed since, which the next build publishes whole.
 
     A build is one `memo.reading`, so what the scan and the rendering after it derive from a file's text is kept for the next build while the file is unchanged, and let go once it has changed. A build from `reuse` reads no file of the quilt's and keeps what the last build derived, letting go only what it made itself. Every memo is emptied first when the index on disk is not the one this process last wrote: another process has built the quilt since, and a forced build there made again what the memos stand in for.
     """
@@ -357,10 +356,10 @@ def _build(
     told("scanning")
     from loom.library.gather import gather
     from loom.library.stubs import make as make_stubs
-    from loom.locks import locked
+    from loom.writes import held as door
 
     # what an act writes is read under the door's lock, so the build sees each act whole or not at all; the lock goes before any rendering, so an act waits for this reading and never for TeX
-    with locked(root / WRITES_LOCK):
+    with door(root, quilt.history_dir):
         result = reuse if reuse is not None else scan(quilt)
         if reuse is not None:
             from loom.scan.scan import landmark_documents

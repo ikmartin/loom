@@ -39,10 +39,10 @@ def _review(root: Path, endpoint: str, body: dict[str, Any]) -> str:
 
     A build reads the records under the same lock, so it never sees the text an annotation was written against change without the annotation that names it, and leaves that text unfrozen (`records.lastseen.freeze_moved`).
     """
-    from loom.locks import locked
-    from loom.paths import WRITES_LOCK
+    from loom.scan.quilt import load_quilt
+    from loom.writes import held
 
-    with locked(root / WRITES_LOCK):
+    with held(root, load_quilt(root).history_dir):
         return _reviewed(root, endpoint, body)
 
 
@@ -137,7 +137,16 @@ def _geometry(body: dict[str, Any], name: str) -> list[list[float]] | None:
 
 
 def _take(root: Path, body: dict[str, Any]) -> dict[str, Any]:
-    """`annotations-take`: a PDF's own annotations written as annotations on it, what is here already left alone (`marks.take_in`)."""
+    """`annotations-take`: a PDF's own annotations written as annotations on it, what is here already left alone (`marks.take_in`); held as `_review` is, from its scan to its lines."""
+    from loom.scan.quilt import load_quilt
+    from loom.writes import held
+
+    with held(root, load_quilt(root).history_dir):
+        return _taken(root, body)
+
+
+def _taken(root: Path, body: dict[str, Any]) -> dict[str, Any]:
+    """`_take`'s work, the lock held."""
     from loom.cli.review import _annotator
     from loom.errors import ContentError, EnvError
     from loom.records.marks import MarkRefused, take_in
