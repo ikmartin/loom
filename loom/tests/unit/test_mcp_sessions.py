@@ -129,7 +129,7 @@ def test_a_dry_run_of_session_new_binds_nothing(tmp_path: Path) -> None:
 
 
 def test_a_write_the_app_stops_the_server_during_lands_with_its_line_in_the_log(tmp_path: Path) -> None:
-    """The command is a process of its own and finishes after the server has gone; the server logs the call as it starts, so the log says what landed."""
+    """The command runs in a process of loom's, the server's warm one or its own, which finishes it after the server has gone; the server logs the call as it starts, so the log says what landed."""
     q = demo(tmp_path)
     with AgentServer(q, env={"CLAUDE_CODE_SESSION_ID": "conv-a"}) as server:
         server.discover()
@@ -142,11 +142,12 @@ def test_a_write_the_app_stops_the_server_during_lands_with_its_line_in_the_log(
                 "arguments": {"target": "dm-0010", "message": "written as it stops", "type": "question"},
             },
         )
-        child = _until(
-            lambda: subprocess.run(["pgrep", "-P", str(server.pid)], capture_output=True, text=True).stdout.split()
-        )
+        log = q / ".loom/agents/sessions" / sid / "run.log"
+        _until(lambda: "loom annotate" in log.read_text())  # logged as the call is handed on
+        time.sleep(0.2)
+        children = subprocess.run(["pgrep", "-P", str(server.pid)], capture_output=True, text=True).stdout.split()
         server.stop(signal.SIGTERM)
-        _until(lambda: subprocess.run(["ps", "-p", child[0]], capture_output=True).returncode != 0)
+        _until(lambda: all(subprocess.run(["ps", "-p", c], capture_output=True).returncode != 0 for c in children))
     assert "written as it stops" in (q / ".loom/records/annotations/log.jsonl").read_text()
     assert "loom annotate" in (q / ".loom/agents/sessions" / sid / "run.log").read_text()
 

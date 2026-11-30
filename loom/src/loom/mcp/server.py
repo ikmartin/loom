@@ -1,6 +1,6 @@
 """`loom mcp`'s server: the agent commands as MCP tools over stdio, each call run as the `loom` command it stands for; the modes as prompts; and what a link names as resources.
 
-Every call is a `loom` subprocess in the quilt's root, under `AI_AGENT=1`, so the agent guard (K5) stands behind each one, and the command it ran is the command a person reruns. Reading tools run side by side; every other one takes one lock in the server, so an agent's own writes run in the order it sent them and not every write need be safe beside another. Ids are kept apart by the commands themselves (`loom.locks`), which is what holds across two servers or a shell beside one. A prompt and a resource read run reading commands the same way (`prompts.py`, `resources.py`); only the resource list, and the research state, which no command prints alone, are read in the server itself. The only module that imports the SDK.
+Every call runs as the `loom` command it stands for, in a process of loom's in the quilt's root under `AI_AGENT=1`, so the agent guard (K5) stands behind each one, and the command it ran is the command a person reruns. The server keeps one such process warm (`worker.py`, `Worker`), loom imported and what a scan derives from each text remembered, and sends it each call while it is idle; a call that finds it busy, not yet warm or older than loom's code on disk, or one in `FRESH`, starts a process of its own. Reading tools run side by side; every other one takes one lock in the server, so an agent's own writes run in the order it sent them and not every write need be safe beside another. Ids are kept apart by the commands themselves (`loom.locks`), which is what holds across two servers or a shell beside one. A prompt and a resource read run reading commands the same way (`prompts.py`, `resources.py`); only the resource list, and the research state, which no command prints alone, are read in the server itself. The only module that imports the SDK.
 """
 
 from __future__ import annotations
@@ -34,6 +34,12 @@ LARGE = 40_000
 WHOLE = frozenset({"ai orient"})
 #: The most crops one result carries as images; the rest are counted.
 MAX_IMAGES = 8
+
+
+#: Commands that always start a process of their own: they run TeX or Lean, or a job long enough that the warm process would be kept from every other call meanwhile.
+FRESH = frozenset({"build", "compile", "check", "doctor", "formal check", "library digest"})
+#: The longest reply line the warm process may send: a result past `LARGE` goes to a file, but the command's own output is unbounded.
+REPLY_LIMIT = 1 << 30
 
 
 #: What a command does that makes the server bind its conversation's session first: its first look (`since`, a `write`) or any other write.
@@ -75,6 +81,7 @@ def serve(root: Path, name: str) -> None:
         for s in specs.values()
     ]
     lock = anyio.Lock()
+    worker = Worker(root)
     # each call runs the loom on disk, while this server, its tools and its instructions are the one it started as
     started = code_stamp()
 
@@ -115,12 +122,13 @@ def serve(root: Path, name: str) -> None:
             if not opening:
                 # logged before it runs: a write the app stops the server during still lands, and so does its line
                 _log(root, arguments.get("session") or here.data["session"], command)
+            fresh = spec.path in FRESH
             if ACTS[spec.path] == "read":
-                done = await _run(root, words)
+                done = await worker.run(words, fresh=fresh)
             else:
                 session = await anyio.to_thread.run_sync(bind) if spec.path in BOUND else None
                 async with lock:
-                    done = await _run(root, words, session)
+                    done = await worker.run(words, session, fresh=fresh, retry=False)
             if opening and done.returncode == 0 and not arguments.get("no_use") and not arguments.get("dry_run"):
                 # the agent opened a session to work in: its later calls write there
                 made = _made(done.stdout.decode("utf-8", errors="replace"))
@@ -143,7 +151,7 @@ def serve(root: Path, name: str) -> None:
     async def read(words: list[str], why: str) -> tuple[str, str, int]:
         """Run a reading command for a prompt or a resource and log it with `why`; (stdout, stderr, exit), or MCPError when it refused or failed."""
         command = "loom " + shlex.join(words)
-        done = await _run(root, words)
+        done = await worker.run(words)
         _log(root, here.data["session"], command, why)
         out = done.stdout.decode("utf-8", errors="replace")
         err = done.stderr.decode("utf-8", errors="replace").strip()
@@ -267,8 +275,13 @@ def serve(root: Path, name: str) -> None:
     async def main() -> None:
         async with anyio.create_task_group() as tg:
             await tg.start(_ended_by_signals, here, taken)
-            async with stdio_server() as (read, write):
-                await server.run(read, write, server.create_initialization_options())
+            worker.tasks = tg
+            worker.start()
+            try:
+                async with stdio_server() as (read, write):
+                    await server.run(read, write, server.create_initialization_options())
+            finally:
+                await worker.close()
             tg.cancel_scope.cancel()
 
     try:
@@ -323,13 +336,111 @@ def _end(here: Any, signum: int) -> None:
     os.kill(os.getpid(), signum)
 
 
-async def _run(root: Path, words: list[str], session: str | None = None) -> subprocess.CompletedProcess[bytes]:
-    """`loom WORDS` in the quilt's root, as an agent: no progress lines, no log line of its own, no standard input, and `session`, the conversation's, for a command in `BOUND`.
+class Worker:
+    """The warm process the server keeps for its calls (`worker.py`): started with the server and again after it ends or loom's code on disk changes, warmed before its first call, and given one call at a time.
 
-    Python starts in safe-path mode (`-P`, and `PYTHONSAFEPATH` for any Python the command starts in turn): `-m` otherwise puts the working directory first on `sys.path`, and a `loom.py` or a `json.py` in the quilt's root, which an agent or a co-author can write, would run in loom's place on every call.
+    `run` sends a call to it when it is warm, idle and as new as the code on disk, and otherwise starts a process for the call (`_run`). A call that could not be handed to it runs in a process of its own; one it ends during, or one cancelled while it runs, ends it, and is then run again in a process of its own if it only reads, or reported as a command that crashed if it writes (`retry=False`), since its write may have landed.
     """
-    import anyio
 
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.tasks: Any = None
+        self.proc: Any = None
+        self.lines: Any = None
+        self.stamp: tuple[int, int] | None = None
+        self.starting = False
+        self.ready = False
+        self.busy = False
+
+    def start(self) -> None:
+        """Start a new warm process in the background, unless one is starting or running."""
+        if self.proc is None and not self.starting and self.tasks is not None:
+            self.starting = True
+            self.tasks.start_soon(self._warm)
+
+    async def _warm(self) -> None:
+        import anyio
+        from anyio.streams.buffered import BufferedByteReceiveStream
+
+        try:
+            self.stamp = code_stamp()
+            self.proc = proc = await anyio.open_process(
+                [sys.executable, "-P", "-m", "loom.mcp.worker"],
+                cwd=self.root,
+                env=_env(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,  # a signal to the server's group is the server's; the call it runs finishes
+            )
+            assert proc.stdout is not None
+            self.lines = BufferedByteReceiveStream(proc.stdout)
+            said = json.loads(await self.lines.receive_until(b"\n", REPLY_LIMIT))
+            # closed or ended meanwhile, it is not this server's any more
+            self.ready = said.get("ready") is True and self.proc is proc
+        except Exception:
+            await self._end()
+        finally:
+            self.starting = False
+
+    async def run(
+        self, words: list[str], session: str | None = None, *, fresh: bool = False, retry: bool = True
+    ) -> subprocess.CompletedProcess[bytes]:
+        """`loom WORDS` as `_run` runs it, in the warm process when it can take the call."""
+        import base64
+
+        import anyio
+
+        if self.ready and self.stamp != code_stamp():
+            await self._end()  # loom changed on disk: the next process is the new code's
+        self.start()
+        if fresh or self.busy or not self.ready:
+            return await _run(self.root, words, session)
+        self.busy = True
+        try:
+            try:
+                await self.proc.stdin.send(json.dumps({"argv": words, "session": session}).encode() + b"\n")
+            except Exception:
+                await self._end()
+                return await _run(self.root, words, session)
+            said = json.loads(await self.lines.receive_until(b"\n", REPLY_LIMIT))
+        except anyio.get_cancelled_exc_class():
+            with anyio.CancelScope(shield=True):
+                await self._end()
+            raise
+        except Exception as exc:
+            await self._end()
+            if retry:
+                return await _run(self.root, words, session)
+            return subprocess.CompletedProcess(
+                words, 1, b"", f"loom's process for this call ended before it answered: {exc}".encode()
+            )
+        finally:
+            self.busy = False
+        return subprocess.CompletedProcess(
+            words, int(said["exit"]), base64.b64decode(said["out"]), base64.b64decode(said["err"])
+        )
+
+    async def _end(self) -> None:
+        """Stop the warm process now, whatever it is running."""
+        proc, self.proc, self.lines, self.ready = self.proc, None, None, False
+        if proc is None:
+            return
+        with contextlib.suppress(Exception):
+            proc.kill()
+        with contextlib.suppress(Exception):
+            await proc.aclose()
+
+    async def close(self) -> None:
+        """Close the warm process's input, so it ends once the call it runs is done, and leave it to finish."""
+        proc, self.proc, self.lines, self.ready = self.proc, None, None, False
+        if proc is not None:
+            with contextlib.suppress(Exception):
+                await proc.stdin.aclose()
+
+
+def _env(session: str | None = None) -> dict[str, str]:
+    """The environment a call's process runs in: the server's, as an agent, with no progress lines, no log line of its own, Python in safe-path mode, and `session` as the conversation's for a command in `BOUND`."""
     from loom.cli.tasks_cmd import BOUND_SESSION
 
     env = {**os.environ, "AI_AGENT": "1", "LOOM_PROGRESS": "off", "LOOM_LOGGED": "1", "PYTHONSAFEPATH": "1"}
@@ -337,8 +448,18 @@ async def _run(root: Path, words: list[str], session: str | None = None) -> subp
     env.pop(BOUND_SESSION, None)
     if session:
         env[BOUND_SESSION] = session
+    return env
+
+
+async def _run(root: Path, words: list[str], session: str | None = None) -> subprocess.CompletedProcess[bytes]:
+    """`loom WORDS` in the quilt's root, as an agent: no progress lines, no log line of its own, no standard input, and `session`, the conversation's, for a command in `BOUND`.
+
+    Python starts in safe-path mode (`-P`, and `PYTHONSAFEPATH` for any Python the command starts in turn): `-m` otherwise puts the working directory first on `sys.path`, and a `loom.py` or a `json.py` in the quilt's root, which an agent or a co-author can write, would run in loom's place on every call.
+    """
+    import anyio
+
     return await anyio.run_process(
-        [sys.executable, "-P", "-m", "loom", *words], cwd=root, env=env, check=False, stdin=subprocess.DEVNULL
+        [sys.executable, "-P", "-m", "loom", *words], cwd=root, env=_env(session), check=False, stdin=subprocess.DEVNULL
     )
 
 
