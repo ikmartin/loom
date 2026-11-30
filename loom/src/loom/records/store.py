@@ -127,7 +127,7 @@ def _keys_now(result: ScanResult, held: dict[str, str], renamed: dict[str, str] 
 def _relabelled(text: str, renamed: dict[str, str]) -> str:
     """`text` with each label `renamed` names written as its new one, wherever a `\\label`, a reference or a child marker names it: between braces, brackets, commas or spaces."""
     for old, new in renamed.items():
-        text = re.sub(r"(?<=[{\[,\s])" + re.escape(old) + r"(?=[}\],\s]|$)", lambda _m, new=new: new, text)
+        text = re.sub(r"(?<=[{\[,\s])" + re.escape(old) + r"(?=[}\],\s]|$)", lambda _m: new, text)  # noqa: B023 -- re.sub calls it before the loop moves on
     return text
 
 
