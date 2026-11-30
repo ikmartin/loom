@@ -23,7 +23,7 @@ from loom.render.markup import slug
 from loom.render.mathset import math_text, set_display
 from loom.render.normalise import normalise
 from loom.scan.envtree import norm_label
-from loom.scan.labels import plain_key
+from loom.scan.labels import BRACED, plain_key
 from loom.scan.model import Macro, SourceFile
 from loom.scan.nodes import NodeRec
 from loom.scan.sections import starred_at
@@ -465,7 +465,7 @@ class DocumentHtml:
         if m is None:
             return None
         _args, _spans, after = read_args(src.clean, m.end(), "om")
-        found = re.match(r"\s*\\label\s*\{([^}]*)\}", src.clean[after:])
+        found = re.match(r"\s*\\label\s*\{" + BRACED + r"\}", src.clean[after:])
         return norm_label(found.group(1)) if found else None
 
     def _place(self, el: El) -> str | None:
@@ -816,7 +816,7 @@ class DocumentHtml:
                 start = opened.start()
                 closed = re.compile(r"\\end\s*\{" + re.escape(env) + r"\}").search(src.clean, opened.end())
                 end = closed.end() if closed is not None else len(src.clean)
-                found = re.search(r"\\label\s*\{([^}]*)\}", src.clean[start:end])
+                found = re.search(r"\\label\s*\{" + BRACED + r"\}", src.clean[start:end])
                 label = norm_label(found.group(1)) if found else None
         attrs: dict[str, str] = {}
         pairs = self.pairs or {}
@@ -954,7 +954,7 @@ class DocumentHtml:
 
 
 #: References and citations as their commands are written; group 2 holds the labels or keys.
-_REFS = re.compile(r"\\(eqref|ref|cref|Cref|autoref|pageref)\*?\s*\{([^}]*)\}")
+_REFS = re.compile(r"\\(eqref|ref|cref|Cref|autoref|pageref)\*?\s*\{" + BRACED + r"\}")
 _CITES = re.compile(r"\\(?:cite|citep|citet|Cite|parencite|textcite|autocite)\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}")
 _LIST = re.compile(r"\\begin\s*\{(itemize|enumerate|description|compactitem|compactenum|inparaenum)\}")
 #: An inline formula as the source writes it, `\(...\)` or `$...$`; group 1 or 2 holds its TeX.

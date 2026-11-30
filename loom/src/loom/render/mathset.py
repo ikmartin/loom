@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from loom.scan.labels import BRACED
 from loom.scan.model import Macro
 from loom.scan.source import blank_comments
 from loom.scan.tokenize import match_group, read_args
@@ -70,8 +71,8 @@ _DRAWS = re.compile(
     r"\\(xymatrix|xygraph|xybox|tikz|pgfplots|includegraphics|scalebox|resizebox|raisebox|parbox|fbox|shortstack)(?![A-Za-z])"
 )
 _ENV_IN = re.compile(r"\\begin\s*\{([^}]*)\}")
-_LABEL = re.compile(r"\\label\s*\{([^}]*)\}")
-_REF = re.compile(r"\\(eqref|ref|cref|Cref|autoref)\s*\{([^}]*)\}")
+_LABEL = re.compile(r"\\label\s*\{" + BRACED + r"\}")
+_REF = re.compile(r"\\(eqref|ref|cref|Cref|autoref)\s*\{" + BRACED + r"\}")
 _TEXT_ARG = re.compile(r"\\(tag|text|mbox|textrm|textit|textbf|intertext|shortintertext)\s*\*?\s*\{")
 _TEXT_SAFE_CMDS = frozenset(
     {"text", "textrm", "textbf", "textit", "textsc", "textsf", "texttt", "textup", "emph", "mbox"}

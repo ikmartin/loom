@@ -17,6 +17,8 @@ LABEL_REFS = re.compile(r"(\\(?:ref|eqref|cref|Cref|autoref|pageref|vref|Vref|na
 HYPERREF = re.compile(r"(\\hyperref\s*\[)([^\]]*)(\])")
 SEE_LINE = re.compile(r"^([ \t]*%[ \t]*!LOOM[ \t]+see[ \t]*:[ \t]*)([^\n]*)()$", re.M)
 CHILD_LINE = re.compile(r"^([ \t]*%[ \t]*!LOOM[ \t]+child:[ \t]*)(\S+)()", re.M)
+#: What a `\\label` or a reference holds, as one group, braces inside it nested one deep (`\\label{Eqn: LL_{N/S}}`).
+BRACED = r"((?:[^{}]|\{[^{}]*\})*)"
 _DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
