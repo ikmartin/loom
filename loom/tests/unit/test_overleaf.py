@@ -528,6 +528,18 @@ def test_the_person_s_own_commit_is_left_out_of_review_and_said(tmp_path: Path) 
     assert listed(root) == {}
 
 
+def test_a_colleague_s_comment_line_in_a_block_is_no_change_to_review(tmp_path: Path) -> None:
+    """A comment line leaves the block's mathematics as it was: no one's change is listed for it, so a later edit of the person's own there is never read as taken in from the colleague."""
+    lines = TWO.replace("has a leaf.\\end{lemma}", "has a leaf.\nIt is easy.\n\\end{lemma}")
+    root, bare = mirror.paired(tmp_path, {"main.tex": lines, "loom.sty": "% local support\n"})
+    edited = lines.replace("It is easy.\n", "% TODO: a reference\nIt is easy.\n")
+    mirror.edit(mirror.colleague(tmp_path, bare), "a note", {"main.tex": edited})
+    said = overleaf.update(load_quilt(root))
+    assert (said["by"], said["own"], said["places"]) == ([], 0, [])
+    assert listed(root) == {}
+    assert (root / "drafting/main.tex").read_text() == edited
+
+
 def test_of_two_commits_only_the_colleague_s_blocks_are_listed(tmp_path: Path) -> None:
     root, bare = two_lemmas(tmp_path)
     mine = mirror.colleague(tmp_path, bare, "mine", who=mirror.PERSON)

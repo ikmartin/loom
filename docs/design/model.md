@@ -56,7 +56,7 @@ Two kinds of record say what has been looked at, and they never mix.
 
 - `incomplete` when it contains `\incomplete`, whatever else is true;
 - `accepted` when the latest row's hashes still match;
-- `accepted, stale` when something has moved, with each cause named: its own text, a dependency (directly or through another), the preamble, its basis, or the document it was accepted in. `loom status --explain KEY` shows the diff;
+- `accepted, stale` when something has moved, with each cause named: its own text, a dependency (directly or through another), the preamble, its basis, or the document it was accepted in. The preamble moves a key only where it defines differently a command or environment the key's text or its closure's uses, or one those use in turn, or changes a theorem declaration; a package loaded or a command nothing there uses leaves it fresh, as an attestation's notation is read ([library.md](library.md)); `loom status --explain KEY` shows the diff;
 - `conflicted` when two live files define it;
 - `draft` otherwise.
 
