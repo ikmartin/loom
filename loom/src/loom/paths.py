@@ -116,6 +116,8 @@ JOURNAL_INDEX = f"{LOCAL}/writes-index.json"
 WRITES_LOCK = f"{LOCAL}/writes.lock"
 #: What a command locks while it draws a node id (`loom.locks`), since those are read from the whole quilt and no one file holds them.
 ID_LOCK = f"{LOCAL}/ids.lock"
+#: A file for each build, or rendering asked for, at work in any process, held locked while it runs: what the sweep reads before it removes what a build no longer names (`lifetimes.rendering`).
+RENDERING = f"{LOCAL}/rendering"
 #: The Overleaf mirror's clone of its project, loom's own and without a checkout (`loom.overleaf`).
 OVERLEAF_CLONE = f"{LOCAL}/overleaf"
 #: Who the person is on Overleaf, and what the last reach of Overleaf could not do (`loom.overleaf`).

@@ -34,6 +34,14 @@ def _source(result: ScanResult) -> str:
 
 def preview(before: ScanResult, overlay: dict[str, str], binding: dict[str, str], reviewer: str) -> dict[str, Any]:
     """Publish an immutable prospective mathematical review, without accepting or applying source."""
+    from loom.lifetimes import rendering
+
+    with rendering(before.quilt.root):
+        return _preview(before, overlay, binding, reviewer)
+
+
+def _preview(before: ScanResult, overlay: dict[str, str], binding: dict[str, str], reviewer: str) -> dict[str, Any]:
+    """`preview`, under the marker a sweep reads (`lifetimes.rendering`)."""
     from loom.render.fragments import FragmentRenderer, RenderPlan
     from loom.render.review_compare import _changed, _render
     from loom.scan.macros import parse_macros, to_mathjax

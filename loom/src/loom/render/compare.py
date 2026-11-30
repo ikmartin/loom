@@ -175,6 +175,14 @@ def compare(result: ScanResult, left: str, right: str) -> dict[str, Any]:
     CompareError
         When an item is neither a live document nor a landmark.
     """
+    from loom.lifetimes import rendering
+
+    with rendering(result.quilt.root):
+        return _compare(result, left, right)
+
+
+def _compare(result: ScanResult, left: str, right: str) -> dict[str, Any]:
+    """`compare`, under the marker a sweep reads (`lifetimes.rendering`)."""
     root = result.quilt.root
     history = load_history(result.quilt.history_dir)
     canon = {d.path: d for d in load_canon(result.quilt, result, history)}

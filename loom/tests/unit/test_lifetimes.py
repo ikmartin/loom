@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from loom import lifetimes
-from loom.lifetimes import DAY, FRESH, KEEP_DAYS, built, condemn, drop_preview, on_disk, sweep
+from loom.lifetimes import DAY, FRESH, KEEP_DAYS, SUPERSEDED, built, condemn, drop_preview, on_disk, rendering, sweep
 from loom.paths import (
     ADOPTION_PREVIEWS,
     AGENTS,
@@ -118,6 +118,10 @@ def test_a_build_removes_what_it_does_not_name_keeps_what_it_does_and_touches_no
     ok("build", cwd=q)
 
     after = _files(cache)
+    # a picture of the publication that build superseded stays for a page still showing it, and goes at a sweep after that
+    assert [rel for rel in unnamed if rel in after] == ["site/svg/0123456789abcdef.svg"]
+    sweep(q, scan(load_quilt(q)), index=on_disk(q), now=time.time() + SUPERSEDED + 1)
+    after = _files(cache)
     assert not [rel for rel in unnamed if rel in after]
     assert not (cache / document_build("gone/paper.tex").removeprefix(CACHE + "/")).exists()
     assert not (cache / "closures/no-such-key").exists() and not (cache / "site/elsewhere").exists()
@@ -158,15 +162,80 @@ def test_a_build_of_some_keys_sweeps_nothing(tmp_path: Path) -> None:
 
 
 def test_a_file_just_written_stays_though_nothing_names_it(tmp_path: Path) -> None:
-    """Whatever wrote it, a build in another process or a step a viewer is about to fetch, may not have named it yet."""
+    """Whatever wrote it, a rendering asked for or a step a viewer is about to fetch, may not have named it yet: what a build makes is kept when written since the build published, until the sweep after the next build; anything else for `FRESH`."""
     q = demo(tmp_path)
     ok("build", cwd=q)
-    fresh = _plant(q / CACHE / "blocks/snippets/fresh.html", when=time.time())
     result = scan(load_quilt(q))
-    sweep(q, result, index=on_disk(q))
-    assert fresh.is_file()
+    made = _plant(q / CACHE / "blocks/snippets/fresh.html", when=time.time())
+    other = _plant(q / CACHE / "marks/refound/fresh.json", when=time.time())
     sweep(q, result, index=on_disk(q), now=time.time() + FRESH + 1)
-    assert not fresh.exists()
+    assert made.is_file() and not other.exists()
+    ok("build", cwd=q)
+    sweep(q, result, index=on_disk(q))
+    assert not made.exists()
+
+
+def test_what_a_build_no_longer_names_goes_at_the_sweep_after_it_whatever_its_age(tmp_path: Path) -> None:
+    """A snippet and a Review preview written a minute before a build that does not name them go with that build's sweep; a picture goes once its publication is `SUPERSEDED` seconds old, and the sweep says when."""
+    q = demo(tmp_path)
+    minute = time.time() - 60
+    snippet = _plant(q / CACHE / "blocks/snippets/0123.html", when=minute)
+    preview = _plant(q / CACHE / "blocks/previews/0123.html", when=minute)
+    picture = _plant(q / CACHE / "site/svg/0123456789abcdef.svg", when=minute)
+    elsewhere = _plant(q / CACHE / "marks/refound/0123.json", when=minute)
+    ok("build", cwd=q)
+    assert not snippet.exists() and not preview.exists()
+    assert picture.is_file() and elsewhere.is_file()
+    result = scan(load_quilt(q))
+    published = (q / CACHE / "index.json").stat().st_mtime
+    doomed = condemn(q, result, index=on_disk(q), now=published + 1)
+    assert doomed.again == published + SUPERSEDED and not doomed.paths
+    sweep(q, result, index=on_disk(q), now=published + SUPERSEDED)
+    assert not picture.exists() and elsewhere.is_file()
+
+
+def test_nothing_a_build_names_is_removed_after_an_edit(tmp_path: Path) -> None:
+    """After an edit, its build's sweep and a sweep once the superseded pictures' time is past, every file under `.loom/cache/` the index names is still there, and so is every picture a page of the site names."""
+    q = demo(tmp_path)
+    ok("build", cwd=q)
+    result = scan(load_quilt(q))
+    key = next(k for k, n in result.nodes.items() if n.kind == "environment")
+    source = q / result.nodes[key].file
+    source.write_text(source.read_text(encoding="utf-8") + "\n% an edit\n", encoding="utf-8")
+    cache = q / CACHE
+    before = _files(cache)
+    ok("build", cwd=q)
+    sweep(q, scan(load_quilt(q)), index=on_disk(q), now=time.time() + SUPERSEDED + 1)
+    after = _files(cache)
+    named = built(q)
+    pictures = {
+        f"site/{m}"
+        for page in (cache / "site").rglob("*.html")
+        for m in re.findall(r"svg/[0-9a-f]{16}\.\w+", page.read_text(encoding="utf-8"))
+    }
+    kept = {rel for rel in before | after if rel in named}
+    assert kept and not [rel for rel in kept | pictures if rel not in after]
+
+
+def test_while_a_rendering_is_at_work_what_a_build_makes_is_kept_for_the_hour(tmp_path: Path) -> None:
+    """A build or a rendering asked for in another process holds its marker: a sweep then keeps what a build makes as it keeps the rest, and what it found earlier waits; a marker no process holds is removed and counts for nothing."""
+    from loom.paths import RENDERING
+
+    q = demo(tmp_path)
+    ok("build", cwd=q)
+    result = scan(load_quilt(q))
+    recent = _plant(q / CACHE / "blocks/snippets/recent.html", when=time.time() - 60)
+    found = condemn(q, result, index=on_disk(q))
+    assert recent.resolve() in {p for p, _home in found.paths}
+    with rendering(q):
+        assert lifetimes.at_work(q)
+        assert recent.resolve() not in {p for p, _home in condemn(q, result, index=on_disk(q)).paths}
+        swept = found.remove()
+        assert swept.waited and recent.is_file()
+    assert not lifetimes.at_work(q) and not list((q / RENDERING).iterdir())
+    left = _plant(q / RENDERING / "99999-1", b"")
+    assert not lifetimes.at_work(q) and not left.exists()
+    assert not found.remove().waited and not recent.exists()
 
 
 def test_the_sweep_follows_no_link_and_removes_nothing_through_a_cache_that_is_one(tmp_path: Path) -> None:
@@ -551,7 +620,7 @@ def test_what_changed_after_the_look_is_left(tmp_path: Path) -> None:
     reused = q / CACHE / "site" / publish_picture(picture, q / CACHE / "site/svg")
     os.utime(reused, (OLD, OLD))
     untouched = _plant(q / CACHE / "blocks/snippets/0123.html")
-    doomed = condemn(q, scan(load_quilt(q)), index=on_disk(q), now=time.time())
+    doomed = condemn(q, scan(load_quilt(q)), index=on_disk(q), now=time.time() + SUPERSEDED + 1)
     assert {touched.resolve(), reused.resolve(), untouched.resolve()} <= {p for p, _home in doomed.paths}
     os.utime(touched)
     publish_picture(picture, q / CACHE / "site/svg")
@@ -714,7 +783,7 @@ def test_a_picture_is_kept_while_a_page_the_site_serves_or_keeps_names_it(tmp_pa
     by_page = _plant(site / "svg/aaaaaaaaaaaaaaaa.svg")
     by_comparison = _plant(site / "svg/bbbbbbbbbbbbbbbb.png")
     unnamed = _plant(site / "svg/cccccccccccccccc.svg")
-    sweep(q, scan(load_quilt(q)), index=on_disk(q))
+    sweep(q, scan(load_quilt(q)), index=on_disk(q), now=time.time() + SUPERSEDED + 1)
     assert by_page.is_file() and by_comparison.is_file() and not unnamed.exists()
 
 
