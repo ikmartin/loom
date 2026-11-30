@@ -364,3 +364,33 @@ def test_a_document_is_read_from_its_html_and_an_edit_since_is_made_again_by_tex
     shown = re.search(r'<details class="env env-proof"[^>]*data-src="drafting/nodes/sy-0002.tex:(\d+):(\d+)"', lemma)
     now = node.read_text(encoding="utf-8")
     assert shown is not None and now[int(shown.group(1)) :].startswith("\\begin{proof}")
+
+
+CITED = r"""\documentclass{amsart}
+\begin{document}
+\section{One}
+Logs are exploded \cite[Thm.~2]{Parker: log}.
+\begin{thebibliography}{9}
+\bibitem[Pa1]{Parker: log} B.~Parker, \emph{Log geometry and exploded manifolds}, 2012.
+\end{thebibliography}
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_a_citation_whose_key_holds_a_space_names_its_key(tmp_path: Path) -> None:
+    """arXiv 2009.07720 cites `\\cite{Parker: log}`, whose entry TeX4ht anchors as `Parker__log`: the citation names the key the source cites, its command and its note."""
+    from tests.helpers import exits, ok
+
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "main.tex").write_text(CITED, encoding="utf-8")
+    ok("init", str(tmp_path / "q"), "--from", str(p / "main.tex"), "--prefix", "ct", "--yes", cwd=tmp_path)
+    q = tmp_path / "q"
+    ok("compile", "main/main.tex", "--html", cwd=q)
+    exits(0, "build", cwd=q)
+    frag = (q / ".loom/cache/site/fragments/masters/main/main.html").read_text(encoding="utf-8")
+    cite = re.search(r'<span class="cite"[^>]*>', frag)
+    assert cite is not None, frag
+    assert 'data-citekey="Parker: log"' in cite.group(0) and 'data-tex="\\cite[Thm.~2]{Parker: log}"' in cite.group(0)
+    assert 'data-postnote="Thm.~2"' in cite.group(0), cite.group(0)

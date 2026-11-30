@@ -619,7 +619,10 @@ class DocumentHtml:
         """A citation with its key, its note and its target (`library.citations`), read from the `\\cite` the block it stands in has for that key, at or after the block's line."""
         key = next((k.attrs.get("data-citekey", "") for k in _walk(el) if "cite-label" in k.classes), "")
         attrs = {"class": "cite", "data-citekey": key}
-        m = self._command(key, _CITES, lambda m: [k.strip() for k in m.group(2).split(",")]) if key else None
+        m = self._command(key, _CITES, lambda m: [n for k in _keys(m) for n in (k, _anchor(k))]) if key else None
+        if m is not None and key not in _keys(m):
+            # TeX4ht names the entry by its anchor, `Parker__log` for `Parker: log`: the key is the one the source cites
+            key = attrs["data-citekey"] = next(k for k in _keys(m) if _anchor(k) == key)
         found = (
             # the note as the scan reads it, ties and all, so it names the edge the scan made of it
             (m.group(0), m.group(1).strip() if m.group(1) else None) if m is not None else None
@@ -1002,6 +1005,16 @@ _WORDLESS = (
 _WORDLESS_AFTER = re.compile(_BETWEEN + _WORDLESS, re.DOTALL)
 _WORDLESS_ANY = re.compile(_WORDLESS, re.DOTALL)
 _ONLY_BETWEEN = re.compile(_BETWEEN + r"\Z")
+
+
+def _keys(m: re.Match[str]) -> list[str]:
+    """The keys a `\\cite` (`_CITES`) names."""
+    return [k.strip() for k in m.group(2).split(",")]
+
+
+def _anchor(key: str) -> str:
+    """A citation key as TeX4ht names its entry's anchor: each character an id cannot hold made `_`."""
+    return re.sub(r"[^\w.-]", "_", key)
 
 
 def _pictures_only(kids: list[El | str]) -> bool:
