@@ -29,7 +29,7 @@ from loom.records.mdtext import is_markdown
 from loom.records.selectors import CONTEXT, Selector, _common_prefix_len, _common_suffix_len, resolve_selector
 from loom.records.snapshots import read_snapshot
 from loom.render.uses import used
-from loom.scan.hashing import hash_text, mathematical_hash, normalize
+from loom.scan.hashing import hash_text, mathematical_hash, normalize, words_hash
 from loom.scan.memo import Memo
 from loom.scan.model import Diagnostic, Fix
 from loom.scan.nodes import NodeRec
@@ -109,16 +109,26 @@ def is_document_path(result: ScanResult, path: str) -> bool:
 _PLACED: tuple[ScanResult, tuple[int, int], dict[str, str | None]] | None = None
 
 
-def _keys_now(result: ScanResult, held: dict[str, str]) -> dict[str, str]:
+def _keys_now(result: ScanResult, held: dict[str, str], renamed: dict[str, str] | None = None) -> dict[str, str]:
     """`held`, an acceptance's dependencies by the keys they had, by the keys their blocks have now.
 
-    A dependency's place key names it still once a label or an id keys it (`ScanResult.named`), so the acceptance reads it as neither removed nor added.
+    A dependency's place key names it still once a label or an id keys it (`ScanResult.named`), and a label renamed (`renamed`, `Records.renames`) names it by its new one, so the acceptance reads it as neither removed nor added.
     """
     texts = result.dependencies.texts
     out: dict[str, str] = {}
     for key, digest in held.items():
+        base, sep, rest = key.partition("/")
+        if key not in texts and renamed and base in renamed:
+            key = renamed[base] + sep + rest
         out.setdefault(key if key in texts else (result.named(key) or key), digest)
     return out
+
+
+def _relabelled(text: str, renamed: dict[str, str]) -> str:
+    """`text` with each label `renamed` names written as its new one, wherever a `\\label`, a reference or a child marker names it: between braces, brackets, commas or spaces."""
+    for old, new in renamed.items():
+        text = re.sub(r"(?<=[{\[,\s])" + re.escape(old) + r"(?=[}\],\s]|$)", lambda _m, new=new: new, text)
+    return text
 
 
 def placed_key(result: ScanResult, ann: Annotation) -> str | None:
@@ -231,6 +241,8 @@ class Records:
         self._resolved_cache: tuple[ScanResult, list[ResolvedAnnotation]] | None = None
         self._snapshot_seen: dict[str, bool] = {}
         self._hash_cache: tuple[ScanResult, dict[str, str]] | None = None
+        #: The labels renamed since they were accepted, old to new, as the last states were read (`renames`).
+        self._renamed: dict[str, str] = {}
 
     def opens(self, a: Annotation) -> bool:
         """Whether `a` is of a type that stays open until resolved; an untyped annotation, or one whose type the quilt no longer lists, only informs."""
@@ -354,13 +366,37 @@ class Records:
         return read_snapshot(self.root, digest, self.history_dir)
 
     def same_mathematics(self, result: ScanResult, key: str, before: str, current: str | None) -> bool:
-        """Compare saved source to current mathematics, conservatively retaining missing-snapshot differences."""
+        """Compare saved source to current mathematics, conservatively retaining missing-snapshot differences.
+
+        The same words with a line broken anew, or with a label renamed as every reference to it was (`renames`, read with the states), are the same mathematics (`words_hash`).
+        """
         if before == current:
             return True
         if current is None or key not in result.dependencies.texts:
             return False
         old = self.snapshot(before)
-        return old is not None and mathematical_hash(old) == mathematical_hash(result.dependencies.texts[key])
+        if old is None:
+            return False
+        now = result.dependencies.texts[key]
+        return mathematical_hash(old) == mathematical_hash(now) or words_hash(
+            _relabelled(old, self._renamed)
+        ) == words_hash(now)
+
+    def renames(self, result: ScanResult, placed: dict[str, AcceptRow]) -> dict[str, str]:
+        """Each label renamed since it was accepted, old to new: read from the rows that went with their blocks to keys under another label (`placed`), where the old label keys nothing now."""
+        out: dict[str, str] = {}
+        for key, row in placed.items():
+            old, _, rest = row.key.partition("/")
+            new, _, now_rest = key.partition("/")
+            if (
+                old != new
+                and rest == now_rest
+                and "#" not in old + new
+                and row.key not in result.nodes
+                and old not in result.nodes
+            ):
+                out[old] = new
+        return out
 
     # ---- states -----------------------------------------------------------------
 
@@ -419,6 +455,7 @@ class Records:
         current_hashes = dict(self._hash_cache[1])
         current_hashes.update({k: hash_text(t) for k, t in result.dependencies.texts.items() if t is not None})
         placed = self.placed(result)
+        self._renamed = self.renames(result, placed)
         foreign = self._foreign(result)
         for key, n in result.nodes.items():
             if n.kind not in kinds:
@@ -446,7 +483,7 @@ class Records:
                 if row.basis and n.kind == "environment" and row.basis != n.basis:
                     ks.causes.append(Cause("basis-changed", before=row.basis, after=n.basis, when=_when(result, n)))
                 direct_now = {d: closure_now[d] for d in self.direct_keys(result, key) if d in closure_now}
-                accepted_direct = _keys_now(result, row.direct)
+                accepted_direct = _keys_now(result, row.direct, self._renamed)
                 for dep, h in accepted_direct.items():
                     if dep in result.dependencies.texts and result.dependencies.texts[dep] is None:
                         ks.causes.append(Cause("dependency-scope-unavailable", id=dep))
@@ -497,7 +534,7 @@ class Records:
             visiting.add(key)
             ks = states[key]
             if ks.row and result.graph:
-                closure = _keys_now(result, ks.row.closure)
+                closure = _keys_now(result, ks.row.closure, self._renamed)
                 for dep in self.direct_keys(result, key):
                     if dep not in result.dependencies.texts or dep not in closure:
                         continue

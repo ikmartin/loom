@@ -56,13 +56,24 @@ def child_marker(key: str) -> str:
     return f"% !LOOM child: {key}\n"
 
 
-def mathematical_hash(text: str) -> str:
-    """Hash a node's mathematics without its display-name directives; source snapshots retain them."""
+def _without_names(text: str) -> str:
+    """`text` without its display-name directives, which `mathematical_hash` leaves out; one inside a protected range stays."""
     from loom.scan.source import _protected_ranges
 
     protected = _protected_ranges(text)
     pattern = re.compile(r"^[ \t]*%[ \t]*!LOOM[ \t]+name[ \t]*:[^\r\n]*(?:\r?\n|$)", re.M)
-    return hash_text(pattern.sub(lambda m: m.group() if any(a <= m.start() < b for a, b in protected) else "", text))
+    return pattern.sub(lambda m: m.group() if any(a <= m.start() < b for a, b in protected) else "", text)
+
+
+def mathematical_hash(text: str) -> str:
+    """Hash a node's mathematics without its display-name directives; source snapshots retain them."""
+    return hash_text(_without_names(text))
+
+
+def words_hash(text: str) -> str:
+    """`mathematical_hash` with the spaces inside each paragraph folded, so a line broken anew, which TeX reads as a space, changes nothing; a blank line, which ends a paragraph, still does."""
+    paragraphs = (" ".join(p.split()) for p in re.split(r"\n[ \t]*\n", normalize(_without_names(text))))
+    return sha256("\n\n".join(p for p in paragraphs if p))
 
 
 def pair_hash(text: str) -> str:

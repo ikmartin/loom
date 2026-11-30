@@ -596,6 +596,61 @@ def test_a_colleague_s_change_is_asked_again_and_once_accepted_the_person_s_own_
     assert acceptance(root, "zk-0001") == []
 
 
+NAMED = (
+    mirror.PREAMBLE
+    + "\\begin{document}\n"
+    + "\\begin{lemma}\\label{lem:leaf}\nEvery finite tree with two vertices has a leaf.\n\\end{lemma}\n"
+    + "\\begin{proof}\nTake an end of a longest path.\n\\end{proof}\n"
+    + "\\begin{lemma}\\label{lem:two}\nEvery finite tree with two vertices has two leaves.\n\\end{lemma}\n"
+    + "\\begin{proof}\nBy Lemma~\\ref{lem:leaf} there is one leaf; remove it and apply Lemma~\\ref{lem:leaf} again.\n\\end{proof}\n"
+    + "\\end{document}\n"
+)
+
+
+def named_pair(tmp_path: Path) -> tuple[Path, Path]:
+    """A mirroring quilt whose two lemmas are keyed by their labels, as a paper from Overleaf is, every block accepted; with the project."""
+    from loom.scan.quilt import save_author
+
+    save_author("Tester")
+    root, bare = mirror.paired(tmp_path, {"main.tex": NAMED})
+    ok("accept", "lem:leaf", "lem:two", "--proofs", "--force", "--as", "Tester", cwd=root)
+    return root, bare
+
+
+def stale(root: Path) -> dict[str, list[str]]:
+    """Each key whose acceptance is stale, with its causes."""
+    keys = json_of("status", "--json", cwd=root)["keys"]
+    return {
+        k: [c["kind"] for c in v["acceptance"]["causes"]]
+        for k, v in keys.items()
+        if v.get("acceptance") and not v["acceptance"]["fresh"]
+    }
+
+
+def test_a_colleague_s_label_renamed_with_every_reference_keeps_what_was_accepted(tmp_path: Path) -> None:
+    """The rename alone, a line broken anew beside it: the renamed statement, its proof and the proof citing it keep their acceptances, under the new key."""
+    root, bare = named_pair(tmp_path)
+    renamed = NAMED.replace("lem:leaf", "lem:a-leaf").replace("has a leaf.", "has\na leaf.")
+    mirror.edit(mirror.colleague(tmp_path, bare), "rename", {"main.tex": renamed})
+    overleaf.update(load_quilt(root))
+    keys = json_of("status", "--json", cwd=root)["keys"]
+    assert "lem:a-leaf" in keys and "lem:leaf" not in keys
+    assert stale(root) == {}
+
+
+def test_a_label_renamed_with_its_words_changed_is_a_change(tmp_path: Path) -> None:
+    """The statement is the colleague's change to accept again, and what rests on it is asked again under its new key."""
+    root, bare = named_pair(tmp_path)
+    renamed = NAMED.replace("lem:leaf", "lem:a-leaf").replace("has a leaf.", "has at least one leaf.")
+    mirror.edit(mirror.colleague(tmp_path, bare), "rename and reword", {"main.tex": renamed})
+    overleaf.update(load_quilt(root))
+    keys = json_of("status", "--json", cwd=root)["keys"]
+    assert not (keys["lem:a-leaf"].get("acceptance") or {}).get("fresh")
+    assert "lem:a-leaf" in listed(root)  # taken in from Overleaf, to accept again
+    # what rests on it reads its new key, changed, rather than one key gone and another come
+    assert stale(root) == {"lem:a-leaf/proof": ["dependency-changed"], "lem:two/proof": ["dependency-changed"]}
+
+
 def test_of_two_commits_only_the_colleague_s_blocks_are_listed(tmp_path: Path) -> None:
     root, bare = two_lemmas(tmp_path)
     mine = mirror.colleague(tmp_path, bare, "mine", who=mirror.PERSON)
