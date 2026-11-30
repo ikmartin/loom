@@ -60,3 +60,22 @@ def test_a_run_of_words_is_placed_by_index_nearest_where_it_was() -> None:
     # a word dropped from the text maps to the word after it
     assert run_positions(texts, "order of x a".split(), 2, 4) == [2, 3, 4, 4]
     assert place_run(texts, "nothing like this at all".split(), 2) is None
+
+
+def test_a_title_s_pdf_string_prints_no_words() -> None:
+    """arXiv 2009.07720 titles a subsection `Gluing punctured maps to \\texorpdfstring{$\\cX/B$}{cX/B}`: TeX prints the formula, a gap, and the PDF's bookmark only, so the title's words are what the heading shows and it opens its section."""
+    title = r"Gluing punctured maps to \texorpdfstring{$\cX/B$}{cX/B} at last"
+    words = source_words(title)
+    assert (
+        [w.text for w in words]
+        == rendered_words("Gluing punctured maps to  at last")
+        == [
+            "gluing",
+            "punctured",
+            "maps",
+            "to",
+            "at",
+            "last",
+        ]
+    )
+    assert title[words[-1].start : words[-1].end] == "last"

@@ -12,6 +12,8 @@ from bisect import bisect_left
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from loom.scan.tokenize import match_group
+
 _WORD = re.compile(r"[^\W\d_]+")
 #: Display environments whose body is mathematics, and so a gap in the words.
 MATH_ENVS = frozenset(
@@ -108,6 +110,26 @@ def _word_at(clean: str, i: int) -> tuple[str, int]:
     return fold("".join(letters)), j
 
 
+_PDF_STRING = re.compile(r"\\texorpdfstring\s*(?=\{)")
+
+
+def _pdf_strings_blanked(clean: str) -> str:
+    """`clean` with the second argument of each `\\texorpdfstring{TeX}{text}` blanked, offsets kept: TeX prints the first, and the second is only the PDF's bookmark."""
+    if "texorpdfstring" not in clean:
+        return clean
+    out = list(clean)
+    for m in _PDF_STRING.finditer(clean):
+        first = match_group(clean, m.end())
+        second = re.match(r"\s*\{", clean[first:]) if first > 0 else None
+        if second is None:
+            continue
+        start = first + second.end() - 1
+        end = match_group(clean, start)
+        if end > 0:
+            out[start:end] = [ch if ch == "\n" else " " for ch in clean[start:end]]
+    return "".join(out)
+
+
 def source_words(
     clean: str,
     macros: Mapping[str, str] | None = None,
@@ -119,6 +141,7 @@ def source_words(
 
     `macros` maps the author's macros, by name without the backslash, to their definitions, and `environments` the author's environments to the code each opens with: each stands for the words that code prints, at the offsets of the macro or the `\\begin`, so `\\thmref{x}` reads "Theorem" as the rendering does.
     """
+    clean = _pdf_strings_blanked(clean)
     out: list[Word] = []
     i, n = 0, len(clean)
     math_end: str | None = None
