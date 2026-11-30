@@ -51,7 +51,8 @@
 	const everything = $derived(counts ? counts.everything + YOURS.reduce((n, k) => n + ours(k) - (counts.kinds[k] ?? 0), 0) : undefined);
 	// a draft's whole count is its entry in `drafts`, made what is drawn for the two kinds from the manifest
 	const draft = $derived(rv.doc ? counts?.drafts.find((d) => d.doc === rv.doc) : undefined);
-	const kinds = $derived(COLUMN_ORDER.filter((k) => loomCount(k) !== undefined));
+	// Moved files stands only while something has moved, since a quilt is almost always without one
+	const kinds = $derived(COLUMN_ORDER.filter((k) => loomCount(k) !== undefined && (k !== 'moved' || loomCount(k)! > 0)));
 	const inList = $derived(page.route.id === '/review');
 	/** The problems in the person's own files, as Review's Problems page counts them. */
 	const problems = $derived(m ? problemsCount(m) : 0);
