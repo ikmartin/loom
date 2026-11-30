@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QuiltSettings } from '$lib/manifest/types';
-import { edited, pending, published, same } from './draft';
+import { edited, notesDir, pending, published, same } from './draft';
 
 const config = {
 	editable: ['quilt.name', 'library.online', 'agents.deny', 'quilt.home'],
@@ -38,5 +38,12 @@ describe('the draft of the quilt settings', () => {
 		expect(same(['a', 'b'], ['b', 'a'])).toBe(false);
 		expect(same(['a'], 'a')).toBe(false);
 		expect(same(true, true)).toBe(true);
+	});
+
+	it('keeps a notes folder quilt-relative, and the default folder as no setting', () => {
+		expect(notesDir(' notes/papers/ ', 'notes')).toBe('notes/papers');
+		expect(notesDir('/drafting', 'notes')).toBe('drafting');
+		expect(notesDir('notes/', 'notes')).toBe('');
+		expect(notesDir('', 'notes')).toBe('');
 	});
 });

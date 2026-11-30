@@ -76,11 +76,25 @@ export const notes = {
 		/** The folder's row. */
 		dir: 'Notes folder',
 		/** What the folder does. */
-		dirWhat: 'Where a new note goes. Notes beside a document list every file that links to it, wherever the file is.',
-		/** The folder picker's accessible name. */
-		dirPick: 'Pick the notes folder from the files of this quilt',
-		/** The picker's first option, the default folder. */
-		dirDefault: (dir: string) => `${dir}/ (the default)`,
+		dirWhat: 'Where a new note goes: a folder inside this quilt, since a note links into it. Notes beside a document list every file that links to it, wherever the file is.',
+		/** After the folder's path while it is the default folder. */
+		dirDefault: '(the default)',
+		/** The button that opens the system's folder dialog. */
+		choose: 'Choose…',
+		/** Its hover text and accessible name. */
+		chooseHover: 'Choose the notes folder in your computer’s folder dialog',
+		/** The button while the dialog is open. */
+		choosing: 'Choosing…',
+		/** The typed path's accessible name, where there is no folder dialog. */
+		dirType: 'The notes folder, as a path inside this quilt',
+		/** Under the typed path. */
+		noDialog: 'Loom cannot show a folder dialog on this computer, so type the folder’s path inside this quilt.',
+		/** A folder chosen outside the quilt. */
+		outside: 'That folder is outside this quilt. A note links into its quilt, so its folder is inside it; nothing was changed.',
+		/** The quilt's own folder chosen. */
+		itself: 'That is the quilt’s own folder. Choose a folder inside it; nothing was changed.',
+		/** A folder the viewer hides chosen. */
+		hidden: 'Loom hides that folder from the viewer. Choose one it shows; nothing was changed.',
 		/** The command's row. */
 		command: 'New-note command',
 		/** What the command does. */

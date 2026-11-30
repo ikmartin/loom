@@ -39,6 +39,40 @@ def _notes_settings(serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert succeeds(s, "notes-settings", {})["command"] == "emacsclient -n {request}"
 
 
+@case("notes-choose")
+def _notes_choose(serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from loom.app import server
+
+    s, q, _sid = on_demo(serve, tmp_path)
+    (q / "notes").mkdir()
+    (q / "notes" / "papers").mkdir()
+    picked: list[Path | None] = [None]
+    starts: list[Path | None] = []
+
+    def choose(prompt: str, start: Path | None = None) -> Path | None:
+        starts.append(start)
+        return picked[0]
+
+    monkeypatch.setattr(server, "choose_folder", choose)
+    # cancelled: nothing chosen and nothing written, the dialog opened in the notes folder
+    before = (q / "config.toml").read_text(encoding="utf-8")
+    assert succeeds(s, "notes-choose", {})["cancelled"] is True
+    assert starts == [q / "notes"]
+    picked[0] = q / "notes" / "papers"
+    assert succeeds(s, "notes-choose", {"author": WHO})["folder"] == "notes/papers"
+    assert (q / "config.toml").read_text(encoding="utf-8") == before
+    picked[0] = tmp_path
+    refuses(s, "notes-choose", {}, 409, "outside-quilt", "outside this quilt")
+    picked[0] = q / "notes" / ".." / ".."
+    refuses(s, "notes-choose", {}, 409, "outside-quilt", "outside this quilt")
+    picked[0] = q
+    refuses(s, "notes-choose", {}, 409, "quilt-itself", "not the quilt itself")
+    picked[0] = q / ".loom"
+    refuses(s, "notes-choose", {}, 403, "hidden", "hidden from the viewer")
+    refuses(s, "notes-choose", {"author": "Notes Agent"}, 403, "author-only", "only the author chooses")
+    assert len(starts) == 6
+
+
 @case("new-note")
 def _new_note(serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from loom import files, notes

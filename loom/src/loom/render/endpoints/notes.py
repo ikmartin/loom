@@ -1,4 +1,4 @@
-"""Notes: New note at the person's click, which runs their own command or writes a Markdown note, and the command itself, which only they set (`loom.notes`)."""
+"""Notes: New note at the person's click, which runs their own command or writes a Markdown note, the command itself, which only they set (`loom.notes`), and the notes folder chosen in the system's dialog."""
 
 from __future__ import annotations
 
@@ -54,15 +54,44 @@ def _notes_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
         raise _refused(exc) from exc
 
 
+def _notes_choose(root: Path, body: dict[str, Any]) -> dict[str, Any]:
+    """`notes-choose`: the system's folder dialog, on the person's click, opened in the notes folder; answers the folder chosen, quilt-relative, for Settings › Notes to save as `[notes] dir` (`settings-save`), or `{cancelled: true}`. Refused to a declared agent, as `settings-save` is, and for a folder outside the quilt, the quilt's own folder, or one the viewer hides: a note's links are quilt links."""
+    from loom.app.server import choose_folder
+    from loom.files import Shown
+    from loom.identity import is_agent
+    from loom.scan.quilt import load_quilt, reviewer_identity
+
+    if is_agent(_str(body, "author") or reviewer_identity(root)[0]):
+        raise ApiError(
+            "author-only", "An agent reads and annotates; only the author chooses the notes folder", status=403
+        )
+    quilt = load_quilt(root)
+    chosen = choose_folder("Choose the folder new notes go in", root / quilt.config.notes_dir)
+    if chosen is None:
+        return {"ok": True, "cancelled": True}
+    here, there = root.resolve(), chosen.resolve()
+    if not there.is_relative_to(here):
+        raise ApiError("outside-quilt", f"{chosen} is outside this quilt; a note's links are quilt links", status=409)
+    rel = there.relative_to(here).as_posix()
+    if rel == ".":
+        raise ApiError(
+            "quilt-itself", "the notes folder is a folder inside the quilt, not the quilt itself", status=409
+        )
+    if not Shown.of(quilt).is_shown(rel):
+        raise ApiError("hidden", f"{rel} is hidden from the viewer: choose a folder it shows", status=403)
+    return {"ok": True, "result": f"chose {rel}", "folder": rel}
+
+
 HANDLERS: dict[str, Handler] = {
     "new-note": plain(_new_note),
     "notes-settings": plain(_notes_settings),
+    "notes-choose": plain(_notes_choose),
 }
-#: Of these, the ones that answer and change nothing the manifest shows: the command is the person's and never in the manifest.
-READS: tuple[str, ...] = ("notes-settings",)
+#: Of these, the ones that answer and change nothing the manifest shows: the command is the person's and never in the manifest, and the folder chosen waits for `settings-save`.
+READS: tuple[str, ...] = ("notes-settings", "notes-choose")
 #: The ones the publisher does not rebuild after: New note's file, the stub or the one the person's editor makes, reaches the manifest through the watcher, as any file the person saves does.
 NO_REBUILD: tuple[str, ...] = (*READS, "new-note")
-#: The ones run outside the publication's lock: the command may take seconds to answer, and the stub is written through the door, which takes its own.
-OWN_LOCK: tuple[str, ...] = ("new-note", "notes-settings")
+#: The ones run outside the publication's lock: the command and the dialogs may take seconds to answer, and the stub is written through the door, which takes its own.
+OWN_LOCK: tuple[str, ...] = ("new-note", "notes-settings", "notes-choose")
 #: The ones that change records alone.
 RECORD_WRITES: tuple[str, ...] = ()
