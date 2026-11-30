@@ -32,3 +32,5 @@ Three rules hold beside the list. No screen shows a command, a flag, an endpoint
 | loom serving a quilt | loom | the publisher |
 
 **Settled 2026-11-28 by the author.** A document an agent made, a copy of one of the person's or a new one, is an agent document wherever a person reads it: in Review, in Docs, in loom's own labels and in the plan's decision 3. "An agent's copy" and "AI document" are retired; `names.spec.ts` holds the viewer's words to it. Code identifiers, paths (`.loom/agents/copies/`), endpoints and JSON fields keep their names.
+
+**Settled 2026-11-30 by the author.** A file or folder the person moved outside loom, which links and annotations still name by its old place, is a moved file, and Review lists them as Moved files.
