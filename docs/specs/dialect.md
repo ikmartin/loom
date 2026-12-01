@@ -77,7 +77,7 @@ Rules: the class `env-<taxon-slug>` uses the lowercased, hyphenated taxon (`env-
 </details>
 ```
 
-The label is the proof's optional argument, as `amsthm` prints it: `\begin{proof}[Answer]` reads `Answer`, and a proof with none reads `Proof`. A labelled proof node carries `data-id` as well, and a proof of a statement with an id carries `data-pair` and `data-hash` as a statement does (2.4). The tombstone TeX printed at a proof's end is `span.qed`: printed text the source does not hold, which a quote leaves out. `open` is a hint the viewer may ignore.
+The label is the proof's optional argument, as `amsthm` prints it: `\begin{proof}[Answer]` reads `Answer`, and a proof with none reads `Proof`. A labelled proof node carries `data-id` as well, and a proof of a statement with an id carries `data-pair` and `data-hash` as a statement does (2.4). The tombstone TeX printed at a proof's end is `span.qed`, round its formula where the document's `\qedsymbol` is one: printed text the source does not hold, which a quote leaves out. `open` is a hint the viewer may ignore.
 
 ### 2.6 Paragraphs and inline markup
 

@@ -451,6 +451,51 @@ def test_a_reference_to_an_enumerated_item_is_not_an_equation(tmp_path: Path) ->
     assert re.search(r'class="ref ref-eq" data-target="pp-0001#eq:x" data-tex="\\ref\{eq:x\}"[^>]*>1</a>', html)
 
 
+def test_a_paragraph_carries_its_commands_as_written_and_its_tombstone_apart(tmp_path: Path) -> None:
+    """arXiv 2009.07720, a paragraph marked whole and refused: a selection quotes each reference and citation as the command the page carries, and the proof's tombstone not at all.
+
+    An `\\eqref` whose label breaks across lines is carried as written, not as a `\\ref` made up; `\\cite{a, b}` drawn as one element leaves a later `\\cite{b}` its own command; a citation after `e.g.\\ ` is inside the paragraph's place; and a `\\qedsymbol` that is a formula is the tombstone, apart from the words.
+    """
+    from loom.render.fragments import FragmentRenderer, RenderPlan
+    from loom.render.fromhtml import DocumentHtml, Page
+    from loom.render.normalise import normalise
+    from loom.scan.scan import scan
+
+    q = tmp_path / "q"
+    ok("init", str(q), "--prefix", "pp", "--yes", cwd=tmp_path)
+    (q / "drafting").mkdir()
+    source = (
+        "\\documentclass{amsart}\n\\usepackage{amsthm}\n\\usepackage{loom}\n\\newtheorem{theorem}{Theorem}\n"
+        "\\renewcommand\\qedsymbol{{\\ensuremath{\\spadesuit}}}\n\\begin{document}\n"
+        "\\begin{theorem}\\label{pp-0001}\nWe have\n\\begin{equation}x=y\\label{eq:long label}\\end{equation}\n\\end{theorem}\n"
+        "\\begin{proof}\nAs in \\cite{a, b} and \\eqref{eq:long\nlabel}, see \\cite[Thm.~2]{b}, see\ne.g.\\ \\cite[\\S2]{c}.\n\\end{proof}\n"
+        "\\end{document}\n"
+    )
+    (q / "drafting" / "main.tex").write_text(source, encoding="utf-8")
+    result = scan(load_quilt(q))
+    renderer = FragmentRenderer(RenderPlan(result=result, numbers={}, cache=tmp_path / "c", svg_out=tmp_path / "s"))
+    page = (
+        "<html><body><div class='loom-node' data-env='theorem' data-file='' data-line='7'><div class='newtheorem'>"
+        "<!-- l. 8 --><p class='noindent'><span class='head'>Theorem 1.</span>We have</p>"
+        "<div class='mathjax-env mathjax-equation'>\\begin{equation}x=y\\label{eq:long label}\\end{equation}</div></div></div>"
+        "<div class='loom-node' data-env='proof' data-file='' data-line='11'><div class='proof'><!-- l. 12 --><p class='indent'>"
+        "As in <span class='cite'>[<a href='#Xa'>1</a>, <a href='#Xb'>2</a>]</span> and (<span class='loom-ref' data-label='eq:long label'>1</span>), "
+        "see <span class='cite'>[<a href='#Xb'>2</a>, Thm. 2]</span>, see e.g. <span class='cite'>[<a href='#Xc'>3</a>, §2]</span>. "
+        "<span class='mathjax-inline'>\\(\\relax \\spadesuit \\)</span></p></div></div></body></html>"
+    )
+    html = DocumentHtml(
+        renderer, renderer.owner("drafting/main.tex"), Page(normalise(page).html, {}, "", normalised=True)
+    ).master_html()
+    assert 'data-tex="\\eqref{eq:long\nlabel}"' in html, html
+    at = {m.group(1): m.group(2) for m in re.finditer(r'data-tex="(\\cite[^"]*)" data-at="(\d+)"', html)}
+    assert at == {
+        "\\cite{a, b}": str(source.index("\\cite{a, b}")),
+        "\\cite[Thm.~2]{b}": str(source.index("\\cite[Thm.~2]")),
+        "\\cite[\\S2]{c}": str(source.index("\\cite[\\S2]")),
+    }, html
+    assert re.search(r'<span class="qed"><span class="math inline">[^<]*spadesuit[^<]*</span></span></p>', html), html
+
+
 def test_a_statement_with_no_label_takes_the_number_tex_printed_on_its_page(tmp_path: Path) -> None:
     """relloc's `toric-examples.tex` states three lemmas with no `\\label`, so the aux numbers none: on the document's page each shows the number TeX printed in its head, and as texts made as snippets, whose run numbers them afresh, none."""
     from loom.render.fragments import FragmentRenderer, RenderPlan
