@@ -774,9 +774,9 @@ def taken_file(result: ScanResult, placed: Placed) -> str:
 
 def patch(result: ScanResult, placed: Placed) -> str:
     """The edit in place, as a unified diff of the node's file against the quilt root."""
-    from loom.reshape.ids import unified_diff
+    from loom.reshape.ids import stretch_diff
 
-    return unified_diff(file_text(result, placed.file) or "", taken_file(result, placed), placed.file)
+    return stretch_diff(file_text(result, placed.file) or "", taken_file(result, placed), placed.file)
 
 
 def _flat(text: str) -> str:

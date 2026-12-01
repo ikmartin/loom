@@ -86,3 +86,27 @@ def unified_diff(before: str, after: str, path: str) -> str:
             before.splitlines(keepends=True), after.splitlines(keepends=True), fromfile=f"a/{path}", tofile=f"b/{path}"
         )
     )
+
+
+#: A hunk's head as difflib writes it, the first line of each side's range in groups 1 and 2.
+_HUNK = re.compile(r"^@@ -(\d+)((?:,\d+)? \+)(\d+)((?:,\d+)? @@)")
+
+
+def stretch_diff(before: str, after: str, path: str, context: int = 3) -> str:
+    """`unified_diff` for a change to one stretch of a long file, a suggested edit's: the matcher is given only the lines between those both texts share at either end, and `context` lines either side.
+
+    A whole file of ten thousand lines took the matcher 20 ms, which a build paid once for every suggestion waiting on it.
+    """
+    a, b = before.splitlines(keepends=True), after.splitlines(keepends=True)
+    n = min(len(a), len(b))
+    lo = 0
+    while lo < n and a[lo] == b[lo]:
+        lo += 1
+    hi = 0
+    while hi < n - lo and a[len(a) - 1 - hi] == b[len(b) - 1 - hi]:
+        hi += 1
+    start = max(0, lo - context)
+    a_end, b_end = min(len(a), len(a) - hi + context), min(len(b), len(b) - hi + context)
+    lines = difflib.unified_diff(a[start:a_end], b[start:b_end], fromfile=f"a/{path}", tofile=f"b/{path}", n=context)
+    shift = lambda m: f"@@ -{int(m[1]) + start}{m[2]}{int(m[3]) + start}{m[4]}"  # noqa: E731
+    return "".join(_HUNK.sub(shift, line) if line.startswith("@@") else line for line in lines)

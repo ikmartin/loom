@@ -237,3 +237,56 @@ def test_a_suggested_edit_keeps_its_last_old_word_and_first_new_word_apart_and_t
         rf'\bid="([^"]+)"[^>]*data-src="{src}"', document
     )
     assert ident is not None and f'id="{ident.group(1)}"' in shown
+
+
+LINES = "".join(f"line {i}\n" for i in range(40))
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "new\n" + LINES,  # at the start
+        LINES + "new\n",  # at the end
+        LINES.replace("line 20\n", "line 20\nnew\n"),  # inside
+        LINES.replace("line 1\n", "").replace("line 38\n", "changed\n"),  # near both ends
+        LINES.replace("line 10\n", "x\n")
+        .replace("line 14\n", "y\n")
+        .replace("line 30\n", ""),  # hunks apart and joined
+        LINES.rstrip("\n"),  # the last newline gone
+        LINES,  # nothing
+        "",  # everything
+    ],
+)
+def test_a_patch_of_one_stretch_is_the_whole_files_patch(after: str) -> None:
+    """A suggested edit's patch reads as the whole file's diff, its hunks numbered in the whole file."""
+    from loom.reshape.ids import stretch_diff, unified_diff
+
+    assert stretch_diff(LINES, after, "a.tex") == unified_diff(LINES, after, "a.tex")
+    assert stretch_diff(after, LINES, "a.tex") == unified_diff(after, LINES, "a.tex")
+
+
+def test_a_patch_of_a_long_file_matches_only_the_stretch_that_changed(q: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The published patch of a suggestion on a long paper gives the matcher the lines that differ and their context, not the file: matching the whole file once per suggestion took two seconds a build with 133 of them."""
+    import difflib
+
+    from loom.pending import patch_of, suggested
+    from loom.scan.quilt import load_quilt
+    from loom.scan.scan import scan
+
+    (change,) = suggested(scan(load_quilt(q)))
+    long = q / change.path
+    long.write_text(long.read_text() + "".join(f"% line {i}\n" for i in range(10_000)))
+    result = scan(load_quilt(q))
+    (change,) = suggested(result)
+    given: list[tuple[int, int]] = []
+    real = difflib.SequenceMatcher
+
+    class Seen(real):  # type: ignore[valid-type,misc]
+        def __init__(self, isjunk: Any = None, a: Any = "", b: Any = "", autojunk: bool = True) -> None:
+            given.append((len(a), len(b)))
+            super().__init__(isjunk, a, b, autojunk)
+
+    monkeypatch.setattr(difflib, "SequenceMatcher", Seen)
+    patch = patch_of(result, change)
+    assert patch.startswith(f"--- a/{change.path}\n") and "\n+" in patch
+    assert given and max(max(g) for g in given) < 100
