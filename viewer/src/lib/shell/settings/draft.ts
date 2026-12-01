@@ -33,6 +33,11 @@ export function pending(base: Record<string, Value>, edits: Record<string, Value
 	return Object.fromEntries(Object.entries(edits).filter(([k, v]) => k in base && !same(base[k], v)));
 }
 
+/** `edits` less those `sent` with the same value: what a save leaves waiting, an edit made while it was answered among it. */
+export function unsent(edits: Record<string, Value>, sent: Record<string, Value>): Record<string, Value> {
+	return Object.fromEntries(Object.entries(edits).filter(([k, v]) => !(k in sent) || !same(sent[k], v)));
+}
+
 /** A folder chosen or typed for `notes.dir` as the draft keeps it: quilt-relative with no slash at either end, '' for the default folder `fallback`. */
 export function notesDir(folder: string, fallback: string): string {
 	const dir = folder.trim().replace(/^\/+|\/+$/g, '');

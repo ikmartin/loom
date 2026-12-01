@@ -4,7 +4,7 @@ import { refusalOf } from '$lib/library/said';
 import { store } from '$lib/manifest/client.svelte';
 import { landed } from '$lib/manifest/updating.svelte';
 import { write } from '$lib/write';
-import { edited, pending, published, type Value } from './draft';
+import { edited, pending, published, unsent, type Value } from './draft';
 
 class Draft {
 	edits = $state<Record<string, Value>>({});
@@ -37,12 +37,16 @@ class Draft {
 	}
 
 	async save(): Promise<boolean> {
+		const sent = this.changes;
 		this.busy = true;
 		this.message = '';
-		const answer = await write('settings-save', { changes: this.changes });
+		const answer = await write('settings-save', { changes: sent });
 		if (answer.ok) {
 			await landed();
-			this.revert();
+			// the manifest can carry the save before `landed` returns, so the bar closes and opens again on an edit made meanwhile, which waits for the next Save
+			this.edits = unsent(this.edits, sent);
+			this.refused = {};
+			this.message = '';
 		} else {
 			this.refused = answer.error?.fields ?? {};
 			this.message = answer.error?.fields ? 'Nothing was saved: fix the settings marked below.' : refusalOf(answer.error, 'Could not save config.toml');
