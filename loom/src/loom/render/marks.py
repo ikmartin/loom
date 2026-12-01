@@ -133,7 +133,7 @@ def _place(html: str, entries: list[MarkEntry]) -> str:
                 and e.end <= b.end
                 and b.close_start > 0
                 and b.tag == "div"
-                and "math" in html[b.open_start : b.open_end]
+                and ("math" in html[b.open_start : b.open_end] or _is_paragraph(html[b.open_start : b.open_end]))
             )
         ]
         if not candidates:
@@ -298,6 +298,11 @@ def _at_offsets(html: str, a: int, b: int, start: int, end: int) -> tuple[int, i
 
 def _is_math(open_tag: str) -> bool:
     return bool(_MATH_OPEN.match(open_tag))
+
+
+def _is_paragraph(open_tag: str) -> bool:
+    """A `div.paragraph`, a paragraph holding a display, which takes marks as a `p` does."""
+    return bool(re.match(r'<div\b[^>]*\bclass="[^"]*\bparagraph\b', open_tag))
 
 
 def _units(html: str, a: int, b: int, plain: bool = False) -> list[tuple[int, int, str, bool]]:

@@ -70,6 +70,25 @@ def test_a_quote_inside_a_formula_never_puts_a_tag_inside_it() -> None:
     assert "<mark" not in out and 'class="math display annotation-block"' in out
 
 
+def test_a_paragraph_holding_a_display_takes_marks_as_a_p_does() -> None:
+    """A `div.paragraph` (dialect §2.6) is the block its words are marked in: words of it marked where they are, a quote across its display marks it whole, and in a list item it is the paragraph that is marked, not the item."""
+    para = (
+        '<div class="paragraph" data-src="f.tex:18:100">by the first relation we have '
+        '<div class="math display" data-src="f.tex:48:59">\\[y = z\\]</div>and so the map is defined everywhere.</div>'
+    )
+    html = f'<ul data-src="f.tex:0:200"><li data-src="f.tex:0:200">First, {para}</li></ul>'
+    out = place_marks(
+        html,
+        [
+            MarkEntry("a-1", "the map is defined", "f.tex", 70, 88),
+            MarkEntry("a-2", "we have $$y = z$$ and so", "f.tex", 40, 66),
+        ],
+    )
+    assert '<mark class="annotation" data-annotation="a-1">the map is defined</mark>' in out, out
+    assert '<div class="paragraph annotation-block" data-src="f.tex:18:100" data-annotation="a-2">' in out, out
+    assert '<li data-src="f.tex:0:200">' in out, out
+
+
 def test_a_quote_across_a_reference_and_a_formula_is_marked_where_it_is() -> None:
     """A quote copied from the source names a reference as `\\ref{..}`, which the page draws as its number; read as the command it carries, the reference no longer stops the quote being found, and the mark stays on the phrase rather than falling back to the whole list (a draft4-ai.tex remark, 2026-09-28)."""
     html = (
