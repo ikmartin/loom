@@ -200,10 +200,14 @@ def inline_kids(text: str, numbers: Mapping[str, AuxNumber], macros: Mapping[str
 
 
 def label_el(
-    n: NodeRec, numbers: Mapping[str, AuxNumber], title: list[El | str] | None, macros: Mapping[str, Macro]
+    n: NodeRec,
+    numbers: Mapping[str, AuxNumber],
+    title: list[El | str] | None,
+    macros: Mapping[str, Macro],
+    printed: str | None = None,
 ) -> El:
-    """A statement's `p.env-label`: its taxon, the number the aux gives it, and its title, as TeX printed it when `title` is given, else from its source."""
-    num = next((numbers[lab].number for lab in [n.id, *n.labels] if lab and lab in numbers), None)
+    """A statement's `p.env-label`: its taxon, the number the aux gives it, else `printed`, the number TeX printed in its head on its document's page, and its title, as TeX printed it when `title` is given, else from its source."""
+    num = next((numbers[lab].number for lab in [n.id, *n.labels] if lab and lab in numbers), None) or printed
     kids: list[El | str] = [El("span", {"class": "taxon"}, [n.taxon or ""])]
     if num:
         kids += [" ", El("span", {"class": "number"}, [num])]
@@ -403,7 +407,12 @@ class DocumentHtml:
             else:
                 self.r._refused(n.file, self.files[n.file].text[n.start : n.end], s.error, s.cached)
                 piece = source_node(self.r, n.key, proofs=False)
-            _set_in(tree, parse(piece).kids, n.file, first, self._rel)
+            made_again = parse(piece).kids
+            for k in made_again:
+                for e in _walk(k) if isinstance(k, El) else ():
+                    if e.tag == "div" and "node" in e.classes:
+                        e.attrs["data-remade"] = ""
+            _set_in(tree, made_again, n.file, first, self._rel)
 
     # -- reshaping --
     def _shape(self, el: El) -> list[El | str]:
@@ -797,9 +806,10 @@ class DocumentHtml:
                 return [self._landmark_env(env, rel, int(line), inner)]
             return inner
         self.stamped.add(key)
-        return [self._wrap(key, inner)]
+        # a statement made again as a snippet prints its own run's number, and texts made as snippets theirs
+        return [self._wrap(key, inner, printed=not self.page.normalised and "data-remade" not in el.attrs)]
 
-    def _wrap(self, key: str, inner: list[El | str]) -> El:
+    def _wrap(self, key: str, inner: list[El | str], *, printed: bool = False) -> El:
         """`inner`, what TeX made of node `key`, wrapped as the dialect wraps the statement or proof it is, its head TeX's own."""
         n = self.result.nodes[key]
         head = _take_head(inner)
@@ -825,7 +835,8 @@ class DocumentHtml:
         attrs.update({"data-key": key, "data-taxon": n.taxon or "", "data-style": n.style or "plain", "data-src": src})
         attrs.update(_pairs(self.r, n))
         title = _head_title(head) if n.title else None
-        return El("div", attrs, [label_el(n, self.owner.numbers, title, self.owner.macros), *inner])
+        number = _head_number(head, n.taxon or "") if printed else None
+        return El("div", attrs, [label_el(n, self.owner.numbers, title, self.owner.macros, number), *inner])
 
     def _adopt(self) -> None:
         """Each statement or proof the owner reaches that TeX4ht did not stamp (beamer's frames hide them), found by where its words were placed: the first run of sibling blocks every one of which lies inside it, wrapped as the node; one with no such run is left as TeX printed it."""
@@ -1304,6 +1315,16 @@ def _set_in(tree: El, made: list[El | str], file: str, line: int, rel: Callable[
     parent, el = last
     i = parent.kids.index(el)
     parent.kids[i + 1 : i + 1] = made
+
+
+def _head_number(head: El | None, taxon: str) -> str | None:
+    """The number TeX printed in a statement's head after its taxon, `0.1` of `Lemma 0.1.`; None where it printed none, as an unnumbered statement's `Claim.`."""
+    if head is None or not taxon:
+        return None
+    said = " ".join(html.unescape(text_of(head)).split())
+    m = re.match(re.escape(taxon) + r"\s+([^\s(]+)", said)
+    number = m.group(1).rstrip(".:") if m else ""
+    return number if number and any(c.isalnum() for c in number) else None
 
 
 def _head_title(head: El | None) -> list[El | str] | None:
