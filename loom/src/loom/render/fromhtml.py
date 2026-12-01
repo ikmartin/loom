@@ -217,6 +217,19 @@ def label_el(
     return El("p", {"class": "env-label"}, kids)
 
 
+def draw_pictures(renderer: FragmentRenderer, owner: Owner, pictures: list[tuple[El, str]]) -> None:
+    """Every diagram of `pictures`, each a figure and the display to draw in it, drawn by TeX in one run under `owner`'s preamble; one TeX cannot draw shows its source."""
+    if not pictures:
+        return
+    drawn = renderer.pictures(owner, [tex for _, tex in pictures])
+    for (figure, tex), src in zip(pictures, drawn, strict=True):
+        if src is not None:
+            figure.kids = [El("img", {"src": src, "alt": ""}, [])]
+        else:
+            figure.attrs["class"] = "diagram failed"
+            figure.kids = [El("pre", {}, [tex])]
+
+
 # ---- the shape --------------------------------------------------------------------------------------------------------
 
 
@@ -239,6 +252,8 @@ class DocumentHtml:
         For a landmark: each key its stamp versioned, by pair hash, so a statement no scan knows still pairs by its label.
     labels : mapping, optional
         What a reference's label names, by label; default the scan's as the owner's document reads them (`Assembly.scope`). A landmark's name its own anchors.
+    pictures : list, optional
+        Where each diagram met is put, its figure and the display TeX is to draw in it, for the caller to draw with others' in one run (`draw_pictures`); default drawn here, in a run of this document's own.
     """
 
     def __init__(
@@ -251,6 +266,7 @@ class DocumentHtml:
         files: Mapping[str, SourceFile] | None = None,
         pairs: dict[str, str] | None = None,
         labels: Mapping[str, str] | None = None,
+        pictures: list[tuple[El, str]] | None = None,
     ) -> None:
         self.r = renderer
         self.result = renderer.result
@@ -282,7 +298,9 @@ class DocumentHtml:
         self._met: dict[tuple[str, int, str], int] = {}
         self._italic = False  # inside a statement set in italic, where upright text is the emphasized
         self._displays_taken: set[tuple[str, int]] = set()  # the source displays already given to one TeX4ht set
-        self._pictures: list[tuple[El, str]] = []  # each diagram's figure and the display TeX is to draw in it
+        # each diagram's figure and the display TeX is to draw in it, drawn at the end unless the caller draws them
+        self._pictures: list[tuple[El, str]] = pictures if pictures is not None else []
+        self._draws = pictures is None
         self._heads: list[
             tuple[str, int, int | None]
         ] = []  # the statements around the one being shaped, whose heads read their own source
@@ -298,7 +316,8 @@ class DocumentHtml:
         for k in self.body:
             for e in _walk(k) if isinstance(k, El) else ():
                 e.attrs.pop("data-head", None)  # what kind of heading TeX made, needed only to find the sections
-        self._draw()
+        if self._draws:
+            draw_pictures(self.r, self.owner, self._pictures)
         self._adopt()
         self.nodes: dict[str, str] = {}
         self._collect(self.body)
@@ -580,7 +599,7 @@ class DocumentHtml:
         return f"{rel}:{m.start()}:{close.end()}" if close is not None else None
 
     def _math(self, el: El) -> El:
-        """A formula: a display set by `mathset` from the source's, numbered from the aux, else from TeX4ht's TeX; a diagram a figure TeX is to draw (`_draw`)."""
+        """A formula: a display set by `mathset` from the source's, numbered from the aux, else from TeX4ht's TeX; a diagram a figure TeX is to draw (`draw_pictures`)."""
         tex = text_of(el)
         numbers, macros = self.owner.numbers, self.owner.macros
         if "inline" in el.classes:
@@ -616,18 +635,6 @@ class DocumentHtml:
             self._pictures.append((figure, shown.tex))
             return figure
         return El("div", {"class": "math display", **attrs}, [shown.tex])
-
-    def _draw(self) -> None:
-        """Every diagram met, drawn by TeX in one run under the owner's preamble; one TeX cannot draw shows its source."""
-        if not self._pictures:
-            return
-        drawn = self.r.pictures(self.owner, [tex for _, tex in self._pictures])
-        for (figure, tex), src in zip(self._pictures, drawn, strict=True):
-            if src is not None:
-                figure.kids = [El("img", {"src": src, "alt": ""}, [])]
-            else:
-                figure.attrs["class"] = "diagram failed"
-                figure.kids = [El("pre", {}, [tex])]
 
     def _cite(self, el: El, kids: list[El | str]) -> El:
         """A citation with its key, its note and its target (`library.citations`), read from the `\\cite` the block it stands in has for that key, at or after the block's line."""

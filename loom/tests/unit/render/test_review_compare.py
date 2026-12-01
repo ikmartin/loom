@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -66,3 +68,34 @@ def test_a_previews_headings_take_the_numbers_their_document_prints() -> None:
     body = parse(drawn).kids
     _heads_numbered(body, clean + "\n\\section{Third}", {"a": "2", "b": "2.1.6"})
     assert "".join(html_of(k) for k in body) == drawn
+
+
+def test_a_batch_of_previews_draws_its_diagrams_in_one_tex_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every diagram of a batch of previews is drawn in one TeX run, which costs over a second however little it draws, and each preview shows its own."""
+    from loom.render.changes import preview_html
+    from loom.render.fragments import FragmentRenderer, Later, RenderPlan
+    from loom.render.snippets import Snippet, Snippets
+    from loom.scan.quilt import load_quilt
+    from loom.scan.scan import scan
+    from tests.helpers import ok
+
+    ok("init", str(tmp_path / "demo"), "--demo", cwd=tmp_path)
+    result = scan(load_quilt(tmp_path / "demo"))
+    renderer = FragmentRenderer(RenderPlan(result=result, numbers={}, cache=tmp_path / "c", svg_out=tmp_path / "s"))
+
+    def made(root, base, preamble, texts, cache, **kwargs):  # type: ignore[no-untyped-def]
+        # TeX stood in for: each text a diagram, as TeX4ht leaves one for loom to draw
+        return Snippets(made=[Snippet(f'<div class="math display" data-at=":1">\\[{t}\\]</div>') for t in texts])
+
+    runs: list[list[str]] = []
+
+    def pictures(self, owner, displays):  # type: ignore[no-untyped-def]
+        runs.append(displays)
+        return [f"svg/{i}.svg" for i in range(len(displays))]
+
+    monkeypatch.setattr("loom.render.snippets.render_snippets", made)
+    monkeypatch.setattr(FragmentRenderer, "pictures", pictures)
+    texts = [f"\\begin{{tikzcd}} A{i} \\arrow[r] & B{i} \\end{{tikzcd}}" for i in range(3)]
+    out = preview_html(renderer, [Later(result.default_master or "", t, None, []) for t in texts])
+    assert len(runs) == 1 and len(runs[0]) == 3
+    assert [re.findall(r'<img src="svg/(\d)\.svg"', o) for o in out] == [["0"], ["1"], ["2"]]
