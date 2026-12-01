@@ -284,6 +284,23 @@ def test_section_preview_compiles_in_saved_paper_context(quilt):
     assert (quilt.root / DOC).read_text() == TEXT
 
 
+@pytest.mark.tex
+def test_an_agent_documents_comparison_draws_the_persons_side_as_their_document_prints_it(quilt):
+    """Review's comparison of a section's agent document draws the person's side read in their compiled document: its heading takes the paper's number, not the snippet's 1, and a reference out of the section prints the paper's number."""
+    from loom.paths import SITE, document_build
+    from loom.render.build import build
+    from loom.tex.runner import compile_document
+
+    edit(quilt, DOC, "Second prose.", "Second prose, after Section~\\ref{zk-0100}.")
+    compile_document(quilt.root, "drafting", DOC, quilt.root / document_build(DOC), "pdflatex", halt_on_error=False)
+    a = copy(quilt, "zk-0200", "second")
+    edit(quilt, a, "Second prose,", "Second prose, rewritten,")
+    found = build(quilt).manifest["contributions"][0]["document_comparison"]
+    mine = (quilt.root / SITE / found["local"]).read_text()
+    assert re.search(r'<span class="number">2\W*</span>\s*Second', mine), mine
+    assert re.search(r'class="ref"[^>]*>1</a>', mine), mine
+
+
 def test_close_draft_with_removed_scope_root_keeps_its_text(quilt):
     from loom.draft_lifecycle import close_draft
 

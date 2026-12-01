@@ -140,6 +140,8 @@ def attach_adoptions(
                 current_pre.raw_text() if current_pre else "",
                 proposal_pre.raw_text() if proposal_pre else "",
                 files,
+                # the person's text is read in their own document, whose compile gives its references and headings their numbers
+                local_key=data["source"],
             )
             prose["incoming_macros"] = macro_name
             if rows or data["document_changed"] or data["preamble_changed"]:

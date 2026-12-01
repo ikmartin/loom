@@ -48,3 +48,21 @@ def test_a_whole_document_is_matched_over_its_words_alone(monkeypatch: pytest.Mo
     left, right = _changed(before, after)
     assert given == [(12000, 12001)]
     assert right == [[after.index(" changed ") + 1, after.index(" changed ") + 8]] and left
+
+
+def test_a_previews_headings_take_the_numbers_their_document_prints() -> None:
+    """A snippet's counters start at zero, so TeX numbers its section 1 and amsart's run-in subsubsection 0.0.1.; each numbered head takes the number its label has in the document, and a text whose heads and commands do not pair up is left as TeX drew it."""
+    from loom.render.changes import _heads_numbered
+    from loom.render.fromhtml import html_of, parse
+
+    clean = (
+        "\\section{Second}\\label{a}\nProse.\n\\section*{Unnumbered}\n\\subsubsection{Punctured maps} \\label{b}\nMore."
+    )
+    drawn = '<h3><span class="number">1 </span> Second</h3><p>Prose.</p><h3>Unnumbered</h3><p><span data-head="subsubsectionHead"><span class="number">0.0.1.</span> Punctured maps</span> More.</p>'
+    body = parse(drawn).kids
+    _heads_numbered(body, clean, {"a": "2", "b": "2.1.6"})
+    out = "".join(html_of(k) for k in body)
+    assert '<span class="number">2 </span> Second' in out and '<span class="number">2.1.6.</span> Punctured' in out
+    body = parse(drawn).kids
+    _heads_numbered(body, clean + "\n\\section{Third}", {"a": "2", "b": "2.1.6"})
+    assert "".join(html_of(k) for k in body) == drawn

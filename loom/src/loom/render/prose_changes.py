@@ -32,17 +32,22 @@ def pair(
     old_preamble: str,
     new_preamble: str,
     files: dict[str, str | bytes],
+    local_key: str | None = None,
 ) -> dict[str, Any]:
-    """Render one revision-bound pair; retain source when rendering is unavailable."""
+    """Render one revision-bound pair, the person's side drawn as `local_key` (default `key`) so it reads that document's numbers; retain source when rendering is unavailable."""
     left, right = _changed(before, after)
-    digest = hashlib.sha256((before + after + old_preamble + new_preamble).encode()).hexdigest()[:24]
+    mine = local_key or key
+    digest = hashlib.sha256((mine + before + after + old_preamble + new_preamble).encode()).hexdigest()[:24]
     paths: list[str | None] = []
-    for side, text, pre, spans in (("local", before, old_preamble, left), ("incoming", after, new_preamble, right)):
+    for side, as_key, text, pre, spans in (
+        ("local", mine, before, old_preamble, left),
+        ("incoming", key, after, new_preamble, right),
+    ):
         path = f"fragments/incoming/prose-{digest}-{side}.html"
-        if not text or key not in result.nodes:
+        if not text or as_key not in result.nodes:
             paths.append(None)
         else:
-            _render_into(files, path, renderer, result, key, text, pre, spans)
+            _render_into(files, path, renderer, result, as_key, text, pre, spans)
             paths.append(path)
     return {"local": paths[0], "incoming": paths[1], "current": before, "proposed": after}
 
