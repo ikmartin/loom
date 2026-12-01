@@ -2,12 +2,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { entries, ManifestReader } from './parts';
 import { store } from './client.svelte';
-import type { Manifest } from './types';
+
+/** A manifest as these tests write and read it, any part by name. */
+type Loose = Record<string, any>;
 
 /** A manifest written as loom writes it, `json.dumps(…, indent=1)`. */
 const written = (m: unknown): string => JSON.stringify(m, null, 1);
+const read = (r: ManifestReader, m: unknown): Loose => r.read(written(m)) as unknown as Loose;
 
-const base = () => ({
+const base = (): Loose => ({
 	generated: '2026-11-30T10:00:00Z',
 	nodes: {
 		'q-0001': { id: 'q-0001', taxon: 'theorem', src: [10, 200], reached_by: ['main.tex'] },
@@ -38,12 +41,12 @@ describe('ManifestReader', () => {
 	it('keeps every part a new manifest did not change, and reads a changed key anew', () => {
 		const r = new ManifestReader();
 		const first = base();
-		const a = r.read(written(first));
+		const a = read(r, first);
 		expect(a).toEqual(first);
 		const next = base();
 		next.generated = '2026-11-30T10:01:00Z';
 		next.keys['q-0001/proof'] = { ...next.keys['q-0001/proof'], state: 'stale', hash: 'b2' };
-		const b = r.read(written(next));
+		const b = read(r, next);
 		expect(b).toEqual(next);
 		expect(b.annotations).toBe(a.annotations);
 		expect(b.nodes).toBe(a.nodes);
@@ -59,22 +62,22 @@ describe('ManifestReader', () => {
 
 	it('drops a removed file and keeps the files that stay', () => {
 		const r = new ManifestReader();
-		const a = r.read(written(base()));
-		const next = base() as ReturnType<typeof base> & { files: Record<string, unknown> };
+		const a = read(r, base());
+		const next = base();
 		delete next.files['refs.bib'];
-		const b = r.read(written(next));
+		const b = read(r, next);
 		expect(b).toEqual(next);
-		expect(Object.keys(b.files ?? {})).toEqual(['main.tex']);
+		expect(Object.keys(b.files)).toEqual(['main.tex']);
 		expect(b.files).not.toBe(a.files);
-		expect(b.files?.['main.tex']).toBe(a.files?.['main.tex']);
+		expect(b.files['main.tex']).toBe(a.files['main.tex']);
 	});
 
 	it('reads a new annotation, keeping the ones already there', () => {
 		const r = new ManifestReader();
-		const a = r.read(written(base()));
-		const next = base() as ReturnType<typeof base> & { annotations: Record<string, unknown> };
+		const a = read(r, base());
+		const next = base();
 		next.annotations['a-2'] = { id: 'a-2', status: 'open', target: { key: 'q-0002' } };
-		const b = r.read(written(next));
+		const b = read(r, next);
 		expect(b).toEqual(next);
 		expect(b.annotations).not.toBe(a.annotations);
 		expect(b.annotations['a-1']).toBe(a.annotations['a-1']);
@@ -84,11 +87,11 @@ describe('ManifestReader', () => {
 
 	it('reads the last entry of a section as it moves to the middle, and a section that becomes empty', () => {
 		const r = new ManifestReader();
-		const a = r.read(written(base()));
-		const next = base() as ReturnType<typeof base> & { nodes: Record<string, unknown>; annotations: Record<string, unknown> };
+		const a = read(r, base());
+		const next = base();
 		next.nodes['q-0003'] = { id: 'q-0003', taxon: 'remark', src: [410, 500], reached_by: [] };
 		next.annotations = {};
-		const b = r.read(written(next));
+		const b = read(r, next);
 		expect(b).toEqual(next);
 		expect(b.nodes['q-0002']).toEqual(a.nodes['q-0002']);
 		expect(b.nodes['q-0001']).toBe(a.nodes['q-0001']);
@@ -96,9 +99,9 @@ describe('ManifestReader', () => {
 
 	it('reads text laid out otherwise whole, and refuses what is not JSON', () => {
 		const r = new ManifestReader();
-		const a = r.read(JSON.stringify(base()));
+		const a = r.read(JSON.stringify(base())) as unknown as Loose;
 		expect(a).toEqual(base());
-		const b = r.read(JSON.stringify(base()));
+		const b = r.read(JSON.stringify(base())) as unknown as Loose;
 		expect(b.nodes).not.toBe(a.nodes);
 		expect(() => r.read('{\n "a": {\n  "b": 1,\n  "c": oops\n }\n}')).toThrow(SyntaxError);
 	});
@@ -109,12 +112,12 @@ describe('ManifestReader', () => {
 		store.url = '/manifest.json';
 		try {
 			await store.refresh();
-			const a = store.manifest as Manifest;
+			const a = store.manifest as unknown as Loose;
 			served = base();
 			served.generated = 'later';
 			served.nodes['q-0002'] = { ...served.nodes['q-0002'], src: [211, 401] };
 			await store.refresh();
-			const b = store.manifest as Manifest;
+			const b = store.manifest as unknown as Loose;
 			expect(b).not.toBe(a);
 			expect(b.annotations).toBe(a.annotations);
 			expect(b.keys).toBe(a.keys);

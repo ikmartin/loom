@@ -12,7 +12,7 @@
 	import { on } from '$lib/annotations';
 	import { flash } from '$lib/travel/travel';
 	import { markPages } from '$lib/fragments/pages';
-	import { typeset, yieldToPage } from '$lib/math/mathjax';
+	import { typeset, typesetPut, yieldToPage } from '$lib/math/mathjax';
 	import { ui } from '$lib/ui.svelte';
 	import { page } from '$app/state';
 	import { prefs } from '$lib/prefs.svelte';
@@ -22,7 +22,7 @@
 	import { closeChooser, drawGutter, idsOf } from './gutter';
 	import { hold, type Hold } from './hold';
 	import { keep, take } from './kept';
-	import { parse, patch } from './patch';
+	import { apply, parse, plan } from './patch';
 	import { drafts, drawDrafts, type Draft } from './drafts.svelte';
 	import { LITE_CSS } from '$lib/node/latexlite';
 	import { docs as words } from '$lib/words/docs';
@@ -203,7 +203,15 @@
 			const ids = (at.dataset.changeAt ?? '').split(/\s+/).filter(Boolean);
 			if (!ids.includes(m.id)) at.dataset.changeAt = [...ids, m.id].join(' ');
 		}
-		return t.innerHTML;
+		return parsedAs(t);
+	}
+
+	/** The markup a template made here holds, kept with its tree so that a patch to it does not parse it a second time (`patched`). */
+	let parsed: { html: string; tree: DocumentFragment } | null = null;
+	function parsedAs(t: HTMLTemplateElement): string {
+		const html = t.innerHTML;
+		parsed = { html, tree: t.content };
+		return html;
 	}
 
 	/** The markup with each block a save changed drawn from its source until TeX's arrives (`drafts.svelte.ts`, a demonstration); unchanged where none stands. */
@@ -218,13 +226,15 @@
 		}
 		const t = document.createElement('template');
 		t.innerHTML = h;
-		return drawDrafts(t, shown, numbers, m?.macros.default ?? [], words.draft) ? t.innerHTML : h;
+		return drawDrafts(t, shown, numbers, m?.macros.default ?? [], words.draft) ? parsedAs(t) : h;
 	}
 
 	async function load(p: string, hash: string, shown: Draft[] = []) {
 		const version = ++loadVersion;
 		try {
 			const fragment = withDrafts(await withChanges(await fetchFragment(p, hash), hash), shown);
+			// markup already drawn is patched in a task of its own, after what made the new markup
+			if (placed !== null) await yieldToPage();
 			if (version !== loadVersion) return;
 			html = fragment;
 			error = '';
@@ -451,7 +461,9 @@
 
 	/** Each formula's TeX, kept before MathJax replaces it: a reader's selection across a formula is quoted as that TeX, which is what loom finds in the source (FragmentNotes). */
 	function keepTex(root: HTMLElement): void {
-		for (const m of root.querySelectorAll<HTMLElement>('.math')) if (m.dataset.tex === undefined) m.dataset.tex = m.textContent ?? '';
+		// a displayed formula put in by a patch is a block of its own
+		const all = [...(root.matches('.math') ? [root] : []), ...root.querySelectorAll<HTMLElement>('.math')];
+		for (const m of all) if (m.dataset.tex === undefined) m.dataset.tex = m.textContent ?? '';
 	}
 
 	/**
@@ -491,15 +503,26 @@
 		root.innerHTML = h;
 		placed = h;
 		tree = null;
+		parsed = null;
 		held?.again();
 		void mount(root).finally(() => held?.release(SETTLE));
 	}
 
-	/** Bring the drawn markup up to `after` by replacing only the blocks that changed (`patch`), then typeset and wire what was put in, holding the reader's place; false when it must be drawn whole. */
+	/** The newest patch begun: one worked out before a newer one began is let go. */
+	let patching = 0;
+	/** Bring the drawn markup up to `after` by replacing only the blocks that changed (`patch.ts`), worked out in one task and made in the next, then typeset and wire what was put in, holding the reader's place; false when it must be drawn whole. */
 	async function patched(root: HTMLElement, before: string, after: string): Promise<boolean> {
 		if (isolatedMacros) return false;
+		const mine = ++patching;
+		const planned = plan(root, (tree ??= parse(before)), after, parsed?.html === after ? parsed.tree : undefined);
+		parsed = null;
+		if (!planned) return false;
+		// worked out in this task and made in the next, so that neither is one long task
+		await yieldToPage();
+		// a newer patch begun since, or the markup drawn whole, has this one's place
+		if (mine !== patching || placed !== before || !root.isConnected) return true;
 		const held = holdPlace(root);
-		const done = patch(root, (tree ??= parse(before)), after);
+		const done = apply(planned);
 		if (!done) {
 			held.release();
 			return false;
@@ -522,12 +545,9 @@
 		counts();
 		held.again();
 		const { defaults, set } = macros(root);
-		// the formulas in a task of their own, after the page has had a turn
-		if (put.some((b) => b.querySelector('.math'))) await yieldToPage();
-		for (const b of put) {
-			if (version !== mountVersion) return true;
-			await typeset(b, defaults, set);
-		}
+		// the formulas in tasks of their own, a few at a time
+		await typesetPut(put, defaults, set);
+		if (version !== mountVersion) return true;
 		onmounted?.(root);
 		counts();
 		held.release(SETTLE);

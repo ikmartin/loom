@@ -259,3 +259,42 @@ export async function typeset(el: Element, defaults: Macro[], perFragment: Macro
 		}
 	})();
 }
+
+/** How many formulas one pass sets in a block put into a document already on screen: a sixth of `BATCH`, since a statement's or a proof's formulas are long, and each such pass also lays out the page around the block. */
+const PUT = 8;
+
+/**
+ * Typeset the mathematics of blocks put into a document already drawn, a few formulas a task, after the page has had a turn.
+ *
+ * Parameters
+ * ----------
+ * els : Element[]
+ *     The blocks a patch put in.
+ * defaults : Macro[]
+ *     The corpus-wide macros, applied when MathJax first loads.
+ * perFragment : Macro[], default []
+ *     The fragment's own macro set, defined before its formulas are typeset.
+ *
+ * Returns
+ * -------
+ * Promise<void>
+ *     Resolves once every formula of the blocks still in the page is typeset.
+ *
+ * See Also
+ * --------
+ * typeset : a whole fragment, the part the reader sees first before the rest.
+ */
+export async function typesetPut(els: Element[], defaults: Macro[], perFragment: Macro[] = []): Promise<void> {
+	// a displayed formula is a block of its own
+	const items = els.flatMap((el) => [...(el.matches('.math') ? [el] : []), ...el.querySelectorAll('.math')]);
+	if (!items.length) return;
+	const mj = await ensureMathJax(defaults);
+	for (let i = 0; i < items.length; i += PUT) {
+		await yieldToPage();
+		const pass = items.slice(i, i + PUT).filter((m) => m.isConnected);
+		if (!pass.length) continue;
+		// queued in the pass's own task, so nothing typeset between sees another fragment's set
+		if (perFragment.length) define(mj, perFragment);
+		await run(mj, pass);
+	}
+}

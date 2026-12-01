@@ -37,3 +37,14 @@ it('gives the host its width, and narrow below 34rem, only when the width change
 	expect(writes.at(-1)).toBe('--host-width=500px');
 	expect(classes.has('narrow')).toBe(true);
 });
+
+it('keeps the width it had while its pane holds it hidden behind the front tab, measured as nothing wide', () => {
+	const writes: string[] = [];
+	const node = { style: { setProperty: (k: string, v: string) => writes.push(`${k}=${v}`) }, classList: { toggle: () => {} } } as unknown as HTMLElement;
+	guttersHost(node);
+	report(800, 30000);
+	report(0, 0);
+	report(800, 30000);
+	// the first is the width the last host measured, which a new one starts from
+	expect(writes).toEqual(['--host-width=500px', '--host-width=800px']);
+});
