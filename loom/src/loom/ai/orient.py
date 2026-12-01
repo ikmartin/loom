@@ -18,6 +18,13 @@ STATIC = ("orientation.md", "rules.md", "formatting.md")
 PLACEHOLDER = re.compile(r"(?:\b([Aa])n? )?\{type:([a-z][a-z0-9-]*)\}( annotations?\b)?")
 #: How much of a session's chat `orient --session` prints: enough to pick the conversation up, not its history.
 TAIL = 20
+#: The most characters of one chat message, its annotations included, that `orient --session` prints; the rest is in the transcript it names. A report runs to thousands, and twenty whole ones put the orientation past what an agent app takes as one tool result (100,000 characters in Claude Code).
+MESSAGE = 1_200
+#: The last lines of a session's command log `orient --session` prints, each cut at `LOG_LINE` characters: an MCP call's line carries its whole text, a report's among them.
+LOG_TAIL = 30
+LOG_LINE = 240
+#: The most open sessions the live state lists, newest first, beside the active one; `loom session list` has them all.
+SESSIONS = 10
 
 
 def static_text(root: Path) -> str:
@@ -191,6 +198,13 @@ def open_sessions(root: Path, include_closed: bool = False) -> list[tuple[str, s
     return out
 
 
+def _cut(text: str, most: int) -> str:
+    """`text` whole when it is at most `most` characters, else its first `most` and how many more there were."""
+    if len(text) <= most:
+        return text
+    return f"{text[:most].rstrip()} … ({len(text) - most:,} more characters)"
+
+
 def live_text(result: ScanResult, records: Records, run: Path | None, session_id: str | None = None) -> str:
     from loom.cli.review import status_payload
 
@@ -237,8 +251,17 @@ def live_text(result: ScanResult, records: Records, run: Path | None, session_id
     here = active(root)
     open_ones = open_sessions(root)
     if open_ones:
-        lines.append("- open sessions:")
-        for sid, title, created, _ in open_ones:
+        shown = [s for s in open_ones[:-SESSIONS] if s[0] == here] + open_ones[-SESSIONS:]
+        cut = len(shown) < len(open_ones)
+        lines.append(
+            "- open sessions:"
+            + (
+                f" {len(shown)} of {len(open_ones)}, the newest and the active one; `loom session list` lists them all"
+                if cut
+                else ""
+            )
+        )
+        for sid, title, created, _ in shown:
             lines.append(f"  - `{sid}` ({title}, opened {created})" + ("  <- active" if sid == here else ""))
     else:
         lines.append("- open sessions: none")
@@ -248,16 +271,25 @@ def live_text(result: ScanResult, records: Records, run: Path | None, session_id
         lines += ["", f"# Your session: `{rel}`", ""]
         lines.append("Writing lands in the active session; `--session` names another one where a command takes it.")
         if session_id is not None:
-            from loom.mailbox import read_events, render
+            from loom.mailbox import INBOX, read_events, render
 
             events = read_events(root, session_id)
             lines += ["", "## the chat", ""]
-            if len(events) > TAIL:
-                lines.append(f"(the last {TAIL} of {len(events)} messages)")
-            lines.append(render(events[-TAIL:]) if events else "(nothing said yet)")
+            said = [render([e]) for e in events[-TAIL:]]
+            if len(events) > TAIL or any(len(s) > MESSAGE for s in said):
+                lines.append(
+                    f"(the last {min(TAIL, len(events))} of {len(events)} messages, each cut at {MESSAGE:,} characters; the whole transcript is `{rel}/{INBOX}`)"
+                )
+            lines.append("\n".join(_cut(s, MESSAGE) for s in said) if events else "(nothing said yet)")
         log = run / "run.log"
         lines += ["", "## the command log", ""]
-        lines.append(log.read_text(encoding="utf-8").rstrip("\n") if log.is_file() else "(empty)")
+        logged = log.read_text(encoding="utf-8").rstrip("\n").splitlines() if log.is_file() else []
+        tail = logged[-LOG_TAIL:]
+        if len(logged) > LOG_TAIL or any(len(ln) > LOG_LINE for ln in tail):
+            lines.append(
+                f"(the last {min(LOG_TAIL, len(logged))} of {len(logged)} lines, each cut at {LOG_LINE} characters; the whole log is `{rel}/run.log`)"
+            )
+        lines.append("\n".join(_cut(ln, LOG_LINE) for ln in tail) if tail else "(empty)")
         outputs = (
             sorted(p.name for p in run.iterdir() if p.is_file() and p.name not in SESSION_FILES) if run.is_dir() else []
         )

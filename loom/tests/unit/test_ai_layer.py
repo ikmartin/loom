@@ -375,6 +375,28 @@ def test_an_agent_never_sends_the_person_to_a_command_or_into_loom(tmp_path: Pat
             assert "Papers to add, unasked: `loom ask --paper REF --link URL`" in text, m
 
 
+def test_orient_on_a_long_session_fits_one_tool_result(tmp_path: Path) -> None:
+    """T089's rehearsal read a 101,300-character orientation for a long session, past Claude Code's 100,000 for one tool result. The chat, the command log and the open sessions are cut to their ends, each naming where the rest is."""
+    from loom.mailbox import post
+
+    q = bare(tmp_path)
+    for n in range(40):
+        ok("session", "new", "--name", f"Sitting {n}", cwd=q)
+    sid = ok("session", "new", "--name", "The long one", cwd=q).stdout.split()[0]
+    report = "Mode: referee, on dm-0003\n\n## [summary]\n\n" + "A step the text skips is filled here. " * 220
+    for _ in range(60):
+        post(q, sid, report, "Claude Code Agent")
+    rel = f".loom/agents/sessions/{sid}"
+    line = "2026-11-30T10:00:00Z  loom session say '" + "x" * 3_000 + "'  (over MCP)\n"
+    (q / rel / "run.log").write_text(line * 2_000, encoding="utf-8")
+    (q / "research-state.md").write_text("# Research state\n\n" + "A goal and what is settled of it. " * 180 + "\n")
+    out = ok("ai", "orient", "--session", sid, cwd=q).stdout
+    assert len(out) < 100_000, len(out)
+    assert f"the whole transcript is `{rel}/inbox.jsonl`" in out and f"the whole log is `{rel}/run.log`" in out
+    assert "`loom session list` lists them all" in out and f"`{sid}` (The long one" in out
+    assert "# Research state" in out and "A step the text skips" in out
+
+
 def test_what_agents_are_told_of_markdown_is_what_the_commands_do(tmp_path: Path) -> None:
     """QF-4, QF-8: the orientation told an agent to plan from `loom status` and the rules to read nothing but loom's commands, true only of a LaTeX paper. They now say a Markdown file has no keys and is read directly, which is what `status` and `source` do with one."""
     assets = Path(__file__).resolve().parents[2] / "src" / "loom" / "assets" / "ai"
