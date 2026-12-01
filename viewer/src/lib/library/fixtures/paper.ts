@@ -2,11 +2,11 @@
 
 const made = new Map<number, string>();
 
-/** The bytes of a paper of `pages` pages, in Helvetica, each with a heading and a few lines a reader can select; the first page's heading is `title` where one is given, which loom's intake titles the paper by, as the largest line its first page prints. */
-export function paperBytes(pages: number, title?: string): Uint8Array {
+/** The bytes of a paper of `pages` pages, in Helvetica, each with a heading and a few lines a reader can select; its heading is its page's label ("Page 1"), which loom's intake never titles it by, so a dropped copy is named by its file. */
+export function paperBytes(pages: number): Uint8Array {
 	const objs: string[] = ['', '<< /Type /Catalog /Pages 2 0 R >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
 	for (let i = 1; i <= pages; i++) {
-		const lines = [`BT /F1 24 Tf 72 720 Td (${i === 1 && title ? title : `Page ${i}`}) Tj ET`];
+		const lines = [`BT /F1 24 Tf 72 720 Td (Page ${i}) Tj ET`];
 		for (let l = 0; l < 30; l++) lines.push(`BT /F1 11 Tf 72 ${680 - l * 20} Td (Line ${l + 1} of page ${i}, standing in for the text of the paper.) Tj ET`);
 		const text = lines.join('\n');
 		objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objs.length + 1} 0 R >>`);

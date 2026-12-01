@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { paperBytes } from '../../src/lib/library/fixtures/paper';
 
-/** A paper stating no identifier, its bytes its own, so the intake adds it as a work of its own, titled by the heading its first page prints. */
-const paper = (title: string) => Buffer.concat([Buffer.from(paperBytes(2, title)), Buffer.from(`\n%${Date.now()}-${Math.random()}\n`)]);
+/** A paper stating no identifier and printing no title, its first page headed only "Page 1", its bytes its own, so the intake adds it as a work of its own named by its file. */
+const paper = () => Buffer.concat([Buffer.from(paperBytes(2)), Buffer.from(`\n%${Date.now()}-${Math.random()}\n`)]);
 
 /** Chooses files as the person does: from the empty library's box, or from `add work…` above the list. */
-async function choose(page: Page, name: string, title: string): Promise<void> {
+async function choose(page: Page, name: string): Promise<void> {
 	if (await page.getByTestId('add-work').count()) await page.getByTestId('add-work').click();
-	await page.getByTestId('choose-files-input').setInputFiles([{ name, mimeType: 'application/pdf', buffer: paper(title) }]);
+	await page.getByTestId('choose-files-input').setInputFiles([{ name, mimeType: 'application/pdf', buffer: paper() }]);
 }
 
 test('a drop, a delete and its undo each show in the list with no reload', async ({ page }) => {
@@ -21,9 +21,9 @@ test('a drop, a delete and its undo each show in the list with no reload', async
 	await expect(page.getByTestId('works-table').or(page.getByTestId('works-empty'))).toBeVisible();
 	const rows = page.getByTestId('work-row');
 	const before = await rows.count();
-	await choose(page, 'notes-on-lattice-walks.pdf', 'Notes on lattice walks');
+	await choose(page, 'notes-on-lattice-walks.pdf');
 	await expect(page.getByTestId('column-message')).toContainText('Added');
-	const added = rows.filter({ hasText: 'Notes on lattice walks' });
+	const added = rows.filter({ hasText: 'notes-on-lattice-walks.pdf' });
 	await expect(added).toHaveCount(1);
 	await expect(rows).toHaveCount(before + 1);
 	await added.hover();
@@ -46,9 +46,9 @@ test("a work added from the command line, outside the viewer, shows in an open l
 	const dir = mkdtempSync(join(tmpdir(), 'loom-library-add-'));
 	try {
 		const file = join(dir, 'from-the-shell.pdf');
-		writeFileSync(file, paper('Walks from the shell'));
+		writeFileSync(file, paper());
 		served.loom(['library', 'add', file]);
-		await expect(rows.filter({ hasText: 'Walks from the shell' })).toHaveCount(1);
+		await expect(rows.filter({ hasText: 'from-the-shell.pdf' })).toHaveCount(1);
 		await expect(rows).toHaveCount(before + 1);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
