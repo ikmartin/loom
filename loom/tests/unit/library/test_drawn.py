@@ -199,7 +199,9 @@ def test_the_sweep_keeps_a_drawing_while_its_node_stands(
     rel = f"library/drawn/{name}"
     assert _Rules(root, None, Named(set()), now=1e12, published=0.0, busy=False).keeps(rel, 0.0)
     write_node(root, replace(node, body=node.body.replace("widget", "gadget")))
-    assert not _Rules(root, None, Named(set()), now=1e12, published=0.0, busy=False).keeps(rel, 0.0), "drawn from text the node no longer holds"
+    assert not _Rules(root, None, Named(set()), now=1e12, published=0.0, busy=False).keeps(rel, 0.0), (
+        "drawn from text the node no longer holds"
+    )
 
 
 def test_the_server_draws_a_node_only_for_a_work_with_the_persons_word(
