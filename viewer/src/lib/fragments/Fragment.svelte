@@ -3,25 +3,26 @@
 	import { apartIn, passes } from '$lib/review/annotating.svelte';
 	import { acted, prune } from '$lib/review/acted.svelte';
 	import { authorOf, changeById, changesIn, pending } from '$lib/review/changes';
-	import type { Macro } from '$lib/manifest/types';
+	import type { Macro, Manifest } from '$lib/manifest/types';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { store } from '$lib/manifest/client.svelte';
 	import { fetchFragment } from '$lib/fragments/fetch';
-	import { resetComments, settled, wire, type CommentSlot } from '$lib/fragments/mount';
+	import { rebind, resetComments, settled, wire, type CommentSlot } from '$lib/fragments/mount';
+	import { wiringChanged } from './wiring';
 	import { on } from '$lib/annotations';
 	import { flash } from '$lib/travel/travel';
 	import { markPages } from '$lib/fragments/pages';
-	import { typeset } from '$lib/math/mathjax';
+	import { typeset, typesetPut, yieldToPage } from '$lib/math/mathjax';
 	import { ui } from '$lib/ui.svelte';
 	import { page } from '$app/state';
 	import { prefs } from '$lib/prefs.svelte';
-	import { paneOf } from '$lib/workspace/state.svelte';
+	import { itemShown, paneOf } from '$lib/workspace/state.svelte';
 	import { workspace } from '$lib/workspace/store.svelte';
 	import { CHANGES, changeIds, MARKED, MARKS, popups, type Popups } from './popup';
 	import { closeChooser, drawGutter, idsOf } from './gutter';
 	import { hold, type Hold } from './hold';
 	import { keep, take } from './kept';
-	import { parse, patch } from './patch';
+	import { apply, parse, plan } from './patch';
 	import { drafts, drawDrafts, type Draft } from './drafts.svelte';
 	import { LITE_CSS } from '$lib/node/latexlite';
 	import { docs as words } from '$lib/words/docs';
@@ -96,6 +97,10 @@
 	let gutter: HTMLElement | undefined = $state();
 	let mountVersion = 0;
 	let loadVersion = 0;
+
+	/** Whether the fragment is on screen: not while its pane keeps its document behind the front tab. What a new manifest or new markup asks of a hidden fragment is noted here and done once it is shown again, since laying out or typesetting what is hidden would cost what keeping it laid out saves. */
+	const visible = itemShown();
+	let behind = { load: false, place: false, wire: false };
 
 	/** A `data-src`'s file and the range of it, `FILE:START:END`; null for one that names no range. */
 	function rangeOf(src: string): { file: string; start: number; end: number } | null {
@@ -198,7 +203,15 @@
 			const ids = (at.dataset.changeAt ?? '').split(/\s+/).filter(Boolean);
 			if (!ids.includes(m.id)) at.dataset.changeAt = [...ids, m.id].join(' ');
 		}
-		return t.innerHTML;
+		return parsedAs(t);
+	}
+
+	/** The markup a template made here holds, kept with its tree so that a patch to it does not parse it a second time (`patched`). */
+	let parsed: { html: string; tree: DocumentFragment } | null = null;
+	function parsedAs(t: HTMLTemplateElement): string {
+		const html = t.innerHTML;
+		parsed = { html, tree: t.content };
+		return html;
 	}
 
 	/** The markup with each block a save changed drawn from its source until TeX's arrives (`drafts.svelte.ts`, a demonstration); unchanged where none stands. */
@@ -213,13 +226,15 @@
 		}
 		const t = document.createElement('template');
 		t.innerHTML = h;
-		return drawDrafts(t, shown, numbers, m?.macros.default ?? [], words.draft) ? t.innerHTML : h;
+		return drawDrafts(t, shown, numbers, m?.macros.default ?? [], words.draft) ? parsedAs(t) : h;
 	}
 
 	async function load(p: string, hash: string, shown: Draft[] = []) {
 		const version = ++loadVersion;
 		try {
 			const fragment = withDrafts(await withChanges(await fetchFragment(p, hash), hash), shown);
+			// markup already drawn is patched in a task of its own, after what made the new markup
+			if (placed !== null) await yieldToPage();
 			if (version !== loadVersion) return;
 			html = fragment;
 			error = '';
@@ -231,7 +246,9 @@
 
 	$effect(() => {
 		const shown = [...drafts.shown.values()];
-		if (path && store.hash) void load(path, store.hash, shown);
+		if (!path || !store.hash) return;
+		if (untrack(visible)) void load(path, store.hash, shown);
+		else behind.load = true;
 	});
 
 	async function expand(target: HTMLElement, key: string) {
@@ -270,14 +287,23 @@
 	});
 
 	// The compiled paper's page boundaries, drawn only where they can be known: `p2`, in a document, from the numbers loom read out of the `.aux`. Re-run on a change of setting, and cleared when the setting is not `p2`.
+	// Outside `p2` nothing is drawn, and a fragment with no boundary drawn is not looked through again; in it, they are drawn again when the numbers they are read from may have moved.
+	let pagedAs: { format: string; nodes: unknown; keys: unknown } = { format: '', nodes: null, keys: null };
+	let pageBreaks = 0;
 	function pages(root: HTMLElement): void {
 		const paged = prefs.format === 'p2';
-		markPages(paged ? store.manifest : null, paged ? master : null, root);
+		pagedAs = { format: prefs.format, nodes: store.manifest?.nodes, keys: store.manifest?.keys };
+		if (!paged && !pageBreaks) return;
+		pageBreaks = markPages(paged ? store.manifest : null, paged ? master : null, root);
 	}
 	$effect(() => {
-		void prefs.format;
-		void store.hash;
-		if (el && placed !== null) untrack(() => pages(el!));
+		const format = prefs.format;
+		const m = store.manifest;
+		if (!el || placed === null) return;
+		untrack(() => {
+			if (!visible()) behind.wire = true;
+			else if (format !== pagedAs.format || m?.nodes !== pagedAs.nodes || m?.keys !== pagedAs.keys) pages(el!);
+		});
 	});
 
 	/** Wire the fragment as the annotations now stand; nothing here re-renders or re-typesets. */
@@ -290,10 +316,25 @@
 	const pane = paneOf();
 	const hide = $derived(pane ? workspace.hidesNotes(pane.index) : false);
 
-	/** Wire the fragment again: what the manifest decides is read afresh, and nothing already bound is bound twice. */
-	function rewire(root: HTMLElement): void {
+	/** The manifest the whole fragment was last wired from, and what the caller wired it for: a new manifest that differs from it in nothing wiring reads (`wiring.ts`) wires nothing again, and a patch then wires only the blocks it put in. */
+	let wiredFrom: Manifest | null = null;
+	let wiredFor: unknown[] = [];
+	const wiringFor = (): unknown[] => [master, headingLinks, margins, standalone, comments];
+	/** Whether the fragment as wired stands as wiring it from the manifest now would leave it. */
+	function wiredNow(): boolean {
+		const m = store.manifest;
+		const now = wiringFor();
+		return !!m && !!wiredFrom && now.every((x, i) => x === wiredFor[i]) && !wiringChanged(wiredFrom, m);
+	}
+
+	/** Wire the fragment again, or only the blocks `within` it: what the manifest decides is read afresh, and nothing already bound is bound twice. */
+	function rewire(root: HTMLElement, within?: Element[]): void {
 		const m = store.manifest;
 		const filter = annotations;
+		if (!within) {
+			wiredFrom = m;
+			wiredFor = wiringFor();
+		}
 		wire(root, m, (t, k) => void expand(t, k), (id) => (ui.activeAnnotation = id), {
 			master,
 			headingLinks,
@@ -308,7 +349,8 @@
 				if (how) return how === 'kept' ? 'kept' : 'off';
 				const c = changeById(m, id);
 				return c && filter?.hidden.includes(authorOf(c).id) ? 'off' : 'live';
-			}
+			},
+			within
 		});
 	}
 
@@ -346,7 +388,7 @@
 		if (!annotations || marginFrame) return;
 		marginFrame = requestAnimationFrame(() => {
 			marginFrame = 0;
-			if (!el || !gutter || !annotations) return;
+			if (!el || !gutter || !annotations || !untrack(visible)) return;
 			const at = el;
 			drawGutter(gutter, at, store.manifest, { open: annotations.open, onpick: (id) => popup?.open(at, id, false) });
 		});
@@ -379,10 +421,15 @@
 
 	/** What the label marks and the order show: every annotation's id, status and place. While it holds, a new manifest re-wires in place; when it moves, the label marks are made again. */
 	let wiredKey = '';
+	let keyed: { of: unknown; key: string } = { of: undefined, key: '' };
 	function annotationKey(): string {
-		return Object.values(store.manifest?.annotations ?? {})
+		const all = store.manifest?.annotations;
+		if (all && keyed.of === all) return keyed.key;
+		const key = Object.values(all ?? {})
 			.map((a) => `${a.id}:${a.status}:${a.detached ? 1 : 0}:${a.in ?? ''}:${a.version?.at ? 1 : 0}`)
 			.join('|');
+		keyed = { of: all, key };
+		return key;
 	}
 
 	// The pane's hiding, the settled control and the filter govern the marks, and the view and the acts just pressed govern the changes: a change of any re-wires the fragment, which puts `hidden` on every mark they leave out, shows each change as it now stands, and remakes the label marks. The marks themselves are the fragment's and stay.
@@ -397,6 +444,7 @@
 		if (!el || placed === null) return;
 		const root = el;
 		untrack(() => {
+			if (!visible()) return void (behind.wire = true);
 			resetComments(root);
 			wireComments(root);
 			counts();
@@ -413,7 +461,9 @@
 
 	/** Each formula's TeX, kept before MathJax replaces it: a reader's selection across a formula is quoted as that TeX, which is what loom finds in the source (FragmentNotes). */
 	function keepTex(root: HTMLElement): void {
-		for (const m of root.querySelectorAll<HTMLElement>('.math')) if (m.dataset.tex === undefined) m.dataset.tex = m.textContent ?? '';
+		// a displayed formula put in by a patch is a block of its own
+		const all = [...(root.matches('.math') ? [root] : []), ...root.querySelectorAll<HTMLElement>('.math')];
+		for (const m of all) if (m.dataset.tex === undefined) m.dataset.tex = m.textContent ?? '';
 	}
 
 	/**
@@ -453,15 +503,26 @@
 		root.innerHTML = h;
 		placed = h;
 		tree = null;
+		parsed = null;
 		held?.again();
 		void mount(root).finally(() => held?.release(SETTLE));
 	}
 
-	/** Bring the drawn markup up to `after` by replacing only the blocks that changed (`patch`), then typeset and wire what was put in, holding the reader's place; false when it must be drawn whole. */
+	/** The newest patch begun: one worked out before a newer one began is let go. */
+	let patching = 0;
+	/** Bring the drawn markup up to `after` by replacing only the blocks that changed (`patch.ts`), worked out in one task and made in the next, then typeset and wire what was put in, holding the reader's place; false when it must be drawn whole. */
 	async function patched(root: HTMLElement, before: string, after: string): Promise<boolean> {
 		if (isolatedMacros) return false;
+		const mine = ++patching;
+		const planned = plan(root, (tree ??= parse(before)), after, parsed?.html === after ? parsed.tree : undefined);
+		parsed = null;
+		if (!planned) return false;
+		// worked out in this task and made in the next, so that neither is one long task
+		await yieldToPage();
+		// a newer patch begun since, or the markup drawn whole, has this one's place
+		if (mine !== patching || placed !== before || !root.isConnected) return true;
 		const held = holdPlace(root);
-		const done = patch(root, (tree ??= parse(before)), after);
+		const done = apply(planned);
 		if (!done) {
 			held.release();
 			return false;
@@ -472,17 +533,21 @@
 		held.again();
 		const version = ++mountVersion;
 		for (const b of put) keepTex(b);
-		// what is placed in the blocks kept stays, as it does for a new manifest; the blocks put in are wired fresh
-		wireComments(root);
-		wiredKey = annotationKey();
+		// what is placed in the blocks kept stays, as it does for a new manifest; the blocks put in are wired fresh, and alone where the rest stands as this manifest would wire it
+		if (wiredNow() && annotationKey() === wiredKey) {
+			rewire(root, put);
+			order(root);
+		} else {
+			wireComments(root);
+			wiredKey = annotationKey();
+		}
 		pages(root);
 		counts();
 		held.again();
 		const { defaults, set } = macros(root);
-		for (const b of put) {
-			if (version !== mountVersion) return true;
-			await typeset(b, defaults, set);
-		}
+		// the formulas in tasks of their own, a few at a time
+		await typesetPut(put, defaults, set);
+		if (version !== mountVersion) return true;
 		onmounted?.(root);
 		counts();
 		held.release(SETTLE);
@@ -505,8 +570,14 @@
 		if (request() !== arrived().at) requestAnimationFrame(() => void arrive());
 	}
 
-	/** A new manifest with the markup unchanged: the wiring is read afresh, and the comments controller and the slots are made again only when the annotations moved. Nothing is typeset, and nothing already placed is taken out, so the box a reader acted in stays open on its mark. */
+	/** A new manifest with the markup unchanged: where it changed nothing wiring reads, its handlers are given it and nothing else is done; otherwise the wiring is read afresh, and the comments controller and the slots are made again only when the annotations moved. Nothing is typeset, and nothing already placed is taken out, so the box a reader acted in stays open on its mark. */
 	function refresh(root: HTMLElement): void {
+		// nothing wiring reads changed: the handlers read the new manifest, and nothing is wired again
+		if (wiredNow()) {
+			rebind(root, store.manifest);
+			wiredFrom = store.manifest;
+			return;
+		}
 		const key = annotationKey();
 		if (key !== wiredKey) {
 			wiredKey = key;
@@ -631,14 +702,14 @@
 	$effect(() => {
 		const h = html;
 		const root = el;
-		if (h && root) untrack(() => void place(root, h));
+		if (h && root) untrack(() => (visible() ? void place(root, h) : (behind.place = true)));
 	});
 
 	// What the wiring is built from: a new manifest, or a change of what the caller wires for, re-wires without typesetting.
 	$effect(() => {
 		void [store.manifest, master, headingLinks, margins, standalone, comments];
 		const root = el;
-		if (root) untrack(() => placed !== null && refresh(root));
+		if (root) untrack(() => placed !== null && (visible() ? refresh(root) : (behind.wire = true)));
 	});
 
 	// What the fragment is typeset with: a change draws it again.
@@ -653,11 +724,39 @@
 	});
 
 	// A contents entry on the page already changes only the hash, so nothing re-mounts and the browser will not scroll to an element the fragment created after navigation.
+	let wasAway = false;
 	$effect(() => {
 		// a new request, and only a new one: new markup for the same request (the text edited, the manifest refreshed) is the mount's, which leaves the reader where they are
 		const at = request();
+		const on = visible();
 		untrack(() => {
-			if (html && el && at && at !== arrived().at) void arrive();
+			if (!on) return void (wasAway = true);
+			const back = wasAway;
+			wasAway = false;
+			if (!html || !el || !at || at === arrived().at) return;
+			// shown again: a frame later, once the pane has begun putting the reader back where the item was left, which would otherwise undo the arrival
+			if (back) requestAnimationFrame(() => void arrive());
+			else void arrive();
+		});
+	});
+
+	// Hidden, the open box goes, as it does when the fragment goes; shown again, what was asked of it meanwhile is done.
+	$effect(() => {
+		if (!visible()) return void untrack(() => popup?.close());
+		untrack(() => {
+			const root = el;
+			if (!root) return;
+			const was = behind;
+			behind = { load: false, place: false, wire: false };
+			if (was.load && path && store.hash) void load(path, store.hash, [...drafts.shown.values()]);
+			else if (was.place && html) void place(root, html);
+			if (was.wire && placed !== null) {
+				resetComments(root);
+				wireComments(root);
+				wiredKey = annotationKey();
+				pages(root);
+				counts();
+			}
 		});
 	});
 
@@ -666,7 +765,7 @@
 	/** Whether anything in this fragment carries an annotation, said as soon as the marks are wired; and the margin drawn again. */
 	function counts(): void {
 		if (!el) return;
-		if (annotations) annotations.ready = el.querySelectorAll(`mark.annotation[data-annotation], .annotation-block[data-annotation], ${CHANGES}, [data-change-at]`).length > 0;
+		if (annotations) annotations.ready = el.querySelector(`mark.annotation[data-annotation], .annotation-block[data-annotation], ${CHANGES}, [data-change-at]`) !== null;
 		margin();
 	}
 	$effect(() => {
@@ -681,11 +780,20 @@
 		untrack(margin);
 	});
 
+	/** The manifest the margin was last counted and drawn from. */
+	let counted: Manifest | null = null;
 	$effect(() => {
 		const m = store.manifest;
-		counts();
-		// a change kept or discarded is shown so until the manifest no longer lists it
-		untrack(() => prune(m));
+		void [el, annotations];
+		untrack(() => {
+			// the margin is drawn from what wiring reads, and drawn again with the markup when that changes
+			if (visible() && el) {
+				if (!counted || !m || wiringChanged(counted, m)) counts();
+				counted = m;
+			}
+			// a change kept or discarded is shown so until the manifest no longer lists it
+			prune(m);
+		});
 	});
 </script>
 

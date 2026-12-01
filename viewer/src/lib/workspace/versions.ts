@@ -10,7 +10,9 @@ function topResult(pane: number): string | undefined {
 	const body = document.querySelector<HTMLElement>(`[data-pane="${pane}"] > .body`);
 	if (!body || body.scrollTop < 40) return undefined;
 	const line = body.getBoundingClientRect().top + 8;
-	for (const el of body.querySelectorAll<HTMLElement>('[data-pair][id]')) if (el.getBoundingClientRect().bottom > line) return el.id;
+	// the front tab's, not a document kept behind it
+	const front = body.querySelector<HTMLElement>(':scope > [data-item-key]:not(.away)') ?? body;
+	for (const el of front.querySelectorAll<HTMLElement>('[data-pair][id]')) if (el.getBoundingClientRect().bottom > line) return el.id;
 	return undefined;
 }
 

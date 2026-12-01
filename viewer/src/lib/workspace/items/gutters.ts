@@ -29,8 +29,8 @@ export function guttersHost(node: HTMLElement): { destroy: () => void } {
 	if (known) give(node, known);
 	const watch = new ResizeObserver(([e]) => {
 		const width = Math.round(e.contentBoxSize?.[0]?.inlineSize ?? e.contentRect.width);
-		// a document growing as the blocks near the screen are laid out changes its height on every frame of a scroll, and nothing here
-		if (width === last) return;
+		// a document growing as the blocks near the screen are laid out changes its height on every frame of a scroll, and nothing here; nor does a host its pane keeps hidden behind the front tab, measured as nothing wide
+		if (width === last || width === 0) return;
 		last = width;
 		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 		known = { width, narrow: width < NARROW_REM * rem };

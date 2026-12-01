@@ -52,14 +52,27 @@ function sync(live: HTMLElement[], next: HTMLElement[]): void {
 /** `at` is a block's place among the drawn blocks, `to` its partner's among the next. */
 type Step = { at: number; to: number; does: 'replace' } | { at: number; to: number; does: 'sync'; deep: boolean };
 
+/** A patch worked out and not yet made (`plan`, then `apply`). */
+export interface Plan {
+	root: HTMLElement;
+	/** The drawn blocks it was worked out against, in order. */
+	live: HTMLElement[];
+	next: HTMLElement[];
+	/** `after` parsed, to patch against next time. */
+	tree: DocumentFragment;
+	steps: Step[];
+	/** For each block whose offsets alone moved, the elements bearing them, drawn and next. */
+	pairs: [HTMLElement[], HTMLElement[]][];
+}
+
 /**
- * Patch `root`, which holds the markup `before` was parsed from as it was drawn (typeset and wired since), so that it holds `after`.
+ * Work out how to patch `root`, which holds the markup `before` was parsed from as it was drawn (typeset and wired since), so that it holds `after`; nothing is changed (`apply` makes it).
  *
- * Blocks are matched by position among the `[data-src]` elements, since `data-src` repeats (an inclusion and the section it wraps, a file included twice). A block whose markup is unchanged is left alone; one that differs only in its offsets has them copied in; one whose own markup is unchanged is looked into; any other is replaced by the new one, and the comment slot wiring put after it goes with it. A statement or proof whose blocks changed in number, one edited and made again, is replaced whole where both sides name it alike, and the blocks after it are matched past it. Returns the blocks put in, for the caller to typeset and wire, and `after` parsed, to patch against next time; null when the two differ in structure, or the live markup has blocks of its own (an expanded inclusion, a comparison's swap), and the fragment should be drawn again whole.
+ * Blocks are matched by position among the `[data-src]` elements, since `data-src` repeats (an inclusion and the section it wraps, a file included twice). A block whose markup is unchanged is left alone; one that differs only in its offsets has them copied in; one whose own markup is unchanged is looked into; any other takes the new one's attributes and content (`renew`), and the comment slot wiring put after it goes. A statement or proof whose blocks changed in number, one edited and made again, is replaced whole where both sides name it alike, and the blocks after it are matched past it. `parsed`, where given, is `after` already parsed, and is used in its place. Null when the two differ in structure, or the live markup has blocks of its own (an expanded inclusion, a comparison's swap), and the fragment should be drawn again whole.
  */
-export function patch(root: HTMLElement, before: DocumentFragment, after: string): { put: HTMLElement[]; tree: DocumentFragment } | null {
+export function plan(root: HTMLElement, before: DocumentFragment, after: string, parsed?: DocumentFragment): Plan | null {
 	if (root.querySelector('.expanded, .compare-swap')) return null;
-	const now = parse(after);
+	const now = parsed ?? parse(after);
 	const old = blocks(before);
 	const next = blocks(now);
 	const live = blocks(root);
@@ -119,6 +132,18 @@ export function patch(root: HTMLElement, before: DocumentFragment, after: string
 		if (l.length !== n.length || l.some((e, k) => e.tagName !== n[k].tagName)) return null;
 		pairs.push([l, n]);
 	}
+	return { root, live, next, tree: now, steps, pairs };
+}
+
+/**
+ * Make a patch `plan` worked out, if the drawn markup still has the blocks it was worked out against.
+ *
+ * Returns the blocks put in, for the caller to typeset and wire, and the tree to patch against next time; null where the drawn blocks are no longer those, and the patch must be worked out again or the fragment drawn whole.
+ */
+export function apply(p: Plan): { put: HTMLElement[]; tree: DocumentFragment } | null {
+	const { live, next, steps, pairs } = p;
+	const now = blocks(p.root);
+	if (now.length !== live.length || now.some((e, k) => e !== live[k]) || pairs.some(([l]) => l.some((e) => !e.isConnected))) return null;
 	for (const [l, n] of pairs) sync(l, n);
 	const put: HTMLElement[] = [];
 	for (const s of steps) {
@@ -127,8 +152,27 @@ export function patch(root: HTMLElement, before: DocumentFragment, after: string
 		const slot = gone.nextElementSibling;
 		if (slot?.matches('aside.comment-slot[data-slot-for]')) slot.remove();
 		const fresh = document.importNode(next[s.to], true);
-		gone.replaceWith(fresh);
-		put.push(fresh);
+		if (BOUND.some((a) => gone.hasAttribute(a))) {
+			gone.replaceWith(fresh);
+			put.push(fresh);
+		} else {
+			renew(gone, fresh);
+			put.push(gone);
+		}
 	}
-	return { put, tree: now };
+	return { put, tree: p.tree };
+}
+
+/** The flags wiring leaves on an element it bound a handler to: such a block is replaced, since its handlers would be bound a second time. */
+const BOUND = ['data-wired-mark', 'data-wired-change'];
+
+/**
+ * Give `block` the attributes and the content of `fresh`, keeping the element.
+ *
+ * A block put in as a new element makes the browser match every element of the section holding it against the rules that depend on the order of children (its own `:nth-child`, and those it ships for MathML), which in a long paper was most of a republish; a block whose content changes in place is matched alone.
+ */
+function renew(block: HTMLElement, fresh: HTMLElement): void {
+	for (const a of [...block.attributes]) if (!fresh.hasAttribute(a.name)) block.removeAttribute(a.name);
+	for (const a of fresh.attributes) if (block.getAttribute(a.name) !== a.value) block.setAttribute(a.name, a.value);
+	block.replaceChildren(...fresh.childNodes);
 }

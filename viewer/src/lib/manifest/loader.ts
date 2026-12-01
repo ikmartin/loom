@@ -1,6 +1,7 @@
 // Fetch a manifest. The viewer's only trigger for re-rendering is this file's hash changing (spec README, viewer obligation 3). loom writes every section, and the viewer ships inside loom, so what it reads is taken as written.
 
 import { dataUrl } from '$lib/paths';
+import type { ManifestReader } from './parts';
 import { type Diagnostic, type Manifest } from './types';
 
 export interface Loaded {
@@ -28,10 +29,10 @@ export async function hashText(text: string | Uint8Array): Promise<string> {
 	return 'fnv:' + (h >>> 0).toString(16);
 }
 
-export async function parseManifest(text: string, etag: string | null = null, bytes?: Uint8Array): Promise<LoadResult> {
+export async function parseManifest(text: string, etag: string | null = null, bytes?: Uint8Array, reader?: ManifestReader): Promise<LoadResult> {
 	let data: unknown;
 	try {
-		data = JSON.parse(text);
+		data = reader ? reader.read(text) : JSON.parse(text);
 	} catch (err) {
 		return {
 			manifest: null,
@@ -47,7 +48,8 @@ export async function parseManifest(text: string, etag: string | null = null, by
 	return { manifest: data as Manifest, hash: await hashText(bytes ?? text), etag };
 }
 
-export async function loadManifest(url = dataUrl('manifest.json'), etag: string | null = null): Promise<LoadResult | 'unchanged'> {
+/** Fetch the manifest unless it is the one `etag` names; read against the last one by `reader` where one is given (`parts.ts`). */
+export async function loadManifest(url = dataUrl('manifest.json'), etag: string | null = null, reader?: ManifestReader): Promise<LoadResult | 'unchanged'> {
 	const headers: Record<string, string> = etag ? { 'If-None-Match': etag } : {};
 	const res = await fetch(url, { headers, cache: 'no-cache' });
 	if (res.status === 304) return 'unchanged';
@@ -64,5 +66,5 @@ export async function loadManifest(url = dataUrl('manifest.json'), etag: string 
 		};
 	}
 	const bytes = new Uint8Array(await res.arrayBuffer());
-	return parseManifest(new TextDecoder().decode(bytes), res.headers.get('ETag'), bytes);
+	return parseManifest(new TextDecoder().decode(bytes), res.headers.get('ETag'), bytes, reader);
 }
