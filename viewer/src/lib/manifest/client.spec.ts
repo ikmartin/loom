@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { store } from './client.svelte';
-import type { AdoptionReview, Manifest, PendingChange } from './types';
+import type { AdoptionReview, Annotation, Manifest, PendingChange } from './types';
 
 const choices = (revision: number, keys: string[]) => ({ revision, keys }) as unknown as AdoptionReview['choices'];
 
@@ -59,6 +59,40 @@ it('keeps a held row through a manifest that predates the act it undoes and the 
 		landed();
 		await new Promise((r) => setTimeout(r));
 		expect(store.manifest?.changes).toEqual([again]);
+	} finally {
+		vi.unstubAllGlobals();
+		store.url = '';
+		store.manifest = null;
+	}
+});
+
+it('shows an annotation a write answered in every manifest until its publication lands, then the manifest’s own', async () => {
+	const note = { id: 'a-1', status: 'open', in_reply_to: null } as unknown as Annotation;
+	const reply = { id: 'a-2', status: 'open', in_reply_to: 'a-1' } as unknown as Annotation;
+	const serving = (annotations: Record<string, Annotation>) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ changes: [], annotations })));
+	store.url = '/manifest.json';
+	try {
+		serving({ 'a-1': note });
+		await store.refresh();
+		let landed = () => {};
+		const until = new Promise<void>((r) => (landed = r));
+		const resolved = { ...note, status: 'resolved' } as Annotation;
+		store.holdAnnotation(reply, until);
+		store.holdAnnotation(resolved, until);
+		expect(Object.values(store.manifest!.annotations)).toEqual([resolved, reply]);
+		// a manifest from before the publication changes neither
+		serving({ 'a-1': { ...note }, 'a-0': { ...note, id: 'a-0' } as Annotation });
+		await store.refresh();
+		expect(store.manifest!.annotations['a-1']).toBe(resolved);
+		expect(store.manifest!.annotations['a-2']).toBe(reply);
+		// the publication lands: what loom published is shown
+		const published = { 'a-1': { ...note, status: 'resolved' }, 'a-2': { ...reply } } as Record<string, Annotation>;
+		serving(published);
+		await store.refresh();
+		landed();
+		await new Promise((r) => setTimeout(r));
+		expect(store.manifest!.annotations).toEqual(published);
+		expect(store.manifest!.annotations['a-2']).not.toBe(reply);
 	} finally {
 		vi.unstubAllGlobals();
 		store.url = '';

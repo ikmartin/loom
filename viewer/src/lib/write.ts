@@ -5,6 +5,7 @@
 // The viewer writes nothing itself. It asks the publisher to act; overleaf-update and adopt-finish are the explicit acts that write the person's files.
 
 import { base } from '$app/paths';
+import type { Annotation } from '$lib/manifest/types';
 import { store } from '$lib/manifest/client.svelte';
 import { judge } from '$lib/outOfStep.svelte';
 import { judgeFormat } from '$lib/shell/upgrade.svelte';
@@ -121,6 +122,8 @@ export interface WriteResult {
 	error?: { code: string; message: string; fields?: Record<string, string> };
 	/** `delete`'s answer: the log events it took out, the annotation's and its replies', which `restore` puts back. */
 	removed?: Record<string, unknown>[];
+	/** `reply`'s answer: the reply as the manifest will draw it, but for what it shares with the note it answers. */
+	annotation?: Partial<Annotation> & { id: string };
 	/** The build that publishes the write, which loom answers before it ends: the page marks itself updating until it has (`manifest/updating.svelte.ts`). */
 	publication?: number;
 }

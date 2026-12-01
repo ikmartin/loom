@@ -713,6 +713,27 @@ test.describe('the popup', () => {
 		expect(replies).toBe(1);
 	});
 
+	test('a reply and a resolve show in the popup as soon as loom answers, before any publication carries them', async ({ page }) => {
+		const NOTE = 'a-2026-09-16-ecnav2';
+		await page.route('**/_api', (r) => r.fulfill({ json: { write_api: 1, capabilities: ['reply', 'resolve', 'delete', 'edit'], token: 't' } }));
+		await page.route('**/_api/reply', (r) => r.fulfill({ json: { ok: true, result: `a-2026-11-30-rep000  sy-0003  reply to ${NOTE}  (you)`, annotation: { id: 'a-2026-11-30-rep000', author: { kind: 'person', id: 'A Reader', label: 'A Reader' }, created: '2026-11-30T20:00:00Z', type: null, body: 'Agreed, *both* ways.', body_html: '<p>Agreed, <em>both</em> ways.</p>', status: 'open', in_reply_to: NOTE } } }));
+		await page.route('**/_api/resolve', (r) => r.fulfill({ json: { ok: true, result: `resolved ${NOTE}` } }));
+		// no publication follows: the manifest served stays the one the page opened on, which holds neither
+		await page.goto('/master/drafting/main');
+		const p = await openPopup(page, NOTE);
+		await expect(p.getByTestId('popup-reply-row')).toHaveCount(1);
+		await p.getByTestId('popup-reply').fill('Agreed, *both* ways.');
+		await p.getByTestId('popup-reply').press('Enter');
+		await expect(p.getByTestId('popup-reply-row')).toHaveCount(2, { timeout: 1000 });
+		const mine = p.locator('[data-testid="popup-reply-row"][data-annotation-id="a-2026-11-30-rep000"]');
+		await expect(mine).toContainText('A Reader');
+		await expect(mine.locator('em')).toHaveText('both');
+		await expect(p.getByTestId('popup-status')).toHaveText('Open');
+		await p.getByTestId('popup-resolve').click();
+		await expect(p.getByTestId('popup-status')).toHaveText('Resolved', { timeout: 1000 });
+		await expect(p.getByTestId('popup-reopen')).toBeVisible();
+	});
+
 	test('a resolved one offers Reopen, which is the undo of Resolve', async ({ page }) => {
 		const sent = await writes(page);
 		await page.goto('/node/sy-0004');
