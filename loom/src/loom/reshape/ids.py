@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from loom.scan.labels import base36_decode, base36_encode
+from loom.scan.memo import Memo
 from loom.scan.scan import ScanResult
 from loom.scan.tokenize import read_args
 
@@ -86,3 +88,39 @@ def unified_diff(before: str, after: str, path: str) -> str:
             before.splitlines(keepends=True), after.splitlines(keepends=True), fromfile=f"a/{path}", tofile=f"b/{path}"
         )
     )
+
+
+#: A hunk's head as difflib writes it, the first line of each side's range in groups 1 and 2.
+_HUNK = re.compile(r"^@@ -(\d+)((?:,\d+)? \+)(\d+)((?:,\d+)? @@)")
+
+
+def stretch_diff(before: str, after: str, path: str, context: int = 3) -> str:
+    """`unified_diff` for a change to one stretch of a long file, a suggested edit's: the matcher is given only the lines between those both texts share at either end, and `context` lines either side.
+
+    A whole file of ten thousand lines took the matcher 20 ms, which a build paid once for every suggestion waiting on it; `before`, the file as it stands, is split into lines once while it is in use.
+    """
+    a, b = _lines(before), after.splitlines(keepends=True)
+    n = min(len(a), len(b))
+    lo = _longest(lambda k: a[:k] == b[:k], n)
+    hi = _longest(lambda k: a[len(a) - k :] == b[len(b) - k :], n - lo)
+    start = max(0, lo - context)
+    a_end, b_end = min(len(a), len(a) - hi + context), min(len(b), len(b) - hi + context)
+    lines = difflib.unified_diff(a[start:a_end], b[start:b_end], fromfile=f"a/{path}", tofile=f"b/{path}", n=context)
+    shift = lambda m: f"@@ -{int(m[1]) + start}{m[2]}{int(m[3]) + start}{m[4]}"  # noqa: E731
+    return "".join(_HUNK.sub(shift, line) if line.startswith("@@") else line for line in lines)
+
+
+#: Each text in use as its lines, ends kept.
+_lines: Memo[str, list[str]] = Memo(lambda text: text.splitlines(keepends=True))
+
+
+def _longest(holds: Callable[[int], bool], most: int) -> int:
+    """The largest `k` up to `most` for which `holds(k)`, which holds for every smaller one: a bisection, each test a comparison made in C."""
+    lo, hi = 0, most
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if holds(mid):
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo

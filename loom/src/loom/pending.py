@@ -1792,7 +1792,7 @@ def keep_accepted(result: ScanResult, who: str, keys: list[str]) -> list[str]:
 def patch_of(result: ScanResult, change: Pending, who: str | None = None) -> str:
     """The change as a unified diff of its file against the quilt root: an in-place change from the text it was cut from with its old words back, a suggested edit from the file now."""
     from loom.records.edits import Placed, compose, patch
-    from loom.reshape.ids import unified_diff
+    from loom.reshape.ids import stretch_diff
 
     if change.kind == "suggested":
         if change.edit is None:
@@ -1802,4 +1802,4 @@ def patch_of(result: ScanResult, change: Pending, who: str | None = None) -> str
     texts = look_texts(result, reviewer(result) if who is None else who)
     then, now = (texts[0].get(change.path, ""), texts[1].get(change.path) or "") if texts else ("", "")
     back = now[: change.span[0]] + then[change.was[0] : change.was[1]] + now[change.span[1] :]
-    return unified_diff(back, now, change.path)
+    return stretch_diff(back, now, change.path)

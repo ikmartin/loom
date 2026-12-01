@@ -96,7 +96,10 @@ _BLOCK_CLASSES = frozenset({"env", "env-proof", "include", "included"})
 
 
 def _elements(result: ScanResult, manifest: dict[str, Any], files: dict[str, str | bytes], path: str) -> list[_Element]:
-    """Every element of the fragments that draw `path` (its statements' and proofs' own, and each document's holding it) whose `data-src` is in it."""
+    """Every element of the fragments that draw `path` (its statements' and proofs' own, and each document's holding it) whose `data-src` is in it.
+
+    A section draft's saved context is no document of the file as it stands: its offsets are the file's when the draft was made, and read as the file's now they would cut every change after an edit into a leaf that is not its own.
+    """
     from loom.paths import SITE
 
     rels = [
@@ -104,7 +107,7 @@ def _elements(result: ScanResult, manifest: dict[str, Any], files: dict[str, str
         for key, entry in manifest.get("nodes", {}).items()
         if result.nodes.get(key) is not None and result.nodes[key].file == path
     ]
-    rels += [str(m.get("fragment") or "") for m in manifest.get("masters", [])]
+    rels += [str(m.get("fragment") or "") for m in manifest.get("masters", []) if not m.get("context_only")]
     seen: dict[tuple[int, int], _Element] = {}
     for rel in dict.fromkeys(filter(None, rels)):
         html = files.get(rel)

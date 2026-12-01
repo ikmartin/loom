@@ -22,6 +22,7 @@ from loom.paths import BLOCKS, SNIPPETS, document_build, within
 from loom.render.assets import publish_picture
 from loom.render.mathset import EQUATION_ENVS
 from loom.render.uses import noting, passing, used
+from loom.scan.envtree import norm_label
 from loom.scan.hashing import pair_hash
 from loom.scan.labels import plain_key
 from loom.scan.model import Diagnostic, Env, Macro, SourceFile
@@ -110,31 +111,43 @@ class FragmentRenderer:
         self._made_in: dict[str, str] = {}
         self.previews = _Previews(self)
 
-    @cached_property
-    def salt(self) -> str:
-        """What a rendering depends on beyond its own text and preamble: loom's version and rendering code, the numbering, and the labels, regions and titles a reference resolves against.
+    def salt(self, owner: Owner, text: str) -> str:
+        """What a preview of `text` read in `owner` depends on beyond its text and preamble: loom's version and rendering code, and for each name the text gives a command (`keys.named`) the number and citation label `owner`'s compile printed for it, the node it reaches there with that node's region and title, whether it is a display, and what a citation of it reaches.
 
-        A cached preview is keyed on it (`review_compare._render`), so a renumbering, a label that moved or a change to loom renders it again.
+        A cached preview is keyed on it (`changes.preview_html`), so a renumbering, a label that moved or a change to loom makes again the previews that name what changed, and a label defined elsewhere, an agent document's among them, makes none again.
         """
-        from loom.render.keys import aux_bytes, code_hash
+        from loom.render.keys import code_hash, named
         from loom.version import __version__
 
-        h = hashlib.sha256()
-        h.update(__version__.encode())
-        h.update(code_hash().encode())
-        h.update(aux_bytes(self.plan.numbers, self.plan.cite_labels))
-        h.update(
-            json.dumps(
-                [
-                    sorted(self.asm.labels.items()),
-                    sorted((f, sorted(own.items())) for f, own in self.asm.own_labels.items()),
-                    sorted((k, r.container) for k, r in self.asm.regions.items()),
-                    sorted(self.equations),
-                    sorted(self.titles.items()),
-                ]
-            ).encode()
-        )
-        return h.hexdigest()
+        said: list[Any] = [__version__, code_hash()]
+        numbers = self.plan.numbers.get(owner.key, {})
+        cites = self.plan.cite_labels.get(owner.key, {})
+        names = named(text)
+        for name in sorted(names | {norm_label(n) for n in names}):
+            number = numbers.get(name)
+            target = self.asm.resolve(name, owner.key) if name else None
+            region = self.asm.regions.get(target) if target is not None else None
+            entry = [
+                number.number if number is not None else None,
+                cites.get(name),
+                target,
+                target in self.equations,
+                region.container if region is not None else None,
+                self.titles.get(target) if target is not None else None,
+                self._cited.get(name, []),
+            ]
+            if any(entry[:3]) or entry[-1]:
+                said.append([name, *entry])
+        return hashlib.sha256(json.dumps(said).encode()).hexdigest()
+
+    @cached_property
+    def _cited(self) -> dict[str, list[tuple[str, str]]]:
+        """What each citation of a key reaches, by its postnote, for `cite_target`'s answers a preview prints."""
+        out: dict[str, list[tuple[str, str]]] = {}
+        for c in self.result.edges.cites:
+            if c.target:
+                out.setdefault(c.citekey, []).append((c.postnote or "", c.target))
+        return {k: sorted(set(v)) for k, v in out.items()}
 
     @property
     def _sink(self) -> list[Diagnostic]:
@@ -551,14 +564,14 @@ class Later:
 
 
 def _preview_owner(r: FragmentRenderer, p: Later) -> Owner:
-    """The document a preview is read in: its key's own where its closure is the preamble, else another whose closure is, else its key's with the preamble as given.
+    """The document a preview is read in: its key's own where its closure is the preamble, else a person's document whose closure is, else an agent's, else its key's with the preamble as given.
 
-    The key's own comes first: an agent's copy shares its document's closure and was likely never compiled, so its aux would print no numbers.
+    The key's own comes first and agents' last: an agent's copy shares its document's closure and was likely never compiled, so its aux would print no numbers, and one drafted since would move every preview read in its document's terms to its own.
     """
     result = r.result
     node = result.nodes.get(result.dependencies.owners.get(p.key, p.key))
     own = r.owner_of(node) if node is not None else r.owner(result.default_master)
-    for master in [own.key, *result.masters]:
+    for master in [own.key, *sorted(result.masters, key=lambda m: m in result.assembly.agent_files)]:
         closure = result.closures.get(master)
         if closure is not None and closure.raw_text() == p.preamble:
             p.preamble = None  # the document's own, which loads its local files itself

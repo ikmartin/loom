@@ -35,6 +35,15 @@ def code_hash() -> str:
     return h.hexdigest()[:16]
 
 
+#: An argument as a command takes it, `{...}` or `[...]`, holding no group of its own: where a label or a citation key a text names stands, whichever command names it, a macro of the preamble's included.
+ARGS = re.compile(r"[{\[]([^{}\[\]]*)[}\]]")
+
+
+def named(text: str) -> set[str]:
+    """Every name `text` gives a command as an argument (`ARGS`), each of a comma list apart: the labels, references and citation keys a rendering of it may print something for."""
+    return {t.strip() for m in ARGS.finditer(text) for t in m[1].split(",")}
+
+
 def aux_bytes(numbers: dict[str, dict[str, AuxNumber]], cite_labels: dict[str, dict[str, str]]) -> bytes:
     """Every master's number table and citation labels as one byte stream, serialised once per build rather than once per node.
 

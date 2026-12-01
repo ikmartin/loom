@@ -237,3 +237,107 @@ def test_a_suggested_edit_keeps_its_last_old_word_and_first_new_word_apart_and_t
         rf'\bid="([^"]+)"[^>]*data-src="{src}"', document
     )
     assert ident is not None and f'id="{ident.group(1)}"' in shown
+
+
+def test_a_section_drafts_saved_context_gives_no_change_its_leaf(tmp_path: Path) -> None:
+    """A section draft's context is the paper as it stood when the draft was made: after an edit above a change its offsets are not the paper's, and a leaf read from them is not the change's, which made every block after the edit again."""
+    from types import SimpleNamespace
+
+    from loom.render.pending import _elements
+
+    paper = "paper/main.tex"
+    result = SimpleNamespace(nodes={}, quilt=SimpleNamespace(root=tmp_path))
+    manifest = {
+        "nodes": {},
+        "masters": [
+            {"path": paper, "fragment": "fragments/masters/main.html"},
+            {"path": "context/paper-x-main.tex", "fragment": "fragments/contexts/x.html", "context_only": True},
+        ],
+    }
+    files: dict[str, str | bytes] = {
+        "fragments/masters/main.html": f'<p data-src="{paper}:167:300">Words.</p>',
+        "fragments/contexts/x.html": f'<p data-src="{paper}:100:233">Words.</p>',
+    }
+    assert [(e.start, e.end) for e in _elements(result, manifest, files, paper)] == [(167, 300)]  # type: ignore[arg-type]
+
+
+LINES = "".join(f"line {i}\n" for i in range(40))
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "new\n" + LINES,  # at the start
+        LINES + "new\n",  # at the end
+        LINES.replace("line 20\n", "line 20\nnew\n"),  # inside
+        LINES.replace("line 1\n", "").replace("line 38\n", "changed\n"),  # near both ends
+        LINES.replace("line 10\n", "x\n")
+        .replace("line 14\n", "y\n")
+        .replace("line 30\n", ""),  # hunks apart and joined
+        LINES.rstrip("\n"),  # the last newline gone
+        LINES,  # nothing
+        "",  # everything
+    ],
+)
+def test_a_patch_of_one_stretch_is_the_whole_files_patch(after: str) -> None:
+    """A suggested edit's patch reads as the whole file's diff, its hunks numbered in the whole file."""
+    from loom.reshape.ids import stretch_diff, unified_diff
+
+    assert stretch_diff(LINES, after, "a.tex") == unified_diff(LINES, after, "a.tex")
+    assert stretch_diff(after, LINES, "a.tex") == unified_diff(after, LINES, "a.tex")
+
+
+def test_a_patch_of_a_long_file_matches_only_the_stretch_that_changed(q: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The published patch of a suggestion on a long paper gives the matcher the lines that differ and their context, not the file: matching the whole file once per suggestion took two seconds a build with 133 of them."""
+    import difflib
+
+    from loom.pending import patch_of, suggested
+    from loom.scan.quilt import load_quilt
+    from loom.scan.scan import scan
+
+    (change,) = suggested(scan(load_quilt(q)))
+    long = q / change.path
+    long.write_text(long.read_text() + "".join(f"% line {i}\n" for i in range(10_000)))
+    result = scan(load_quilt(q))
+    (change,) = suggested(result)
+    given: list[tuple[int, int]] = []
+    real = difflib.SequenceMatcher
+
+    class Seen(real):  # type: ignore[valid-type,misc]
+        def __init__(self, isjunk: Any = None, a: Any = "", b: Any = "", autojunk: bool = True) -> None:
+            given.append((len(a), len(b)))
+            super().__init__(isjunk, a, b, autojunk)
+
+    monkeypatch.setattr(difflib, "SequenceMatcher", Seen)
+    patch = patch_of(result, change)
+    assert patch.startswith(f"--- a/{change.path}\n") and "\n+" in patch
+    assert given and max(max(g) for g in given) < 100
+
+
+def test_the_patches_of_a_files_suggestions_read_the_file_once(q: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every suggestion's patch is the same file's text against another: the file is split into lines and its comments blanked once for all of them, not once for each."""
+    from loom.pending import patch_of, suggested
+    from loom.records import edits
+    from loom.reshape import ids
+    from loom.scan.memo import Memo
+    from loom.scan.quilt import load_quilt
+    from loom.scan.scan import scan
+
+    for new in ("at most two points", "two points or fewer", "no more than two points"):
+        _suggest(q, "dm-0002", "one or two points", new)
+    result = scan(load_quilt(q))
+    mine = [c for c in suggested(result) if c.path == LEMMA]
+    assert len(mine) == 3
+    made: list[str] = []
+
+    def counted(name: str, make: Any) -> Memo[str, Any]:
+        def count(text: str) -> Any:
+            made.append(name)
+            return make(text)
+
+        return Memo(count)
+
+    monkeypatch.setattr(ids, "_lines", counted("lines", lambda t: t.splitlines(keepends=True)))
+    monkeypatch.setattr(edits, "_uncommented", counted("uncommented", edits._uncommented._make))
+    assert all(patch_of(result, c) for c in mine)
+    assert made.count("lines") == 1 and made.count("uncommented") == 1, made

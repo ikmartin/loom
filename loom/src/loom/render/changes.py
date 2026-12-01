@@ -23,7 +23,7 @@ from loom.tex.align import rendered_words, source_words
 
 if TYPE_CHECKING:
     from loom.render.fragments import FragmentRenderer, Later, Owner
-    from loom.render.fromhtml import El
+    from loom.render.fromhtml import DocumentHtml, El
 
 _TOKEN = re.compile(r"[^\W_][\w'’]*", re.UNICODE)
 _INLINE = re.compile(r"\\\((.*?)\\\)|(?<![\\$])\$(?!\$)((?:\\.|[^$\\])+?)\$", re.DOTALL)
@@ -42,7 +42,9 @@ def preview_html(r: FragmentRenderer, group: Sequence[Later]) -> list[str]:
     if "\\documentclass" not in preamble:
         preamble = "\\documentclass{amsart}\n" + preamble
     keys = [
-        hashlib.sha256(json.dumps([r.salt, p.key, owner.key, p.text, preamble, p.spans]).encode()).hexdigest()[:32]
+        hashlib.sha256(
+            json.dumps([r.salt(owner, p.text), p.key, owner.key, p.text, preamble, p.spans]).encode()
+        ).hexdigest()[:32]
         for p in group
     ]
     cache = r.plan.cache / within(BLOCKS, BLOCK_PREVIEWS)
@@ -66,11 +68,19 @@ def preview_html(r: FragmentRenderer, group: Sequence[Later]) -> list[str]:
         aux=owner.aux,
         tex=r.plan.tex,
     )
+    from loom.render.fromhtml import draw_pictures
+
+    # every preview's diagrams drawn in one TeX run, before the words that changed are marked
+    pictures: list[tuple[El, str]] = []
+    shaped = {
+        i: _shaped(r, owner, group[i], s.html, pictures)
+        for i, s in zip(todo, made.made, strict=True)
+        if s.html is not None
+    }
+    draw_pictures(r, owner, pictures)
     for i, s in zip(todo, made.made, strict=True):
         p = group[i]
-        markup = (
-            _shaped(r, owner, p, s.html) if s.html is not None else marked_source(_named(owner, p), p.text, p.spans)
-        )
+        markup = _marked(owner, p, shaped[i]) if i in shaped else marked_source(_named(owner, p), p.text, p.spans)
         # drawn beside a live document whose anchors carry the same labels
         markup = "\n".join(line.rstrip() for line in re.sub(r'(?<=\s)id="[^"]*"', "", markup).split("\n"))
         # a side TeX refused is remembered; one the machine could not make, with no TeX4ht, is made again next time
@@ -80,10 +90,10 @@ def preview_html(r: FragmentRenderer, group: Sequence[Later]) -> list[str]:
     return [o or "" for o in out]
 
 
-def _shaped(r: FragmentRenderer, owner: Owner, p: Later, made: str) -> str:
-    """One preview's snippet shaped as a page is, under a file of its own beside the owner's, and its changed words marked."""
-    from loom.render.fragments import _from_tex, _lines_in
-    from loom.render.fromhtml import DocumentHtml, Page, html_of
+def _shaped(r: FragmentRenderer, owner: Owner, p: Later, made: str, pictures: list[tuple[El, str]]) -> DocumentHtml:
+    """One preview's snippet shaped as a page is, under a file of its own beside the owner's, its diagrams put in `pictures` for the caller to draw."""
+    from loom.render.fragments import _lines_in
+    from loom.render.fromhtml import DocumentHtml, Page
 
     file = _named(owner, p)
     clean = blank_comments(p.text)
@@ -95,9 +105,17 @@ def _shaped(r: FragmentRenderer, owner: Owner, p: Later, made: str) -> str:
         where=r.plan.cache / within(BLOCKS, SNIPPETS),
         normalised=True,
     )
-    doc = DocumentHtml(r, owner, page, only=[], files={file: src}, pairs={})
+    return DocumentHtml(r, owner, page, only=[], files={file: src}, pairs={}, pictures=pictures)
+
+
+def _marked(owner: Owner, p: Later, doc: DocumentHtml) -> str:
+    """A shaped preview (`_shaped`), its diagrams drawn, with its changed words marked and its heads numbered as its document numbers them."""
+    from loom.render.fragments import _from_tex
+    from loom.render.fromhtml import html_of
+
+    clean = blank_comments(p.text)
     macros = {m.name: m.body for m in owner.macros.values()}
-    body = mark_changes(doc.body, file, clean, p.spans, macros)
+    body = mark_changes(doc.body, _named(owner, p), clean, p.spans, macros)
     _heads_numbered(body, clean, {k: n.number for k, n in owner.numbers.items()})
     return _from_tex("".join(html_of(k) for k in body))
 
