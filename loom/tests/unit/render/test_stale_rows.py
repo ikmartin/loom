@@ -60,3 +60,20 @@ def test_an_in_place_change_gone_is_refused_from_the_publishers_scan(
         assert (said.value.code, said.value.status) == ("no-such-change", 404)
     finally:
         offer_scan(q, lambda: None)
+
+
+def test_a_reply_is_answered_as_the_manifest_will_draw_it(tmp_path: Path) -> None:
+    """The reply's answer carries it whole, its words rendered as a publication renders them, so the popup shows it before that publication."""
+    from loom.records.store import render_markdown
+    from loom.render.api import handle
+    from loom.scan.quilt import save_author
+
+    q = demo(tmp_path)
+    save_author(WHO)
+    note = handle(q, "annotate", {"target": "dm-0003", "message": "Is this sharp?"})["result"].split()[0]
+    said = handle(q, "reply", {"annotation": note, "message": "Yes, by *the* example."})
+    reply = said["annotation"]
+    assert reply["id"] == said["result"].split()[0] and reply["in_reply_to"] == note
+    assert reply["author"]["id"] == WHO and reply["status"] == "open" and reply["created"]
+    assert reply["body"] == "Yes, by *the* example."
+    assert reply["body_html"] == render_markdown("Yes, by *the* example.") and "<em>the</em>" in reply["body_html"]

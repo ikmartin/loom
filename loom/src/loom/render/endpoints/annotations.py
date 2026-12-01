@@ -126,6 +126,31 @@ def _reviewed(root: Path, endpoint: str, body: dict[str, Any]) -> str:
         raise ApiError("bad-request", str(exc)) from exc
 
 
+def _reply(root: Path, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`reply`, answered with the reply as the manifest will draw it (`annotation`: its id, author, time, words written and rendered, type, look and the note it answers), so a viewer shows it before the publication that carries it."""
+    from loom.records.annotations import find_annotation
+    from loom.records.store import Records, render_markdown
+
+    said = _review(root, endpoint, body)
+    store = Records(root)
+    found = find_annotation(store.records, said.split()[0])
+    if found is None:
+        return {"ok": True, "result": said}
+    a = found[1]
+    drawn = {
+        "id": a.id,
+        "author": {"kind": a.author_kind, "id": a.author_id, "label": a.author_id},
+        "created": a.created,
+        "type": a.type if store.types.get(a.type) else None,
+        "look": store.look(a),
+        "body": a.body,
+        "body_html": render_markdown(a.body),
+        "status": a.status,
+        "in_reply_to": a.in_reply_to,
+    }
+    return {"ok": True, "result": said, "annotation": drawn}
+
+
 def _geometry(body: dict[str, Any], name: str) -> list[list[float]] | None:
     """`rects` or `strokes` as a write gives them, each a list of numbers; refused when it is not."""
     from loom.records.marks import MarkRefused, clean_rects, clean_strokes
@@ -202,7 +227,7 @@ def _types_save(root: Path, body: dict[str, Any]) -> dict[str, Any]:
 
 HANDLERS: dict[str, Handler] = {
     "annotate": said(_review),
-    "reply": said(_review),
+    "reply": _reply,
     "resolve": said(_review),
     "edit": said(_review),
     "delete": _delete,
