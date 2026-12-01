@@ -146,6 +146,8 @@ class _Rebuild(HTMLParser):
         self.bib = 0  # bibliographies set as a list, as TeX Live 2026's TeX4ht sets one, open around the parser
         self.bibwrap = 0  # what holds a bibliography (`div.thebibliography`, `section.thebibliography` in TeX Live 2026), open around the parser
         self.noted: list[str] | None = None  # a footnote's own mark, held for its `data-n`
+        # the last display: where it stands in `out`, its place, its TeX, and the number TeX gave each row
+        self.shown: tuple[int, str, str, list[str]] | None = None
         self.anchors: set[str] = set()  # the ids TeX4ht gave the last heading, which a contents entry links to
         self.entry: int | None = None  # where the table of contents' entry being read begins in `out`
         self.itself = False  # whether that entry is the contents' own heading's
@@ -173,6 +175,14 @@ class _Rebuild(HTMLParser):
                 repaired=dict(attrs).get("data-loom-display"),
                 in_text=display and tag == "span",
             )
+            return
+        if not self.skip and tag == "span" and cls[:1] == ["loom-eqno"]:
+            # the number TeX gave a row of the display before it, '' for a row it numbered not
+            if self.shown is not None:
+                i, at, tex, rows = self.shown
+                rows.append(dict(attrs).get("data-n") or "")
+                self.out[i] = _display(at, tex, rows)
+            self.skip = 1
             return
         if not self.skip and tag == "span" and cls[:1] == ["loom-footnote-mark"]:
             # the note's own mark, which the mark in the text already printed: read for the note's number, not shown
@@ -237,7 +247,8 @@ class _Rebuild(HTMLParser):
                     split = f.in_text and bool(self.stack) and self.stack[-1] in ("p", "p auto")
                     if split:
                         self.out.append("</p>")
-                    self.out.append(f'<div class="math display" data-at="{f.at}">{tex}</div>')
+                    self.shown = (len(self.out), f.at, tex, [])
+                    self.out.append(_display(f.at, tex, []))
                     if split:
                         self._emit("p", {})
                 else:
@@ -540,6 +551,12 @@ def blocks(fragment: str) -> list[Block]:
     p.feed(fragment)
     p.close()
     return p.found
+
+
+def _display(at: str, tex: str, rows: list[str]) -> str:
+    """A display, with `data-printed` the number TeX gave each of its rows, '|' between them and '' for a row it did not number; none where loom's configuration wrote none."""
+    printed = f' data-printed="{escape("|".join(rows), quote=True)}"' if rows else ""
+    return f'<div class="math display" data-at="{at}"{printed}>{tex}</div>'
 
 
 def _inline(tex: str) -> str:

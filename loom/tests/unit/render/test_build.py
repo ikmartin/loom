@@ -487,6 +487,34 @@ def test_a_statement_with_no_label_takes_the_number_tex_printed_on_its_page(tmp_
     assert labels == [["Lemma 0.1", "Lemma 0.2 (Named)"], ["Lemma", "Lemma (Named)"]], labels
 
 
+def test_a_display_with_no_label_takes_the_number_tex_printed_on_its_page(tmp_path: Path) -> None:
+    """relloc's `toric-examples.tex` numbers an equation (0.1) with no `\\label`, which the aux does not record: on the document's page it shows the number TeX printed, and as a text made as a snippet, whose run numbers afresh, none."""
+    from loom.render.fragments import FragmentRenderer, RenderPlan
+    from loom.render.fromhtml import DocumentHtml, Page
+    from loom.render.normalise import normalise
+    from loom.scan.scan import scan
+
+    q = tmp_path / "q"
+    ok("init", str(q), "--prefix", "pp", "--yes", cwd=tmp_path)
+    (q / "drafting").mkdir()
+    (q / "drafting" / "main.tex").write_text(
+        "\\documentclass{amsart}\n\\usepackage{amsmath}\n\\begin{document}\nSo\n\\begin{equation}\na = b\n\\end{equation}\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    result = scan(load_quilt(q))
+    renderer = FragmentRenderer(RenderPlan(result=result, numbers={}, cache=tmp_path / "c", svg_out=tmp_path / "s"))
+    page = (
+        "<html><body><!-- l. 4 --><p class='noindent'>So</p>"
+        "<div class='mathjax-env mathjax-equation'>\\begin{equation} a = b \\end{equation}</div>"
+        "<p><a id='x1-2r1'></a><span class='loom-eqno' data-n='0.1'></span> </p></body></html>"
+    )
+    shown = []
+    for made in (Page(page, {}, ""), Page(normalise(page).html, {}, "", normalised=True)):
+        html = DocumentHtml(renderer, renderer.owner("drafting/main.tex"), made).master_html()
+        shown += re.findall(r'<div class="math display"[^>]*>(.*?)</div>', html)
+    assert shown == ["\\[\\tag{0.1}a = b\\]", "\\[a = b\\]"], shown
+
+
 def test_an_appendix_heading_opens_its_section(tmp_path: Path) -> None:
     """arXiv 2009.07720's appendices: TeX prints `Appendix A.` and `A.1.` before their titles, and the letter of a printed number is no word of the title, so each heading opens its section."""
     from loom.render.fragments import FragmentRenderer, RenderPlan

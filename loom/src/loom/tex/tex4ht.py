@@ -60,7 +60,7 @@ def _contents(cwd: Path, stem: str) -> bytes | None:
     return f.read_bytes() if f.is_file() else None
 
 
-#: Count every numbered row of a multi-row display, as amsmath does: TeX4ht's MathJax mode passes the display through verbatim and steps `equation` once, labelling only the first row, so every later number sharing the counter drifts and later labels print `??`.
+#: Count every numbered row of a display, as amsmath does, and write after the display the number TeX gave each row (`\loomeqno`, empty for a row it did not number), since TeX4ht's MathJax mode passes the display through verbatim: it steps `equation` once for a multi-row display, labelling only the first row, so every later number sharing the counter drifts and later labels print `??`, and once for an `equation` holding `\notag`; and the number of a display with no label is in no aux. An `equation` or a `multline` is one row, its label the first at any depth, as in a `split`.
 ROWS = r"""\ExplSyntaxOn
 \int_new:N \l__loom_depth_int
 \bool_new:N \l__loom_numbered_bool
@@ -69,16 +69,25 @@ ROWS = r"""\ExplSyntaxOn
 \tl_new:N \l__loom_prev_tl
 \cs_new_protected:Npn \__loom_row:
   {
-    \bool_if:NT \l__loom_numbered_bool
+    \bool_if:NTF \l__loom_numbered_bool
       {
         \refstepcounter { equation }
         \tl_if_empty:NF \l__loom_label_tl { \exp_args:NV \label \l__loom_label_tl }
+        \loomeqno { \theequation }
       }
+      { \loomeqno { } }
     \bool_set_true:N \l__loom_numbered_bool
     \bool_set_true:N \l__loom_blank_bool
     \tl_clear:N \l__loom_label_tl
   }
-\cs_new_protected:Npn \loom_rows:nN #1 #2
+\cs_new_protected:Npn \__loom_word:n #1
+  {
+    \bool_set_false:N \l__loom_blank_bool
+    \tl_if_eq:nnT {#1} { \notag } { \bool_set_false:N \l__loom_numbered_bool }
+    \tl_if_eq:nnT {#1} { \nonumber } { \bool_set_false:N \l__loom_numbered_bool }
+    \tl_if_eq:nnT {#1} { \tag } { \bool_set_false:N \l__loom_numbered_bool }
+  }
+\cs_new_protected:Npn \loom_rows:nNN #1 #2 #3
   {
     \int_zero:N \l__loom_depth_int
     \bool_set_true:N \l__loom_numbered_bool
@@ -91,38 +100,39 @@ ROWS = r"""\ExplSyntaxOn
           {
             \tl_if_eq:NnTF \l__loom_prev_tl { \end } { \int_decr:N \l__loom_depth_int }
               {
-                \int_compare:nNnT \l__loom_depth_int = 0
+                \bool_if:nT
+                  {
+                    ( #3 && \int_compare_p:nNn \l__loom_depth_int = 0 )
+                    || ( ! #3 && \tl_if_empty_p:N \l__loom_label_tl )
+                  }
                   { \tl_if_eq:NnT \l__loom_prev_tl { \label } { \tl_set:Nn \l__loom_label_tl {##1} } }
               }
           }
         \tl_set:Nn \l__loom_prev_tl {##1}
         \int_compare:nNnTF \l__loom_depth_int = 0
           {
-            \tl_if_eq:nnTF {##1} { \\ } { \__loom_row: }
-              {
-                \bool_set_false:N \l__loom_blank_bool
-                \tl_if_eq:nnT {##1} { \notag } { \bool_set_false:N \l__loom_numbered_bool }
-                \tl_if_eq:nnT {##1} { \nonumber } { \bool_set_false:N \l__loom_numbered_bool }
-                \tl_if_eq:nnT {##1} { \tag } { \bool_set_false:N \l__loom_numbered_bool }
-              }
+            \bool_if:NTF #3
+              { \tl_if_eq:nnTF {##1} { \\ } { \__loom_row: } { \__loom_word:n {##1} } }
+              { \__loom_word:n {##1} }
           }
           { \bool_set_false:N \l__loom_blank_bool }
       }
     \bool_if:NTF \l__loom_blank_bool { \bool_if:NT #2 { \__loom_row: } } { \__loom_row: }
   }
-\cs_new_protected:Npn \loom_rows:nn #1 #2
+\cs_new_protected:Npn \loom_env:nNN #1 #2 #3
   {
     \cs_if_exist:cT {#1}
       {
         \RenewDocumentEnvironment{#1}{+!b}
           {
             \NoFonts\expandafter\VerbMathToks\expandafter{\detokenize{##1}}{#1}\EndNoFonts
-            \loom_rows:nN {##1} #2
+            \loom_rows:nNN {##1} #2 #3
           }{}
       }
   }
-\clist_map_inline:nn { align, gather, alignat, flalign, xalignat, xxalignat } { \loom_rows:nn {#1} \c_false_bool }
-\loom_rows:nn { eqnarray } \c_true_bool
+\clist_map_inline:nn { align, gather, alignat, flalign, xalignat, xxalignat } { \loom_env:nNN {#1} \c_false_bool \c_true_bool }
+\loom_env:nNN { eqnarray } \c_true_bool \c_true_bool
+\clist_map_inline:nn { equation, multline } { \loom_env:nNN {#1} \c_false_bool \c_false_bool }
 \ExplSyntaxOff
 """
 
@@ -144,6 +154,7 @@ STAMPS = r"""\ExplSyntaxOn
 \AddToHook{file/before}{\HCode{<!--loom-file \loomfile-->}}
 \AddToHook{file/after}{\HCode{<!--loom-file-end-->}}
 \def\loomdisplay#1{\HCode{<div class="mathjax-env" data-loom-display="#1"></div>}}
+\def\loomeqno#1{\HCode{<span class="loom-eqno" data-n="#1"></span>}}
 \makeatletter
 \AddToHook{begindocument/end}{%
 \let\loom@setref\@setref
@@ -213,7 +224,7 @@ def _balanced(body: str) -> bool:
 
 
 def _steps(env: str, body: str) -> str:
-    """What a numbered display would have done to `equation` and its labels, row by row, for one loom reads as written."""
+    """What a numbered display would have done to `equation` and its labels, row by row, and the number each row printed (`ROWS`), for one loom reads as written."""
     if env not in _NUMBERED:
         return ""
     rows: list[str] = []
@@ -235,9 +246,11 @@ def _steps(env: str, body: str) -> str:
     out = []
     for row in rows:
         if re.search(r"\\(?:notag|nonumber|tag)(?![A-Za-z])", row):
+            out.append("\\loomeqno{}")
             continue
         label = re.search(r"\\label\s*\{([^{}]*)\}", row)
-        out.append("\\refstepcounter{equation}" + (f"\\label{{{label.group(1)}}}" if label else ""))
+        labelled = f"\\label{{{label.group(1)}}}" if label else ""
+        out.append(f"\\refstepcounter{{equation}}{labelled}\\loomeqno{{\\theequation}}")
     return "".join(out)
 
 

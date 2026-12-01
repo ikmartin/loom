@@ -428,6 +428,51 @@ def test_a_tikz_picture_on_the_page_draws_its_lines(tmp_path: Path) -> None:
     assert len(re.findall(r"<path", re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S))) >= 3, svg
 
 
+COUNTED = r"""\documentclass{amsart}
+\usepackage{amsmath}
+\numberwithin{equation}{section}
+\begin{document}
+\section{One}
+\begin{equation}
+a = b
+\end{equation}
+\begin{equation}
+c = d \notag
+\end{equation}
+\begin{equation}
+\begin{split} e &= f \\ &= g \end{split} \label{e:split}
+\end{equation}
+\begin{align}
+x &= \begin{cases} 1 \\ 2 \end{cases} \\
+y &= z \notag \\
+u &= v
+\end{align}
+\begin{multline}
+p \\ q
+\end{multline}
+See \eqref{e:split}.
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_every_numbered_display_carries_the_numbers_tex_printed_for_its_rows(tmp_path: Path) -> None:
+    """relloc's `toric-examples.tex` prints (0.1) for an equation with no `\\label`, which no aux records: loom's configuration writes after each display the number TeX gave each row, '' for one it did not, and the normaliser carries them on the display; an `equation` holding `\\notag` steps nothing, so a later label prints what the PDF prints."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(COUNTED, encoding="utf-8")
+    pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+    assert pdf.pdf is not None, pdf.first_error
+    res = compile_html(
+        q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=q / ".loom/cache/tex/main"
+    )
+    assert res.html is not None, res.first_error
+    n = normalise(res.html.read_text(encoding="utf-8")).html
+    printed = re.findall(r'<div class="math display"[^>]*?(?: data-printed="([^"]*)")?>', n)
+    assert printed == ["1.1", "", "1.2", "1.3||1.4", "1.5"], printed
+    assert re.findall(r'data-label="e:split" data-made="">([\d.]+)<', n) == ["1.2"], n
+
+
 LISTED = r"""\documentclass{amsart}
 \begin{document}
 \tableofcontents
