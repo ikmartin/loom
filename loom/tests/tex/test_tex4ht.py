@@ -475,15 +475,21 @@ def test_every_numbered_display_carries_the_numbers_tex_printed_for_its_rows(tmp
 
 
 LISTED = r"""\documentclass{amsart}
+\makeatletter
+\newcommand{\hidefromtoc}[1]{\begingroup\renewcommand{\@tocwrite}[2]{}#1\endgroup}
+\makeatother
 \begin{document}
 \tableofcontents
 \section*{Preface}
 Words.
+\hidefromtoc{\subsection*{Hidden}}
 \section{Intro}
 Text.
 \subsection{Sub}
 More.
+\addtocontents{toc}{\protect\setcounter{tocdepth}{1}}
 \section{Two}
+\subsection{Shallow}
 End.
 \end{document}
 """
@@ -491,7 +497,7 @@ End.
 
 @pytest.mark.tex
 def test_the_contents_heading_holds_the_contents_the_pdf_prints(tmp_path: Path) -> None:
-    """relloc's draft and arXiv 2009.07720 printed the heading "Contents" with nothing under it: TeX4ht fills a table of contents from what its last pass wrote, and a run seeded from the compile takes one pass. A document that prints one takes a second pass while the entries change, and keeps them beside the page for its next run, which takes one; the entry TeX4ht lists for the contents' own heading, which the PDF does not, is left out."""
+    """relloc's draft and arXiv 2009.07720 printed the heading "Contents" with nothing under it: TeX4ht fills a table of contents from what its last pass wrote, and a run seeded from the compile takes one pass. A document that prints one takes a second pass while the entries change, and keeps them beside the page for its next run, which takes one. TeX4ht lists what the PDF does not, and its entries are cut to the compile's `.toc`: the contents' own heading, a heading relloc hides with `\\hidefromtoc`, and one at a depth arXiv 2009.07720's `tocdepth` hides on the way."""
     q = tmp_path / "q"
     q.mkdir()
     (q / "main.tex").write_text(LISTED, encoding="utf-8")

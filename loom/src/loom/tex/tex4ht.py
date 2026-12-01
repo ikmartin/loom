@@ -54,10 +54,85 @@ CONTENTS = (".4tc", ".4ct")
 _TOC = re.compile(r"\\tableofcontents(?![A-Za-z@])")
 
 
-def _contents(cwd: Path, stem: str) -> bytes | None:
-    """The table of contents' entries as a pass leaves them in `cwd`."""
+#: A heading's level, as LaTeX's `tocdepth` counts it.
+_LEVELS = {
+    "part": -1,
+    "chapter": 0,
+    "section": 1,
+    "subsection": 2,
+    "subsubsection": 3,
+    "paragraph": 4,
+    "subparagraph": 5,
+}
+_TOC_LINE = re.compile(r"\\contentsline\s*\{([A-Za-z]+)\}")
+_TOC_DEPTH = re.compile(r"\\setcounter\s*\{tocdepth\}\s*\{(-?\d+)\}")
+_ENTRY = re.compile(r"\\doTocEntry\\toc([A-Za-z]+)\{([^{}]*)\}")
+
+
+def _key(kind: str, number: str | None, title: str | None) -> str:
+    """An entry of the contents as both TeX's `.toc` and TeX4ht's `.4tc` name it: its kind and number, else its title's letters."""
+    if number and number.strip():
+        return f"{kind}:{number.strip()}"
+    return f"{kind}:" + re.sub(r"\\[A-Za-z@]+|[^A-Za-z0-9]", "", title or "")
+
+
+def printed_contents(toc: str) -> set[str]:
+    """The entries a compile's contents print, read from its `.toc`, each a `_key`: none a `tocdepth` the file sets on the way hides."""
+    from loom.scan.tokenize import read_args
+
+    keys: set[str] = set()
+    depth: int | None = None
+    for line in toc.splitlines():
+        line = line.strip()
+        if (d := _TOC_DEPTH.search(line)) is not None:
+            depth = int(d.group(1))
+            continue
+        if (m := _TOC_LINE.match(line)) is None:
+            continue
+        kind = m.group(1)
+        if depth is not None and _LEVELS.get(kind, 0) > depth:
+            continue
+        (entry,), _, _ = read_args(line, m.end(), "m")
+        entry = entry or ""
+        number: str | None = ""
+        title: str | None = entry
+        if (head := re.match(r"\s*\\toc[A-Za-z]+\s*", entry)) is not None:  # amsart's `\tocsection {}{1}{Title}`
+            (_, number, title), _, _ = read_args(entry, head.end(), "mmm")
+        elif (head := re.match(r"\s*\\numberline\s*", entry)) is not None:
+            # the standard classes' `\numberline {1}Title`
+            (number,), _, after = read_args(entry, head.end(), "m")
+            title = entry[after:]
+        keys.add(_key(kind, number, title))
+    return keys
+
+
+def _listed(entries: bytes, printed: set[str]) -> bytes:
+    """TeX4ht's contents `entries` without one the compile's contents do not print (`printed_contents`): the contents' own heading, one at a depth the document's `tocdepth` hides, one whose heading writes nothing to the `.toc`; all of them where none matches, as a document whose `.toc` loom cannot read."""
+    from loom.scan.tokenize import read_args
+
+    lines = entries.decode("latin-1").split("\n")
+    kept: list[str] = []
+    matched = False
+    for line in lines:
+        m = _ENTRY.match(line)
+        if m is None:
+            kept.append(line)
+            continue
+        (link,), _, _ = read_args(line, m.end(), "m")
+        title = re.sub(r"^\s*\\csname a:TocLink\\endcsname\s*(?:\{[^{}]*\}){3}", "", link or "")
+        if _key(m.group(1), m.group(2), title.removeprefix("{").removesuffix("}")) in printed:
+            kept.append(line)
+            matched = True
+    return "\n".join(kept).encode("latin-1") if matched else entries
+
+
+def _contents(cwd: Path, stem: str, printed: set[str] | None = None) -> bytes | None:
+    """The table of contents' entries as a pass leaves them in `cwd`, with `printed` only those the compile's contents print (`_listed`)."""
     f = cwd / f"{stem}{CONTENTS[0]}"
-    return f.read_bytes() if f.is_file() else None
+    if not f.is_file():
+        return None
+    entries = f.read_bytes()
+    return _listed(entries, printed) if printed is not None else entries
 
 
 #: Count every numbered row of a display, as amsmath does, and write after the display the number TeX gave each row (`\loomeqno`, empty for a row it did not number), since TeX4ht's MathJax mode passes the display through verbatim: it steps `equation` once for a multi-row display, labelling only the first row, so every later number sharing the counter drifts and later labels print `??`, and once for an `equation` holding `\notag`; and the number of a display with no label is in no aux. An `equation` or a `multline` is one row, its label the first at any depth, as in a `split`.
@@ -496,12 +571,17 @@ def _html_once(
             if kept.is_file() and not kept.is_symlink():
                 shutil.copyfile(kept, cwd / f"{stem}{suffix}")
         listed = any(_TOC.search(_blank_comments(t)) for t in texts.values())
+        # the entries the PDF's contents print, as its compile's `.toc` lists them, which TeX4ht's own do not follow
+        toc = seed / f"{stem}.toc" if seed is not None else None
+        printed = printed_contents(toc.read_text(encoding="utf-8", errors="replace")) if toc and toc.is_file() else None
         passes, code, said = 0, 0, ""
         while True:
             if passes and seeded is not None:
                 aux.write_bytes(seeded)  # every pass prints the numbers the PDF prints
             before = aux.read_bytes() if aux.is_file() else None
-            contents = _contents(cwd, stem)
+            contents = _contents(cwd, stem, printed)
+            if contents is not None:
+                (cwd / f"{stem}{CONTENTS[0]}").write_bytes(contents)
             code, said = _pass(exe, cwd, name, out, home, engine, timeout, started)
             if code == 124:
                 return HtmlResult(
@@ -515,7 +595,8 @@ def _html_once(
             passes += 1
             after = aux.read_bytes() if aux.is_file() else None
             settled = seed is not None or after == before
-            unlisted = listed and _contents(cwd, stem) != contents  # the contents printed are not the ones it wrote
+            # the contents printed are not the ones the pass wrote
+            unlisted = listed and _contents(cwd, stem, printed) != contents
             if passes >= 3 or not (out / f"{stem}.html").is_file() or (settled and not unlisted):
                 break
         log = cwd / f"{stem}.log"
