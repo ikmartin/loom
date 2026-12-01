@@ -115,6 +115,20 @@ def test_aligned_says_nothing_when_no_word_aligns() -> None:
     assert aligned("one two three", "four five six", 4) is None
 
 
+def test_aligned_remembers_its_answer_without_holding_either_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    from loom.render import versions
+
+    monkeypatch.setattr(versions, "_ALIGNED", {})
+    asked: list[tuple[str, str, int]] = []
+    real = versions._aligned
+    monkeypatch.setattr(versions, "_aligned", lambda *a: asked.append(a) or real(*a))
+    old, new = "a long proof " * 50 + "b", "a long proof " * 50 + "c"
+    assert aligned(old, new, 4) == aligned(old, new, 4) == 2
+    assert len(asked) == 1
+    held = [part for key in versions._ALIGNED for part in key]
+    assert not any(isinstance(part, str) for part in held)
+
+
 def test_a_gone_mark_stands_beside_its_words_and_never_inside_a_mark() -> None:
     html = '<p data-src="f.tex:0:40">Every orbit has two elements here.</p>'
     after = MarkEntry("x", "Every orbit has", "f.tex", 16, 16, gone=True)
