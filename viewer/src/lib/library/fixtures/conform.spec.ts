@@ -221,6 +221,12 @@ const NOT_MODELLED: Record<string, string> = {
 /** The fixture a sample is asked of: on a quilt that has not said whether loom may use the network, or has it off, where the sample's refusal needs one. */
 const fixtureFor = (s: Sample) => fixtureSource(undefined, s.name.endsWith('network-unasked') ? { network: 'unasked' } : s.name.endsWith('offline') ? { network: 'off' } : {});
 
+/** A work found by Arden 2024's arXiv number, with its authors, and its PDF taken off, as loom's samples take Arden's second version's off before a file stating the number is dropped: the candidate a dropped file's question offers. */
+async function unfiledWork(f: ReturnType<typeof fixtureSource>): Promise<void> {
+	const took = await f.call<{ rows: { ref: string }[] }>('library-take', { items: [{ text: '2000.01000v3' }] });
+	if (took.ok) await f.call('library-unfile', { ref: took.value.rows[0].ref });
+}
+
 /** A sample's request with the fixture's own ids where it names one, so the fixture answers what loom answered; some first make what the request names (a delete before a restore, a take before an undo). */
 async function adapted(s: Sample, f: ReturnType<typeof fixtureSource>): Promise<Record<string, unknown>> {
 	const r = { ...s.request };
@@ -261,9 +267,9 @@ async function adapted(s: Sample, f: ReturnType<typeof fixtureSource>): Promise<
 			await f.call('library-take', { items: [{ text: '2209.01234v2' }], online: false });
 			return r.doc ? { ...r, doc: 'drafting/main.tex' } : r.since !== undefined ? { since: f.data.gen } : r;
 		case 'library-take': {
-			// a question made as the answer's is, by a file named by an arXiv number two works state: one found by it with no PDF, its candidate, and Arden 2024, which holds one and is held
+			// a question made as the answer's is, by a file named by an arXiv number two works state: one found by it with its PDF taken off, its candidate, and Arden 2024, which holds one and is held
 			if (!s.name.endsWith('.question')) return r;
-			await f.call('library-take', { items: [{ text: '2000.01000v3' }], online: false });
+			await unfiledWork(f);
 			const got = await f.receive(new File([new Uint8Array(8)], '2000.01000v2.pdf'));
 			return { items: [{ incoming: got.ok ? got.value.incoming : '' }] };
 		}
@@ -276,8 +282,8 @@ async function adapted(s: Sample, f: ReturnType<typeof fixtureSource>): Promise<
 		case 'library-look-up':
 			return { ...r, ref: unlooked };
 		case 'library-answer': {
-			// a question made first, by a file named by an arXiv number a work with no PDF states; answered with no work, with its candidate, or with a work it is not
-			await f.call('library-take', { items: [{ text: '2000.01000v3' }], online: false });
+			// a question made first, by a file named by an arXiv number a work with its PDF taken off states; answered with no work, with its candidate, or with a work it is not
+			await unfiledWork(f);
 			const got = await f.receive(new File([new Uint8Array(8)], '2000.01000v2.pdf'));
 			const took = got.ok ? await f.call<{ gen: number; rows: { question?: string; candidates?: { ref: string }[] }[] }>('library-take', { items: [{ incoming: got.value.incoming }] }) : null;
 			const row = took?.ok ? took.value.rows[0] : {};
