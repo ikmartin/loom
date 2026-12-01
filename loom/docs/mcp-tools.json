@@ -1291,12 +1291,16 @@
    "read_only_hint": true
   },
   "command": "loom link",
-  "description": "Print a markdown link to THING that the viewer can follow.\n\nTHING is a node or any key in it, a document's path, an annotation id, a session id, a work (its reference, or the key its entry has), or a file the viewer shows by its path (`notes/day1.md`, `--at` a heading's id; a PDF `--at page=N`; a text file `--at L12`). `--quote` carries words in a document, a project PDF, a Markdown file or a work, which the viewer opens at and lights. The link's text is empty: the viewer names the thing itself, as `Theorem 3.1`, and keeps the name right when the document is renumbered; write your own words between the brackets to show those instead. A thing the viewer does not show is refused, with why.",
+  "description": "Print a markdown link to THING that the viewer can follow.\n\nTHING is a node or any key in it, a document's path, an annotation id, a session id, a work (its reference, or the key its entry has), or a file the viewer shows by its path (`notes/day1.md`, `--at` a heading's id; a PDF `--at page=N`; a text file `--at L12`). `--box` carries a region drawn on a PDF's page, a scanned one's among them. `--quote` carries words in a document, a project PDF, a Markdown file or a work, which the viewer opens at and lights. The link's text is empty: the viewer names the thing itself, as `Theorem 3.1`, and keeps the name right when the document is renumbered; write your own words between the brackets to show those instead. A thing the viewer does not show is refused, with why.",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
     "at": {
      "description": "A place in THING: a key inside the document or node, a heading's id in a Markdown file or notebook, page=N in a PDF, L and a line number in a text file.",
+     "type": "string"
+    },
+    "box": {
+     "description": "A region on the PDF's page, in points from its top left, which the viewer lights: with --page on a work, or --at page=N on a PDF.",
      "type": "string"
     },
     "page": {
