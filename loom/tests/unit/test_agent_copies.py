@@ -273,6 +273,27 @@ def test_a_copy_of_a_document_with_a_spaced_label_defines_none_of_the_persons(tm
     assert not [d for d in lint if d["code"] in ("loom:duplicate-label", "loom:reference-to-loose")], lint
 
 
+def test_a_bibitem_key_with_a_colon_and_a_space_is_a_key(tmp_path: Path) -> None:
+    """T093: `\\bibitem[Pa1]{Parker: log}` is a key TeX takes and a `\\cite` names, which gathering refused as "the entry has no key"; with an agent's copy beside the document it is gathered once, and the citation reaches its work."""
+    from loom.library.gather import gather
+
+    q = demo(tmp_path)
+    main = q / "drafting" / "main.tex"
+    text = main.read_text().replace("restricts to a map", "restricts~\\cite[Lemma 2]{Parker: log} to a map")
+    items = "\\begin{thebibliography}{9}\n\\bibitem[Pa1]{Parker:\n  log} R. Parker, \\emph{Logs}, 2001.\n\\end{thebibliography}\n"
+    main.write_text(text.replace("\\end{document}", items + "\\end{document}"))
+    ok("draft", "drafting/main.tex", "--ai", "aidoc.tex", cwd=q)
+    assert not [d for d in codes(q) if d["code"] == "loom:bib-entry-refused"]
+    made = gather(scan(load_quilt(q)))
+    assert not made.refused and len(made.made) == 1, made
+    result = scan(load_quilt(q))
+    assert "Parker: log" in result.refs
+    cited = [c for c in result.edges.cites if c.citekey == "Parker: log"]
+    assert {c.src for c in cited} == {"dm-0005", "dm-0005-ai"} and all(
+        c.ref == result.refs["Parker: log"] for c in cited
+    )
+
+
 def test_the_copy_step_records_a_readable_base_for_every_node(tmp_path: Path) -> None:
     from loom.history.ledger import load_history
     from loom.history.versions import read_version

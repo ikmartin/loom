@@ -383,7 +383,8 @@ def entry_of(body: str) -> Entry | None:
     if end < 0:
         return None
     inside = text[m.end() : end - 1]
-    key = re.match(r"\s*([^,\s{}()=\"#%']+)\s*(?:,|$)", inside)
+    # a key runs to its comma, spaces inside it kept, as a `\bibitem{Parker: log}` and its `\cite` write one
+    key = re.match(r"\s*([^,\s{}()=\"#%'](?:[^,{}()=\"#%']*[^,\s{}()=\"#%'])?)\s*(?:,|$)", inside)
     bare = _bare_words(inside[key.end() :]) if key else ()
     return Entry(m.group(1).lower(), key.group(1) if key else "", text[end:].strip(), bare)
 
