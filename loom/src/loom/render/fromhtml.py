@@ -300,6 +300,9 @@ class DocumentHtml:
                 e.attrs.pop("data-head", None)  # what kind of heading TeX made, needed only to find the sections
         self._draw()
         self._adopt()
+        for k in self.body:
+            if isinstance(k, El):
+                _hold_displays(k)
         self.nodes: dict[str, str] = {}
         self._collect(self.body)
         #: every statement and proof the scan finds in the document is a node on the page, stamped or found by its words; a page missing one (beamer's frames) is not read
@@ -1204,6 +1207,22 @@ def _span_of(kids: list[El | str]) -> str | None:
     if not spans or len({f for f, _, _ in spans}) != 1:
         return None
     return f"{spans[0][0]}:{min(s for _, s, _ in spans)}:{max(e for _, _, e in spans)}"
+
+
+def _is_display(el: El) -> bool:
+    return el.tag == "figure" or ("math" in el.classes and "display" in el.classes)
+
+
+def _hold_displays(el: El) -> None:
+    """Each paragraph under `el` that holds a display made `div.paragraph`, its classes and attributes kept: a browser ends a `p` at the first block inside it, leaving the words after in no paragraph.
+
+    Runs last, once the tree is shaped, since the reshaping reads a paragraph as a `p`.
+    """
+    for e in _walk(el):
+        if e.tag != "p" or not any(_is_display(d) for k in e.kids if isinstance(k, El) for d in _walk(k)):
+            continue
+        rest = {k: v for k, v in e.attrs.items() if k != "class"}
+        e.tag, e.attrs = "div", {"class": " ".join(["paragraph", *e.classes]), **rest}
 
 
 def _walk(el: El):  # type: ignore[no-untyped-def]

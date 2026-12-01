@@ -496,6 +496,103 @@ def test_a_paragraph_carries_its_commands_as_written_and_its_tombstone_apart(tmp
     assert re.search(r'<span class="qed"><span class="math inline">[^<]*spadesuit[^<]*</span></span></p>', html), html
 
 
+#: The start tags at which an HTML parser ends an open `p`, and the elements that bound the scope it looks for one in (WHATWG HTML, the "in body" insertion mode and "has an element in button scope").
+_ENDS_P = frozenset(
+    "address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form"
+    " h1 h2 h3 h4 h5 h6 header hgroup hr listing main menu nav ol p pre search section summary table ul xmp".split()
+)
+_BUTTON_SCOPE = frozenset("applet button caption html marquee object table td template th".split())
+
+
+def as_a_browser_parses(page: str) -> Any:
+    """`page` parsed into a tree as a browser's HTML parser builds it, as far as a paragraph goes: a block's start tag ends the `p` open around it, and a `</p>` with none open is an empty one."""
+    from html.parser import HTMLParser
+
+    from loom.render.fromhtml import VOID, El
+
+    class Tree(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.stack = [El("root", {})]
+
+        def _open_p(self) -> bool:
+            for e in reversed(self.stack):
+                if e.tag == "p":
+                    return True
+                if e.tag in _BUTTON_SCOPE:
+                    return False
+            return False
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag in _ENDS_P and self._open_p():
+                while self.stack.pop().tag != "p":
+                    pass
+            el = El(tag, {k: v or "" for k, v in attrs})
+            self.stack[-1].kids.append(el)
+            if tag not in VOID:
+                self.stack.append(el)
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "p" and not self._open_p():
+                self.stack[-1].kids.append(El("p", {}))
+                return
+            for i in range(len(self.stack) - 1, 0, -1):
+                if self.stack[i].tag == tag:
+                    del self.stack[i:]
+                    return
+
+        def handle_data(self, data: str) -> None:
+            self.stack[-1].kids.append(data)
+
+    t = Tree()
+    t.feed(page)
+    t.close()
+    return t.stack[0]
+
+
+def test_a_paragraph_holding_a_display_is_one_element_as_a_browser_parses_it(tmp_path: Path) -> None:
+    """arXiv 2009.07720: TeX4ht leaves the words after a statement's or a proof's first display in no paragraph, and the paragraph they are given holds the displays after; as a `p`, a browser ends it at the first and the words after stand in none. It is a `div.paragraph`, one element holding them all, with the place of its words."""
+    from loom.render.fragments import FragmentRenderer, RenderPlan
+    from loom.render.fromhtml import DocumentHtml, El, Page, _walk, text_of
+    from loom.render.normalise import normalise
+    from loom.scan.scan import scan
+
+    q = tmp_path / "q"
+    ok("init", str(q), "--prefix", "pp", "--yes", cwd=tmp_path)
+    (q / "drafting").mkdir()
+    source = (
+        "\\documentclass{amsart}\n\\usepackage{amsthm}\n\\usepackage{loom}\n\\newtheorem{theorem}{Theorem}\n\\begin{document}\n"
+        "\\begin{theorem}\\label{pp-0001}\nThere is a map.\n\\end{theorem}\n"
+        "\\begin{proof}\nBecause\n\\begin{equation}x=y\\end{equation}\nby the first relation we have\n\\[ y = z \\]\n"
+        "and so the map is defined everywhere.\n\\end{proof}\n\\end{document}\n"
+    )
+    (q / "drafting" / "main.tex").write_text(source, encoding="utf-8")
+    result = scan(load_quilt(q))
+    renderer = FragmentRenderer(RenderPlan(result=result, numbers={}, cache=tmp_path / "c", svg_out=tmp_path / "s"))
+    page = (
+        "<html><body><div class='loom-node' data-env='theorem' data-file='' data-line='6'><div class='newtheorem'>"
+        "<!-- l. 7 --><p class='noindent'><span class='head'>Theorem 1.</span>There is a map.</p></div></div>"
+        "<div class='loom-node' data-env='proof' data-file='' data-line='9'><div class='proof'><!-- l. 10 --><p class='indent'>Because </p>"
+        "<div class='mathjax-env mathjax-equation'>\\begin{equation}x=y\\end{equation}</div>by the first relation we have "
+        "<div class='mathjax-block'>\\[ y = z \\]</div>and so the map is defined everywhere. <span class='qed'>&#x25A1;</span></div></div>"
+        "</body></html>"
+    )
+    html = DocumentHtml(
+        renderer, renderer.owner("drafting/main.tex"), Page(normalise(page).html, {}, "", normalised=True)
+    ).master_html()
+    tree = as_a_browser_parses(html)
+    words = ("by the first relation", "y = z", "defined everywhere")
+    holding = [e for e in _walk(tree) if e.tag != "root" and all(w in text_of(e) for w in words)]
+    innermost = [e for e in holding if not any(isinstance(k, El) and k in holding for k in e.kids)]
+    assert [(e.tag, e.classes) for e in innermost] == [("div", ["paragraph"])], html
+    file, start, end = innermost[0].attrs["data-src"].rsplit(":", 2)
+    placed = source[int(start) : int(end)]
+    assert placed.startswith("by the first") and placed.rstrip(".").endswith("defined everywhere"), placed
+    # every word of the proof stands in a block, none loose in the proof itself
+    proof = next(e for e in _walk(tree) if "env-proof" in e.classes)
+    assert not [k for k in proof.kids if isinstance(k, str) and k.strip()], html
+
+
 def test_a_statement_with_no_label_takes_the_number_tex_printed_on_its_page(tmp_path: Path) -> None:
     """relloc's `toric-examples.tex` states three lemmas with no `\\label`, so the aux numbers none: on the document's page each shows the number TeX printed in its head, and as texts made as snippets, whose run numbers them afresh, none."""
     from loom.render.fragments import FragmentRenderer, RenderPlan
