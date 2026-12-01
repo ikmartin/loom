@@ -43,6 +43,8 @@
 	let writable = $state(false);
 	let active = $state('');
 	let busy = $state('');
+	/** Apply's step under way, said on its button. */
+	let step = $state<'prepare' | 'write' | 'publish'>('prepare');
 	let checked = $state<string[]>([]);
 	onMount(() => {
 		void can('adopt-decision').then((yes) => (writable = yes));
@@ -90,6 +92,7 @@
 	/** Apply in one press: loom prepares what was taken, and writes it when nothing stands in the way; a refusal is said in the bar, one reason a line. */
 	async function apply(): Promise<void> {
 		busy = 'apply';
+		step = 'prepare';
 		say(null);
 		// read now: the publisher may drop the copy from the manifest before its answer arrives, and this contribution with it
 		const { copy, fingerprint, source, choices } = c;
@@ -102,6 +105,7 @@
 		}
 		const p = prepared.result as unknown as { token: string; review: IncorporationMathReview; adoption_base?: { mapping?: Record<string, string> } };
 		const accept = acceptFor(p.review, checked.filter((k) => choices.keys.includes(k)), p.adoption_base?.mapping ?? {});
+		step = 'write';
 		const done = await write('adopt-finish', { copy, token: p.token, review_token: p.review.token, accept });
 		if (done.ok) {
 			const o = done.result as unknown as IncorporationOutcome;
@@ -111,6 +115,7 @@
 			const why = o.acceptance_error ? words.notRecorded : dropped > 0 ? words.dropped(dropped) : '';
 			say({ text: words.took(taken, into, o.accepted?.length ?? 0, o.pending?.length ?? 0) + why, refused: false, undo: await undoOf(source, o.landmark) });
 			checked = [];
+			step = 'publish';
 			await landed();
 		} else say({ text: refusal(done.error, 'apply'), refused: true });
 		busy = '';
@@ -132,7 +137,7 @@
 		{#snippet actions()}
 			{#if acts}
 				<button class="btn" disabled={!!busy || n.undecided + n.left === 0} onclick={() => save(takeAll(items))} data-testid="take-all">{words.takeAll}</button>
-				<button class="btn primary" disabled={!!busy || !n.taken} onclick={apply} data-testid="apply">{busy === 'apply' ? words.applying : words.apply(n.taken)}</button>
+				<button class="btn primary" disabled={!!busy || !n.taken} onclick={apply} data-testid="apply">{busy === 'apply' ? (step === 'write' ? words.applying.write(file(c.source)) : words.applying[step]) : words.apply(n.taken)}</button>
 			{/if}
 			{#if answer?.undo}<AppliedUndo undo={answer.undo} onanswer={undone} />{/if}
 		{/snippet}

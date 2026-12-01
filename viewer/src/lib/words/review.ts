@@ -717,7 +717,8 @@ export const review = {
 		cannot: "can't be taken",
 		merged: ' · merged',
 		takeAll: 'Take all',
-		applying: 'Applying…',
+		/** Apply's button while it works, by the step under way: loom checks what was taken against the paper, writes it in, and the page then shows the paper as written. */
+		applying: { prepare: 'Checking the changes…', write: (into: string) => `Writing into ${into}…`, publish: 'Updating the page…' },
 		apply: (n: number) => `Apply ${n} ${n === 1 ? 'change' : 'changes'}`,
 		previous: 'Previous change',
 		next: 'Next change',

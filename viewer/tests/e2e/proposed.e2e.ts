@@ -179,6 +179,31 @@ async function applying(page: import('@playwright/test').Page, restore: (body: u
 	await page.route('**/_api/history-restore', (route) => route.fulfill(restore(route.request().postDataJSON())));
 }
 
+test("Apply's button says which step is under way: the changes checked against the paper, then written into it", async ({ page }) => {
+	await applying(page, () => ({ json: { ok: true, result: '' } }));
+	let checked!: () => void;
+	const checking = new Promise<void>((r) => (checked = r));
+	let wrote!: () => void;
+	const writing = new Promise<void>((r) => (wrote = r));
+	await page.route('**/_api/adopt-preview', async (route) => {
+		await checking;
+		await route.fallback();
+	});
+	await page.route('**/_api/adopt-finish', async (route) => {
+		await writing;
+		await route.fallback();
+	});
+	await page.goto('/review/proposed?copy=' + encodeURIComponent(COPY));
+	const apply = page.getByTestId('apply');
+	await apply.click();
+	await expect(apply).toHaveText('Checking the changes…');
+	checked();
+	await expect(apply).toHaveText('Writing into main…');
+	wrote();
+	await expect(page.getByTestId('contribution-bar')).toContainText('Took 1 change into main');
+	await expect(apply).toHaveText('Apply 1 change');
+});
+
 test('an Apply is undone where it was applied: the version it kept is restored in the quilt it was applied in, and what that did is said once the copy is back', async ({ page }) => {
 	let applied = false;
 	let restored: unknown = null;
