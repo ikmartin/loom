@@ -88,3 +88,59 @@ def test_symbols_print_and_layout_commands_read_as_nothing() -> None:
     # the group after an argument-less layout command is no argument, and prints its words
     assert project("\\noindent{Convention (Gysin maps)} If")[0] == "Convention (Gysin maps) If"
     assert project("\\{x\\} \\& y")[0] == "{x} & y"  # an escaped brace is a character, not a group
+
+
+def test_an_accent_is_read_as_the_letter_it_prints() -> None:
+    """A paragraph of 2009.07720 selected whole was refused: the page prints `étale` and `Argüz` where the source writes `\\'etale` and `Arg\\"uz`."""
+    src = "is log \\'etale, by H\\\"ulya Arg\\\"{u}z, a gar\\c con and \\'\\i ndice."
+    [(a, b)] = find_quote(src, "is log étale, by Hülya Argüz, a garçon and índice.")
+    assert (a, b) == (0, len(src))
+    assert project("\\'{e}\\`a\\^o\\~n\\=a\\.z\\u g\\v s\\H o\\k a\\r a")[0] == "éàôñāżğšőąå"
+    # a command that only starts with an accent's letter is no accent
+    assert project("\\under \\cdot \\vec \\Hom")[0] == "\\under \\cdot \\vec \\Hom"
+
+
+def test_a_straight_double_quote_reads_as_the_closing_quote_tex_prints() -> None:
+    src = 'what we called ``pre-nodal" log structures'
+    assert find_quote(src, "what we called “pre-nodal” log structures") == [(0, len(src))]
+
+
+def test_a_bare_group_and_the_spacing_round_it_print_nothing() -> None:
+    """A source that keeps revisions in bare groups, `{we have $x$}`: the page prints the words alone."""
+    src = "away from $0$, {we have $s=t$}. {Note that} it holds."
+    [(a, b)] = find_quote(src, "away from $0$, we have $s=t$. Note that it holds.")
+    assert src[a:b] == src
+
+
+def test_a_footnote_is_read_where_its_mark_stands() -> None:
+    """The page draws a footnote's words after its mark; the viewer leaves the mark out of a selection, and the spacing round the words is the page's."""
+    src = "as in \\cite{a}.\\footnote{In \\cite{b}, maps are\nshown.} These models\nexist."
+    [(a, b)] = find_quote(src, "as in \\cite{a}. In \\cite{b}, maps are shown. These models exist.")
+    assert (a, b) == (0, len(src))
+
+
+def test_a_comment_and_a_line_break_print_nothing_but_space() -> None:
+    src = "records target data.\\\\[1ex]\n%\n\\textsc{Step~2. Lifting.}\nAccording % not printed\n to it"
+    [(a, b)] = find_quote(src, "records target data. Step 2. Lifting. According to it")
+    assert (a, b) == (0, len(src))
+    assert project("a\\\\b\\\\*[2pt]c")[0] == "a b c"
+
+
+def test_a_display_drawn_otherwise_or_as_a_picture_is_left_out_last() -> None:
+    """An `equation` is quoted as `$$\\tag{2.1}…$$`, and a diagram drawn as a picture is not quoted at all; the words round them still find the paragraph."""
+    src = (
+        "such that\n\\begin{equation}\n\\label{e}\nx=y\n\\end{equation}\nholds. There is a diagram\n"
+        "\\[\n\\xymatrix{A \\ar[r] & B}\n\\]\nwith all squares Cartesian.\\\\[1ex] Then $$z$$ ends."
+    )
+    quote = "such that $$\\tag{2.1}x=y$$ holds. There is a diagram with all squares Cartesian. Then $$z$$ ends."
+    [(a, b)] = find_quote(src, quote)
+    assert (a, b) == (0, len(src))
+    # a display stands for a display, never for words, and the words round it must hold
+    assert find_quote(src, "holds. $$q$$ There is") == []
+    assert find_quote(src, "such that $$x=y$$ fails.") == []
+
+
+def test_a_bibliography_entry_reads_as_the_page_prints_it() -> None:
+    src = "\\bibitem[AC]{AC} D.~Abramovich: \\newblock \\emph{Stable maps}, \\href{https://arxiv.org/abs/1}{arXiv:1} and \\url{http://x.org/a_b}."
+    [(a, b)] = find_quote(src, "[AC] D. Abramovich: Stable maps, arXiv:1 and http://x.org/a_b.")
+    assert (a, b) == (0, len(src))

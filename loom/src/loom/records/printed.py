@@ -107,6 +107,7 @@ IGNORED_CMDS = {
     "nonfrenchspacing",
     "hyphenation",
     "selectlanguage",
+    "newblock",
 }
 
 #: The arguments an ignored command consumes, read as `read_args` reads them; a command not here consumes none.
