@@ -97,6 +97,42 @@ def test_an_outline_is_the_boundaries_and_file_commands_tokenize_finds() -> None
     assert [t.value for t in commands(long, ("input", "nest"))] == ["input", "nest"] * 100
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"\\input{a} \\\input{b} \\\\input{c} \inputx{d} \input*{e} \@input{f} \include{g}\includegraphics[w]{h}",
+        r"\verb|\input{a}| \verb*+\begin{b}+ \verbatim{c}\input{d} \verb",
+        "\\begin {a}x\\end\n{a} \\begin{comment}\\input{b}\\end{comment}\\input{c} \\begin{lstlisting}\\input{d}",
+        r"$\input{a}$ \{\input{b}\} \ \input{c} \begin \end{} \begin{x \input{d}",
+        r"\documentclass{x}\usepackage{y}\RequirePackage{z}\LoadClass{w}\bibliography{v}\addbibresource{u}\nest{t}",
+    ],
+)
+def test_an_outline_is_what_tokenize_finds_on_escapes_verbatim_and_near_names(text: str) -> None:
+    kept = [t for t in tokenize(text) if t.kind in ("begin", "end") or t.kind == "cmd" and t.value in OUTLINE_CMDS]
+    assert list(outline(text)) == kept
+
+
+def test_an_outline_makes_no_token_it_does_not_keep(monkeypatch: pytest.MonkeyPatch) -> None:
+    import loom.scan.tokenize as tokenize_module
+
+    def refused(text: str) -> list[object]:
+        raise AssertionError("tokenized the whole text")
+
+    monkeypatch.setattr(tokenize_module, "_tokenize", refused)
+    text = "\\begin{document}$x^{2}$ \\alpha \\input{a}\\end{document}"
+    assert [(t.kind, t.value) for t in outline(text)] == [("begin", "document"), ("cmd", "input"), ("end", "document")]
+
+
+def test_an_outline_is_what_tokenize_finds_on_every_tex_file_of_the_tests() -> None:
+    from pathlib import Path
+
+    texts = [p.read_text(encoding="utf-8", errors="replace") for p in sorted(Path(__file__).parents[2].rglob("*.tex"))]
+    assert len(texts) > 100
+    for text in texts:
+        kept = [t for t in tokenize(text) if t.kind in ("begin", "end") or t.kind == "cmd" and t.value in OUTLINE_CMDS]
+        assert list(outline(text)) == kept
+
+
 def test_commands_refuses_a_name_an_outline_does_not_keep() -> None:
     with pytest.raises(ValueError, match="emph"):
         commands("\\emph{x}", ("input", "emph"))

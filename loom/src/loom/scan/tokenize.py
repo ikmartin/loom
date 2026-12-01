@@ -129,10 +129,44 @@ def _tokenize(text: str) -> list[Tok]:
     return toks
 
 
+#: What an outline stops at: `_SPECIAL`'s begin, end and `\verb`, a kept command whole, and an escaped backslash, which is all of the rest that moves where `_tokenize` reads the next token from.
+_OUTLINE = re.compile(
+    r"\\begin\s*\{([^}]*)\}"  # 1 begin
+    r"|\\end\s*\{([^}]*)\}"  # 2 end
+    r"|\\verb\*?(\S)"  # 3 verb
+    r"|\\(" + "|".join(sorted(OUTLINE_CMDS, key=len, reverse=True)) + r")(?![A-Za-z@*])"  # 4 a kept command
+    r"|\\\\",  # an escaped backslash
+    re.S,
+)
+
+
 def _outline(text: str) -> tuple[Tok, ...]:
-    return tuple(
-        t for t in _tokenize(text) if t.kind in ("begin", "end") or t.kind == "cmd" and t.value in OUTLINE_CMDS
-    )
+    """`_tokenize`'s begin, end and kept command tokens, found without making the others: a mathematical text's commands, groups and dollars are most of its tokens."""
+    toks: list[Tok] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        m = _OUTLINE.search(text, pos)
+        if m is None:
+            break
+        pos = m.end()
+        if m.group(1) is not None:
+            env = m.group(1).strip()
+            toks.append(Tok("begin", m.start(), m.end(), env))
+            if env in VERBATIM_ENVS:
+                cm = re.compile(r"\\end\s*\{" + re.escape(env) + r"\}").search(text, pos)
+                if cm is None:
+                    break
+                toks.append(Tok("end", cm.start(), cm.end(), env))
+                pos = cm.end()
+        elif m.group(2) is not None:
+            toks.append(Tok("end", m.start(), m.end(), m.group(2).strip()))
+        elif m.group(3) is not None:
+            stop = text.find(m.group(3), m.end())
+            pos = n if stop < 0 else stop + 1
+        elif m.group(4) is not None:
+            toks.append(Tok("cmd", m.start(), m.end(), m.group(4)))
+    return tuple(toks)
 
 
 _outlines: Memo[str, tuple[Tok, ...]] = Memo(_outline)
