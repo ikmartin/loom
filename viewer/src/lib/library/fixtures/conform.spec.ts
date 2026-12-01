@@ -223,7 +223,7 @@ const fixtureFor = (s: Sample) => fixtureSource(undefined, s.name.endsWith('netw
 
 /** A work found by Arden 2024's arXiv number, with its authors, and its PDF taken off, as loom's samples take Arden's second version's off before a file stating the number is dropped: the candidate a dropped file's question offers. */
 async function unfiledWork(f: ReturnType<typeof fixtureSource>): Promise<void> {
-	const took = await f.call<{ rows: { ref: string }[] }>('library-take', { items: [{ text: '2000.01000v3' }] });
+	const took = await f.call<{ gen: number; rows: { ref: string }[] }>('library-take', { items: [{ text: '2000.01000v3' }] });
 	if (took.ok) await f.call('library-unfile', { ref: took.value.rows[0].ref });
 }
 
