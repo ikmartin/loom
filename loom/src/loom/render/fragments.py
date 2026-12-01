@@ -551,14 +551,14 @@ class Later:
 
 
 def _preview_owner(r: FragmentRenderer, p: Later) -> Owner:
-    """The document a preview is read in: its key's own where its closure is the preamble, else another whose closure is, else its key's with the preamble as given.
+    """The document a preview is read in: its key's own where its closure is the preamble, else a person's document whose closure is, else an agent's, else its key's with the preamble as given.
 
-    The key's own comes first: an agent's copy shares its document's closure and was likely never compiled, so its aux would print no numbers.
+    The key's own comes first and agents' last: an agent's copy shares its document's closure and was likely never compiled, so its aux would print no numbers, and one drafted since would move every preview read in its document's terms to its own.
     """
     result = r.result
     node = result.nodes.get(result.dependencies.owners.get(p.key, p.key))
     own = r.owner_of(node) if node is not None else r.owner(result.default_master)
-    for master in [own.key, *result.masters]:
+    for master in [own.key, *sorted(result.masters, key=lambda m: m in result.assembly.agent_files)]:
         closure = result.closures.get(master)
         if closure is not None and closure.raw_text() == p.preamble:
             p.preamble = None  # the document's own, which loads its local files itself

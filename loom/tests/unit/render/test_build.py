@@ -729,6 +729,21 @@ def test_a_preview_and_a_state_are_made_once_while_their_inputs_hold(
     assert renders[0] > 0, "a changed text is rendered again"
 
 
+def test_a_preview_read_in_a_documents_terms_stays_there_once_an_agent_copies_it(tmp_path: Path) -> None:
+    """A preview asked for under a document's preamble by a node another document reaches is read in that document, not in an agent document drafted from it since, which shares its preamble and sorts first."""
+    from loom.render.fragments import FragmentRenderer, Later, RenderPlan, _preview_owner
+    from loom.scan.scan import scan
+
+    d = demo(tmp_path)
+    ok("draft", "drafting/main.tex", "--ai", "copy.tex", cwd=d)
+    result = scan(load_quilt(d))
+    renderer = FragmentRenderer(RenderPlan(result=result, numbers={}, cache=tmp_path, svg_out=tmp_path))
+    main = result.closures["drafting/main.tex"].raw_text()
+    key = next(k for k, n in result.nodes.items() if n.reached_by == ["drafting/outline.tex"])
+    assert result.closures["drafting/outline.tex"].raw_text() != main
+    assert _preview_owner(renderer, Later(key, "Text.", main, [])).key == "drafting/main.tex"
+
+
 def test_a_republish_of_the_same_bytes_writes_and_reads_nothing_and_keeps_no_file_in_memory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
