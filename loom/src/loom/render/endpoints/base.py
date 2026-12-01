@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 #: An endpoint's handler: the quilt, the endpoint's name and the decoded request; it answers what is served as JSON, or raises `ApiError`.
 Handler = Callable[[Path, str, dict[str, Any]], dict[str, Any]]
 
-#: A publisher's own scan, offered to its handlers by `offer_scan`: `loom serve` answers with the scan its last publication made while no scan input has changed since, and None otherwise.
+#: A publisher's own scan, offered to its handlers by `offer_scan`: `loom serve` answers with the scan its last publication made while no scan input has changed since, and otherwise with one of the quilt as it stands, made once for every request until a source changes (`ServeSession._current_scan`).
 _SCANS: dict[Path, Callable[[], ScanResult | None]] = {}
 
 
@@ -22,7 +22,7 @@ def offer_scan(root: Path, provider: Callable[[], ScanResult | None]) -> None:
 
 
 def _current(root: Path) -> ScanResult | None:
-    """The publisher's own scan while it is current; None where there is none or a file it reads changed since."""
+    """The publisher's scan of the quilt as it stands; None where no publisher offers one."""
     provider = _SCANS.get(root.resolve())
     return provider() if provider is not None else None
 

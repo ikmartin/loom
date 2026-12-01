@@ -6,6 +6,7 @@ Review's and the Web's reads compute their rows from the scan, the logs, the man
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar
@@ -14,6 +15,9 @@ T = TypeVar("T")
 
 #: For each quilt and kind of read: the file states it was computed under, the scan it read, and what it computed.
 _KEPT: dict[tuple[str, str], tuple[tuple[Any, ...], Any, Any]] = {}
+#: Held by the call computing each quilt's kind of read, so a second that arrives meanwhile waits for it (`kept`); `_GUARD` makes each lock once.
+_MAKING: dict[tuple[str, str], threading.RLock] = {}
+_GUARD = threading.Lock()
 
 
 def stamps(paths: Iterable[Path]) -> tuple[Any, ...]:
@@ -60,14 +64,18 @@ def kept(
         What `make` returned, now or under the same scan and files.
     """
     key = (str(root.resolve()), what)
-    marks = (stamps(paths()), also() if also is not None else None)
-    held = _KEPT.get(key)
-    if held is not None and held[1] is scan and held[0] == marks:
-        return held[2]  # type: ignore[no-any-return]
-    value = make()
-    # the files as they stood before `make` read them: one changed while it ran is seen as changed next time
-    _KEPT[key] = (marks, scan, value)
-    return value
+    with _GUARD:
+        making = _MAKING.setdefault(key, threading.RLock())
+    # one call at a time for each quilt and kind: requests that arrive together, as an open Review's do, wait for the first and take what it made
+    with making:
+        marks = (stamps(paths()), also() if also is not None else None)
+        held = _KEPT.get(key)
+        if held is not None and held[1] is scan and held[0] == marks:
+            return held[2]  # type: ignore[no-any-return]
+        value = make()
+        # the files as they stood before `make` read them: one changed while it ran is seen as changed next time
+        _KEPT[key] = (marks, scan, value)
+        return value
 
 
 def forget(root: Path, what: str) -> None:

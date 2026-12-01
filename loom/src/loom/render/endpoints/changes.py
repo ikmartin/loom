@@ -76,7 +76,7 @@ def _change(root: Path, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
 def _refuse_gone(root: Path, who: str, ids: list[str]) -> None:
     """Refuse at once (`no-such-change`, 404) an id a stale row still names, before the scan a keep or a discard pays for.
 
-    A suggested edit is gone once the edit log holds it no longer open; an in-place change (`c-`) once the publisher's scan, current while no file changed, lists it no more. With no current scan an in-place id is left to `pending`, which refuses it the same way after a fresh one.
+    A suggested edit is gone once the edit log holds it no longer open; an in-place change (`c-`) once the publisher's scan of the quilt as it stands lists it no more. Without a publisher an in-place id is left to `pending`, which refuses it the same way after a fresh scan.
     """
     from loom.pending import in_place
     from loom.records.edits import replay

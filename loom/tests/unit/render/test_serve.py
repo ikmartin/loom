@@ -92,6 +92,28 @@ def test_serve_refuses_a_viewer_path_that_holds_no_built_viewer(tmp_path: Path) 
     )
 
 
+def test_requests_between_a_change_and_its_publication_read_one_scan_of_the_quilt_as_it_stands(tmp_path, serve) -> None:  # type: ignore[no-untyped-def]
+    """While a source has changed and no build has published it, as through a long publication, every request reads one scan of the quilt as it now stands, made once, rather than each scanning afresh; another change makes another, and a publication hands back its own."""
+    from loom.render.endpoints.base import _current
+
+    d = demo(tmp_path)
+    s = serve(d, watch=False)
+    published = s.last_report.result
+    assert _current(d) is published
+    node = d / "drafting" / "nodes" / "dm-0002.tex"
+    time.sleep(0.05)
+    node.write_text(node.read_text().replace("[Orbits]", "[Orbits, revised]"))
+    first = _current(d)
+    assert first is not None and first is not published and first.nodes["dm-0002"].title == "Orbits, revised"
+    assert _current(d) is first
+    time.sleep(0.05)
+    node.write_text(node.read_text().replace("[Orbits, revised]", "[Orbits, again]"))
+    second = _current(d)
+    assert second is not first and second.nodes["dm-0002"].title == "Orbits, again"
+    s.rebuild()
+    assert _current(d) is s.last_report.result
+
+
 def test_serve_republishes_on_change(session) -> None:  # type: ignore[no-untyped-def]
     s, d = session
     _, headers, _ = get(s.url + "build/manifest.json")

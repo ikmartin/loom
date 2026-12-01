@@ -1291,6 +1291,9 @@ class ServeSession:
         self.held: HeldBundle | LiveBundle | None = None
         self.last_report: BuildReport | None = None
         self.published: dict[Path, float] = {}  # the watched files as the last publication read them
+        #: A scan made for the write API while the last publication's was not current, with the sources it read as they stood, handed to every request until one of them changes or a build publishes (`_current_scan`); `_fresh_lock` makes it once for requests that arrive together.
+        self._fresh: tuple[frozenset[tuple[Path, float]], ScanResult] | None = None
+        self._fresh_lock = threading.Lock()
         self.publications = Publications()
         from loom.render.compiles import Compiles
 
@@ -1387,6 +1390,7 @@ class ServeSession:
                 with self._counting:
                     self._building = None
                     self.last_report = report = report.kept()
+                    self._fresh = None
                 if reuse is None:
                     self._scanned = wrote
                 self.builds += 1
@@ -1608,14 +1612,28 @@ class ServeSession:
             self.quilt = quilt
 
     def _current_scan(self) -> ScanResult | None:
-        """The last publication's scan while nothing the scan reads has changed since, for the write API to annotate against rather than scanning again; None otherwise."""
-        if self.last_report is None:
-            return None
-        now = snapshot(self.quilt.root, self.shown)
-        changed = [p for p, m in now.items() if self.published.get(p) != m] + [
-            p for p in self.published if p not in now
-        ]
-        return self.last_report.result if scan_unread(self.quilt.root, changed) else None
+        """The scan of the quilt as it stands, for the write API to read and annotate against rather than scanning again: the last publication's while nothing the scan reads has changed since, else one made here and handed to every request until a source it read changes or a build publishes.
+
+        A publication can take minutes; without the second, every request made meanwhile (an open Review tab asks again at each event) scanned the quilt afresh and computed its rows anew from that scan, beside the build.
+        """
+        root = self.quilt.root
+        now = snapshot(root, self.shown)
+        if self.last_report is not None:
+            changed = [p for p, m in now.items() if self.published.get(p) != m] + [
+                p for p in self.published if p not in now
+            ]
+            if scan_unread(root, changed):
+                return self.last_report.result
+        read = frozenset((p, m) for p, m in now.items() if not scan_unread(root, [p]))
+        with self._fresh_lock:
+            fresh = self._fresh
+            if fresh is not None and fresh[0] == read:
+                return fresh[1]
+            from loom.scan.scan import scan
+
+            result = scan(self.quilt)
+            self._fresh = (read, result)
+            return result
 
     def _built(self, doc: str) -> Path:
         """Where a document's compiled PDF is, as `loom compile` writes it."""
