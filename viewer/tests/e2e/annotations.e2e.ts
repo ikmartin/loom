@@ -507,6 +507,60 @@ test.describe('the toolbar', () => {
 		expect(sent.annotate).not.toHaveProperty('quote');
 	});
 
+	test('a paragraph holding a display is one block: set as a paragraph, Comment and a box mark it whole, and a box round its display alone is the display', async ({ page }) => {
+		// arXiv 2009.07720: the words TeX4ht leaves after a statement's first display are given a paragraph holding the displays after, `div.paragraph`, since a browser ends a `p` at a display
+		const sent = await writes(page);
+		const held =
+			'<div class="paragraph" data-src="drafting/nodes/sy-0003.tex:201:210">first of all <div class="math display" data-src="drafting/nodes/sy-0003.tex:203:205">\\[c\\]</div> holds.</div>' +
+			'<div class="math display" data-src="drafting/nodes/sy-0003.tex:150:160">\\[a+b\\]</div>' +
+			'<div class="paragraph" data-src="drafting/nodes/sy-0003.tex:160:200">so the count is even <div class="math display" data-src="drafting/nodes/sy-0003.tex:170:180">\\[x+y=z\\]</div> for every widget.</div>';
+		await page.route('**/fragments/masters/drafting/main.html', async (route) => {
+			const res = await route.fetch();
+			const body = (await res.text()).replace('</div> <details class="env env-proof" id="sy-0004"', `${held}</div> <details class="env env-proof" id="sy-0004"`);
+			await route.fulfill({ response: res, body });
+		});
+		await page.goto('/master/drafting/main');
+		const para = pane(page, 0).locator('.fragment .env[data-id="sy-0003"] > div.paragraph').last();
+		await expect(para).toContainText('for every widget');
+		const display = para.locator('.math.display');
+		await expect(display).toHaveCount(1);
+		await expect(display.locator('mjx-container')).toBeAttached();
+		// set as a `p` is in the compiled page's format: no space between paragraphs, indented unless after a display, and its display takes none of the indent
+		const set = (el: Element) => [getComputedStyle(el).marginTop, getComputedStyle(el).textIndent, getComputedStyle(el.querySelector('.math.display')!).textIndent].map(parseFloat);
+		const first = pane(page, 0).locator('.fragment .env[data-id="sy-0003"] > div.paragraph').first();
+		const em = await first.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+		const [above, indent, inner] = await first.evaluate(set);
+		expect([above, inner]).toEqual([0, 0]);
+		expect(indent).toBeCloseTo(1.4 * em, 1);
+		expect(await para.evaluate(set)).toEqual([0, 0, 0]);
+		// Comment, clicked on the words after its display, marks the whole paragraph
+		await page.getByTestId('tool-comment').click();
+		await para.click({ position: { x: 4, y: ((await para.boundingBox())!.height) - 4 } });
+		await expect(para).toHaveClass(/\bnote-pending\b/);
+		await popup(page).getByTestId('popup-comment-field').press('Escape');
+		await expect(popup(page)).toHaveCount(0);
+		// a box round it quotes all of it, its display as TeX; a box round its display alone, the display
+		const drawBox = async (r: { x: number; y: number; width: number; height: number }) => {
+			await page.keyboard.down('Alt');
+			await page.mouse.move(r.x + 2, r.y + 2);
+			await page.mouse.down();
+			await page.mouse.move(r.x + r.width - 2, r.y + r.height - 2, { steps: 6 });
+			await page.mouse.up();
+			await page.keyboard.up('Alt');
+		};
+		const quoted = async (r: { x: number; y: number; width: number; height: number }) => {
+			delete sent.annotate;
+			await drawBox(r);
+			await popup(page).getByTestId('popup-comment-field').fill('Here.');
+			await popup(page).getByTestId('popup-comment-field').press('Enter');
+			await expect.poll(() => sent.annotate).toBeTruthy();
+			await expect(popup(page)).toHaveCount(0);
+			return sent.annotate;
+		};
+		expect(await quoted((await para.boundingBox())!)).toMatchObject({ target: 'sy-0003', quote: 'so the count is even $$x+y=z$$ for every widget.' });
+		expect(await quoted((await display.boundingBox())!)).toMatchObject({ target: 'sy-0003', quote: '$$x+y=z$$' });
+	});
+
 	test('Comment on, words selected with a drag open the comment box on exactly them, not on their block, and the tool goes off', async ({ page }) => {
 		const sent = await writes(page);
 		await page.goto('/master/drafting/main');

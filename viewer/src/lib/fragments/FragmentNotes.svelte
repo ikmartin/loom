@@ -326,7 +326,7 @@
 		e.stopPropagation();
 		const target = keyOf(on, fallback);
 		notes.tool = null;
-		const block = on.closest<HTMLElement>('p, li, .math.display, figure, table, h1, h2, h3, h4, h5, h6');
+		const block = on.closest<HTMLElement>('p, div.paragraph, li, .math.display, figure, table, h1, h2, h3, h4, h5, h6');
 		if (block) showPending(null, block);
 		openDraft({ target, ...(inDoc ? { in: inDoc } : {}), name: nameFor(target) }, { left: e.clientX, top: e.clientY, width: 0, height: 0 });
 	}
@@ -401,9 +401,10 @@
 			return { target: keyOf(best.el, fallback), text: texOf(best.el), el: best.el };
 		}
 		let block: { el: HTMLElement; score: number } | null = null;
-		for (const el of at.querySelectorAll<HTMLElement>('p[data-src], li[data-src], .math.display[data-src], figure[data-src], table[data-src]')) {
+		for (const el of at.querySelectorAll<HTMLElement>('p[data-src], div.paragraph[data-src], li[data-src], .math.display[data-src], figure[data-src], table[data-src]')) {
 			const score = overlap(el.getBoundingClientRect(), box);
-			if (score > (block?.score ?? 0)) block = { el, score };
+			// a block inside another (a display in its paragraph) covered as much is the one the box was drawn round
+			if (score > (block?.score ?? 0) || (block && score === block.score && block.el.contains(el))) block = { el, score };
 		}
 		if (block) {
 			const range = document.createRange();

@@ -771,6 +771,9 @@ a.heading-link:focus {
 .fragment table th { padding: 0.1em 0.5em; }
 .fragment div.center { text-align: center; }
 .fragment div.center > table { margin-inline: auto; }
+/* A paragraph holding a display, which a `p` cannot hold, set as a `p` is; its displays take none of its indent. */
+.fragment div.paragraph { margin-block: 1em; }
+.fragment div.paragraph > :is(.math.display, figure) { text-indent: 0; }
 
 /* Document headings: the body face, close to the text, with the number set apart. */
 .fragment > h1[data-fragment] {
@@ -870,8 +873,8 @@ a.heading-link:focus {
 }
 /* The read view skips its leaf blocks: the paragraphs, displays, lists, tables and figures a section holds, and what an environment holds rather than the environment itself, whose margin annotation hangs in the gutter to its left. A box outside a skipped block is not hit, whatever clip margin the block is given, so an environment skipped whole would leave its margin's id painted and dead (DR-174). Never what the viewer puts beside the blocks in the fragment: a comment's box, a page's rule, a notice. `overflow-clip-margin` lets a mark's outline or a box's shadow spill past a skipped block's edge, and a browser without it skips nothing. Layout containment makes each block the containing block of a `position: fixed` box inside it, so a floating box is appended to the fragment, never into a block. A block put in above the reader starts at its placeholder size, which the browser's scroll anchoring does not answer, so a fragment holds the reader's place by hand while it changes (`fragments/hold.ts`). While skipped, a block's words and formulas are out of the accessibility tree, as a node page's sections are, and come back as it nears the screen. A paragraph run in after a label (`p1`, `p2`) is inline, which nothing skips. */
 @supports (overflow-clip-margin: 1px) {
-	:is(.fragment.read, .fragment.read :is(section, .included)) > :is(p, ul, ol, dl, table, blockquote, figure, pre, div.math, div.center),
-	:is(.fragment.read, .fragment.read :is(section, .included)) > :is(div.env, details.env-proof) > :is(p, ul, ol, dl, table, blockquote, figure, pre, div.math, div.center, div.env) {
+	:is(.fragment.read, .fragment.read :is(section, .included)) > :is(p, div.paragraph, ul, ol, dl, table, blockquote, figure, pre, div.math, div.center),
+	:is(.fragment.read, .fragment.read :is(section, .included)) > :is(div.env, details.env-proof) > :is(p, div.paragraph, ul, ol, dl, table, blockquote, figure, pre, div.math, div.center, div.env) {
 		content-visibility: auto;
 		contain-intrinsic-block-size: auto 3lh;
 		overflow-clip-margin: var(--gap-wide);
@@ -947,21 +950,31 @@ a.heading-link:focus {
 	hyphens: auto;
 }
 .viewer[data-format='p1'] .fragment p,
-.viewer[data-format='p2'] .fragment p {
+.viewer[data-format='p2'] .fragment p,
+.viewer[data-format='p1'] .fragment div.paragraph,
+.viewer[data-format='p2'] .fragment div.paragraph {
 	margin: 0;
 	text-indent: 1.4em;
 }
 /* A paragraph TeX set without an indent says so: one opening a section or an item, one continuing after a display, and every one in a list, whose `\listparindent` is nothing; a list's paragraphs stand apart by its `\parsep`. Where TeX has not said, the paragraph that opens a section, or follows a displayed thing, is not indented, as the class sets it. */
 .viewer[data-format='p1'] .fragment p.noindent,
-.viewer[data-format='p2'] .fragment p.noindent {
+.viewer[data-format='p2'] .fragment p.noindent,
+.viewer[data-format='p1'] .fragment div.paragraph.noindent,
+.viewer[data-format='p2'] .fragment div.paragraph.noindent {
 	text-indent: 0;
 }
 .viewer[data-format='p1'] .fragment :is(li, dd) p + p,
-.viewer[data-format='p2'] .fragment :is(li, dd) p + p {
+.viewer[data-format='p2'] .fragment :is(li, dd) p + p,
+.viewer[data-format='p1'] .fragment :is(li, dd) :is(p, div.paragraph) + div.paragraph,
+.viewer[data-format='p2'] .fragment :is(li, dd) :is(p, div.paragraph) + div.paragraph,
+.viewer[data-format='p1'] .fragment :is(li, dd) div.paragraph + p,
+.viewer[data-format='p2'] .fragment :is(li, dd) div.paragraph + p {
 	margin-top: 0.35em;
 }
 .viewer[data-format='p1'] .fragment :is(h1, h2, h3, h4, h5, h6, .math.display, figure, .env) + p,
-.viewer[data-format='p2'] .fragment :is(h1, h2, h3, h4, h5, h6, .math.display, figure, .env) + p {
+.viewer[data-format='p2'] .fragment :is(h1, h2, h3, h4, h5, h6, .math.display, figure, .env) + p,
+.viewer[data-format='p1'] .fragment :is(h1, h2, h3, h4, h5, h6, .math.display, figure, .env) + div.paragraph,
+.viewer[data-format='p2'] .fragment :is(h1, h2, h3, h4, h5, h6, .math.display, figure, .env) + div.paragraph {
 	text-indent: 0;
 }
 .viewer[data-format='p1'] .fragment :is(h1, h2, h3, h4, h5, h6),
