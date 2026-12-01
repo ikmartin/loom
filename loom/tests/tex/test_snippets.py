@@ -153,7 +153,9 @@ def test_a_diagram_is_a_picture_tex_drew_numbered_as_the_document_numbers_it(tmp
     figure = re.search(r'<figure class="diagram"([^>]*)><img src="(svg/[^"]+)"', frag)
     assert figure is not None, frag
     assert 'data-label="eq:sq"' in figure.group(1) and 'data-number="1"' in figure.group(1)
-    assert (q / ".loom/cache/site" / figure.group(2)).is_file()
+    # its arrows are drawn: pgf draws as dvisvgm reads it, with no Ghostscript, which the fence keeps from dvisvgm
+    svg = (q / ".loom/cache/site" / figure.group(2)).read_text(encoding="utf-8")
+    assert len(re.findall(r"<path", re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S))) >= 4, svg
 
 
 @pytest.mark.tex

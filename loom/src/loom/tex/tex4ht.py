@@ -574,7 +574,8 @@ def _pass(
     if "TEXMFHOME" not in os.environ:
         env["TEXMFHOME"] = _texmfhome()
     cmd = [exe, *ENGINE.get(engine, []), "-m", "draft", "-u", "-c", "loom-html.cfg", "-e", "loom-html.mk4"]
-    cmd = [*cmd, "-d", str(out), name, math]
+    # `tikz+`: pgf draws as dvisvgm reads it; its default, PostScript, dvisvgm draws only through a Ghostscript, which the fence keeps from it
+    cmd = [*cmd, "-d", str(out), name, f"{math},tikz+"]
     if fence.state() is None:
         run = Path(os.path.commonpath([cwd, out, home]))
         (home / "tmp").mkdir(exist_ok=True)

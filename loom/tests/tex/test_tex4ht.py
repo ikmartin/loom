@@ -394,3 +394,35 @@ def test_a_citation_whose_key_holds_a_space_names_its_key(tmp_path: Path) -> Non
     assert cite is not None, frag
     assert 'data-citekey="Parker: log"' in cite.group(0) and 'data-tex="\\cite[Thm.~2]{Parker: log}"' in cite.group(0)
     assert 'data-postnote="Thm.~2"' in cite.group(0), cite.group(0)
+
+
+DRAWN = r"""\documentclass{amsart}
+\usepackage{tikz}
+\begin{document}
+Before.
+\begin{figure}[ht]
+\begin{tikzpicture}
+\draw[->] (0,0) -- (2,1) node[right] {$z_1$};
+\draw (0,0) circle (0.5);
+\end{tikzpicture}
+\caption{A drawing.}
+\end{figure}
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_a_tikz_picture_on_the_page_draws_its_lines(tmp_path: Path) -> None:
+    """relloc's `toric-examples.tex` draws its figures in TikZ: pgf draws as dvisvgm reads it, with no Ghostscript, so the picture holds its line, arrow and circle and not its labels alone."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(DRAWN, encoding="utf-8")
+    pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+    assert pdf.pdf is not None, pdf.first_error
+    res = compile_html(
+        q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=q / ".loom/cache/tex/main"
+    )
+    assert res.html is not None, res.first_error
+    [picture] = re.findall(r"src='([^']+\.svg)'", res.html.read_text(encoding="utf-8"))
+    svg = (res.html.parent / picture).read_text(encoding="utf-8")
+    assert len(re.findall(r"<path", re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S))) >= 3, svg
