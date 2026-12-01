@@ -91,7 +91,5 @@ HANDLERS: dict[str, Handler] = {
 READS: tuple[str, ...] = ("notes-settings", "notes-choose")
 #: The ones the publisher does not rebuild after: New note's file, the stub or the one the person's editor makes, reaches the manifest through the watcher, as any file the person saves does.
 NO_REBUILD: tuple[str, ...] = (*READS, "new-note")
-#: The ones run outside the publication's lock: the command and the dialogs may take seconds to answer, and the stub is written through the door, which takes its own.
-OWN_LOCK: tuple[str, ...] = ("new-note", "notes-settings", "notes-choose")
 #: The ones that change records alone.
 RECORD_WRITES: tuple[str, ...] = ()

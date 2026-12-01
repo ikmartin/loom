@@ -24,7 +24,7 @@ from urllib.parse import unquote
 
 from loom import layout, own
 from loom.files import FILES_URL, Shown
-from loom.paths import COMPILES, LIBRARY_NODES, SERVE_JSON, SITE, TEX, TEX_ADDRESS, document_build, document_page
+from loom.paths import COMPILES, LIBRARY_NODES, LOOM, SERVE_JSON, SITE, TEX, TEX_ADDRESS, document_build, document_page
 from loom.presence import Watch
 from loom.render.build import BuildReport, build
 from loom.render.watch import Watcher, scan_unread, snapshot
@@ -616,10 +616,11 @@ class LoomHandler(SimpleHTTPRequestHandler):
     #: The quilt to write into. `None` serves the corpus read-only and answers `/_api` with 404, which is the
     #: discovery mechanism working: a viewer that gets 404 shows no editing affordances.
     quilt_root: Path | None = None
-    #: Rebuild the manifest, set when the server owns one. A write answers once it is recorded and then publishes, under the hold that wrote it, so the watcher never builds it first; the answer's `publication` is the number of that build (`upcoming`), and the stream's `built` event says when it published or failed. Pending review decisions publish queue metadata only (DR-315-luisa).
+    #: Rebuild the manifest, set when the server owns one. A write answers once it is recorded and then publishes; the answer's `publication` is the number of a build that begins after it was recorded (`upcoming`), and the stream's `built` event says when it published or failed. Pending review decisions publish queue metadata only (DR-315-luisa).
     rebuild: Callable[..., None] | None = None
-    #: The number the next build will have (`ServeSession.upcoming`); None outside a server.
-    upcoming: Callable[[], int] | None = None
+    #: The number of the next build to begin, told whether the write it answers changed records alone (`ServeSession.upcoming`); None outside a server.
+    upcoming: Callable[..., int] | None = None
+    #: Held by every build; a write takes it only when it publishes the site itself (`render.api.PUBLISHES`).
     publication_lock: Any = None
     #: The server's publications, set when it owns a build: what `/_api/stream` reports.
     publications: Publications | None = None
@@ -751,7 +752,7 @@ class LoomHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         """The write API (specs/write-api.md). Localhost only, like everything else this server does."""
-        from loom.render.api import NO_REBUILD, OWN_LOCK, RECORD_WRITES, UPGRADE, ApiError, handle
+        from loom.render.api import NO_REBUILD, PUBLISHES, RECORD_WRITES, UPGRADE, ApiError, handle
         from loom.render.endpoints.library import WRITES, answered
 
         path = self.path.split("?", 1)[0]
@@ -791,35 +792,32 @@ class LoomHandler(SimpleHTTPRequestHandler):
             return
         try:
             endpoint = path[len("/_api/") :]
-            # Queue-only publication must not race a source rebuild publishing an older queue.
             from contextlib import nullcontext
 
-            # the reader's place touches memory only, and the library's intake takes its own lock after its lookups, so neither waits behind a rebuild
+            # a write that publishes the site itself must not race a build publishing an older one; every other act takes the door's lock alone, so it never waits behind a build's TeX
             lock = (
-                self.publication_lock
-                if self.publication_lock is not None and endpoint not in OWN_LOCK
-                else nullcontext()
+                self.publication_lock if self.publication_lock is not None and endpoint in PUBLISHES else nullcontext()
             )
             # reads need no rebuild, nor do review decisions, which publish queue metadata themselves
             publishes = self.rebuild is not None and self.upcoming is not None and endpoint not in NO_REBUILD
+            records = endpoint in RECORD_WRITES
             with lock:
                 answer = handle(self.quilt_root, endpoint, body)
-                # the quilt is in this loom's layout now, so the server stops waiting before it answers, and the viewer's next request is served
-                if endpoint == UPGRADE and self.brought_forward is not None:
-                    self.brought_forward()
-                # Answered as soon as it is recorded, then published under the hold that wrote it: a watcher that saw the write would otherwise publish it first, and the request would build it a second time. A write that takes its own lock takes the hold here, so the build it names is the next.
-                with self.publication_lock if publishes else nullcontext():
-                    n = self.upcoming() if publishes and self.upcoming is not None else 0
-                    if n:
-                        answer = {**answer, "publication": n}
-                    if endpoint in WRITES and self.library_gen is not None:
-                        answer = answered(endpoint, answer, self.library_gen())
-                    try:
-                        self._json(HTTPStatus.OK, answer)
-                    finally:
-                        # published even when the page went before its answer reached it
-                        if n:
-                            self._publish(n, records=endpoint in RECORD_WRITES)
+            # the quilt is in this loom's layout now, so the server stops waiting before it answers, and the viewer's next request is served
+            if endpoint == UPGRADE and self.brought_forward is not None:
+                self.brought_forward()
+            # Answered as soon as it is recorded, naming a build that begins after it, then published: by that build, or by the one asked for here once any build in flight has ended.
+            n = self.upcoming(records=records) if publishes and self.upcoming is not None else 0
+            if n:
+                answer = {**answer, "publication": n}
+            if endpoint in WRITES and self.library_gen is not None:
+                answer = answered(endpoint, answer, self.library_gen())
+            try:
+                self._json(HTTPStatus.OK, answer)
+            finally:
+                # published even when the page went before its answer reached it
+                if n:
+                    self._publish(n, records=records)
         except ApiError as exc:
             self._json(exc.status, exc.answer())
         except Exception as exc:  # noqa: BLE001
@@ -827,11 +825,11 @@ class LoomHandler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": {"code": "failed", "message": str(exc)}})
 
     def _publish(self, n: int, records: bool) -> None:
-        """Build `n`, which publishes a write already answered; it ends published or failed, never unsaid, since a page marks itself updating until it hears which (`Publications.built_state`)."""
+        """Build `n`, which publishes a write already answered, unless a build numbered `n` or later has begun since; it ends published or failed, never unsaid, since a page marks itself updating until it hears which (`Publications.built_state`)."""
         pubs = self.publications
         assert self.rebuild is not None
         try:
-            self.rebuild(records=records)
+            self.rebuild(records=records, answered=n)
         except Exception as exc:  # noqa: BLE001 -- the answer is sent; what failed is said on the stream
             print(f"loom serve: a write is recorded, but its publication failed: {failure(exc)}", file=sys.stderr)
             if pubs is not None and pubs.last_published < n and pubs.last_failed < n:
@@ -1259,9 +1257,13 @@ class ServeSession:
 
         #: The unasked job: the works the library's stubs name, tried one at a time after each build (`library.unasked`); None where the server runs without it.
         self.unasked = Unasked(quilt.root, online=self._online) if unasked else None
-        # reentrant: a write through the API publishes under the hold that wrote it (`LoomHandler.do_POST`)
+        # held by every build, and by a write that builds or publishes the site itself (`render.api.PUBLISHES`); reentrant, since such a write may then build
         self.lock = threading.RLock()
         self.builds = 0
+        #: Writes through the API that changed more than records, counted as each is answered (`upcoming`), and how many had been when the last scan published began; a build from that scan stands for a write only while the two agree. `_counting` holds the count and the builds' numbering together.
+        self._wrote = 0
+        self._scanned = 0
+        self._counting = threading.Lock()
         #: Set as `stop` begins: from then nothing rebuilds, so a compile cut short or a late save publishes nothing.
         self._stopping = False
         self._settling: threading.Timer | None = None
@@ -1309,16 +1311,17 @@ class ServeSession:
         changed: list[Path] | None = None,
         records: bool = False,
         progress: Callable[[str, str, int, int | None], None] | None = None,
+        answered: int | None = None,
     ) -> None:
         """Publish the quilt as it is now, building only what changed since the last publication.
 
-        The files are read just before the build, and that reading is what the publication answers for: the watcher is set to it, so a write the API has published is not built again when the watcher sees it, and a change made during a build is seen afterwards. A call from the watcher (`changed` given) builds nothing when everything it saw is already published. A change the scan does not read (`records`, or a watcher's change that `scan_unread` judges so: a record, or a Markdown file) builds from the last scan. Every file changed since the last publication, whoever wrote it, asks for the compiles it reaches; the first publication leaves that to `first_build`.
+        The files are read just before the build, and that reading is what the publication answers for: the watcher is set to it, so a write the API has published is not built again when the watcher sees it, and a change made during a build is seen afterwards. A call from the watcher (`changed` given) builds nothing when everything it saw is already published. A change the scan does not read (`records`, or a watcher's change that `scan_unread` judges so: a record, or a Markdown file) builds from the last scan, unless a write that changed more was answered since that scan began (`upcoming`). `answered`, the build a write's answer named, builds nothing once a build of that number or later has begun, since it began after the write. Every file changed since the last publication, whoever wrote it, asks for the compiles it reaches; the first publication leaves that to `first_build`.
         """
         root = self.quilt.root
         if self._stopping:
             return
         with self.lock:
-            if self._stopping:
+            if self._stopping or (answered is not None and self._begun >= answered):
                 return
             try:
                 if not records:
@@ -1326,7 +1329,8 @@ class ServeSession:
                 seen = snapshot(root, self.shown)
             except Exception as exc:
                 # numbered and said all the same, so no later build is given the number a write already waits on
-                self._begun += 1
+                with self._counting:
+                    self._begun += 1
                 self.publications.failed(self._begun, failure(exc))
                 raise
             moved = [p for p, m in seen.items() if self.published.get(p) != m] + [
@@ -1338,14 +1342,24 @@ class ServeSession:
                 if not changed:
                     return
                 records = scan_unread(root, changed)
-            reuse = self.last_report.result if records and self.last_report is not None else None
             # a build that fails sweeps nothing, until one succeeds
             self._sweep_due = False
-            self._begun += 1
-            n = self._begun
+            # numbered, then told how many writes were answered: a write that names this number was counted first (`upcoming`)
+            with self._counting:
+                self._begun += 1
+                n, wrote = self._begun, self._wrote
+            # a file of the person's that the scan reads, saved since the last publication and not yet built, is read now rather than marked published unread; loom's own files a write moves (its journal, the history) a build from the last scan reads again or never reads
+            theirs = [p for p in moved if not p.relative_to(root).as_posix().startswith(f"{LOOM}/")]
+            reuse = (
+                self.last_report.result
+                if records and self.last_report is not None and self._scanned == wrote and scan_unread(root, theirs)
+                else None
+            )
             if changed is not None and not records:
                 self._draft(changed, n)
             try:
+                if records and reuse is None:
+                    self._reload()
                 if progress is None and changed is not None:
                     from loom.cli.report import Progress
 
@@ -1357,6 +1371,8 @@ class ServeSession:
                     report = build(self.quilt, reuse=reuse, progress=progress, tex=self.compile_masters, early=early)
                 self._sweep_due = True
                 self.last_report = report = report.kept()
+                if reuse is None:
+                    self._scanned = wrote
                 self.builds += 1
                 # the references and stubs the build itself wrote are no change to build again for
                 nodes = root / LIBRARY_NODES
@@ -1440,9 +1456,14 @@ class ServeSession:
         if said["blocks"]:
             self.publications.drafted(json.dumps({"server": os.getpid(), "build": n, **said}).encode())
 
-    def upcoming(self) -> int:
-        """The number the next build will have, which a write answered under the publication's hold says it waits on: every build counts once it begins, published or failed."""
-        with self.lock:
+    def upcoming(self, records: bool = True) -> int:
+        """The number of the next build to begin, which a write already recorded names as the one that publishes it: every build counts once it begins, published or failed, and each begins its reading after it is numbered.
+
+        Read without the publication's lock, so the answer never waits on a build in flight; under `_counting`, which a build holds while it takes its number and reads the count, so a write that changed more than records (`records` False) and names a build is counted before that build decides whether to build from the last scan (`rebuild`).
+        """
+        with self._counting:
+            if not records:
+                self._wrote += 1
             return self._begun + 1
 
     def _settle(self) -> None:

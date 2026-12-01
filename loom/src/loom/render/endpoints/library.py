@@ -595,8 +595,6 @@ READS: tuple[str, ...] = (
 NO_REBUILD: tuple[str, ...] = (*READS, "library-compile", "library-receive", "library-upgrade")
 #: The ones that change records alone, so the publication builds from the last scan.
 RECORD_WRITES: tuple[str, ...] = ("library-check", "library-correction-decline", "library-mention")
-#: The ones that take the library's lock themselves, once every lookup has answered, and so run outside the publication's lock: a slow service holds up no rebuild and no other write.
-OWN_LOCK: tuple[str, ...] = ("library-take", "library-answer", "library-look-up")
 #: The writes, each answered with the library's generation as it left it (`answered`).
 WRITES: tuple[str, ...] = tuple(name for name in HANDLERS if name not in READS)
 

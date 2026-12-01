@@ -41,7 +41,7 @@ def publish_graphic(root: Path, name: str, svg_dir: Path, base: str = "") -> tup
     if src.suffix.lower() in (".png", ".jpg", ".jpeg", ".svg"):
         out = svg_dir / f"{stamp}{src.suffix.lower()}"
         if not out.exists():
-            own.copyfile(src, out, mode=True)
+            _copy_whole(src, out)
         else:
             _named_again(out)
         return f"svg/{out.name}", None
@@ -109,12 +109,19 @@ def _reads_pdf(said: str) -> bool:
     return "mutool is required" not in said and (shutil.which("mutool") is not None or _ghostscript() is not None)
 
 
+def _copy_whole(src: Path, out: Path) -> None:
+    """Copy `src` to `out` through a temp of its own and a rename: a build and a write's preview may publish the same file at once, and a reader takes any that exists."""
+    tmp = out.with_name(f".{out.name}.{os.urandom(6).hex()}.tmp")
+    own.copyfile(src, tmp, mode=True)
+    own.replace(tmp, out)
+
+
 def publish_picture(picture: Path, svg_dir: Path) -> str:
     """A picture TeX drew, copied under `.loom/cache/site/svg/` by its content: the path a fragment names it by."""
     own.mkdir(svg_dir)
     out = svg_dir / f"{_digest(picture)}{picture.suffix.lower()}"
     if not out.exists():
-        own.copyfile(picture, out, mode=True)
+        _copy_whole(picture, out)
     else:
         _named_again(out)
     return f"svg/{out.name}"

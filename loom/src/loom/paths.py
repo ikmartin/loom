@@ -114,6 +114,8 @@ LAST_SEEN = f"{LOCAL}/last-seen.json"
 JOURNAL = f"{LOCAL}/writes.jsonl"
 JOURNAL_INDEX = f"{LOCAL}/writes-index.json"
 WRITES_LOCK = f"{LOCAL}/writes.lock"
+#: What every writer of the review observations holds from its read to its write (`records.store.Records`); taken last, with nothing inside it.
+OBSERVATIONS_LOCK = f"{LOCAL}/review-observations.lock"
 #: What a command locks while it draws a node id (`loom.locks`), since those are read from the whole quilt and no one file holds them.
 ID_LOCK = f"{LOCAL}/ids.lock"
 #: A file for each build, or rendering asked for, at work in any process, held locked while it runs: what the sweep reads before it removes what a build no longer names (`lifetimes.rendering`).

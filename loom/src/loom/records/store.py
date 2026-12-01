@@ -586,7 +586,19 @@ class Records:
         return states, current_hashes
 
     def _observe_causes(self, states: dict[str, KeyState]) -> None:
-        """Remember the first scan that saw each unresolved cause, once per acceptance epoch."""
+        """Remember the first scan that saw each unresolved cause, once per acceptance epoch.
+
+        Written under the observations' own lock, read again there: a build attaches while an act or another process observes, and the later write would otherwise drop the earlier's first dates. Nothing to write takes no lock and makes no file.
+        """
+        from loom.locks import locked
+        from loom.paths import OBSERVATIONS_LOCK
+
+        if self._observe(states, write=False):
+            with locked(self.root / OBSERVATIONS_LOCK):
+                self._observe(states, write=True)
+
+    def _observe(self, states: dict[str, KeyState], *, write: bool) -> bool:
+        """Each cause's first date, read and set on it; whether that changes the file, which `write` then writes whole, the caller holding its lock."""
         path = self.root / REVIEW_OBSERVATIONS
         try:
             old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -608,7 +620,9 @@ class Records:
                 first = old_partition.get(identity)
                 active[identity] = first if isinstance(first, str) else today()
                 cause.when = active[identity]
-        if active != old_partition:
+        if active == old_partition:
+            return False
+        if write:
             partitions[self.reviewer] = active
             own.mkdir(path.parent, root=self.root)
             temporary = path.with_suffix(".json.tmp")
@@ -619,6 +633,7 @@ class Records:
                 root=self.root,
             )
             own.replace(temporary, path, root=self.root)
+        return True
 
     def _review_facts(self, result: ScanResult, states: dict[str, KeyState], current: dict[str, str]) -> None:
         for res in self.resolved(result):

@@ -523,7 +523,7 @@ def test_a_write_through_the_api_asks_for_the_compiles_it_reaches(serve, tmp_pat
 def test_a_write_of_records_publishes_from_the_last_scan_and_once(
     serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # type: ignore[no-untyped-def]
-    """A session, an annotation and a message change nothing the scan reads: each is published straight after it answers, under the hold that wrote it, from the last scan, and the watcher, which sees the same files afterwards, builds nothing more (plan 0.18.2)."""
+    """A session, an annotation and a message change nothing the scan reads: each is published straight after it answers, from the last scan, and the watcher, which sees the same files afterwards, builds nothing more (plan 0.18.2)."""
     from loom.render import build as build_mod
     from tests.unit.render._serve import post
 
@@ -562,10 +562,10 @@ def test_a_write_of_records_publishes_from_the_last_scan_and_once(
     assert s.builds == before + 3, "the watcher built again what the API had published"
 
 
-def test_a_write_the_watcher_sees_first_is_published_once_by_its_own_request(
+def test_a_write_the_watcher_sees_first_is_published_and_built_at_most_once_more(
     serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # type: ignore[no-untyped-def]
-    """A write that is slow to return is seen by the watcher while its request still holds the publication lock. The request publishes under that same hold, so the watcher, which takes the lock next, finds the write published and builds nothing more."""
+    """A write that is slow to return is seen by the watcher, which may build it while the request is still at work, since an act holds no lock a build takes for longer than its reading. The request then names a build that begins after it, builds that once, and the watcher finds nothing more to build."""
     from loom.render import api
     from tests.unit.render._serve import post
 
@@ -575,7 +575,7 @@ def test_a_write_the_watcher_sees_first_is_published_once_by_its_own_request(
     def slow(root, endpoint, body):  # type: ignore[no-untyped-def]
         answer = real(root, endpoint, body)
         if endpoint == "annotate":
-            time.sleep(0.8)  # four polls: the watcher has seen the log by now and waits on the lock
+            time.sleep(0.8)  # four polls: the watcher has seen the log by now
         return answer
 
     monkeypatch.setattr(api, "handle", slow)
@@ -586,9 +586,11 @@ def test_a_write_the_watcher_sees_first_is_published_once_by_its_own_request(
     before = s.builds
     note = {"target": "dm-0003", "message": "A note.", "session": sid, "author": "A. Author"}
     assert post(s.url + "_api/annotate", note)[0] == 200
-    assert s.builds == before + 1, "the watcher published the write first, and its request built it again"
+    assert before + 1 <= s.builds <= before + 2
+    built = s.builds
     time.sleep(0.6)
-    assert s.builds == before + 1
+    assert s.builds == built, "the watcher built again what was published"
+    assert "A note." in get(s.url + "build/manifest.json")[2].decode()
 
 
 def test_a_burst_of_edits_publishes_once(session) -> None:  # type: ignore[no-untyped-def]
@@ -689,6 +691,79 @@ def test_a_write_answers_once_recorded_and_names_the_build_that_publishes_it(
     state = landed(s.url, answer["publication"])
     assert state["published"] == answer["publication"] and state["failed"] == 0
     assert "Answered early." in get(s.url + "build/manifest.json")[2].decode()
+
+
+def test_writes_sent_during_a_build_answer_at_once_and_one_build_publishes_them(
+    serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    """A write sent while a build renders takes the door's lock alone, so it answers before that build ends; each answer names the next build, and once the build in flight ends one build publishes them all."""
+    from tests.unit.render._serve import landed, post
+
+    d = demo(tmp_path)
+    s = serve(d, watch=False)
+    began, go = _held_build(monkeypatch)
+    before = s.builds
+    saving = threading.Thread(target=s.rebuild)
+    saving.start()
+    assert began.wait(PATIENCE)
+    try:
+        answers = [
+            post(s.url + "_api/annotate", {"target": "dm-0003", "message": m, "author": "A. Author"}, settle=False)
+            for m in ("One.", "Two.")
+        ]
+        assert [a[0] for a in answers] == [200, 200]
+        assert saving.is_alive(), "the writes waited for the build in flight"
+        assert {a[1]["publication"] for a in answers} == {s._begun + 1}
+    finally:
+        go.set()
+    saving.join(PATIENCE)
+    state = landed(s.url, answers[0][1]["publication"])
+    assert state["published"] == answers[0][1]["publication"] and state["failed"] == 0
+    time.sleep(0.3)  # the second request has looked at the builds
+    assert s.builds == before + 2
+    manifest = get(s.url + "build/manifest.json")[2].decode()
+    assert "One." in manifest and "Two." in manifest
+
+
+def test_a_write_of_records_after_a_save_the_last_scan_missed_scans_again(
+    serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    """A build after a write of records alone reuses the last scan only while no file that scan reads has changed since: a save the watcher has not yet built is read, not marked published unread."""
+    from tests.unit.render._serve import post
+
+    d = demo(tmp_path)
+    s = serve(d, watch=False)
+    node = d / "drafting" / "nodes" / "dm-0003.tex"
+    node.write_text(node.read_text().replace("\\end{", "Words saved by hand.\n\\end{", 1))
+    assert post(s.url + "_api/annotate", {"target": "dm-0003", "message": "A note.", "author": "A. Author"})[0] == 200
+    assert s.last_report is not None
+    assert "Words saved by hand." in s.last_report.result.files[node.relative_to(d).as_posix()].text
+
+
+def test_a_write_counted_while_a_build_from_the_last_scan_decides_is_read_by_the_build_it_names(
+    serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    """A source write answered while a records build decides whether to reuse the last scan names either that build, which then reads it, or a later one: never a build that publishes the last scan under its number."""
+    from loom.render import serve as serve_mod
+
+    d = demo(tmp_path)
+    s = serve(d, watch=False)
+    node = d / "drafting" / "nodes" / "dm-0003.tex"
+    real = serve_mod.scan_unread
+    named: list[int] = []
+
+    def then_a_write(*args, **kwargs):  # type: ignore[no-untyped-def]
+        if not named and sys._getframe(1).f_code.co_name == "rebuild":
+            node.write_text(node.read_text().replace("\\end{", "Kept by an act.\n\\end{", 1))
+            named.append(s.upcoming(records=False))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(serve_mod, "scan_unread", then_a_write)
+    s.rebuild(records=True)
+    assert named, "the build never asked whether it may reuse its scan"
+    assert s.last_report is not None
+    read = "Kept by an act." in s.last_report.result.files[node.relative_to(d).as_posix()].text
+    assert read if named[0] == s._begun else named[0] > s._begun
 
 
 def test_a_build_that_fails_after_a_write_is_said_and_the_write_stands(

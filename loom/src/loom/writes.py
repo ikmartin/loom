@@ -1909,6 +1909,24 @@ def _retick(root: Path, entry: dict[str, Any], look: dict[str, Any]) -> None:
 LEFT = 3600.0
 
 
+@contextmanager
+def held(root: Path, history: Path) -> Iterator[None]:
+    """Hold the door's lock for something that is not an act but must see each act whole: a build's reading, an annotation's scan and line.
+
+    Settles what a crash left as it takes the lock, as an act does, since a holder makes `act` and `settle_for_history` take the journal as settled; a thread that holds it already settled then.
+    """
+    from loom.locks import holding
+
+    already = holding(root / WRITES_LOCK)
+    with locked(root / WRITES_LOCK):
+        if not already:
+            j = read_journal(root)
+            if j.begun:
+                _say(_settle(root, history, j))
+                _save_index(root, j)
+        yield
+
+
 def recover(root: Path, history: Path, *, now: float | None = None) -> list[str]:
     """Settle what a crash left, holding the lock: the acts it cut short, and the temporary files a crash in `store` left in the history's `texts/` (`LEFT`). What `loom serve` runs as it starts; every act settles the acts first. Returns what was done, in words."""
     with locked(root / WRITES_LOCK):

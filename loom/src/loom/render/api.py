@@ -21,7 +21,7 @@ __all__ = [
     "CAPABILITIES",
     "MAX_BODY",
     "NO_REBUILD",
-    "OWN_LOCK",
+    "PUBLISHES",
     "READS",
     "RECORD_WRITES",
     "UPGRADE",
@@ -55,8 +55,8 @@ MAX_BODY = 344 * 1024 * 1024
 NO_REBUILD = tuple(name for family in FAMILIES for name in family.NO_REBUILD)
 #: Writes that change records alone, which the scan never reads, or keep a version, whose landmark the build reads again (`build(reuse=…)`); their publication builds from the last scan (`ServeSession.rebuild`).
 RECORD_WRITES = tuple(name for family in FAMILIES for name in family.RECORD_WRITES)
-#: Writes that take their own locks and hold none while they wait on the network, the person or TeX, so the publisher runs them outside the publication's lock.
-OWN_LOCK = ("here", *library.OWN_LOCK, *sync.OWN_LOCK, *notes.OWN_LOCK, *paper.OWN_LOCK, *moves.OWN_LOCK)
+#: Writes that build or publish the site themselves, which the publisher runs holding its publication's lock; every other endpoint takes only the locks its act takes, the door's among them, so none waits behind a build's TeX.
+PUBLISHES = sync.PUBLISHES
 
 
 def discovery() -> dict[str, Any]:
