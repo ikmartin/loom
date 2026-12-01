@@ -452,6 +452,56 @@ trailer<</Root 1 0 R>>
 	await expect(page.getByTestId('selection-actions')).toHaveCount(0);
 });
 
+test('a region dragged on a scanned page offers Ask your agent, Comment and New note, the region their passage', async ({ page }) => {
+	// T089's rehearsal, L11 and L13: a scanned book could not be asked about or noted from, since a drag there drew a region and opened only a comment
+	const pdf = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`;
+	const { serve } = await import('../manifest');
+	await serve(page, (m) => {
+		m.files = [...(m.files ?? []), { path: 'notes/scan.pdf', kind: 'pdf', bytes: pdf.length }];
+	});
+	await page.route('**/_files/notes/scan.pdf', (route) => route.fulfill({ body: pdf, contentType: 'application/pdf' }));
+	const sent: Record<string, Record<string, unknown>> = {};
+	await page.route('**/_api', (r) => r.fulfill({ json: { write_api: 1, capabilities: ['annotate', 'new-note'], token: 't' } }));
+	await page.route('**/_api/*', (r) => {
+		sent[new URL(r.request().url()).pathname.split('/').pop() ?? ''] = r.request().postDataJSON();
+		return r.fulfill({ json: { ok: true, result: 'done' } });
+	});
+	await page.goto('/file/notes/scan.pdf');
+	const sheet = page.getByTestId('pdf-page-1');
+	await expect(sheet.locator('canvas').first()).toBeVisible();
+	const drag = async () => {
+		const b = (await sheet.boundingBox())!;
+		await page.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.2);
+		await page.mouse.down();
+		await page.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.3, { steps: 6 });
+		await page.mouse.up();
+	};
+	await drag();
+	// no comment box opens at once: the region stands with its actions, and nothing quotes words it does not hold
+	await expect(page.getByTestId('draft-host')).toHaveCount(0);
+	await expect(page.getByTestId('selection-actions')).toHaveAccessibleName('Ask your agent, comment or start a note');
+	await page.getByTestId('selection-actions').click();
+	await expect(page.getByTestId('selection-menu').getByRole('menuitem')).toHaveText(['Ask your agent', 'Comment', 'New note']);
+	await page.getByTestId('selection-ask').click();
+	await expect(page.getByTestId('ask-request')).toHaveText(/^In loom, look at scan\.pdf p\. 1 \(quilt:notes\/scan\.pdf#page=1&box=\d+,\d+,\d+,\d+\), at the region drawn there, \d+,\d+,\d+,\d+ in points from the page's top left\.$/);
+	await page.getByTestId('ask-copy').click();
+	// New note keeps a link to the region
+	await drag();
+	await page.getByTestId('selection-actions').click();
+	await page.getByTestId('selection-new-note').click();
+	await expect.poll(() => sent['new-note']).toMatchObject({ link: expect.stringMatching(/^quilt:notes\/scan\.pdf#page=1&box=\d+,\d+,\d+,\d+$/), quote: '', title: 'scan.pdf p. 1' });
+	// Comment opens the comment box on the region, as a drag there did before
+	await drag();
+	await page.getByTestId('selection-actions').click();
+	await page.getByTestId('selection-comment').click();
+	await expect(page.getByTestId('draft-host').getByTestId('ann-popup')).toBeVisible();
+});
+
 test('a shelf growing long enough to scroll narrows nothing in the column', async ({ page }) => {
 	// headless Chromium draws no scrollbars, so the shift itself cannot show here: what is held is that the column keeps the bar's width before there is anything to scroll
 	await page.goto('/master/drafting/main');

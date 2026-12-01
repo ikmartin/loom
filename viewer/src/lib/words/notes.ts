@@ -20,7 +20,13 @@ export const notes = {
 		/** The fourth action: run the person's new-note command with a link to the words. */
 		newNote: 'New note',
 		/** Hover text on New note at a selection. */
-		newNoteHover: 'Start a note of your own on these words, with a link back to them'
+		newNoteHover: 'Start a note of your own on these words, with a link back to them',
+		/** The same button, menu and actions at a region drawn on a page, which holds no words to quote. */
+		regionHover: 'Ask your agent about this region, comment on it or start a note on it',
+		regionLabel: 'Ask your agent, comment or start a note',
+		regionMenu: 'What to do with the region drawn',
+		regionCommentHover: 'Write a comment on this region',
+		regionNewNoteHover: 'Start a note of your own on this region, with a link back to it'
 	},
 	/** A place on a PDF's page, as a quote and a new note name it. */
 	page: (name: string, n: number) => `${name} p. ${n}`,

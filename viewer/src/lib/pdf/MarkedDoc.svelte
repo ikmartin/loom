@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A PDF that is annotated as a document is: the renderer with every annotation on its pages drawn in its look, the one popup opening from a mark, the item's annotating (`Annotating`) told the annotations in reading order (page, then top, then left; the detached last), and the pages editor over it.
 	//
-	// **Annotate** on, selected words are marked at once in the look in hand and its style, and a drag over no words marks the region; a type that asks something opens the popup to say it first. **Comment** on, a press leaves a pin, written once it says something. The PDF's own tools draw ink, words on the page, a box, an oval or an arrow in the look in hand; words on the page are written once they say something. With no tool on, a selection goes to the caller and, where the caller says how to name and link its words (`offer`), stands with its actions (`SelectionMenu`): Quote, Annotate, which marks the words as the tool would, and New note; words Annotate marked, from the tool or the actions, stand with Quote and New note until the next press. Alt-drag draws a region to comment on.
+	// **Annotate** on, selected words are marked at once in the look in hand and its style, and a drag over no words marks the region; a type that asks something opens the popup to say it first. **Comment** on, a press leaves a pin, written once it says something. The PDF's own tools draw ink, words on the page, a box, an oval or an arrow in the look in hand; words on the page are written once they say something. With no tool on, a selection goes to the caller and, where the caller says how to name and link its words (`offer`), stands with its actions (`SelectionMenu`): Quote, Annotate, which marks the words as the tool would, and New note; words Annotate marked, from the tool or the actions, stand with Quote and New note until the next press. A region dragged on a page with no words (a scan's), or with Alt anywhere, stands drawn with the same actions but Quote, the region as their passage: Ask your agent, Comment and New note; a press with no drag, or a region where the caller offers no actions, opens the comment box at once.
 	import { tick, untrack, type ComponentProps, type Snippet } from 'svelte';
 	import { store } from '$lib/manifest/client.svelte';
 	import { landed } from '$lib/manifest/updating.svelte';
@@ -68,8 +68,8 @@
 		onmoved?: DocProps['onmoved'];
 		/** A layer the caller draws over each drawn page: the Library's digest marks. */
 		overlay?: DocProps['overlay'];
-		/** How words selected on page `page` are named and linked to, for their actions; omitted, a selection has none. */
-		offer?: { name: (page: number) => string; link: (page: number, text: string) => string };
+		/** How words selected on page `page`, or a region drawn there (`box`, in points from the page's top left), are named and linked to, for their actions; omitted, a selection has none and a region is commented on. */
+		offer?: { name: (page: number) => string; link: (page: number, text: string, box?: number[]) => string };
 		/** A view's own actions after the selection's, on the words selected; `hold` keeps them while the selection goes (a field of its own taking the keyboard), `done` takes them away. */
 		more?: Snippet<[{ page: number; text: string; rects: number[][]; hold: () => void; done: () => void }]>;
 	} = $props();
@@ -183,8 +183,8 @@
 	const asks = () => !!typeById(store.manifest, hand.type)?.open;
 
 	type Selected = { page: number; text: string; rects: number[][]; client: Box };
-	/** Words selected and their actions: `marked` once Annotate has marked them, which no change of the selection takes away; `kept` while a view's own action holds them. */
-	let offered = $state<(Selected & { range?: Range; marked: boolean }) | null>(null);
+	/** Words selected and their actions: `marked` once Annotate has marked them, which no change of the selection takes away; `kept` while a view's own action holds them. A region drawn with no tool is offered its actions the same way (`region`), with no words, and stays drawn until they go. */
+	let offered = $state<(Selected & { range?: Range; marked: boolean; region?: boolean }) | null>(null);
 	let kept = $state(false);
 
 	function selected(e: Selected): void {
@@ -207,17 +207,18 @@
 	}
 
 	function letGo(): void {
+		if (offered?.region && !drafting) desk.lit = null;
 		offered = null;
 		kept = false;
 	}
 
-	// words let go of take their actions with them, unless marked or held; marked words keep theirs until the next press elsewhere
+	// words let go of take their actions with them, unless marked or held; marked words and a region keep theirs until the next press elsewhere
 	$effect(() => {
 		const gone = () => {
-			if (offered && !offered.marked && !kept && !window.getSelection()?.toString().trim()) letGo();
+			if (offered && !offered.marked && !offered.region && !kept && !window.getSelection()?.toString().trim()) letGo();
 		};
 		const pressed = (ev: PointerEvent) => {
-			if (offered?.marked && !(ev.target as Element | null)?.closest?.('.at-selection')) letGo();
+			if ((offered?.marked || offered?.region) && !(ev.target as Element | null)?.closest?.('.at-selection')) letGo();
 		};
 		document.addEventListener('selectionchange', gone);
 		document.addEventListener('pointerdown', pressed, true);
@@ -236,9 +237,20 @@
 	function boxed(e: { page: number; rects: number[][]; client: Box }): void {
 		letGo();
 		onregion?.(e);
+		// with no tool, a region dragged on a page with no words, or with Alt, is offered the actions words are, the region its passage; a press with no drag is commented on at once
+		if (!annotating && offer && (e.client.width >= 3 || e.client.height >= 3)) {
+			desk.lit = { id: 'lit', page: e.page, kind: 'box', rects: e.rects, body: '', plain: true };
+			offered = { page: e.page, text: '', rects: e.rects, client: e.client, marked: false, region: true };
+			return;
+		}
 		if (!desk.writes) return;
 		if (annotating && !asks()) return desk.markRegion(e);
-		// with no tool, a region drawn with Alt is commented on; one Annotate drew with a type that asks something says it first
+		// one Annotate drew with a type that asks something says it first
+		comment(e);
+	}
+
+	/** Open the comment box on a region drawn. */
+	function comment(e: { page: number; rects: number[][]; client: Box }): void {
 		openDraft({ page: e.page, rects: e.rects }, e.client, { page: e.page, kind: annotating ? desk.style() : 'box', rects: e.rects });
 	}
 
@@ -349,17 +361,25 @@
 		at={o.client}
 		range={o.range}
 		text={o.text}
+		region={o.region ? o.rects[0] : undefined}
 		name={offer.name(o.page)}
-		link={offer.link(o.page, o.text)}
-		annotate={desk.writes && !o.marked
+		link={offer.link(o.page, o.text, o.region ? o.rects[0] : undefined)}
+		annotate={desk.writes && o.region
 			? () => {
-					// marked as the tool marks them, the words keep Quote and New note
-					offered = { ...o, range: undefined, marked: true };
-					mark(o);
+					// read before letting go, which takes away what `o` is drawn from
+					const drawn = { page: o.page, rects: o.rects, client: o.client };
+					letGo();
+					comment(drawn);
 				}
-			: undefined}
+			: desk.writes && !o.marked
+				? () => {
+						// marked as the tool marks them, the words keep Quote and New note
+						offered = { ...o, range: undefined, marked: true };
+						mark(o);
+					}
+				: undefined}
 		ondone={letGo}
-		more={more ? extra : undefined}
+		more={more && !o.region ? extra : undefined}
 	/>
 	{#snippet extra()}{@render more?.({ page: o.page, text: o.text, rects: o.rects, hold: () => (kept = true), done: letGo })}{/snippet}
 {/if}
