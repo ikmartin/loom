@@ -928,7 +928,12 @@ class DocumentHtml:
                 if k.attrs.get("data-head") == "titleHead":
                     continue  # the document's title, which the fragment's own heading carries
                 head = run_in if run_in is not None else k
-                words = rendered_words(text_of(head, made=False))
+                # the number TeX printed is no word of the title, `Appendix A.` and `A.1.` among them
+                words = rendered_words(
+                    "".join(
+                        text_of(c, made=False) for c in head.kids if not (isinstance(c, El) and "number" in c.classes)
+                    )
+                )
                 j = self._next_section
                 hit = next((i for i in range(j, min(j + 4, len(sections))) if sections[i][1] == words), None)
                 if hit is not None:
