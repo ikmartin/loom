@@ -245,16 +245,30 @@ function idsOf(which: Which): string[] {
 	return (which.document ? changesIn(m, which.document) : pending(m)).filter((c) => c.state === 'ready').map((c) => c.id);
 }
 
-/** Act on `which`, each change loom did shown so from its answer, which comes once it is recorded, until the manifest no longer lists it; nothing is shown done before, and what loom refuses stays pending. `suggested` is which of the changes done were suggestions, as the manifest had them. */
+/** The refusals that say a change waits no more: loom knows no such change, or it was kept or discarded already. */
+const GONE = new Set(['no-such-change', 'not-open']);
+
+/** The changes of `asked` loom's answer says wait no more: each refused so, or the one asked when the whole act was refused so. */
+function goneIn(res: ChangeAnswer, asked: string[]): string[] {
+	if (!res.ok) return GONE.has(res.error?.code ?? '') && asked.length === 1 ? asked : [];
+	return (res.refused ?? []).filter((r) => GONE.has(r.code ?? '')).map((r) => r.id);
+}
+
+/** Act on `which`, each change loom did shown so from its answer, which comes once it is recorded, until the manifest no longer lists it; nothing is shown done before, and what loom refuses stays pending, but for a change it says waits no more, which leaves the lists at once while the manifest is fetched again. `suggested` is which of the changes done were suggestions, as the manifest had them. */
 async function act(endpoint: 'change-keep' | 'change-discard', which: Which, extra: Record<string, unknown> = {}): Promise<{ res: ChangeAnswer; done: string[]; suggested: string[] }> {
 	const asked = idsOf(which);
 	const kinds = new Map(pending(store.manifest).map((c) => [c.id, c.kind]));
 	const res = (await write(endpoint, { ...which, ...extra })) as ChangeAnswer;
 	const done = res.ok ? (Array.isArray(res.done) ? res.done : asked.filter((id) => !(res.refused ?? []).some((r) => r.id === id))) : [];
 	mark(done, endpoint === 'change-keep' ? 'kept' : 'discarded');
+	const gone = goneIn(res, asked);
+	mark(gone, 'gone');
 	if (res.ok) {
 		await store.refresh();
 		prune(store.manifest);
+	} else if (gone.length) {
+		// answered at once: the manifest is fetched behind the answer, as a long paper's takes a while
+		void store.refresh().then(() => prune(store.manifest));
 	}
 	return { res, done, suggested: done.filter((id) => kinds.get(id) === 'suggested') };
 }
