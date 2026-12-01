@@ -289,7 +289,7 @@ class DocumentHtml:
             self._restale(tree)
             self._remake(tree)
         shaped = self._shape(tree)
-        self._overlays = self._drawn_overlays(shaped)
+        self._overlays(shaped)
         self.body = self._sections(self._inclusions(shaped))
         for k in self.body:
             for e in _walk(k) if isinstance(k, El) else ():
@@ -660,10 +660,7 @@ class DocumentHtml:
                     j += 1
                 rel = self._rel(k.attrs.get("data-file", ""))
                 inner = self._inclusions(kids[i + 1 : j])
-                drawn = self._overlays.get(rel) if j < len(kids) and _pictures_only(inner) else None
-                if drawn is not None:
-                    out.append(El("img", {"src": drawn, "alt": ""}, []))
-                elif j < len(kids) and rel in self.r.asm.nodes and rel in self.files:
+                if j < len(kids) and rel in self.r.asm.nodes and rel in self.files:
                     size = len(self.files[rel].text)
                     out.append(
                         El(
@@ -685,26 +682,42 @@ class DocumentHtml:
             i += 1
         return out
 
-    def _drawn_overlays(self, kids: list[El | str]) -> dict[str, str]:
-        """Each included figure file that writes labels over a graphic (`overlays.is_overlay`), drawn whole by TeX: its published path, by the file's quilt-relative path.
+    def _overlays(self, kids: list[El | str]) -> None:
+        """Each included figure file that writes labels over a graphic (`overlays.is_overlay`) drawn whole by TeX, in place of the pictures apart TeX4ht drew of it, in which the graphic is lost.
 
-        TeX4ht draws such a file as pictures apart, the graphic lost; the drawing stands in their place (`_inclusions`).
+        Read where TeX4ht marked the file's start and end, before `_inclusions` lifts the marks out of what holds them; a file TeX did not draw keeps TeX4ht's pictures.
         """
         from loom.render.overlays import is_overlay
 
         root = self.result.quilt.root
-        files = sorted(
-            {
-                rel
-                for k in kids
-                if isinstance(k, El)
-                for e in _walk(k)
-                if "loom-file" in e.classes and is_overlay(root, rel := self._rel(e.attrs.get("data-file", "")))
-            }
-        )
+        marks = [e for k in kids if isinstance(k, El) for e in _walk(k) if "loom-file" in e.classes]
+        files = sorted({rel for e in marks if is_overlay(root, rel := self._rel(e.attrs.get("data-file", "")))})
         if not files:
-            return {}
-        return {rel: d for rel, d in zip(files, self.r.overlays(self.owner, files), strict=True) if d is not None}
+            return
+        drawn = {rel: d for rel, d in zip(files, self.r.overlays(self.owner, files), strict=True) if d is not None}
+
+        def put(kids: list[El | str]) -> list[El | str]:
+            out: list[El | str] = []
+            i = 0
+            while i < len(kids):
+                k = kids[i]
+                if isinstance(k, El) and "loom-file" in k.classes:
+                    rel = self._rel(k.attrs.get("data-file", ""))
+                    end = next((j for j in range(i + 1, len(kids)) if _is_mark(kids[j])), None)
+                    shown = drawn.get(rel)
+                    closing = kids[end] if end is not None else None
+                    if shown is not None and isinstance(closing, El) and "loom-file-end" in closing.classes:
+                        if end is not None and _pictures_only(kids[i + 1 : end]):
+                            out.append(El("img", {"src": shown, "alt": ""}, []))
+                            i = end + 1
+                            continue
+                if isinstance(k, El):
+                    k.kids = put(k.kids)
+                out.append(k)
+                i += 1
+            return out
+
+        kids[:] = put(kids)
 
     def _display_source(self, at: tuple[str, int], tex: str) -> tuple[str, int, int, str | None] | None:
         """Where in the source a display TeX4ht set begins and ends, with its environment (None for `\\[`): the one near the line it said that reads as it does, else the first of its kind from that line; never one already taken.
