@@ -246,3 +246,17 @@ def test_a_note_placed_on_no_block_is_listed_apart_and_counted_on_none(q: Path) 
     assert listed["id"] == whole and listed["key"] == CONSIDERED and "which block it is cannot be told" in listed["why"]
     states = records.key_states(result)
     assert states[CONSIDERED].open == {} and states[CONSIDERED].detached == 0
+
+
+def test_the_words_a_scan_keeps_for_finding_records_again_are_a_string_a_block(q: Path) -> None:
+    """A served quilt keeps its scan between builds, and with it what was read to find records again: each block's words as one string, the same words as the block reads, not an object a word."""
+    from loom.cli._quilt import open_scan
+    from loom.records import locate
+
+    result = open_scan(str(q))
+    node = result.nodes[CONSIDERED]
+    words = locate._words(result, node)
+    assert words and words == locate._words(result, node)
+    assert words == locate._CHILD.sub("", locate._own_text(result, node)).split()
+    held = locate._held(result)[("words", node.key)]
+    assert isinstance(held, str) and held.split() == words
