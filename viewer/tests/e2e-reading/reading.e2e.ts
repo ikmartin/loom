@@ -131,6 +131,25 @@ test('a selection stays selected and offers its actions, opening nothing; a note
 	await expect(page.getByTestId(`mark-band-${id}`)).toBeAttached();
 });
 
+readOnly('Ask your agent quotes words selected across a line break of a paper with a space between the lines', async ({ page, served }) => {
+	await opened(page, served);
+	const layer = page.getByTestId('pdf-page-2').locator('.text');
+	await layer.evaluate((el) => {
+		const spans = [...el.querySelectorAll('span')];
+		const first = spans.find((s) => s.textContent?.includes('a vertex of the'))!.firstChild!;
+		const last = spans.find((s) => s.textContent?.includes('polytope they define'))!.firstChild!;
+		const range = document.createRange();
+		range.setStart(first, first.textContent!.indexOf('vertex'));
+		range.setEnd(last, last.textContent!.indexOf('they define') + 'they define'.length);
+		window.getSelection()?.removeAllRanges();
+		window.getSelection()?.addRange(range);
+		el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+	});
+	await page.getByTestId('selection-actions').click();
+	await page.getByTestId('selection-ask').click();
+	await expect(page.getByTestId('ask-request')).toContainText('at the words “vertex of the polytope they define”');
+});
+
 test('a selection across a citation and a reference is quoted as they were written, and anchors', async ({ page, served }) => {
 	// the 0.14 study (F5): the rendered `[2, Theorem 3.2]` shares no text with `\cite[Theorem 3.2]{Bellamy19}`, and the page prints `Ehrhart’s` for `Ehrhart's`, so a selection across either was "quote not found" and only a note on the whole proof was offered
 	await page.addInitScript(() => localStorage.setItem('viewer.annotate.hand', JSON.stringify({ type: 'question', over: {} })));
