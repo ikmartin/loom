@@ -76,11 +76,14 @@ def _key(kind: str, number: str | None, title: str | None) -> str:
     return f"{kind}:" + re.sub(r"\\[A-Za-z@]+|[^A-Za-z0-9]", "", title or "")
 
 
-def printed_contents(toc: str) -> set[str]:
-    """The entries a compile's contents print, read from its `.toc`, each a `_key`: none a `tocdepth` the file sets on the way hides."""
+def printed_contents(toc: str) -> dict[str, str]:
+    """The entries a compile's contents print, read from its `.toc`, each a `_key` to the name it prints before its number ('' for none): none a `tocdepth` the file sets on the way hides.
+
+    The name is amsart's first argument, "Appendix" in `\\tocsection {Appendix}{A}{Proofs}`, which TeX4ht's own entries leave out.
+    """
     from loom.scan.tokenize import read_args
 
-    keys: set[str] = set()
+    keys: dict[str, str] = {}
     depth: int | None = None
     for line in toc.splitlines():
         line = line.strip()
@@ -96,20 +99,25 @@ def printed_contents(toc: str) -> set[str]:
         entry = entry or ""
         number: str | None = ""
         title: str | None = entry
+        name: str | None = ""
         if (head := re.match(r"\s*\\toc[A-Za-z]+\s*", entry)) is not None:  # amsart's `\tocsection {}{1}{Title}`
-            (_, number, title), _, _ = read_args(entry, head.end(), "mmm")
+            (name, number, title), _, _ = read_args(entry, head.end(), "mmm")
         elif (head := re.match(r"\s*\\numberline\s*", entry)) is not None:
             # the standard classes' `\numberline {1}Title`
             (number,), _, after = read_args(entry, head.end(), "m")
             title = entry[after:]
-        keys.add(_key(kind, number, title))
+        keys[_key(kind, number, title)] = (name or "").strip()
     return keys
 
 
-def _listed(entries: bytes, printed: set[str]) -> bytes:
-    """TeX4ht's contents `entries` without one the compile's contents do not print (`printed_contents`): the contents' own heading, one at a depth the document's `tocdepth` hides, one whose heading writes nothing to the `.toc`; all of them where none matches, as a document whose `.toc` loom cannot read."""
+def _listed(entries: bytes, printed: dict[str, str]) -> bytes:
+    """TeX4ht's contents `entries` without one the compile's contents do not print (`printed_contents`), each kept one numbered with the name the compile's prints before its number ("Appendix A"); all of them as they are where none matches, as a document whose `.toc` loom cannot read.
+
+    Left out: the contents' own heading, one at a depth the document's `tocdepth` hides, one whose heading writes nothing to the `.toc`. An entry already named, as a pass cut short leaves the file, is named once.
+    """
     from loom.scan.tokenize import read_args
 
+    names = {n.encode("utf-8").decode("latin-1") for n in printed.values() if n}
     lines = entries.decode("latin-1").split("\n")
     kept: list[str] = []
     matched = False
@@ -120,13 +128,19 @@ def _listed(entries: bytes, printed: set[str]) -> bytes:
             continue
         (link,), _, _ = read_args(line, m.end(), "m")
         title = re.sub(r"^\s*\\csname a:TocLink\\endcsname\s*(?:\{[^{}]*\}){3}", "", link or "")
-        if _key(m.group(1), m.group(2), title.removeprefix("{").removesuffix("}")) in printed:
-            kept.append(line)
+        number = m.group(2)
+        for n in names:
+            number = number.removeprefix(f"{n} ")
+        key = _key(m.group(1), number, title.removeprefix("{").removesuffix("}"))
+        if key in printed:
+            if name := printed[key]:
+                number = f"{name.encode('utf-8').decode('latin-1')} {number}"
+            kept.append(line[: m.start(2)] + number + line[m.end(2) :])
             matched = True
     return "\n".join(kept).encode("latin-1") if matched else entries
 
 
-def _contents(cwd: Path, stem: str, printed: set[str] | None = None) -> bytes | None:
+def _contents(cwd: Path, stem: str, printed: dict[str, str] | None = None) -> bytes | None:
     """The table of contents' entries as a pass leaves them in `cwd`, with `printed` only those the compile's contents print (`_listed`)."""
     f = cwd / f"{stem}{CONTENTS[0]}"
     if not f.is_file():

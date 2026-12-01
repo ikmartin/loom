@@ -14,7 +14,7 @@ import pytest
 from loom.paths import document_build
 from loom.render.normalise import normalise
 from loom.tex.runner import compile_document
-from loom.tex.tex4ht import compile_html, page_current
+from loom.tex.tex4ht import _listed, compile_html, page_current, printed_contents
 
 DOC = r"""\documentclass{article}
 \usepackage{amsmath,amsthm}
@@ -521,6 +521,42 @@ def test_the_contents_heading_holds_the_contents_the_pdf_prints(tmp_path: Path) 
     assert contents() == (1, listed)
     (q / "main.tex").write_text(LISTED.replace("{Two}", "{Three}"), encoding="utf-8")
     assert contents() == (2, [*listed[:3], "2. Three"])
+
+
+APPENDED = r"""\documentclass{amsart}
+\begin{document}
+\tableofcontents
+\section{Intro}
+Text.
+\appendix
+\section{Proofs}
+More.
+\subsection{Detail}
+End.
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_an_appendix_entry_in_the_contents_prints_its_name_as_the_pdf_does(tmp_path: Path) -> None:
+    """arXiv 2009.07720's contents printed "A." where its PDF prints "Appendix A.": amsart's `.toc` names the appendix (`\\tocsection {Appendix}{A}{Proofs}`), TeX4ht's own entries only number it. An entry named already, as a pass cut short leaves the file, is named once."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(APPENDED, encoding="utf-8")
+    pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+    assert pdf.pdf is not None, pdf.first_error
+    res = compile_html(
+        q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=q / ".loom/cache/tex/main"
+    )
+    assert res.html is not None, res.first_error
+    found = re.search(r'<p data-made="">(.*?)</p>', normalise(res.html.read_text(encoding="utf-8")).html, re.S)
+    assert found is not None
+    lines = [" ".join(line.split()) for line in found.group(1).split("<br>") if line.strip()]
+    assert lines == ["1. Intro", "Appendix A. Proofs", "A.1. Detail"], lines
+    toc = printed_contents((q / ".loom/cache/tex/main/main.toc").read_text(encoding="utf-8"))
+    entries = (q / ".loom/cache/tex/main/html/main.4tc").read_bytes()
+    once = _listed(entries, toc)
+    assert b"{Appendix A}" in once and _listed(once, toc) == once
 
 
 NOTED = r"""\documentclass{article}
