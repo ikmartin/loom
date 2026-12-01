@@ -1,6 +1,6 @@
 """Run TeX4ht on a document, into HTML that loom normalises (plan 0.29.2): TeX decides what the document says.
 
-The run is `make4ht`'s draft mode with loom's own configuration (`configuration`), on a copy of the document's directory outside the quilt from which every TeX4ht file a quilt could carry is removed, with a home of its own: a `.mk4` build file and a `.make4ht` configuration are Lua programs, and `tex4ht.env` names the commands `t4ht` runs, so each would be a quilt's command run unasked. It is seeded with the last `pdflatex` compile's aux and bibliography, so every reference prints the number the PDF prints and one pass is enough; a document with no compile behind it gets a second pass when the first changed its aux. A run that makes no HTML leaves the last good one in place.
+The run is `make4ht`'s draft mode with loom's own configuration (`configuration`), on a copy of the document's directory outside the quilt from which every TeX4ht file a quilt could carry is removed, with a home of its own: a `.mk4` build file and a `.make4ht` configuration are Lua programs, and `tex4ht.env` names the commands `t4ht` runs, so each would be a quilt's command run unasked. It is seeded with the last `pdflatex` compile's aux and bibliography, so every reference prints the number the PDF prints and one pass is enough; a document with no compile behind it gets a second pass when the first changed its aux, and one printing a table of contents when the entries a pass read from the last page's are not the ones it wrote. A run that makes no HTML leaves the last good one in place.
 """
 
 from __future__ import annotations
@@ -49,6 +49,16 @@ def source_hashes(root: Path) -> dict[str, str]:
 
 #: What a run's output directory keeps: the page, its stylesheet and the pictures TeX4ht made.
 KEPT = (".html", ".css", ".svg", ".png", ".jpg", ".jpeg")
+#: What TeX4ht fills a table of contents from, which a pass writes and the next reads, the entries first; kept beside the page for the next run.
+CONTENTS = (".4tc", ".4ct")
+_TOC = re.compile(r"\\tableofcontents(?![A-Za-z@])")
+
+
+def _contents(cwd: Path, stem: str) -> bytes | None:
+    """The table of contents' entries as a pass leaves them in `cwd`."""
+    f = cwd / f"{stem}{CONTENTS[0]}"
+    return f.read_bytes() if f.is_file() else None
+
 
 #: Count every numbered row of a multi-row display, as amsmath does: TeX4ht's MathJax mode passes the display through verbatim and steps `equation` once, labelling only the first row, so every later number sharing the counter drifts and later labels print `??`.
 ROWS = r"""\ExplSyntaxOn
@@ -415,7 +425,7 @@ def _html_once(
     timeout: int = 600,
     started: Callable[[subprocess.Popen[str]], None] | None = None,
 ) -> HtmlResult:
-    """One make4ht run of `compile_html`: its passes until the aux settles."""
+    """One make4ht run of `compile_html`: its passes until the aux and the table of contents settle."""
     exe = shutil.which("make4ht")
     if exe is None:
         return HtmlResult(False, outdir, 127, errors=["make4ht is not installed"])
@@ -447,9 +457,19 @@ def _html_once(
         home = Path(tmp) / "home"
         out = Path(tmp) / "out"
         aux = cwd / f"{stem}.aux"
+        seeded = aux.read_bytes() if seed is not None and aux.is_file() else None
+        # TeX4ht fills a table of contents from what its last pass wrote: the last page's, else a pass of its own
+        for suffix in CONTENTS:
+            kept = outdir / f"{stem}{suffix}"
+            if kept.is_file() and not kept.is_symlink():
+                shutil.copyfile(kept, cwd / f"{stem}{suffix}")
+        listed = any(_TOC.search(_blank_comments(t)) for t in texts.values())
         passes, code, said = 0, 0, ""
         while True:
+            if passes and seeded is not None:
+                aux.write_bytes(seeded)  # every pass prints the numbers the PDF prints
             before = aux.read_bytes() if aux.is_file() else None
+            contents = _contents(cwd, stem)
             code, said = _pass(exe, cwd, name, out, home, engine, timeout, started)
             if code == 124:
                 return HtmlResult(
@@ -462,7 +482,9 @@ def _html_once(
                 )
             passes += 1
             after = aux.read_bytes() if aux.is_file() else None
-            if seed is not None or after == before or passes >= 3 or not (out / f"{stem}.html").is_file():
+            settled = seed is not None or after == before
+            unlisted = listed and _contents(cwd, stem) != contents  # the contents printed are not the ones it wrote
+            if passes >= 3 or not (out / f"{stem}.html").is_file() or (settled and not unlisted):
                 break
         log = cwd / f"{stem}.log"
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else said
@@ -475,6 +497,9 @@ def _html_once(
             for f in out.iterdir():
                 if f.is_file() and f.suffix.lower() in KEPT:
                     shutil.copy2(f, fresh / f.name)
+            for suffix in CONTENTS:
+                if (cwd / f"{stem}{suffix}").is_file():
+                    shutil.copy2(cwd / f"{stem}{suffix}", fresh / f"{stem}{suffix}")
             # the displays the page holds as placeholders, which the normaliser fills with their TeX as written
             (fresh / REPAIRED).write_text(json.dumps([vars(r) for r in repaired], ensure_ascii=False), encoding="utf-8")
             # what the page was made from, so a publication can tell whether it still says what the sources do

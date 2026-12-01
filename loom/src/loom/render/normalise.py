@@ -146,6 +146,10 @@ class _Rebuild(HTMLParser):
         self.bib = 0  # bibliographies set as a list, as TeX Live 2026's TeX4ht sets one, open around the parser
         self.bibwrap = 0  # what holds a bibliography (`div.thebibliography`, `section.thebibliography` in TeX Live 2026), open around the parser
         self.noted: list[str] | None = None  # a footnote's own mark, held for its `data-n`
+        self.anchors: set[str] = set()  # the ids TeX4ht gave the last heading, which a contents entry links to
+        self.entry: int | None = None  # where the table of contents' entry being read begins in `out`
+        self.itself = False  # whether that entry is the contents' own heading's
+        self.unbreak = False  # the line break after an entry left out, left out too
 
     # -- the parser's events --------------------------------------------------------------------------------------
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -203,6 +207,8 @@ class _Rebuild(HTMLParser):
             # a block ends the paragraph given to text before it
             self.stack.pop()
             self.out.append("</p>")
+        if self._contents(tag, cls, a):
+            return
         made = self._open(tag, a)
         if made == "div" and a.get("class", "").split()[:1] == ["loom-node"]:
             made = "div node"  # a stamp, whose words are its statement's, never given a paragraph of their own
@@ -257,6 +263,12 @@ class _Rebuild(HTMLParser):
         if not self.stack:
             return
         made = self.stack.pop()
+        if made == "entry":
+            if self.itself and self.entry is not None:
+                del self.out[self.entry :]
+                self.unbreak = True
+            self.entry, self.itself = None, False
+            return
         if made == "span cite":
             self.cites -= 1
         if made == "span biblatex":
@@ -331,6 +343,32 @@ class _Rebuild(HTMLParser):
             self.out.append(escape(rest, quote=False))
 
     # -- what an element becomes ----------------------------------------------------------------------------------
+    def _contents(self, tag: str, cls: list[str], a: dict[str, str]) -> bool:
+        """Read the table of contents as one paragraph TeX made, an entry to a line, and say whether `tag` was taken.
+
+        TeX4ht lists the contents' own heading first, which the PDF does not: an entry linking to the last heading's ids is left out, with its line break.
+        """
+        if re.fullmatch(r"h[1-6]", tag):
+            self.anchors = {a["id"]} if a.get("id") else set()
+        elif tag == "a" and a.get("id") and any(m and re.fullmatch(r"h[1-6]", m.split()[0]) for m in self.stack):
+            self.anchors.add(a["id"])
+        if "tableofcontents" in cls:
+            self._emit("p", {"data-made": ""}, block=False)
+            self.stack.append("p contents")
+            return True
+        if "p contents" not in self.stack:
+            return False
+        if tag == "span" and cls[:1] and cls[0].endswith("Toc"):
+            self.entry, self.itself, self.unbreak = len(self.out), False, False
+            self.stack.append("entry")
+            return True
+        if tag == "a" and self.entry is not None and a.get("href", "")[1:] in self.anchors:
+            self.itself = True
+        if tag == "br" and self.unbreak:
+            self.unbreak = False
+            return True
+        return False
+
     def _open(self, tag: str, a: dict[str, str]) -> str | None:
         """Write the opening of what `tag` becomes and return its name, or None where it is unwrapped."""
         cls = a.get("class", "").split()

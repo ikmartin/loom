@@ -428,6 +428,44 @@ def test_a_tikz_picture_on_the_page_draws_its_lines(tmp_path: Path) -> None:
     assert len(re.findall(r"<path", re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S))) >= 3, svg
 
 
+LISTED = r"""\documentclass{amsart}
+\begin{document}
+\tableofcontents
+\section*{Preface}
+Words.
+\section{Intro}
+Text.
+\subsection{Sub}
+More.
+\section{Two}
+End.
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_the_contents_heading_holds_the_contents_the_pdf_prints(tmp_path: Path) -> None:
+    """relloc's draft and arXiv 2009.07720 printed the heading "Contents" with nothing under it: TeX4ht fills a table of contents from what its last pass wrote, and a run seeded from the compile takes one pass. A document that prints one takes a second pass while the entries change, and keeps them beside the page for its next run, which takes one; the entry TeX4ht lists for the contents' own heading, which the PDF does not, is left out."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(LISTED, encoding="utf-8")
+    pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+    assert pdf.pdf is not None, pdf.first_error
+
+    def contents() -> tuple[int, list[str]]:
+        res = compile_html(
+            q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=q / ".loom/cache/tex/main"
+        )
+        assert res.html is not None, res.first_error
+        found = re.search(r'<p data-made="">(.*?)</p>', normalise(res.html.read_text(encoding="utf-8")).html, re.S)
+        assert found is not None
+        return res.passes, [" ".join(line.split()) for line in found.group(1).split("<br>") if line.strip()]
+
+    listed = ["Preface", "1. Intro", "1.1. Sub", "2. Two"]
+    assert contents() == (2, listed)
+    assert contents() == (1, listed)
+
+
 NOTED = r"""\documentclass{article}
 \usepackage{hyperref}
 \begin{document}
