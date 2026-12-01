@@ -148,9 +148,23 @@ export async function addFiles(files: File[], onto?: string): Promise<void> {
 	tell(done.value.rows, refused);
 }
 
-/** Asks in the column whether files dropped on a work's row in the Library, or anywhere while the Library shows that work's tab (`open`), are that work's before taking anything in, since the row under the pointer or the work in front is no sign of what the person meant: `yes` files them under it, `no` takes them in as a drop anywhere. A work gone from the library meanwhile takes them as a drop anywhere; a question closed unanswered takes nothing. */
+/** The kind of document a dropped file is by its name, as the intake keeps it: a PDF, a TeX source (a `.tex` or an archive), or neither. */
+function documentKind(name: string): 'pdf' | 'source' | null {
+	const n = name.toLowerCase();
+	return n.endsWith('.pdf') ? 'pdf' : /\.(tex|tar|gz|tgz|zip)$/.test(n) ? 'source' : null;
+}
+
+/** Whether files dropped together could all be one work's documents: one file, or at most one PDF and one TeX source and nothing else, since a work holds one of each. */
+export function oneWork(names: string[]): boolean {
+	if (names.length <= 1) return true;
+	const kinds = names.map(documentKind);
+	return kinds.every(Boolean) && kinds.filter((k) => k === 'pdf').length <= 1 && kinds.filter((k) => k === 'source').length <= 1;
+}
+
+/** Asks in the column whether files dropped on a work's row in the Library, or anywhere while the Library shows that work's tab (`open`), are that work's before taking anything in, since the row under the pointer or the work in front is no sign of what the person meant: `yes` files them under it, `no` takes them in as a drop anywhere. Files that cannot all be one work's (`oneWork`: two PDFs, say) are taken in as a drop anywhere with nothing asked, as is a drop on a work gone from the library meanwhile; a question closed unanswered takes nothing. */
 export async function askOnRow(files: File[], onto: string, open = false): Promise<void> {
 	if (!files.length) return;
+	if (!oneWork(files.map((f) => f.name))) return addFiles(files);
 	const library = await api.works();
 	const work = library.ok ? library.value.works.find((w) => w.ref === onto) : undefined;
 	if (!work) return addFiles(files);
