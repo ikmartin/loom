@@ -14,7 +14,7 @@ import pytest
 from loom.paths import document_build
 from loom.render.normalise import normalise
 from loom.tex.runner import compile_document
-from loom.tex.tex4ht import compile_html
+from loom.tex.tex4ht import compile_html, page_current
 
 DOC = r"""\documentclass{article}
 \usepackage{amsmath,amsthm}
@@ -62,6 +62,7 @@ def test_every_row_and_every_reference_numbers_as_the_pdf_does_and_each_node_is_
     q = _quilt(tmp_path / "q")
     res = _html(q)
     assert res.html is not None and res.passes == 1, res.first_error
+    assert page_current(res.outdir)  # the page says how it was made, so a later fix to the run makes it again
     n = normalise(res.html.read_text(encoding="utf-8"))
     heads = re.findall(r"Lemma (\d+\.\d+)", n.html)
     assert heads == ["1.1", "1.4", "1.5"], heads  # two numbered rows between the first two

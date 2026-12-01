@@ -351,17 +351,20 @@ def served(root: Path) -> dict[str, Any] | None:
 def needs_compiling(
     result: Any, changed: Iterable[Path] | None, built: Callable[[str], Path], *, pages: bool = False
 ) -> list[str]:
-    """The documents a change reaches, or with `changed` None every document whose PDF is missing or older than what it reads, and with `pages` every document with no page beside its PDF.
+    """The documents a change reaches, or with `changed` None every document whose PDF is missing or older than what it reads, and with `pages` every document with no page beside its PDF, or one loom's run no longer makes as it was made (`tex4ht.page_current`).
 
     A document reaches its master, the files it inputs and its preamble's local styles; any other file it may read sits in its own directory or below (P12), so a changed file there of a kind TeX reads counts too. `built` names a document's compiled PDF; its page is `html/<stem>.html` beside it, which a server asks for when TeX4ht is installed to make one.
     """
+    from loom.tex.tex4ht import page_current
+
     root = result.quilt.root
     reads = {m: _reads(result, m) for m in result.masters}
     if changed is None:
         out = []
         for m, files in reads.items():
             pdf = built(m)
-            if not pdf.exists() or (pages and not (pdf.parent / "html" / f"{Path(m).stem}.html").is_file()):
+            page = pdf.parent / "html"
+            if not pdf.exists() or (pages and not ((page / f"{Path(m).stem}.html").is_file() and page_current(page))):
                 out.append(m)
                 continue
             made = pdf.stat().st_mtime

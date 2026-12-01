@@ -327,6 +327,25 @@ def _read_externals(quilt: Path, here: Path, files: list[Path], aux: Path) -> No
 
 #: Where one text of a run of texts begins, between blocks; TeX4ht mangles a hyphen in a comment, so the name has none.
 SNIPPET = "\\def\\loomsnippet#1{\\par\\ifvmode\\IgnorePar\\fi\\EndP\\HCode{<!--loomsnippet #1-->}}\n"
+#: make4ht's draft mode with loom's configuration and build file, and nothing of the quilt's.
+MAKE4HT = ("-m", "draft", "-u", "-c", "loom-html.cfg", "-e", "loom-html.mk4")
+#: TeX4ht's options beside the formulas' mode; `tikz+`: pgf draws as dvisvgm reads it, where its default, PostScript, dvisvgm draws only through a Ghostscript, which the fence keeps from it.
+OPTIONS = "tikz+"
+#: Raised when a run comes to make a different page in a way the configuration and the options above do not show.
+_RUN = "1"
+_MAKES = "\0".join((ROWS, STAMPS, FOOTNOTES, " ".join(MAKE4HT), OPTIONS, _RUN))
+#: What makes a document's page besides its sources; a page whose `MADE` names another is made again (`page_current`).
+RECIPE = hashlib.sha256(_MAKES.encode()).hexdigest()[:16]
+#: Beside a page, the `RECIPE` that made it.
+MADE = "made.txt"
+
+
+def page_current(where: Path) -> bool:
+    """Whether the page in the folder `where` was made as a run makes one now: a page made before a fix to loom's run is made again rather than kept until its document next changes."""
+    try:
+        return (where / MADE).read_text(encoding="utf-8").strip() == RECIPE
+    except OSError:
+        return False
 
 
 def configuration(envs: Sequence[str], *, snippets: bool = False, math: str = "mathjax") -> str:
@@ -518,6 +537,7 @@ def _html_once(
             # what the page was made from, so a publication can tell whether it still says what the sources do
             (fresh / SOURCES).write_text(json.dumps(read, sort_keys=True), encoding="utf-8")
             (fresh / TEXTS).write_text(json.dumps(texts, sort_keys=True, ensure_ascii=False), encoding="utf-8")
+            (fresh / MADE).write_text(RECIPE, encoding="utf-8")
             old = outdir.with_name(f".{outdir.name}.old")
             own.rmtree(old, ignore_errors=True)
             if outdir.exists():
@@ -619,9 +639,7 @@ def _pass(
     env = {**tex_env(), "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
     if "TEXMFHOME" not in os.environ:
         env["TEXMFHOME"] = _texmfhome()
-    cmd = [exe, *ENGINE.get(engine, []), "-m", "draft", "-u", "-c", "loom-html.cfg", "-e", "loom-html.mk4"]
-    # `tikz+`: pgf draws as dvisvgm reads it; its default, PostScript, dvisvgm draws only through a Ghostscript, which the fence keeps from it
-    cmd = [*cmd, "-d", str(out), name, f"{math},tikz+"]
+    cmd = [exe, *ENGINE.get(engine, []), *MAKE4HT, "-d", str(out), name, f"{math},{OPTIONS}"]
     if fence.state() is None:
         run = Path(os.path.commonpath([cwd, out, home]))
         (home / "tmp").mkdir(exist_ok=True)

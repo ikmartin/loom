@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from loom.paths import document_build
 from loom.render.compiles import Compiles, last_of, needs_compiling
 from loom.tex.runner import CompileResult
+from loom.tex.tex4ht import MADE, RECIPE
 
 
 def _made(doc: str) -> CompileResult:
@@ -171,5 +172,27 @@ def test_on_starting_with_tex4ht_a_document_with_no_page_is_asked_for(tmp_path: 
     page = built("notes.tex").parent / "html" / "notes.html"
     page.parent.mkdir()
     page.write_text("<html></html>", encoding="utf-8")
+    (page.parent / MADE).write_text(RECIPE, encoding="utf-8")
     assert needs_compiling(result, None, built, pages=True) == ["paper/main.tex"]
     assert needs_compiling(result, None, built) == []
+
+
+def test_on_starting_with_tex4ht_a_page_loom_s_run_no_longer_makes_so_is_asked_for(tmp_path: Path) -> None:
+    """A page made before a fix to loom's TeX4ht run (T088's escaped labels and drawn TikZ) is made again when a server starts, not kept until its document next changes."""
+    result = _scan(tmp_path)
+    for f in ("paper/main.tex", "paper/ch1.tex", "paper/defs.sty", "notes.tex"):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x", encoding="utf-8")
+    built = lambda m: tmp_path / document_build(m) / f"{Path(m).stem}.pdf"  # noqa: E731
+    for m in result.masters:
+        built(m).parent.mkdir(parents=True, exist_ok=True)
+        built(m).write_bytes(b"%PDF")
+        page = built(m).parent / "html"
+        page.mkdir()
+        (page / f"{Path(m).stem}.html").write_text("<html></html>", encoding="utf-8")
+    (built("notes.tex").parent / "html" / MADE).write_text(RECIPE, encoding="utf-8")
+    assert needs_compiling(result, None, built, pages=True) == ["paper/main.tex"]
+    (built("paper/main.tex").parent / "html" / MADE).write_text("0" * 16, encoding="utf-8")
+    assert needs_compiling(result, None, built, pages=True) == ["paper/main.tex"]
+    (built("paper/main.tex").parent / "html" / MADE).write_text(RECIPE, encoding="utf-8")
+    assert needs_compiling(result, None, built, pages=True) == []
