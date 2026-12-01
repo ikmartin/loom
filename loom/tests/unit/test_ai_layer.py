@@ -361,9 +361,9 @@ def test_an_agent_never_sends_the_person_to_a_command_or_into_loom(tmp_path: Pat
     )
     assert "Review under Proposed edits" in opening and "Papers to add yourself, unasked" in opening
     whole = flat(said)
-    assert "you file under Papers to add at once, without asking first: `loom ask --paper REF --link URL`" in whole
+    assert "you file under Papers to add at once, without asking first: `loom ask --paper KEY --link URL`" in whole
     asked = ok("ask", "--help", cwd=q).stdout
-    assert "--paper REF" in asked and "--link URL" in asked
+    assert "--paper KEY" in asked and "--link URL" in asked
     rule = "Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule."
     for m in MODES:
         text = flat(ok("ai", "mode", m, cwd=q).stdout)
@@ -372,7 +372,7 @@ def test_an_agent_never_sends_the_person_to_a_command_or_into_loom(tmp_path: Pat
         if m in ("draft", "flow", "formalize"):
             assert ("Review under Proposed edits" in text) == (m != "formalize"), m
         else:
-            assert "Papers to add, unasked: `loom ask --paper REF --link URL`" in text, m
+            assert "Papers to add, unasked: `loom ask --paper KEY --link URL`" in text, m
 
 
 def test_orient_on_a_long_session_fits_one_tool_result(tmp_path: Path) -> None:

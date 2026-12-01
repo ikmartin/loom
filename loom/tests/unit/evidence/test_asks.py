@@ -251,6 +251,16 @@ def test_an_agent_asks_for_a_paper_and_a_person_name_is_refused(tmp_path: Path) 
     refused("ask", "Why?", "--on", "dm-0003", "--as", "A. Author", cwd=q, code=2, match="not an agent's name")
 
 
+def test_an_agent_asks_for_a_paper_by_the_key_its_entry_has(tmp_path: Path) -> None:
+    from tests.helpers import json_of, refused
+
+    q = _demo(tmp_path)
+    agent = ("--link", "https://doi.org/10.4171/demo/14-1", "--as", "Claude Code Agent")
+    made = json_of("ask", "--paper", "calloway14", *agent, "--json", cwd=q)
+    assert asks.replay(q).asks[made["task"]].get("ref") == "dm-0012-ref"
+    refused("ask", "--paper", "Nobody99", *agent, cwd=q, code=2, match="names no work")
+
+
 def test_an_agent_takes_a_task_in_its_session_and_withdraws_only_its_own(tmp_path: Path) -> None:
     from tests.helpers import json_of, ok, refused
 

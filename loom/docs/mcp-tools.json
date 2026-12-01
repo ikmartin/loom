@@ -307,7 +307,7 @@
      "type": "string"
     },
     "paper": {
-     "description": "Ask for a paper you could not fetch, by its reference's id; give --link.",
+     "description": "Ask for a paper you could not fetch: the key its entry has, or its reference's id; give --link.",
      "type": "string"
     },
     "text": {

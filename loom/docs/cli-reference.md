@@ -1023,7 +1023,7 @@ A question waits in Review with its choices and a field for the person's own wor
 |---|---|
 | `--choice` `TEXT` | One choice the person may pick; up to six. They may always answer in their own words. |
 | `--on` `PLACE` | What it is about: a result's label or id, a key, a work's id with :PAGE, or a document's path. |
-| `--paper` `REF` | Ask for a paper you could not fetch, by its reference's id; give --link. |
+| `--paper` `KEY` | Ask for a paper you could not fetch: the key its entry has, or its reference's id; give --link. |
 | `--link` `URL` | With --paper: the http or https page you could not fetch it from, which the person opens. |
 | `--want` | With --paper: which document of the work. |
 | `--for` `DOC` | A draft it is asked for, so the person can see it with that draft's; default the documents that read the place. |
