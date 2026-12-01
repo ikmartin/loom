@@ -510,6 +510,11 @@ def test_the_contents_heading_holds_the_contents_the_pdf_prints(tmp_path: Path) 
     listed = ["Preface", "1. Intro", "1.1. Sub", "2. Two"]
     assert contents() == (2, listed)
     assert contents() == (1, listed)
+    # an edit that leaves the headings be takes one pass, a heading changed two
+    (q / "main.tex").write_text(LISTED.replace("Words.", "Words.\\footnote{A note.}"), encoding="utf-8")
+    assert contents() == (1, listed)
+    (q / "main.tex").write_text(LISTED.replace("{Two}", "{Three}"), encoding="utf-8")
+    assert contents() == (2, [*listed[:3], "2. Three"])
 
 
 NOTED = r"""\documentclass{article}
