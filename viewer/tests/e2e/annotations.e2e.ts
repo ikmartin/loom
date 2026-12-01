@@ -324,6 +324,21 @@ test.describe('the toolbar', () => {
 		await expect(page.getByTestId('add-comment')).toHaveCount(0);
 	});
 
+	test('a paragraph marked whole is quoted without what TeX printed and its source does not write: a footnote mark, a theorem head', async ({ page }) => {
+		const sent = await writes(page);
+		await page.goto('/node/sy-0100');
+		await page.getByTestId('tool-annotate').click();
+		const para = pane(page, 0).locator('.fragment p[data-src="drafting/main.tex:737:1043"]').first();
+		await expect(para.locator('sup.footnote-mark')).toHaveText('1');
+		// a named theorem's head, as TeX sets it at the start of its paragraph (arXiv 2009.07720's `\begin{named}{Theorem~C}`)
+		await para.evaluate((p) => p.insertAdjacentHTML('afterbegin', '<span class="head"><strong>Theorem C.</strong></span>'));
+		await selectWithin(para);
+		await expect.poll(() => sent.annotate).toBeTruthy();
+		const quote = String(sent.annotate.quote);
+		expect(quote).toMatch(/^which we use throughout\.The name comes from nowhere\. The Gromov–Witten/);
+		expect(quote).not.toContain('Theorem C.');
+	});
+
 	test('a drag that stops partway through a word marks the whole word; a selection inside one word is kept to the letter', async ({ page }) => {
 		const sent = await writes(page);
 		await page.goto('/node/sy-0003');
