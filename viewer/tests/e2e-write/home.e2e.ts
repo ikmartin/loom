@@ -130,8 +130,9 @@ test('a PDF dropped on an empty quilt comes into its library, which the quilt op
 	const pdf = readFileSync(join(VIEWER, '../loom/tests/quilts/sources/demo-works/calloway-fixed-loci.pdf')).toString('base64');
 	await dropOnArea(quilt, [{ name: 'calloway-fixed-loci.pdf', base64: pdf, type: 'application/pdf' }]);
 	await expect(quilt).toHaveURL(/\/library$/, { timeout: 180_000 });
-	// the PDF is a work in its library, offline known by its file and the identifier it states
-	await expect(quilt.locator('body')).toContainText('calloway-fixed-loci.pdf', { timeout: 60_000 });
+	// the PDF is a work in its library, offline known by the title and author its first page prints and the identifier it states
+	await expect(quilt.locator('body')).toContainText('Fixed loci of involutions on separated spaces', { timeout: 60_000 });
+	await expect(quilt.locator('body')).toContainText('Calloway');
 	await expect(quilt.locator('body')).toContainText('10.4171/demo/14-1');
 	await quilt.close();
 });
