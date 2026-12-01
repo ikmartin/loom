@@ -104,7 +104,10 @@ def bibitems(text: str) -> dict[str, tuple[str, int]]:
             if key is None:
                 continue
             stop = items[i + 1].start if i + 1 < len(items) else len(env.group(1))
-            out.setdefault(key.strip(), (text[start + after : start + stop].strip(), start + t.start))
+            # the key as TeX reads it, a line break inside it one space, as a `\cite` of it is read
+            out.setdefault(
+                re.sub(r"\s+", " ", key).strip(), (text[start + after : start + stop].strip(), start + t.start)
+            )
     return out
 
 

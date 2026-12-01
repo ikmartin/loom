@@ -2,6 +2,7 @@
 import type { Diagnostic, Fix, Manifest } from './manifest/types';
 import { keyTarget, placeUrl } from './nav';
 import { pathFor } from './workspace/item';
+import { keyName } from './workspace/names';
 
 /** Whose a diagnostic is to fix: the person's, or an agent's copy's. A publisher that does not say makes every one the person's. */
 export type Owner = 'person' | 'copy';
@@ -103,6 +104,17 @@ const TITLES: Record<string, string> = {
 export function titleOf(d: Pick<Diagnostic, 'code' | 'message' | 'severity'>): string {
 	const name = d.code.replace(/^[^:]*:/, '');
 	return TITLES[`${name} ${d.severity}`] ?? TITLES[name] ?? d.message;
+}
+
+/** What may stand beside a key in a message as part of a longer one: `q-0012` is not the head of `q-0012/proof`. */
+const KEY_EDGE = '[\\w/#-]';
+
+/** What `d` says, each key of `d.keys` said as a reader names it (`keyName`: `Lemma 3.2`, `proof of Theorem 1`) where its message writes loom's id; a key the manifest cannot name stays as written. */
+export function messageSaid(m: Parameters<typeof keyName>[0], d: Pick<Diagnostic, 'message' | 'keys'>): string {
+	const names = new Map(d.keys.map((k) => [k, keyName(m, k)] as const).filter(([k, name]) => name && name !== k));
+	if (!names.size) return d.message;
+	const keys = [...names.keys()].sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+	return d.message.replace(new RegExp(`(?<!${KEY_EDGE})(?:${keys.join('|')})(?!${KEY_EDGE})`, 'g'), (k) => names.get(k) ?? k);
 }
 
 export interface Group {

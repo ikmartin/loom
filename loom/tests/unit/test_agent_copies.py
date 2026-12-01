@@ -121,6 +121,28 @@ def test_a_persons_document_neither_defines_nor_cites_a_derived_id(tmp_path: Pat
     assert any(x.startswith("dm-0099-ai is an agent document's id") for x in found), found
 
 
+def test_a_persons_reference_resolves_to_the_persons_label_once_a_copy_defines_it_too(tmp_path: Path) -> None:
+    """T093: a label holding a space was left as it was in the copy, which then defined it as the person does; the copy's sorted first, so the person's own `\\ref` reached the copy's node and Problems said the person's document does not reach it. Each document's reference now reads its own label."""
+    q = demo(tmp_path)
+    main = q / "drafting" / "main.tex"
+    text = main.read_text().replace(
+        "\\begin{remark}\\label{dm-0004}", "\\begin{remark}\\label{dm-0004}\\label{Rem: closed}"
+    )
+    main.write_text(text.replace("restricts to a map", "restricts, as Remark~\\ref{Rem: closed} says, to a map"))
+    ok("draft", "drafting/main.tex", "--ai", "aidoc.tex", cwd=q)
+    copy = AIDOC.replace("\\label{dm-0004-ai}", "\\label{dm-0004-ai}\\label{Rem: closed}").replace(
+        "Remark~\\ref{dm-0004-ai}", "Remark~\\ref{Rem: closed}"
+    )
+    (q / ".loom" / "agents" / "copies" / "aidoc.tex").write_text(copy, encoding="utf-8")
+    result = scan(load_quilt(q))
+    spaced = {(e.src, e.to) for e in result.edges.edges if e.label == "Rem: closed"}
+    assert spaced == {("dm-0005", "dm-0004"), ("dm-0005-ai", "dm-0004-ai")}, spaced
+    assert result.assembly.scope("drafting/main.tex")["Rem: closed"] == "dm-0004"
+    assert result.assembly.scope(".loom/agents/copies/aidoc.tex")["Rem: closed"] == "dm-0004-ai"
+    wrong = [d for d in codes(q) if d["code"] in ("loom:reference-to-loose", "loom:duplicate-label", "dangling-link")]
+    assert not wrong, wrong
+
+
 def test_an_agent_copy_flattened_elsewhere_stays_an_agents(tmp_path: Path) -> None:
     """Whose a document is comes from the history, not its directory: a copy linearized out of the agent's directory is still the agent's, and still a copy of the same document."""
     q = with_copy(tmp_path)
@@ -216,6 +238,60 @@ def test_the_copy_is_flat_and_every_label_it_defines_is_derived(tmp_path: Path) 
     assert "\\cite[Proposition 3.2]{Calloway14}" in text  # a citation is no label
     lint = codes(q)
     assert not [d for d in lint if d["severity"] == "error"], lint
+
+
+def test_a_label_holding_a_space_or_braces_is_derived_in_the_copy_and_plain_again_after() -> None:
+    """T093: a label TeX accepts with a space or a group in it (`Def: contact order`, `Eqn: LL_{N/S}`) was left as it was in the copy, so the copy defined the person's label; it now takes the suffix, its references with it, and loses it again where the copy's text comes back."""
+    from loom.reshape.copy import derive_labels
+    from loom.scan.labels import rename_labels
+
+    source = (
+        "\\begin{remark}\\label{Def: contact\n  order}\\label{Eqn: LL_{N/S}}x\\end{remark}\n"
+        "See \\ref{Def: contact order}, \\eqref{Eqn: LL_{N/S}} and \\cref{Def: contact order,Eqn: LL_{N/S}}.\n"
+    )
+    copy, labels = derive_labels(source)
+    assert labels == {"Def: contact order": "Def: contact order-ai", "Eqn: LL_{N/S}": "Eqn: LL_{N/S}-ai"}
+    assert "\\label{Def: contact order-ai}\\label{Eqn: LL_{N/S}-ai}" in copy
+    assert "\\ref{Def: contact order-ai}, \\eqref{Eqn: LL_{N/S}-ai}" in copy
+    assert "\\cref{Def: contact order-ai,Eqn: LL_{N/S}-ai}" in copy
+    plain = rename_labels(copy, plain=True)
+    assert "\\label{Def: contact order}\\label{Eqn: LL_{N/S}}" in plain
+    assert "\\cref{Def: contact order,Eqn: LL_{N/S}}" in plain
+
+
+def test_a_copy_of_a_document_with_a_spaced_label_defines_none_of_the_persons(tmp_path: Path) -> None:
+    q = demo(tmp_path)
+    main = q / "drafting" / "main.tex"
+    text = main.read_text().replace(
+        "\\begin{remark}\\label{dm-0004}", "\\begin{remark}\\label{dm-0004}\\label{Rem: closed}"
+    )
+    main.write_text(text.replace("restricts to a map", "restricts, as Remark~\\ref{Rem: closed} says, to a map"))
+    ok("draft", "drafting/main.tex", "--ai", "aidoc.tex", cwd=q)
+    copy = (q / ".loom" / "agents" / "copies" / "aidoc.tex").read_text()
+    assert "\\label{Rem: closed-ai}" in copy and "\\ref{Rem: closed-ai}" in copy
+    lint = codes(q)
+    assert not [d for d in lint if d["code"] in ("loom:duplicate-label", "loom:reference-to-loose")], lint
+
+
+def test_a_bibitem_key_with_a_colon_and_a_space_is_a_key(tmp_path: Path) -> None:
+    """T093: `\\bibitem[Pa1]{Parker: log}` is a key TeX takes and a `\\cite` names, which gathering refused as "the entry has no key"; with an agent's copy beside the document it is gathered once, and the citation reaches its work."""
+    from loom.library.gather import gather
+
+    q = demo(tmp_path)
+    main = q / "drafting" / "main.tex"
+    text = main.read_text().replace("restricts to a map", "restricts~\\cite[Lemma 2]{Parker: log} to a map")
+    items = "\\begin{thebibliography}{9}\n\\bibitem[Pa1]{Parker:\n  log} R. Parker, \\emph{Logs}, 2001.\n\\end{thebibliography}\n"
+    main.write_text(text.replace("\\end{document}", items + "\\end{document}"))
+    ok("draft", "drafting/main.tex", "--ai", "aidoc.tex", cwd=q)
+    assert not [d for d in codes(q) if d["code"] == "loom:bib-entry-refused"]
+    made = gather(scan(load_quilt(q)))
+    assert not made.refused and len(made.made) == 1, made
+    result = scan(load_quilt(q))
+    assert "Parker: log" in result.refs
+    cited = [c for c in result.edges.cites if c.citekey == "Parker: log"]
+    assert {c.src for c in cited} == {"dm-0005", "dm-0005-ai"} and all(
+        c.ref == result.refs["Parker: log"] for c in cited
+    )
 
 
 def test_the_copy_step_records_a_readable_base_for_every_node(tmp_path: Path) -> None:

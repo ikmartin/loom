@@ -50,7 +50,7 @@ def find_relations(asm: Assembly, files: dict[str, SourceFile]) -> RelationResul
 
     def declare(from_key: str, value: str, path: str, line: int, column: int | None = None) -> None:
         for item in list_value(value):
-            target = asm.labels.get(item)
+            target = asm.resolve(item, path)
             if target is None:
                 # a relation is loom's alone: TeX never reads it
                 res.diagnostics.append(

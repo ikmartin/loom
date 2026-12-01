@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 
 from loom.paths import LOOM
 from loom.scan.directives import file_level, parse_directives, within
 from loom.scan.envtree import FileEnvs, labels_in, scan_environments
 from loom.scan.expand import Expansion, Segment
-from loom.scan.labels import is_id_shaped, plain_key
+from loom.scan.labels import derived_of, is_id_shaped, plain_key
 from loom.scan.model import Diagnostic, Directive, Env, Location, SourceFile, Taxon
 from loom.scan.preamble import PreambleClosure, document_start
 from loom.scan.sections import LEVEL_NAMES, SectionUnit, find_sections
@@ -137,11 +137,61 @@ class Assembly:
     sections: dict[str, list[SectionUnit]] = field(default_factory=dict)  # per master
     diagnostics: list[Diagnostic] = field(default_factory=list)
     directives: dict[str, list[Directive]] = field(default_factory=dict)
+    # the files only an agent's documents read, and each one's labels -> keys: a copy's labels are its own, and a person's reference never reaches one
+    agent_files: frozenset[str] = frozenset()
+    own_labels: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def key_of_env(self, file: str, env: Env) -> str | None:
         return self._env_keys.get((file, env.start))
 
+    def file_of(self, key: str) -> str | None:
+        """The file defining a node's or a region's key; None for a key that is neither."""
+        node = self.nodes.get(key)
+        if node is not None:
+            return node.file
+        region = self.regions.get(key)
+        return region.file if region is not None else None
+
+    def resolve(self, label: str, file: str) -> str | None:
+        """The key a reference to `label` written in `file` reaches, as that file's document reads it; None for none.
+
+        A file an agent's document alone reads takes its own definition first; anything else takes the quilt's, which is the person's where the person defines the label. A label reaches into an agent's file from outside it only when it is a derived id written out (`loom:derived-id-in-person-document` names it), so a copy's other labels never answer a person's `\\ref`.
+        """
+        if file in self.agent_files:
+            own = self.own_labels.get(file, {}).get(label)
+            if own is not None:
+                return own
+        key = self.labels.get(label)
+        if key is None or (self.file_of(key) in self.agent_files and derived_of(label) is None):
+            return None
+        return key
+
+    def scope(self, file: str) -> LabelScope:
+        """The labels as a reference in `file` reads them, a mapping over `resolve`, for a renderer that takes a mapping."""
+        return LabelScope(self, file)
+
     _env_keys: dict[tuple[str, int], str] = field(default_factory=dict, repr=False)
+
+
+class LabelScope(Mapping[str, str]):
+    """The quilt's labels as one file reads them (`Assembly.resolve`): a person's file never sees an agent's label, a copy sees its own first."""
+
+    def __init__(self, asm: Assembly, file: str) -> None:
+        self.asm = asm
+        self.file = file
+
+    def __getitem__(self, label: str) -> str:
+        key = self.asm.resolve(label, self.file)
+        if key is None:
+            raise KeyError(label)
+        return key
+
+    def __iter__(self) -> Iterator[str]:
+        own = self.asm.own_labels.get(self.file, {})
+        return iter([*own, *(lab for lab in self.asm.labels if lab not in own and lab in self)])
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
 
 
 def assemble(
@@ -151,9 +201,12 @@ def assemble(
     taxa: dict[str, Taxon],
     default_master: str | None,
     basis_names: dict[str, str] | None = None,
+    agents: Collection[str] = (),
 ) -> Assembly:
-    """Every node of the quilt from its scanned files; `basis_names` is the quilt's `[basis]` table, which extends and overrides the built-in names."""
+    """Every node of the quilt from its scanned files; `basis_names` is the quilt's `[basis]` table, which extends and overrides the built-in names, and `agents` the agent's documents (`ScanResult.agent_documents`), whose files' labels are their own."""
     asm = Assembly()
+    persons = {f for m, exp in expansions.items() if m not in agents for f in (m, *exp.reached)}
+    asm.agent_files = frozenset({f for m in agents if m in expansions for f in (m, *expansions[m].reached)} - persons)
     masters = list(closures)
     theorem_names = set(taxa)
     for path, src in files.items():
@@ -756,8 +809,9 @@ def _incomplete_texts(clean: str, own: list[tuple[int, int]]) -> list[str]:
 
 
 def _collect_labels(asm: Assembly, files: dict[str, SourceFile]) -> None:
+    """Every label claimed, the person's files first so a label both define is the person's in `asm.labels`; an agent's file keeps its own in `asm.own_labels`."""
     seen: dict[str, tuple[str, str, int]] = {}
-    for key, n in sorted(asm.nodes.items(), key=lambda kv: (kv[1].file, kv[1].start)):
+    for key, n in sorted(asm.nodes.items(), key=lambda kv: (kv[1].file in asm.agent_files, kv[1].file, kv[1].start)):
         src = files[n.file]
         heading = set(n.labels) | set(
             n.label_offsets
@@ -782,6 +836,11 @@ def _claim(
     file: str,
     off: int,
 ) -> None:
+    if file in asm.agent_files:
+        asm.own_labels.setdefault(file, {}).setdefault(lab, key)
+        # a label of the person's that a copy defines too is two documents' own, as TeX reads them: no duplicate
+        if lab in seen and seen[lab][1] not in asm.agent_files and not is_id_shaped(lab):
+            return
     if lab in seen:
         other_key, other_file, other_off = seen[lab]
         if other_key == key:

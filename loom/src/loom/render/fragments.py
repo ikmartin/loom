@@ -127,6 +127,7 @@ class FragmentRenderer:
             json.dumps(
                 [
                     sorted(self.asm.labels.items()),
+                    sorted((f, sorted(own.items())) for f, own in self.asm.own_labels.items()),
                     sorted((k, r.container) for k, r in self.asm.regions.items()),
                     sorted(self.equations),
                     sorted(self.titles.items()),

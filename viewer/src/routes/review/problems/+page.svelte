@@ -8,7 +8,8 @@
 	import { landed } from '$lib/manifest/updating.svelte';
 	import type { Diagnostic, Fix } from '$lib/manifest/types';
 	import { isAgentDocument } from '$lib/manifest/documents';
-	import { forPerson, groupProblems, lineUrl, movedOut, openUrl, partsOf, splitFixes, titleOf, type Group } from '$lib/diagnostics';
+	import { forPerson, groupProblems, lineUrl, messageSaid, movedOut, openUrl, partsOf, splitFixes, titleOf, type Group } from '$lib/diagnostics';
+	import { keyName } from '$lib/workspace/names';
 	import { keyTarget, placeUrl } from '$lib/nav';
 	import { route } from '$lib/paths';
 	import { setQuery } from '$lib/query';
@@ -28,7 +29,7 @@
 	const code = $derived(page.url.searchParams.get('code') ?? '');
 	let search = $state('');
 	const words = $derived(search.trim().toLowerCase());
-	const matches = (d: Diagnostic) => (!severity || d.severity === severity) && (!code || d.code === code) && (!words || `${titleOf(d)} ${d.message} ${d.code}`.toLowerCase().includes(words));
+	const matches = (d: Diagnostic) => (!severity || d.severity === severity) && (!code || d.code === code) && (!words || `${titleOf(d)} ${messageSaid(m, d)} ${d.message} ${d.code}`.toLowerCase().includes(words));
 	const shown = $derived(forPerson(m.diagnostics, !!rv.served));
 	// the links a pending move left going nowhere, which Review's Moved files follows: left out, and said how many
 	const moved = $derived(rv.served ? movedOut(m.diagnostics).length : 0);
@@ -78,11 +79,11 @@
 	{@const left = served[SETTLE] ? settleAct(d) : ''}
 	{@const open = openUrl(m, d)}
 	<li data-testid="problem">
-		<span class="message">{d.message}</span>
+		<span class="message">{messageSaid(m, d)}</span>
 		<span class="where">
 			{#if open}<a class="open" href={open} data-testid="problem-open">Open</a>{/if}
 			{#each d.locations as l, j (j)}{#if m.files?.some((f) => f.path === l.file)}<a class="loc" href={lineUrl(m, l.file, l.line)} data-testid="problem-location">{l.file}:{l.line}</a>{:else}<code class="loc">{l.file}:{l.line}</code>{/if}{/each}
-			{#if d.keys.length > 1}{#each d.keys as k (k)}{#if keyTarget(m, k)}<a class="key" href={placeUrl(m, k)}>{k}</a>{:else}<code class="key">{k}</code>{/if}{/each}{/if}
+			{#if d.keys.length > 1}{#each d.keys as k (k)}{#if keyTarget(m, k)}<a class="key" href={placeUrl(m, k)} title={k}>{keyName(m, k)}</a>{:else}<code class="key">{k}</code>{/if}{/each}{/if}
 		</span>
 		{#if left}<SettleLeft act={left} onsettled={(text) => (settled = text)} />{/if}
 		{#if acts.length}
