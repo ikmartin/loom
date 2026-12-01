@@ -1,6 +1,8 @@
-// What a reader selected in a fragment, as loom will look for it in the source: the words as they are, each formula as its TeX between `$`s, and each citation or reference as the command it was written as, which is the form loom's quote matching reads (records/selectors.py). `readOf` reads the same words as the reader sees them, a formula as its symbols and a citation or reference as drawn, for what a person hands their agent, so no raw TeX shows where the request is drawn. The chrome a fragment carries — the gutter's id and state, a comment count, MathJax's hidden copy — is not text of the result and is left out.
+// What a reader selected in a fragment, as loom will look for it in the source: the words as they are, each formula as its TeX between `$`s, and each citation or reference as the command it was written as, which is the form loom's quote matching reads (records/selectors.py). `readOf` reads the same words as the reader sees them, a formula as its symbols and a citation or reference as drawn, for what a person hands their agent, so no raw TeX shows where the request is drawn. The chrome a fragment carries — the gutter's id and state, a comment count, MathJax's hidden copy — is not text of the result and is left out, and a quote leaves out what TeX printed that the source does not write (`MADE`).
 
 const SKIP = '.node-margin, button, .comment-slot, mjx-assistive-mml, .env-label, .qed';
+/** What TeX printed and the source does not write, left out of a quote though the reader sees it: a footnote's mark, a theorem's head set in its paragraph (`Theorem C.`), an abstract's title, a number. */
+const MADE = 'sup.footnote-mark, span.head, span.title, span.number';
 /** A citation or reference the renderer drew from a command, carrying the command as written. */
 const COMMAND = '.cite[data-tex], a.ref[data-tex]';
 
@@ -177,7 +179,7 @@ function walked(range: Range, commands: boolean): string {
 			out.push(' ');
 			return;
 		}
-		if (el.matches(SKIP)) return;
+		if (el.matches(SKIP) || (commands && el.matches(MADE))) return;
 		if (el.matches('.math')) {
 			out.push(commands ? texOf(el) : readMath(el));
 			return;
@@ -195,11 +197,24 @@ function walked(range: Range, commands: boolean): string {
 	return out.join('').replace(/\s+/g, ' ').trim();
 }
 
-/** The key a place in a fragment belongs to: the closest result, proof or section around it, else `fallback`. */
+const KEYED = 'div.env[data-key], details.env-proof[data-key], section[data-key], section[data-id]';
+
+/** The key a place in a fragment belongs to: the closest result, proof or section around it whose source holds the place's block, else `fallback`. amsart prints the authors' addresses after the last section, inside it, while the source writes them before the first. */
 export function keyOf(node: Node, fallback: string): string {
 	const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-	const at = el?.closest<HTMLElement>('div.env[data-key], details.env-proof[data-key], section[data-key], section[data-id]');
+	const block = el?.closest<HTMLElement>('[data-src]');
+	let at = el?.closest<HTMLElement>(KEYED);
+	while (at && block && at.contains(block) && !holds(at, block)) at = at.parentElement?.closest<HTMLElement>(KEYED) ?? null;
 	return at?.dataset.key ?? at?.dataset.id ?? fallback;
+}
+
+/** Whether `outer`'s source span holds where `block`'s begins; true where either has none or they are in different files, which cannot be told. */
+function holds(outer: HTMLElement, block: HTMLElement): boolean {
+	const span = (e: HTMLElement) => /^(.*):(\d+):(\d+)$/.exec(e.dataset.src ?? '');
+	const o = span(outer);
+	const b = span(block);
+	if (!o || !b || o[1] !== b[1]) return true;
+	return Number(o[2]) <= Number(b[2]) && Number(b[2]) <= Number(o[3]);
 }
 
 /** A run of a fragment's text as a quote reads it: a text node's characters, or a formula or command whole, as its TeX (`atom`). */
@@ -258,7 +273,7 @@ export function quoteRange(root: Element, quote: string): Range | null {
 		}
 		if (node.nodeType !== Node.ELEMENT_NODE) return;
 		const el = node as HTMLElement;
-		if (el.matches(SKIP)) return;
+		if (el.matches(SKIP) || el.matches(MADE)) return;
 		if (el.matches('.math')) {
 			nodes.push(el);
 			pieces.push({ text: texOf(el), atom: true });

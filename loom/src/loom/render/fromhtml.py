@@ -511,7 +511,8 @@ class DocumentHtml:
 
     def _ref(self, el: El, kids: list[El | str]) -> El:
         label = el.attrs.get("data-label", "")
-        found = self._command(label, _REFS, lambda m: [m.group(2).strip()])
+        # the label as TeX reads it, so `\eqref{Eqn: relative\nvirtual dimension}` is found as written
+        found = self._command(label, _REFS, lambda m: [norm_label(m.group(2))])
         command = found.group(0) if found is not None else f"\\ref{{{label}}}"
         number = self.owner.numbers.get(label)
         if number is not None and "".join(text_of(k) for k in kids).strip() in ("", "??"):
@@ -630,9 +631,14 @@ class DocumentHtml:
 
     def _cite(self, el: El, kids: list[El | str]) -> El:
         """A citation with its key, its note and its target (`library.citations`), read from the `\\cite` the block it stands in has for that key, at or after the block's line."""
-        key = next((k.attrs.get("data-citekey", "") for k in _walk(el) if "cite-label" in k.classes), "")
+        drawn = [k.attrs.get("data-citekey", "") for k in _walk(el) if "cite-label" in k.classes]
+        key = drawn[0] if drawn else ""
         attrs = {"class": "cite", "data-citekey": key}
-        m = self._command(key, _CITES, lambda m: [n for k in _keys(m) for n in (k, _anchor(k))]) if key else None
+        m = self._command(key, _CITES, _cite_names) if key else None
+        for other in drawn[1:]:
+            # `\cite{a,b}` drawn as one element is met once for each key it shows, so a later `\cite{b}` is found as itself
+            if m is not None and other in _cite_names(m):
+                self._command(other, _CITES, _cite_names)
         if m is not None and key not in _keys(m):
             # TeX4ht names the entry by its anchor, `Parker__log` for `Parker: log`: the key is the one the source cites
             key = attrs["data-citekey"] = next(k for k in _keys(m) if _anchor(k) == key)
@@ -831,7 +837,7 @@ class DocumentHtml:
             attrs["data-src"] = src
             attrs.update(_pairs(self.r, n))
             attrs["open"] = ""
-            _mark_qed(inner)
+            _mark_qed(inner, _qed_formula(self.owner.macros))
             return El("details", attrs, [El("summary", {"class": "env-label"}, [said or "Proof"]), *inner])
         attrs = {"class": f"env env-{slug(n.taxon or n.env or 'env')}", "id": slug(key)}
         if n.id:
@@ -1027,8 +1033,8 @@ _DISPLAY_REACH = 4000
 _UNPLACED_REACH = 20000
 
 
-#: What may stand between a block's words and what it prints at its edge without words of its own: spacing and punctuation.
-_BETWEEN = r"[\s.,;:!?()\[\]~-]*"
+#: What may stand between a block's words and what it prints at its edge without words of its own: spacing, a spacing command (`e.g.\ \cite`) and punctuation.
+_BETWEEN = r"(?:[\s.,;:!?()\[\]~-]|\\[ ,;:!])*"
 #: What a block may begin or end with that prints no words the source has: a formula, a reference, a citation.
 _WORDLESS = (
     r"(?:\\\(.*?\\\)|(?<![\\$])\$(?!\$)(?:\\.|[^$\\])+?\$"
@@ -1043,6 +1049,11 @@ _ONLY_BETWEEN = re.compile(_BETWEEN + r"\Z")
 def _keys(m: re.Match[str]) -> list[str]:
     """The keys a `\\cite` (`_CITES`) names."""
     return [k.strip() for k in m.group(2).split(",")]
+
+
+def _cite_names(m: re.Match[str]) -> list[str]:
+    """What a `\\cite` (`_CITES`) names a key by: the key, and its anchor as TeX4ht writes it."""
+    return [n for k in _keys(m) for n in (k, _anchor(k))]
 
 
 def _anchor(key: str) -> str:
@@ -1250,14 +1261,33 @@ def _pairs(renderer: FragmentRenderer, n: NodeRec) -> dict[str, str]:
 _QED = re.compile("[\u25a1\u220e\u25a0]")
 
 
-def _mark_qed(kids: list[El | str]) -> bool:
-    """The last tombstone TeX printed in `kids`, a proof's, wrapped as `span.qed`: printed, never quoted, since the source has no such character."""
+def _qed_formula(macros: Mapping[str, Macro]) -> str | None:
+    """The document's `\\qedsymbol` as `_bare_tex` reads it, when it is a formula (`{\\ensuremath{\\spadesuit}}`); else None."""
+    m = macros.get("qedsymbol")
+    if m is None or not re.search(r"\\ensuremath|\$|\\\(", m.body):
+        return None
+    return _bare_tex(m.body) or None
+
+
+def _bare_tex(tex: str) -> str:
+    """A formula's TeX without its delimiters, `\\ensuremath`, `\\relax`, braces or spaces: a tombstone TeX4ht prints as `\\(\\relax \\spadesuit\\)` reads as its definition does."""
+    return re.sub(r"\\ensuremath|\\relax|\\[()]|[${}\s]", "", tex)
+
+
+def _mark_qed(kids: list[El | str], formula: str | None = None) -> bool:
+    """The last tombstone TeX printed in `kids`, a proof's, wrapped as `span.qed`: printed, never quoted, since the source has no such character.
+
+    `formula`, the document's `\\qedsymbol` when it is one (`_qed_formula`), is a tombstone too where the proof's last formula is it.
+    """
     for i in range(len(kids) - 1, -1, -1):
         k = kids[i]
         if isinstance(k, El):
+            if formula is not None and "math" in k.classes and _bare_tex(text_of(k)) == formula:
+                kids[i] = El("span", {"class": "qed"}, [k])
+                return True
             if "math" in k.classes or "qed" in k.classes:
                 continue
-            if _mark_qed(k.kids):
+            if _mark_qed(k.kids, formula):
                 return True
             continue
         found = list(_QED.finditer(k))

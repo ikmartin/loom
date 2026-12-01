@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 from array import array
+from bisect import bisect_right
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import chain
@@ -50,7 +52,7 @@ def _norm_map(text: str) -> tuple[str, list[int]]:
 def find_quote(own_text: str, quote: str) -> list[tuple[int, int]]:
     """Every occurrence of `quote` in `own_text`, compared with whitespace normalised; returns original-offset spans.
 
-    When the plain comparison finds nothing, both sides are compared as `project` reads them -- the source as the page prints it -- and the spans are still offsets into the source.
+    When the plain comparison finds nothing, both sides are compared as `project` reads them -- the source as the page prints it -- and then so read without whitespace or braces (`_find_bare`); the spans are still offsets into the source.
     """
     return list(_find(own_text, quote))
 
@@ -71,22 +73,42 @@ def _find_written(own_text: str, quote: str) -> tuple[tuple[int, int], ...]:
 @lru_cache(maxsize=4096)
 def _find(own_text: str, quote: str) -> tuple[tuple[int, int], ...]:
     """`find_quote`, remembered: every build places every annotation again, and a served quilt builds after each write."""
-    return tuple(_find_normalised(own_text, quote) or _find_projected(own_text, quote))
+    return tuple(_find_normalised(own_text, quote) or _find_projected(own_text, quote) or _find_bare(own_text, quote))
 
 
-_SIMPLE = ("emph", "textit", "textbf", "texttt", "textrm", "textsf", "textsc", "textup")
+#: Commands whose argument prints as their words: a footnote's words stand where its mark does, and amsart prints an author's address at the end.
+_SIMPLE = ("emph", "textit", "textbf", "texttt", "textrm", "textsf", "textsc", "textup", "footnote", "address")
 #: What TeX prints for the source's quotes and dashes, longest first: a reader's selection carries `Ehrhart’s` where the source has `Ehrhart's`.
-_TYPOGRAPHY = {"---": "—", "--": "–", "``": "“", "''": "”", "`": "‘", "'": "’"}
+_TYPOGRAPHY = {"---": "—", "--": "–", "``": "“", "''": "”", "`": "‘", "'": "’", '"': "”"}
 _TYPOGRAPHY_FIRST = frozenset(t[0] for t in _TYPOGRAPHY)
 _CONTROL = re.compile(r"\\([A-Za-z@]+\*?|.)", re.S)
-#: A run of characters `project` prints as they are, one for one: none starts a command, a group, math, a tie, a quote or a dash, and none is a space.
-_PLAIN = re.compile(r"[^\\{}~$\s" + re.escape("".join(sorted(_TYPOGRAPHY_FIRST))) + r"]+")
+#: A run of characters `project` prints as they are, one for one: none starts a command, a group, math, a tie, a comment, a quote or a dash, and none is a space.
+_PLAIN = re.compile(r"[^\\{}~$%\s" + re.escape("".join(sorted(_TYPOGRAPHY_FIRST))) + r"]+")
+#: TeX's accents as the combining marks they print: `\'e` and `\'{e}` read é, `\"u` ü, `\c c` ç, `\'\i` í.
+_ACCENTS = {
+    "'": "\u0301",
+    "`": "\u0300",
+    "^": "\u0302",
+    '"': "\u0308",
+    "~": "\u0303",
+    "=": "\u0304",
+    ".": "\u0307",
+    "u": "\u0306",
+    "v": "\u030c",
+    "H": "\u030b",
+    "c": "\u0327",
+    "k": "\u0328",
+    "r": "\u030a",
+}
+_ACCENT = re.compile(
+    r"""\\(?:(['`^"~=.])|([uvHckr])(?![A-Za-z]))\s*(?:\{\s*(\\[ij](?![A-Za-z])|[A-Za-z])\s*\}|(\\[ij](?![A-Za-z])|[A-Za-z]))"""
+)
 
 
 def project(text: str) -> tuple[str, list[tuple[int, int]]]:
     """`text` as the page prints it, each character mapped to the source range it came from.
 
-    Math delimiters as `$`/`$$`, the simple text macros unwrapped, the converter's symbols as printed (`\\S` as §), its ignored commands and their arguments as nothing (a group after an argument-less one reads as its words), `~` a space, quotes and dashes as printed, whitespace collapsed. Blind to math mode, so a formula reads with `’` for `'` too: compare only two texts read by this same function.
+    Math delimiters as `$`/`$$`, the simple text macros and a footnote unwrapped, accents as the letters they print, the converter's symbols as printed (`\\S` as §), its ignored commands and their arguments as nothing (a group after an argument-less one reads as its words), a link as its words, a bibliography entry as its bracketed label, a comment as nothing, `~` and `\\\\` a space, quotes and dashes as printed, whitespace collapsed. Blind to math mode, so a formula reads with `’` for `'` too: compare only two texts read by this same function.
     """
     out: list[str] = []
     where: list[tuple[int, int]] = []
@@ -117,6 +139,10 @@ def project(text: str) -> tuple[str, list[tuple[int, int]]]:
         elif two in ("\\[", "\\]", "$$"):
             put("$$", i, i + 2)
             i += 2
+        elif text[i] == "\\" and (acc := _ACCENT.match(text, i)):
+            base = (acc.group(3) or acc.group(4)).lstrip("\\")
+            put(unicodedata.normalize("NFC", base + _ACCENTS[acc.group(1) or acc.group(2)]), i, acc.end())
+            i = acc.end()
         elif text[i] == "\\" and (m := _simple_macro(text, i)):
             dropped.append(True)
             i = m
@@ -125,6 +151,32 @@ def project(text: str) -> tuple[str, list[tuple[int, int]]]:
             if name in SYMBOLS:
                 put(html.unescape(SYMBOLS[name]), i, c.end())
                 i = c.end()
+            elif name == "\\":
+                # a line break, `\\*[1ex]` too, is space between words
+                end = read_args(text, c.end() + text.startswith("*", c.end()), "o")[2]
+                put(" ", i, end)
+                i = end
+            elif name in ("href", "url") and text.startswith("{", c.end()):
+                # a link prints its words: `\href{url}{words}`, or `\url{url}` its address as written
+                values, spans, end = read_args(text, c.end(), "mm" if name == "href" else "m")
+                if values[-1] is not None:
+                    a = spans[-1][0]
+                    if name == "url":
+                        for k, ch in enumerate(values[-1]):
+                            put(ch, a + k, a + k + 1)
+                    else:
+                        for ch, (x, y) in zip(*project(values[-1]), strict=True):
+                            put(ch, a + x, a + y)
+                i = end
+            elif name == "bibitem":
+                # an entry prints its label in brackets, never its key
+                (label, _key), spans, i = read_args(text, c.end(), "om")
+                if label is not None:
+                    a = spans[0][0]
+                    put("[", c.start(), a)
+                    for ch, (x, y) in zip(*project(label), strict=True):
+                        put(ch, a + x, a + y)
+                    put("]", spans[0][1], spans[0][1] + 1)
             elif name in IGNORED_CMDS:
                 spec = IGNORED_ARGS.get(name, "")
                 i = read_args(text, c.end(), spec)[2] if spec else c.end()
@@ -149,6 +201,12 @@ def project(text: str) -> tuple[str, list[tuple[int, int]]]:
         elif text[i] == "~":
             put(" ", i, i + 1)
             i += 1
+        elif text[i] == "%":
+            # a comment, its line end and the next line's indent print nothing
+            end = text.find("\n", i)
+            i = n if end < 0 else end + 1
+            while i < n and text[i] in " \t":
+                i += 1
         elif text[i] in _TYPOGRAPHY_FIRST and (typo := next((t for t in _TYPOGRAPHY if text.startswith(t, i)), None)):
             put(_TYPOGRAPHY[typo], i, i + len(typo))
             i += len(typo)
@@ -194,6 +252,61 @@ def _find_projected(own_text: str, quote: str) -> list[tuple[int, int]]:
         out.append((where[2 * k], where[2 * (k + len(pq) - 1) + 1]))
         k = pt.find(pq, k + 1)
     return out
+
+
+def _find_bare(own_text: str, quote: str) -> list[tuple[int, int]]:
+    """`_find_projected` with braces and whitespace left out of both sides, then each displayed formula read as one place.
+
+    A bare group `{...}` prints nothing, and a selection's spacing round a footnote or a formula is the page's, not the source's. Last, a display stands for any display, since a selection carries an `equation` as `$$\\tag{2.1}…$$`; and a display of the source's that the selection lacks, a diagram drawn as a picture, is passed over.
+    """
+    q = unicodedata.normalize("NFC", quote)
+    bt, where = _bare(own_text)
+    bq = _bare(q)[0]
+    out: list[tuple[int, int]] = []
+    k = bt.find(bq) if bq else -1
+    while k >= 0:
+        out.append((where[k][0], where[k + len(bq) - 1][1]))
+        k = bt.find(bq, k + 1)
+    if out:
+        return out
+    bt, where = _bare(own_text, displays=False)
+    bq = _bare(q, displays=False)[0]
+    if not bq.strip(_PLACE):
+        return []
+    pattern = re.compile((_PLACE + "?").join(re.escape(ch) for ch in bq))
+    return [(where[m.start()][0], where[m.end() - 1][1]) for m in pattern.finditer(bt)]
+
+
+#: A displayed formula as a source or a selection writes it; `\\[1ex]` is a line break, not a display.
+_DISPLAY = re.compile(
+    r"\$\$.*?\$\$|(?<!\\)\\\[.*?(?<!\\)\\\]|\\begin\s*\{(equation|align|alignat|gather|multline|flalign|eqnarray|displaymath)(\*?)\}.*?\\end\s*\{\1\2\}",
+    re.S,
+)
+#: What `_bare` reads a display as when it does not read its formula.
+_PLACE = "\x00"
+
+
+def _bare(text: str, *, displays: bool = True) -> tuple[str, list[tuple[int, int]]]:
+    """`text` as `project` reads it without whitespace or braces, each character with its source range; without `displays`, each displayed formula one `_PLACE`."""
+    pt, where = project(text)
+    cut = [] if displays else [m.span() for m in _DISPLAY.finditer(text)]
+    starts = [a for a, _ in cut]
+    chars: list[str] = []
+    at: list[tuple[int, int]] = []
+    placed = -1
+    for ch, span in zip(pt, where, strict=True):
+        if ch.isspace() or ch in "{}":
+            continue
+        k = bisect_right(starts, span[0]) - 1
+        if k >= 0 and span[0] < cut[k][1]:
+            if k != placed:
+                placed = k
+                chars.append(_PLACE)
+                at.append(cut[k])
+            continue
+        chars.append(ch)
+        at.append(span)
+    return "".join(chars), at
 
 
 def _find_normalised(own_text: str, quote: str) -> list[tuple[int, int]]:

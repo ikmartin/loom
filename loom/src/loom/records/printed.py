@@ -21,7 +21,6 @@ IGNORED_CMDS = {
     "subtitle",
     "thanks",
     "email",
-    "address",
     "subjclass",
     "keywords",
     "urladdr",
@@ -107,6 +106,7 @@ IGNORED_CMDS = {
     "nonfrenchspacing",
     "hyphenation",
     "selectlanguage",
+    "newblock",
 }
 
 #: The arguments an ignored command consumes, read as `read_args` reads them; a command not here consumes none.
@@ -123,7 +123,6 @@ IGNORED_ARGS = {
     "subtitle": "om",
     "thanks": "m",
     "email": "m",
-    "address": "m",
     "subjclass": "om",
     "keywords": "m",
     "urladdr": "m",
