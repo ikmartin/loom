@@ -1274,6 +1274,10 @@ class ServeSession:
         self._begun = 0
         #: The files as the build under way read them (`snapshot`), None between builds: what a save drawn ahead of it is checked against (`_draft_ahead`). Set and read with the build's number and its report under `_counting`, so a save drawn ahead sees the three of one moment.
         self._building: dict[Path, float] | None = None
+        #: What the watcher saw that no build has taken yet, and whether a thread is building it (`_saw`).
+        self._seen_since: set[Path] = set()
+        self._building_seen = False
+        self._queue = threading.Lock()
         self.httpd: ThreadingHTTPServer | None = None
         #: Whether this server asked the library's listener for its quilt (`library.listen`), which `stop` gives back once.
         self._listening = False
@@ -1322,13 +1326,12 @@ class ServeSession:
         root = self.quilt.root
         if self._stopping:
             return
-        ahead = False
         if changed is not None:
             if self.lock.acquire(blocking=False):
                 self.lock.release()
             else:
                 # a build holds the publication: the save is drawn now rather than once that build is done
-                ahead = self._draft_ahead(changed)
+                self._draft_ahead(changed)
         with self.lock:
             if self._stopping or (answered is not None and self._begun >= answered):
                 return
@@ -1365,7 +1368,8 @@ class ServeSession:
                 if records and self.last_report is not None and self._scanned == wrote and scan_unread(root, theirs)
                 else None
             )
-            if changed is not None and not records and not ahead:
+            # said again against the publication this build follows, which a drawing made while an earlier build ran was not placed in
+            if changed is not None and not records:
                 self._draft(changed, n)
             try:
                 if records and reuse is None:
@@ -1456,17 +1460,47 @@ class ServeSession:
         """The first build published the documents ahead of Review's previews, its manifest marked `preparing`: the stream says so, and the whole publication follows under the same build's number."""
         self.publications.published(0)
 
-    def _draft_ahead(self, changed: list[Path]) -> bool:
-        """Say the blocks a save changed while another build holds the publication lock, numbered for the next build to begin, which reads the save; whether it was said.
+    def _draft_ahead(self, changed: list[Path]) -> None:
+        """Say the blocks a save changed while a build is under way, against the last publication, the page a viewer shows: numbered for that build where it read the files as they are now, else for the next to begin, which reads them.
 
-        Not said while no build is under way (a write's act, a build's last steps), nor where the build under way reads one of `changed` as changed since the last publication, whose page will not be the text the blocks are placed in: the save's own build says them then, under the lock.
+        Nothing is said between builds (a write's act, a build's last steps); the build that takes the save says it then. The build after the one under way says the blocks again against the page that one publishes (`rebuild`).
         """
         with self._counting:
-            building, last, n = self._building, self.last_report, self._begun + 1
-        if building is None or last is None or any(building.get(p) != self.published.get(p) for p in changed):
-            return False
-        self._draft(changed, n, last)
-        return True
+            building, last, n = self._building, self.last_report, self._begun
+        if building is None or last is None:
+            return
+
+        def now(p: Path) -> float | None:
+            try:
+                return p.stat().st_mtime
+            except OSError:
+                return None
+
+        self._draft(changed, n if all(building.get(p) == now(p) for p in changed) else n + 1, last)
+
+    def _saw(self, changed: list[Path]) -> None:
+        """The watcher's change, built on a thread of its own so the watcher keeps looking while it builds: one build at a time, a change seen meanwhile waiting for the next, and a save seen while a build is under way drawn at once (`_draft_ahead`)."""
+        with self._queue:
+            self._seen_since.update(changed)
+            busy, self._building_seen = self._building_seen, True
+        if busy:
+            self._draft_ahead(changed)
+            return
+        threading.Thread(target=self._build_seen, name="loom-build", daemon=True).start()
+
+    def _build_seen(self) -> None:
+        """Build what the watcher saw (`_saw`) until nothing waits."""
+        while True:
+            with self._queue:
+                changed = sorted(self._seen_since)
+                self._seen_since.clear()
+                if not changed or self._stopping:
+                    self._building_seen = False
+                    return
+            try:
+                self.rebuild(changed)
+            except Exception as exc:  # noqa: BLE001 -- the next change builds again
+                print(f"loom serve: watcher error: {exc}", file=sys.stderr)
 
     def _draft(self, changed: list[Path], n: int, last: BuildReport | None = None) -> None:
         """Say the blocks a save changed, as source, before build `n` publishes them (`render.quick`), against `last`, the publication they are placed in (default the last build's); a failure here says so and builds all the same."""
@@ -1706,7 +1740,7 @@ class ServeSession:
         self._handler.shown = shown
         self._handler.frames = f"http://127.0.0.1:{self.frames.server_address[1]}"
         threading.Thread(target=self.frames.serve_forever, name="loom-frames", daemon=True).start()
-        self.watcher = Watcher(self.quilt.root, self.rebuild, self.interval, shown)
+        self.watcher = Watcher(self.quilt.root, self._saw, self.interval, shown)
 
     def start(self) -> None:
         """Listen, then run the first build and begin watching. A cold first build can take a while, so callers that want the URL early call `listen` first; a waiting server (`older`) only listens, and the rest follows `bring_forward`."""
