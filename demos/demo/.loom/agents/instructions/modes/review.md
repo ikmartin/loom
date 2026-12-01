@@ -26,4 +26,4 @@ Core: [referee-review]. Optional: [citation-ledger], [self-containedness], [shar
 
 A review is for the author to read, so it files findings on an agent document too, rather than making the changes, unless the author asks for them to be made.
 
-**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. A cited work you could not fetch you file under Papers to add, unasked: `loom ask --paper REF --link URL`.
+**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. A cited work you could not fetch you file under Papers to add, unasked: `loom ask --paper KEY --link URL`.

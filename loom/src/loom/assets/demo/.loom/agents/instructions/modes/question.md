@@ -14,4 +14,4 @@ Core: [intuition], [definition], [worked-examples], [answer]. Optional: [edge-ca
 
 Annotations only where the question exposed a fault in a key, recorded as `.loom/agents/instructions/rules.md` says.
 
-**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. A cited work you could not fetch you file under Papers to add, unasked: `loom ask --paper REF --link URL`. A trial your app would not run is reported as not run, never left for them to run.
+**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. A cited work you could not fetch you file under Papers to add, unasked: `loom ask --paper KEY --link URL`. A trial your app would not run is reported as not run, never left for them to run.
