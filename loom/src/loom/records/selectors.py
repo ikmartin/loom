@@ -74,8 +74,8 @@ def _find(own_text: str, quote: str) -> tuple[tuple[int, int], ...]:
     return tuple(_find_normalised(own_text, quote) or _find_projected(own_text, quote) or _find_bare(own_text, quote))
 
 
-#: Commands whose argument prints as their words: a footnote's words stand where its mark does.
-_SIMPLE = ("emph", "textit", "textbf", "texttt", "textrm", "textsf", "textsc", "textup", "footnote")
+#: Commands whose argument prints as their words: a footnote's words stand where its mark does, and amsart prints an author's address at the end.
+_SIMPLE = ("emph", "textit", "textbf", "texttt", "textrm", "textsf", "textsc", "textup", "footnote", "address")
 #: What TeX prints for the source's quotes and dashes, longest first: a reader's selection carries `Ehrhart’s` where the source has `Ehrhart's`.
 _TYPOGRAPHY = {"---": "—", "--": "–", "``": "“", "''": "”", "`": "‘", "'": "’", '"': "”"}
 _CONTROL = re.compile(r"\\([A-Za-z@]+\*?|.)", re.S)

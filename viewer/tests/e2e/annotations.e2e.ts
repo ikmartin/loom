@@ -339,6 +339,18 @@ test.describe('the toolbar', () => {
 		expect(quote).not.toContain('Theorem C.');
 	});
 
+	test('a paragraph TeX set inside a section its source is not in, as amsart sets the addresses after the last one, is marked on the document', async ({ page }) => {
+		const sent = await writes(page);
+		await page.goto('/master/drafting/main');
+		await page.getByTestId('tool-annotate').click();
+		const section = pane(page, 0).locator('.fragment section[data-id="sy-0100"]');
+		await expect(section).toHaveAttribute('data-src', 'drafting/main.tex:576:2143');
+		await section.evaluate((s) => s.insertAdjacentHTML('beforeend', '<p data-src="drafting/main.tex:20:60" data-test="address">Department of Mathematics, Somewhere</p>'));
+		await selectWithin(section.locator('p[data-test="address"]'));
+		await expect.poll(() => sent.annotate).toBeTruthy();
+		expect(sent.annotate).toMatchObject({ target: 'drafting/main.tex', quote: 'Department of Mathematics, Somewhere' });
+	});
+
 	test('a drag that stops partway through a word marks the whole word; a selection inside one word is kept to the letter', async ({ page }) => {
 		const sent = await writes(page);
 		await page.goto('/node/sy-0003');

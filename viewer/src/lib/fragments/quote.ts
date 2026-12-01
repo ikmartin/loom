@@ -197,11 +197,24 @@ function walked(range: Range, commands: boolean): string {
 	return out.join('').replace(/\s+/g, ' ').trim();
 }
 
-/** The key a place in a fragment belongs to: the closest result, proof or section around it, else `fallback`. */
+const KEYED = 'div.env[data-key], details.env-proof[data-key], section[data-key], section[data-id]';
+
+/** The key a place in a fragment belongs to: the closest result, proof or section around it whose source holds the place's block, else `fallback`. amsart prints the authors' addresses after the last section, inside it, while the source writes them before the first. */
 export function keyOf(node: Node, fallback: string): string {
 	const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-	const at = el?.closest<HTMLElement>('div.env[data-key], details.env-proof[data-key], section[data-key], section[data-id]');
+	const block = el?.closest<HTMLElement>('[data-src]');
+	let at = el?.closest<HTMLElement>(KEYED);
+	while (at && block && at.contains(block) && !holds(at, block)) at = at.parentElement?.closest<HTMLElement>(KEYED) ?? null;
 	return at?.dataset.key ?? at?.dataset.id ?? fallback;
+}
+
+/** Whether `outer`'s source span holds where `block`'s begins; true where either has none or they are in different files, which cannot be told. */
+function holds(outer: HTMLElement, block: HTMLElement): boolean {
+	const span = (e: HTMLElement) => /^(.*):(\d+):(\d+)$/.exec(e.dataset.src ?? '');
+	const o = span(outer);
+	const b = span(block);
+	if (!o || !b || o[1] !== b[1]) return true;
+	return Number(o[2]) <= Number(b[2]) && Number(b[2]) <= Number(o[3]);
 }
 
 /** A run of a fragment's text as a quote reads it: a text node's characters, or a formula or command whole, as its TeX (`atom`). */
