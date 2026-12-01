@@ -20,6 +20,7 @@ from loom.paths import EDIT_LOG
 from loom.records.ids import EDIT, draw
 from loom.records.selectors import CONTEXT, Selector, find_written
 from loom.records.store import Records
+from loom.scan.memo import Memo
 from loom.scan.nodes import NodeRec
 from loom.scan.scan import ScanResult
 from loom.scan.tokenize import read_args
@@ -473,8 +474,15 @@ _COMMENT = re.compile(r"(?<!\\)%[^\n]*")
 
 
 def uncommented(text: str) -> str:
-    """`text` with every LaTeX comment blanked out character for character, so offsets still hold and no comment is ever recorded or compared (`beside_of`, `_file_beside`)."""
-    return _COMMENT.sub(lambda m: " " * len(m.group(0)), text)
+    """`text` with every LaTeX comment blanked out character for character, so offsets still hold and no comment is ever recorded or compared (`beside_of`, `_file_beside`).
+
+    Made once for each text in use: a build places every suggested edit on a file, each in the same file's text.
+    """
+    return _uncommented(text)
+
+
+#: Each text in use with its comments blanked out.
+_uncommented: Memo[str, str] = Memo(lambda text: _COMMENT.sub(lambda m: " " * len(m.group(0)), text))
 
 
 def _one_side_stands(selector: Selector, own: str, span: tuple[int, int]) -> bool:

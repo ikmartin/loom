@@ -312,3 +312,32 @@ def test_a_patch_of_a_long_file_matches_only_the_stretch_that_changed(q: Path, m
     patch = patch_of(result, change)
     assert patch.startswith(f"--- a/{change.path}\n") and "\n+" in patch
     assert given and max(max(g) for g in given) < 100
+
+
+def test_the_patches_of_a_files_suggestions_read_the_file_once(q: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every suggestion's patch is the same file's text against another: the file is split into lines and its comments blanked once for all of them, not once for each."""
+    from loom.pending import patch_of, suggested
+    from loom.records import edits
+    from loom.reshape import ids
+    from loom.scan.memo import Memo
+    from loom.scan.quilt import load_quilt
+    from loom.scan.scan import scan
+
+    for new in ("at most two points", "two points or fewer", "no more than two points"):
+        _suggest(q, "dm-0002", "one or two points", new)
+    result = scan(load_quilt(q))
+    mine = [c for c in suggested(result) if c.path == LEMMA]
+    assert len(mine) == 3
+    made: list[str] = []
+
+    def counted(name: str, make: Any) -> Memo[str, Any]:
+        def count(text: str) -> Any:
+            made.append(name)
+            return make(text)
+
+        return Memo(count)
+
+    monkeypatch.setattr(ids, "_lines", counted("lines", lambda t: t.splitlines(keepends=True)))
+    monkeypatch.setattr(edits, "_uncommented", counted("uncommented", edits._uncommented._make))
+    assert all(patch_of(result, c) for c in mine)
+    assert made.count("lines") == 1 and made.count("uncommented") == 1, made
