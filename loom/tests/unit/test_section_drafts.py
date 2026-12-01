@@ -719,6 +719,29 @@ def test_taking_a_sections_prose_into_a_long_paper_matches_only_the_lines_that_d
     assert compared and max(compared) < 1000, max(compared)
 
 
+def test_an_agent_documents_prose_is_drawn_beside_the_persons_only_once_it_differs(quilt, monkeypatch):
+    """The two texts of a section are typeset side by side only when the agent document's prose differs from the person's: a copy just drafted, or one whose results alone changed, typesets neither."""
+    from loom.render import incoming
+    from loom.render.build import build
+
+    drawn: list[str] = []
+    real = incoming.pair
+
+    def counted(*args, **kwargs):
+        drawn.append(args[2])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(incoming, "pair", counted)
+    a = copy(quilt)
+    build(quilt)
+    edit(quilt, a, "First statement.", "Improved statement.")
+    (found,) = build(quilt).manifest["contributions"]
+    assert not drawn and "document_comparison" not in found
+    edit(quilt, a, "First prose.", "Improved prose.")
+    (found,) = build(quilt).manifest["contributions"]
+    assert len(drawn) == 1 and found["document_comparison"]["proposed"].count("Improved prose.") == 1
+
+
 @pytest.mark.parametrize(
     ("a", "b"),
     [

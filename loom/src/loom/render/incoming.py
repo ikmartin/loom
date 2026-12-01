@@ -129,21 +129,24 @@ def attach_adoptions(
                         "affected": affected,
                     }
                 )
-            current_pre = result.closures.get(data["source"])
-            context_key = next((k for k, n in result.nodes.items() if data["source"] in n.reached_by), "")
-            prose = pair(
-                renderer,
-                result,
-                context_key,
-                document_body(data["current_document"]),
-                document_body(data["proposed_document"]),
-                current_pre.raw_text() if current_pre else "",
-                proposal_pre.raw_text() if proposal_pre else "",
-                files,
-                # the person's text is read in their own document, whose compile gives its references and headings their numbers
-                local_key=data["source"],
-            )
-            prose["incoming_macros"] = macro_name
+            # the two texts drawn side by side only where the copy's prose differs: each side is a whole document or section, pictures and all, typeset by TeX
+            prose: dict[str, Any] = {}
+            if data["document_changed"]:
+                current_pre = result.closures.get(data["source"])
+                context_key = next((k for k, n in result.nodes.items() if data["source"] in n.reached_by), "")
+                prose = pair(
+                    renderer,
+                    result,
+                    context_key,
+                    document_body(data["current_document"]),
+                    document_body(data["proposed_document"]),
+                    current_pre.raw_text() if current_pre else "",
+                    proposal_pre.raw_text() if proposal_pre else "",
+                    files,
+                    # the person's text is read in their own document, whose compile gives its references and headings their numbers
+                    local_key=data["source"],
+                )
+                prose["incoming_macros"] = macro_name
             if rows or data["document_changed"] or data["preamble_changed"]:
                 contributions.append(
                     {
@@ -161,7 +164,7 @@ def attach_adoptions(
                         "fingerprint": data["fingerprint"],
                         "changes": rows,
                         "document_changed": data["document_changed"],
-                        "document_comparison": prose,
+                        **({"document_comparison": prose} if prose else {}),
                         "document_conflict": data["document_conflict"],
                         "document_diff": "".join(
                             difflib.unified_diff(
