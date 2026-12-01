@@ -45,6 +45,8 @@ class Memo(Generic[K, V]):
         self.built = built
         # each key's value, the generation it was last asked for in, and the one it was made in
         self._entries: dict[K, tuple[V, int, int]] = {}
+        # held to touch `_entries`, never through `make`: a reading's end forgets in whichever thread ends it while others add
+        self._guard = threading.Lock()
         with _lock:
             _memos.append(self)
 
@@ -58,33 +60,39 @@ class Memo(Generic[K, V]):
 
         `holds` says whether a value stands for its key in ways the key cannot name (what it was made from is still on disk; nothing it met was the machine's passing state): a value that does not hold is handed out and not kept, and a kept one that no longer holds is made again.
         """
-        hit = self._entries.get(key)
+        with self._guard:
+            hit = self._entries.get(key)
         if hit is not None and (holds is None or holds(hit[0])):
             value, made = hit[0], hit[2]
         else:
             value, made = make(), _generation
             if holds is not None and not holds(value):
-                self._entries.pop(key, None)
+                with self._guard:
+                    self._entries.pop(key, None)
                 return value
-        self._entries[key] = (value, _generation, made)
+        with self._guard:
+            self._entries[key] = (value, _generation, made)
         return value
 
     def __contains__(self, key: object) -> bool:
         return key in self._entries
 
     def __iter__(self) -> Iterator[K]:
-        return iter(list(self._entries))
+        with self._guard:
+            return iter(list(self._entries))
 
     def __len__(self) -> int:
         return len(self._entries)
 
     def clear(self) -> None:
-        self._entries.clear()
+        with self._guard:
+            self._entries.clear()
 
     def _forget(self, ended: _Reading) -> None:
-        for key, (_, used, made) in list(self._entries.items()):
-            if (made >= ended.own_from) if ended.keep else (used < ended.reaches):
-                self._entries.pop(key, None)
+        with self._guard:
+            for key, (_, used, made) in list(self._entries.items()):
+                if (made >= ended.own_from) if ended.keep else (used < ended.reaches):
+                    del self._entries[key]
 
 
 @contextmanager

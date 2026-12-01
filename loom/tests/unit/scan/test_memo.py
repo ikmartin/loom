@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -241,6 +242,65 @@ def test_a_kept_value_that_no_longer_holds_is_made_again() -> None:
     m.get("draft", make, holds)
     m.get("draft", make, holds)
     assert len(made) == 3 and "draft" in m
+
+
+def test_a_memo_forgets_while_other_threads_add_to_it() -> None:
+    """`loom serve` scans in a request's thread while a build reads in another: a reading's end forgets from a memo other threads are adding to, and neither raises.
+
+    The memo's entries let other threads run halfway through being read, as a thread switch may on a Python without the GIL, or a collection running a finaliser.
+    """
+    import threading
+    import time
+    from collections.abc import Iterator
+
+    class Yielding(dict):  # type: ignore[type-arg]
+        def _halfway(self, view: Any) -> Iterator[Any]:
+            half = len(self) // 2
+            for n, item in enumerate(view):
+                if n == half:
+                    time.sleep(0.005)
+                yield item
+
+        def items(self) -> Any:
+            return self._halfway(dict.items(self))
+
+        def keys(self) -> Any:
+            return self._halfway(dict.keys(self))
+
+        def __iter__(self) -> Iterator[Any]:
+            return self._halfway(dict.keys(self))
+
+    m: Memo[tuple[int, int], int] = Memo(lambda key: key[1])
+    m._entries = Yielding()
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def add(thread: int) -> None:
+        try:
+            n = 0
+            while not done.is_set():
+                m((thread, n))
+                n += 1
+        except BaseException as e:
+            errors.append(e)
+
+    adders = [threading.Thread(target=add, args=(t,)) for t in range(4)]
+    for t in adders:
+        t.start()
+    try:
+        for _ in range(20):
+            while len(m) < 50:
+                time.sleep(0.001)
+            with reading():
+                pass
+    except BaseException as e:
+        errors.append(e)
+    finally:
+        done.set()
+        for t in adders:
+            t.join()
+        m._entries = {}  # every later reading forgets from it too
+    assert errors == []
 
 
 def test_a_build_empties_every_memo_when_another_process_built_since(
