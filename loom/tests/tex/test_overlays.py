@@ -54,9 +54,15 @@ def _paper(at: Path) -> Path:
     return at
 
 
+def _shapes(svg: str) -> str:
+    """An SVG pdftocairo made, without its glyph outlines and clip paths: what is left draws the figure's own shapes, if any."""
+    svg = re.sub(r'<(g|symbol) id="glyph[^"]*"[^>]*>.*?</\1>', "", svg, flags=re.S)
+    return re.sub(r"<clipPath\b.*?</clipPath>", "", svg, flags=re.S)
+
+
 def _drawn(svg: str) -> bool:
-    """Whether an SVG pdftocairo made draws a shape of its own, as the bar is, beside the glyphs it defines once and uses."""
-    return "<path" in re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S)
+    """Whether an SVG pdftocairo made draws a shape besides its glyphs, as the bar is: drawn in place, or kept in `<defs>` and `<use>`d, as cairo does a graphic painted as a group."""
+    return re.search(r"<(path|rect|image|polygon|polyline|circle|ellipse|line)\b", _shapes(svg)) is not None
 
 
 @pytest.mark.tex
@@ -65,7 +71,9 @@ def test_an_overlay_is_drawn_whole_and_the_page_shows_it(tmp_path: Path) -> None
     p = _paper(tmp_path / "p")
     assert is_overlay(p, "bar.pspdftex") and not is_overlay(p, "main.tex")
     [svg] = draw(p, "", "\\documentclass{amsart}\n\\usepackage{graphicx}", ["bar.pspdftex"], tmp_path / "cache")
-    assert svg is not None and _drawn(svg.read_text(encoding="utf-8"))
+    assert svg is not None
+    text = svg.read_text(encoding="utf-8")
+    assert _drawn(text), _shapes(text)
     # the page: one picture where TeX4ht drew two, the drawing
     ok("init", str(tmp_path / "q"), "--from", str(p / "main.tex"), "--prefix", "ov", "--yes", cwd=tmp_path)
     q = tmp_path / "q"
@@ -76,7 +84,8 @@ def test_an_overlay_is_drawn_whole_and_the_page_shows_it(tmp_path: Path) -> None
     assert figure is not None, frag
     pictures = re.findall(r'<img src="([^"]+)"', figure.group(1))
     assert len(pictures) == 1, figure.group(1)
-    assert _drawn((q / ".loom/cache/site" / pictures[0]).read_text(encoding="utf-8"))
+    text = (q / ".loom/cache/site" / pictures[0]).read_text(encoding="utf-8")
+    assert _drawn(text), _shapes(text)
 
 
 @pytest.mark.tex
@@ -103,6 +112,6 @@ def test_an_overlay_straight_inside_its_figure_is_drawn_too(tmp_path: Path) -> N
     figure = re.search(r"<figure>(.*?)</figure>", doc.master_html(), re.S)
     assert figure is not None
     pictures = re.findall(r'<img src="([^"]+)"', figure.group(1))
-    assert len(pictures) == 1 and _drawn(
-        (tmp_path / "s" / pictures[0].removeprefix("svg/")).read_text(encoding="utf-8")
-    )
+    assert len(pictures) == 1, figure.group(1)
+    text = (tmp_path / "s" / pictures[0].removeprefix("svg/")).read_text(encoding="utf-8")
+    assert _drawn(text), _shapes(text)
