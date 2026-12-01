@@ -113,6 +113,25 @@ def test_a_page_can_list_the_shown_files_and_nothing_else(served) -> None:  # ty
 
 
 def test_a_tick_publishes_from_the_last_scan(served) -> None:  # type: ignore[no-untyped-def]
+    """A tick is a write of records alone: its publication builds from the last scan, whichever thread builds it, the request's own build or the watcher's, which may see the tick's files first."""
+    _tick_publishes_from_the_last_scan(served)
+
+
+def test_a_tick_the_watcher_builds_first_publishes_from_the_last_scan(served, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """The request's own build held back, so the watcher's thread always takes the tick's files, its journal and its history line among them, and builds them."""
+    from loom.render import serve as serve_mod
+
+    publish = serve_mod.LoomHandler._publish
+
+    def late(self, n: int, records: bool) -> None:  # type: ignore[no-untyped-def]
+        time.sleep(1.0)
+        publish(self, n, records)
+
+    monkeypatch.setattr(serve_mod.LoomHandler, "_publish", late)
+    _tick_publishes_from_the_last_scan(served)
+
+
+def _tick_publishes_from_the_last_scan(served) -> None:  # type: ignore[no-untyped-def]
     from loom.tasks import items
 
     s, q, _ = served
