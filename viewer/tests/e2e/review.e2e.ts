@@ -1,4 +1,4 @@
-// Review › Your Changes: one document's blocks not freshly accepted, grouped by why they wait, each accepted in its row or several at once, what loom cannot accept saying why, and Read opening the block in its document beside the panel that says why it waits. Incoming's mathematics is accepted only where it is marked as checked. Each test is named for the rule it holds.
+// Review › Proposed edits: one document's blocks not freshly accepted, grouped by why they wait, each accepted in its row or several at once, what loom cannot accept saying why, and Read opening the block in its document beside the panel that says why it waits. Incoming's mathematics is accepted only where it is marked as checked. Each test is named for the rule it holds.
 import { expect, test, type Page } from '@playwright/test';
 import { manifest, serve } from '../manifest';
 

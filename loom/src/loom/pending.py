@@ -1378,7 +1378,7 @@ def _after_unkeep(out: _Unkept, who: str, writer: tuple[str, str]) -> list[str]:
             absorb(after, who, path, out.spans[path])
         except Exception as exc:  # noqa: BLE001 -- the undo is done; its look is a convenience, said when it fails
             said.append(
-                f"the words put back in {path} did not go into your look ({type(exc).__name__}): Your Changes may list them as your edit"
+                f"the words put back in {path} did not go into your look ({type(exc).__name__}): Proposed edits may list them as your edit"
             )
     from loom.records.carry import carry
     from loom.records.mdtext import is_markdown

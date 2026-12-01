@@ -1,4 +1,4 @@
-// Review as the meta view (plan 0.22.8), read from the fixture: Review leads with every change waiting in the person's text, each with its words, and Proposed Changes lists what waits to be decided in a pass of its own.
+// Review as the meta view (plan 0.22.8), read from the fixture: Review leads with every change waiting in the person's text, each with its words, and Agent documents lists what waits to be decided in a pass of its own.
 import { expect, test } from '@playwright/test';
 import { manifest } from '../manifest';
 

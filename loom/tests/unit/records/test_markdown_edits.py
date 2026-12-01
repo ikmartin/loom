@@ -86,6 +86,19 @@ def test_discarded_it_leaves_every_byte_and_only_the_person_keeps_or_discards(q:
     assert all(c["id"] != edit for c in json_of("changes", "--json", cwd=q)["changes"])
 
 
+def test_its_words_out_and_in_are_published_drawn_as_the_files_page_draws_them(q: Path) -> None:
+    """Review draws a Markdown file's suggested edit rendered, not as source: the manifest gives its words out and in as the file's page draws them, a relative link to another file resolved to the `quilt:` link the viewer follows."""
+    (q / "notes/day2.md").write_text("# Day two\n", encoding="utf-8")
+    edit = suggest(
+        q, "--quote", "Read the second proof.", "--with", "Read **both** proofs, as [day two](day2.md) does."
+    )
+    ok("build", cwd=q)
+    row = next(c for c in json.loads((q / ".loom/cache/site/manifest.json").read_text())["changes"] if c["id"] == edit)
+    assert "<strong>both</strong>" in row["new_html"] and 'href="quilt:notes/day2.md"' in row["new_html"]
+    assert "](day2.md)" not in row["new_html"]
+    assert "Read the second proof." in row["old_html"] and "<p" in row["old_html"]
+
+
 def test_an_agent_quotes_the_file_once_and_withdraws_its_own(q: Path) -> None:
     refused("suggest", NOTE, "--with", "x", "--as", AGENT, cwd=q, code=2, match="--quote", **AS_AGENT)
     refused(

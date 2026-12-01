@@ -5,13 +5,13 @@ import { manifest, REFEREE, serve } from '../manifest';
 test('Review\'s column lists its sections, each counting what waits there, the current one marked', async ({ page }) => {
 	await page.goto('/review');
 	const list = page.getByTestId('review-sections');
-	await expect(list.getByRole('link')).toHaveText([/^Your Changes/, /^Proposed edits/, /^Problems/, /^History/]);
+	await expect(list.getByRole('link')).toHaveText([/^Proposed edits/, /^Agent documents/, /^Problems/, /^History/]);
 	await expect(page.getByTestId('section-changes')).toHaveAttribute('aria-current', 'page');
 	// what changed since it was accepted, or was taken in, and every pending change; a block never accepted is listed there, not counted
 	const unresolved = (manifest.unresolved ?? []).filter((r: { cause: string }) => r.cause !== 'never-accepted').length;
 	const pending = (manifest.changes ?? []).filter((c: { id?: unknown }) => typeof c.id === 'string').length;
 	await expect(page.getByTestId('section-count-changes')).toHaveText(String(unresolved + pending));
-	// an agent's copy; a suggested edit is a pending change, counted in Your Changes
+	// an agent's copy; a suggested edit is a pending change, counted in Proposed edits
 	await expect(page.getByTestId('section-count-proposed')).toHaveText('1');
 	// an open session waits for no one: it is said on hover, never counted
 	await expect(page.getByTestId('section-record')).toHaveAttribute('title', /1 open session/);
@@ -101,7 +101,7 @@ test('History shows a document’s versions oldest first and Now, every act reco
 	await expect(acts.first()).toHaveAttribute('data-action', manifest.history.acts.at(-1).action);
 });
 
-test('Your Changes keeps its help dot small, beside its heading', async ({ page }) => {
+test('Proposed edits keeps its help dot small, beside its heading', async ({ page }) => {
 	await page.goto('/review');
 	const dot = page.getByTestId('help-review');
 	await expect(dot).toBeVisible();

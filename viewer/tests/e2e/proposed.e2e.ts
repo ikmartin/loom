@@ -1,4 +1,4 @@
-// Review › Proposed Changes, read from the fixture: one card for each thing decided in a pass of its own, in order and counted; a copy or a pull opens in the page at its own address, reviewed in one pass (plan 0.25.2). A suggested edit is a pending change, kept or discarded in its document and in Your Changes (changes.e2e.ts, your-changes.e2e.ts); one on a copy is listed on the copy's card. The acts are stubbed: e2e-write drives them against a running publisher.
+// Review › Agent documents, where loom serves no lists of Review, read from the fixture: one card for each thing decided in a pass of its own, in order and counted; a copy or a pull opens in the page at its own address, reviewed in one pass (plan 0.25.2). A suggested edit is a pending change, kept or discarded in its document and in Proposed edits (changes.e2e.ts, proposed-edits.e2e.ts); one on a copy is listed on the copy's card. The acts are stubbed: e2e-write drives them against a running publisher.
 import { expect, test } from '@playwright/test';
 import { manifest, serve } from '../manifest';
 

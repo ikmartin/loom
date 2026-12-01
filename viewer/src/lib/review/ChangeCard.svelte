@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One pending change as a card: what it is and who made it, its words out and in (struck and underlined in teal; new words that hold an environment or a paragraph break as TeX made them, `new_html`), what a suggestion's writer says of it and the annotation it answers, why it cannot be kept or discarded where it cannot, and Keep and Discard (Copy new text and Done in Overleaf in place of Keep on a document that mirrors Overleaf, `MirroredActs`), which act as its popup's do (`history.svelte.ts`). In the list beside a text a click opens it at its words; on the page of Your Changes it names where it is, with a link there; in a row of Review's Proposed edits it is drawn bare, the row naming where it is.
+	// One pending change as a card: what it is and who made it, its words out and in (struck and underlined in teal; new words that hold an environment or a paragraph break as TeX made them, `new_html`; a Markdown file's words on both sides as its page draws them, `old_html` and `new_html`), what a suggestion's writer says of it and the annotation it answers, why it cannot be kept or discarded where it cannot, and Keep and Discard (Copy new text and Done in Overleaf in place of Keep on a document that mirrors Overleaf, `MirroredActs`), which act as its popup's do (`history.svelte.ts`). In the list beside a text a click opens it at its words; on the page of Proposed edits it names where it is, with a link there; in a row of Review's Proposed edits it is drawn bare, the row naming where it is.
 	import { refusalOf } from '$lib/library/said';
 	import Icon from '$lib/components/Icon.svelte';
 	import Prose from '$lib/math/Prose.svelte';
@@ -53,6 +53,8 @@
 	const ownFile = $derived(!!c.key && (c.path.split('/').pop() ?? '').replace(/\.tex$/, '') === (m?.keys?.[c.key]?.node ?? c.key));
 	// a passage, not a few words: shown as TeX made it, since raw LaTeX environments read as nothing but source
 	const made = $derived(!!c.new_html && /\\begin\{|\n\s*\n/.test(c.new));
+	// a suggestion's words on a Markdown file are Markdown, drawn on both sides as its page draws them (loom watches no Markdown for edits made in place)
+	const markdown = $derived(c.kind === 'suggested' && /\.(md|markdown)$/i.test(c.path));
 
 	let allowed = $state({ keep: false, discard: false });
 	$effect(() => {
@@ -99,10 +101,15 @@
 		</div>
 	{/if}
 	<div class="dx" data-testid="change-words">
-		{#if c.old}<span class="del"><TexProse text={c.old} /></span>{/if}
-		{#if c.old && c.new}{' '}{/if}
-		{#if made}<div class="ins made" data-testid="change-new-made"><Prose html={c.new_html ?? ''} /></div>
-		{:else if c.new}<span class="ins"><TexProse text={c.new} /></span>{/if}
+		{#if markdown}
+			{#if c.old}<div class="del md" data-testid="change-old-drawn">{#if c.old_html}<Prose html={c.old_html} />{:else}{c.old}{/if}</div>{/if}
+			{#if c.new}<div class="ins md" data-testid="change-new-drawn">{#if c.new_html}<Prose html={c.new_html} />{:else}{c.new}{/if}</div>{/if}
+		{:else}
+			{#if c.old}<span class="del"><TexProse text={c.old} /></span>{/if}
+			{#if c.old && c.new}{' '}{/if}
+			{#if made}<div class="ins made" data-testid="change-new-made"><Prose html={c.new_html ?? ''} /></div>
+			{:else if c.new}<span class="ins"><TexProse text={c.new} /></span>{/if}
+		{/if}
 	</div>
 	{#if c.comment_html}<div class="ct"><Prose html={c.comment_html} /></div>{/if}
 	{#if answers && m}<div class="ct none" data-testid="change-card-answers">It answers {@render goes(linkName(m, `quilt:${answers.id}`), noteUrl(m, answers), answers.target.key)}.</div>{/if}
@@ -196,6 +203,9 @@
 		color: var(--ink);
 		text-decoration: none;
 		border-left: 2px solid var(--change);
+	}
+	.md :global(p) {
+		margin: 0.2em 0;
 	}
 	.made :global(p) {
 		margin: 0.3em 0;

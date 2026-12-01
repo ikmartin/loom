@@ -1843,7 +1843,7 @@ def _relook(root: Path, act_id: str, entry: dict[str, Any]) -> list[str]:
             relook(root, look)
     except Exception as exc:  # noqa: BLE001 -- the act is finished; its look is a convenience, said when it fails
         return [
-            f"finished {act_id}, but its words did not go into your look ({type(exc).__name__}): Your Changes may list them as your edit"
+            f"finished {act_id}, but its words did not go into your look ({type(exc).__name__}): Proposed edits may list them as your edit"
         ]
     return []
 

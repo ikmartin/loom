@@ -6,7 +6,7 @@ import { isAgentDocument } from '$lib/manifest/documents';
 import { byDocument, pending, type ChangeGroup } from '$lib/review/changes';
 import { adoptionsOf } from '$lib/review/proposed';
 import { documentsWithBlocks, takenLabel } from '$lib/review/queue';
-import { acceptanceOf, type Acceptance, type BlockRow } from '$lib/review/yourChanges';
+import { acceptanceOf, type Acceptance, type BlockRow } from '$lib/review/proposedEdits';
 
 /** The two kinds drawn from the manifest. */
 export const YOURS = ['accepted-changed', 'edits'] as const satisfies ReviewKind[];

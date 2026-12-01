@@ -11,7 +11,7 @@ Three rules hold beside the list. No screen shows a command, a flag, an endpoint
 | a statement or proof loom reads | result | node, key |
 | a paper the library holds | work, or paper where it is a PDF to read | |
 | a document an agent made, a copy of one of the person's or a new one | agent document | an agent's copy, AI document |
-| a change waiting in the person's text | proposed edit (Review's list: Proposed edits) | pending change, Proposed Changes |
+| a change waiting in the person's text | proposed edit (Review's list: Proposed edits) | pending change, Proposed Changes, Your Changes |
 | a proposed edit an agent wrote beside the text | suggested edit | |
 | a proposed edit written into the file by an agent | edit made in place | |
 | taking a proposed edit, or leaving it | keep, discard (undo the edit, for one made in place) | accept |

@@ -50,7 +50,7 @@ ADOPTION_DECISIONS = f"{RECORDS}/adoption-decisions.json"
 SOURCE_SYNC = f"{RECORDS}/source-sync.json"
 #: Where `atomize --retire` sets a converted source aside.
 RETIRED = f"{RECORDS}/retired"
-#: Each person's last look at the open files, which Review's Your Changes reads.
+#: Each person's last look at the open files, which Review's Proposed edits reads.
 LOOKED = f"{RECORDS}/looked"
 #: The tags put on the library's nodes and taken off them, one line an act (`library.tags`).
 TAGS = f"{RECORDS}/tags"

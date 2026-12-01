@@ -24,7 +24,7 @@ $ loom history show referee-revisions --plain > paper-v2.tex
 
 `-m` is required, and given a document it names the landmark: a landmark nobody named is a landmark nobody can ask for. `loom history` then lists the steps, `loom history q-0001` the versions that key has had, and `loom revert q-0001@2` prints the patch that puts a recorded text back.
 
-A paper written on Overleaf is mirrored here: pair the quilt with the project once in the viewer, and loom copies it into a folder of its own and takes your coauthors' changes in each time you press Update. Loom only reads from Overleaf and never writes to it, so you make your changes in Overleaf, and an update stamps each document it changes first.
+A paper written on Overleaf is mirrored here: pair the quilt with the project once in the viewer, and loom copies it into a folder of its own and takes your coauthors' changes in each time you press Update. Loom only reads from Overleaf and never writes to it, so you make your edits in Overleaf, and an update stamps each document it changes first.
 
 ## The contract
 

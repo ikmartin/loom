@@ -882,7 +882,7 @@ def test_how_far_a_deny_holds_names_an_app_refused_only_where_its_file_holds_the
         "is refused an edit" in held
         and "held back as well depends on the command and on how you have set it up" in held
     ), held
-    assert "any other app are only asked not to edit" in told and "not listed in Your Changes" in told, told
+    assert "any other app are only asked not to edit" in told and "not listed in Proposed edits" in told, told
     for c in PROJECT:
         if c.key in keys:
             assert c.label in (held if holds_deny(c) else told), (c.label, held, told)
@@ -901,7 +901,7 @@ def test_how_far_a_deny_holds_names_an_app_refused_only_where_its_file_holds_the
     assert deny_sentence(["A"], []).startswith("In the places agents are denied, A is refused an edit, though")
     assert "; any other app is only asked not to edit, and a change it makes" in deny_sentence(["A"], [])
     assert deny_sentence([], []) == (
-        "In the places agents are denied, any app is only asked not to edit, and a change it makes there anyway is not listed in Your Changes."
+        "In the places agents are denied, any app is only asked not to edit, and a change it makes there anyway is not listed in Proposed edits."
     )
 
 

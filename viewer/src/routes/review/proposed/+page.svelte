@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Review › Proposed edits, where loom serves no lists of Review: everything someone proposes that the person decides in a pass of its own, one card each: an agent's copy, which the card opens here at its own address (`?copy=`). A suggested edit is a pending change, kept or discarded in its document and in Your Changes; one on an agent's copy is listed on the copy's card, with what it says and the annotation it answers, and comes in with the copy.
+	// Review › Agent documents, where loom serves no lists of Review, and the page an agent document opens on from Proposed edits where it does: everything someone proposes that the person decides in a pass of its own, one card each: an agent's copy, which the card opens here at its own address (`?copy=`). A suggested edit is a pending change, kept or discarded in its document and in Proposed edits; one on an agent's copy is listed on the copy's card, with what it says and the annotation it answers, and comes in with the copy.
 	import { barShown } from '$lib/shell/scrollbars';
 	import '$lib/review/review.css';
 	import { page } from '$app/state';
@@ -79,9 +79,9 @@
 {/snippet}
 
 <main class="page" use:barShown class:review-page={!opened} data-testid="proposed">
-	<ReviewHeading title={rv.served ? reviewWords.kinds.edits.name : 'Proposed edits'} />
+	<ReviewHeading title={rv.served ? reviewWords.kinds.edits.name : 'Agent documents'} />
 	<!-- where Review's reads are served, a copy is opened from Proposed edits, and goes back there -->
-	{#if opened}<p class="back">{#if rv.served}<a href={route('/review')} onclick={() => rv.choose('edits')} data-testid="proposed-back">{reviewWords.yours.back}</a>{:else}<a href={here} data-testid="proposed-back">‹ Everything proposed</a>{/if}</p>{/if}
+	{#if opened}<p class="back">{#if rv.served}<a href={route('/review')} onclick={() => rv.choose('edits')} data-testid="proposed-back">{reviewWords.yours.back}</a>{:else}<a href={here} data-testid="proposed-back">‹ Every agent document</a>{/if}</p>{/if}
 	<!-- An answer the open copy's bar does not say: a copy's once it has left, and an undo's; outside the copy's branch, so a pending undo pressed here outlives the copy coming back -->
 	{#if answer && answer.from !== showing}
 		<div class="answer"><Said text={answer.text} refused={answer.refused} testid="proposed-answer" />{#if answer.undo}<AppliedUndo undo={answer.undo} onanswer={undone} />{/if}</div>

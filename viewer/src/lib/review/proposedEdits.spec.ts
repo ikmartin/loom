@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../tests/fixture/manifest.json';
 import type { Manifest, PendingChange } from '$lib/manifest/types';
-import { acceptanceOf, todoOf, waitingIn, yourChangesCount } from './yourChanges';
+import { acceptanceOf, todoOf, waitingIn, proposedEditsCount } from './proposedEdits';
 
 const m = fixture as unknown as Manifest;
 const MAIN = 'drafting/main.tex';
@@ -64,12 +64,12 @@ describe("the quilt's To do", () => {
 
 describe('what Review counts', () => {
 	it('counts each pending change, and each block waiting once', () => {
-		expect(yourChangesCount(withChanges())).toBe(waits);
-		expect(yourChangesCount(withChanges(change({}), change({ id: 'c-0002', key: null, documents: [] })))).toBe(waits + 2);
+		expect(proposedEditsCount(withChanges())).toBe(waits);
+		expect(proposedEditsCount(withChanges(change({}), change({ id: 'c-0002', key: null, documents: [] })))).toBe(waits + 2);
 	});
 
 	it('counts no entry that is not a pending change', () => {
 		const x = { ...m, changes: [{ path: 'notes/intro.md', kind: 'changed' }] as unknown as PendingChange[] };
-		expect(yourChangesCount(x)).toBe(waits);
+		expect(proposedEditsCount(x)).toBe(waits);
 	});
 });

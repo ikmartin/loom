@@ -98,7 +98,53 @@ def _shaped(r: FragmentRenderer, owner: Owner, p: Later, made: str) -> str:
     doc = DocumentHtml(r, owner, page, only=[], files={file: src}, pairs={})
     macros = {m.name: m.body for m in owner.macros.values()}
     body = mark_changes(doc.body, file, clean, p.spans, macros)
+    _heads_numbered(body, clean, {k: n.number for k, n in owner.numbers.items()})
     return _from_tex("".join(html_of(k) for k in body))
+
+
+#: A numbered sectioning command, its title's brace next.
+_SECTIONING = re.compile(
+    r"\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(?![A-Za-z@*])\s*(?:\[[^\]]*\]\s*)?(?=\{)"
+)
+_LABEL_AFTER = re.compile(r"\s*\\label\s*\{([^}]*)\}")
+_FIRST_NUMBER = re.compile(r"[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*")
+
+
+def _heads_numbered(body: list[El | str], clean: str, numbers: Mapping[str, str]) -> None:
+    """Each numbered heading of a snippet given the number its document prints for the label after its command, in place.
+
+    A snippet's counters start at zero, so TeX numbers its first section 1 (amsart's first subsubsection 0.0.1.) wherever the text stands in its document. Matched in order, numbered commands to numbered heads, and left alone where the two counts differ.
+    """
+    from loom.render.fromhtml import El, text_of
+    from loom.scan.tokenize import match_group
+
+    labels: list[str | None] = []
+    for m in _SECTIONING.finditer(clean):
+        end = match_group(clean, m.end())
+        after = _LABEL_AFTER.match(clean, end) if end > 0 else None
+        labels.append(after.group(1).strip() if after else None)
+    spans: list[El] = []
+
+    def walk(kids: list[El | str]) -> None:
+        for k in kids:
+            if not isinstance(k, El):
+                continue
+            if re.fullmatch(r"h[1-6]", k.tag) or (k.tag == "span" and k.attrs.get("data-head")):
+                got = next((c for c in k.kids if isinstance(c, El) and "number" in c.classes), None)
+                if got is not None:
+                    spans.append(got)
+                continue
+            walk(k.kids)
+
+    walk(body)
+    if len(spans) != len(labels):
+        return
+    for span, label in zip(spans, labels, strict=True):
+        number = numbers.get(label) if label else None
+        if number:
+            said = text_of(span)
+            at = _FIRST_NUMBER.search(said)
+            span.kids = [said[: at.start()] + number + said[at.end() :] if at else number]
 
 
 def _named(owner: Owner, p: Later) -> str:

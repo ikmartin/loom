@@ -24,6 +24,7 @@ const NEVER: [string, RegExp][] = [
 	['the manifest', /\bmanifest\b/i],
 	['the publisher', /\bpublisher\b/i],
 	['Proposed Changes', /Proposed Changes/],
+	['the old name of Proposed edits', /\bYour\s+Changes\b/i],
 	['pending change', /\bpending changes?\b/i],
 	["an agent's copy", /\bagents?'s? cop(y|ies)\b/i],
 	['AI document', /\bAI documents?\b/i]

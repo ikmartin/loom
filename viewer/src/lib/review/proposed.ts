@@ -1,4 +1,4 @@
-// Review › Proposed Changes read from the manifest: one card for each thing someone proposes that the person decides in a pass of its own (an agent's copy), and what a copy's card says of it. A suggested edit is a pending change, kept or discarded in the document and in Your Changes; one on an agent's copy is listed on the copy's card, since it comes in with the copy. Model facts in, display facts out.
+// Review › Agent documents read from the manifest, where loom serves no lists of Review: one card for each thing someone proposes that the person decides in a pass of its own (an agent's copy), and what a copy's card says of it. A suggested edit is a pending change, kept or discarded in the document and in Proposed edits; one on an agent's copy is listed on the copy's card, since it comes in with the copy. Model facts in, display facts out.
 import type { AdoptionReview, Manifest, SuggestedEdit } from '$lib/manifest/types';
 import { documentOf, openEdits } from './suggestions';
 

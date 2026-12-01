@@ -42,7 +42,7 @@ test('Everything lists what waits by who is waiting, a row for each thing counte
 	// under Lean statements to attest, the attested results that changed first, then those never attested
 	const order = await page.locator('[data-testid="review-group"][data-kind="attest"] ~ [data-testid="review-row"]').evaluateAll((rs) => rs.map((r) => r.getAttribute('data-kind')));
 	expect(order.slice(0, 4)).toEqual(['attested-changed', 'attested-changed', 'attest', 'attest']);
-	await expect(page.getByTestId('your-changes')).toHaveCount(0);
+	await expect(page.getByTestId('proposed-edits')).toHaveCount(0);
 	// the agents' group starts folded
 	await expect(page.getByTestId('review-task')).toHaveCount(0);
 	await page.getByTestId('review-group').filter({ hasText: 'Agents still working' }).getByRole('button').click();
@@ -571,6 +571,24 @@ test('see it keeps the block in view while the document above it settles, as a d
 	await page.mouse.wheel(0, -300);
 	await doc.evaluate((d) => d.querySelector('.fragment')!.prepend(Object.assign(document.createElement('div'), { style: 'height: 800px' })));
 	await expect.poll(offset).toBeGreaterThan(700);
+});
+
+test("a suggested edit on a Markdown file opens to its words out and in drawn as the file's page draws them, never as Markdown source", async ({ page }) => {
+	const id = 'e-2026-09-18-mdown1';
+	await serve(page, (m) => {
+		const s = m.changes.find((c: { kind: string }) => c.kind === 'suggested');
+		m.changes.push({ ...s, id, path: 'notes/intro.md', key: null, documents: [], old: 'Read the second proof.', new: 'Read **both** proofs, as [day two](day2.md) does.', old_html: '<p>Read the second proof.</p>', new_html: '<p>Read <strong>both</strong> proofs, as <a href="quilt:notes/day2.md">day two</a> does.</p>', answers: null, comment_html: null, block: null, place: null });
+	});
+	await open(page);
+	await page.getByTestId('review-kind-edits').click();
+	const row = page.locator(`[data-testid="review-row"][data-change="${id}"]`);
+	await openRow(row);
+	const words = row.getByTestId('change-words');
+	await expect(words.getByTestId('change-old-drawn')).toHaveText('Read the second proof.');
+	await expect(words.getByTestId('change-new-drawn').locator('strong')).toHaveText('both');
+	await expect(words.getByTestId('change-new-drawn').locator('a')).toHaveText('day two');
+	await expect(words).not.toContainText('**');
+	await expect(words).not.toContainText('](');
 });
 
 test("Proposed edits says once what it watches and what it leaves to the person, and the accepted results say once that git gave the reviewer's name", async ({ page }) => {
