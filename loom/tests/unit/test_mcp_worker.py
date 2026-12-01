@@ -12,6 +12,8 @@ import pytest
 from tests.unit._quilts import demo
 
 PATIENCE = 60.0
+#: A worker whose warm process never says it is ready, while its spare starts `--cold` as `worker.py`'s does.
+NEVER_WARM = "import sys\nfrom loom.mcp import worker\nif sys.argv[1:] == [worker.COLD]:\n    worker.main(cold=True)\nelse:\n    sys.stdin.read()\n"
 
 
 def warm(q: Path, body: Callable[[Any], Awaitable[None]]) -> None:
@@ -81,12 +83,16 @@ def test_an_edit_between_two_calls_is_seen_by_the_second(tmp_path: Path, monkeyp
 
 
 def test_a_call_the_warm_process_cannot_take_runs_in_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Busy with another call: the call starts a process of its own. Started before loom's code on disk changed: the outdated warm process is ended, a new one and its spare are started, and the spare takes the call."""
+    """Busy with another call: the call starts a process of its own. Started before loom's code on disk changed: the outdated warm process is ended, a new one and its spare are started, and the spare takes the call.
+
+    The new warm process never says it is ready and the spare is waited for as long as it takes, since a spare retired by a warm one ready first, or slower to start than `SPARE_PATIENCE`, rightly leaves the call to a process of its own.
+    """
     import loom.mcp.server as server
 
     q = demo(tmp_path)
     ran: list[list[str]] = []
     own = server._run
+    monkeypatch.setattr(server, "SPARE_PATIENCE", PATIENCE)
 
     async def counted(root: Path, words: list[str], session: str | None = None) -> Any:
         ran.append(words)
@@ -102,10 +108,13 @@ def test_a_call_the_warm_process_cannot_take_runs_in_its_own(tmp_path: Path, mon
         assert len(ran) == 2
         await worker.run(["status"])
         assert len(ran) == 2
+        with anyio.fail_after(PATIENCE):
+            await worker.spare.opened.wait()  # the first spare is retired, so the next start makes a new one
         old = worker.proc
         monkeypatch.setattr(server, "code_stamp", lambda: (0, 0))
+        monkeypatch.setattr(server, "WORKER", ("-P", "-c", NEVER_WARM))
         assert (await worker.run(["status"])).returncode == 0
-        assert len(ran) == 2 and worker.proc is not old
+        assert len(ran) == 2 and worker.proc is not old and not worker.ready
         with anyio.fail_after(PATIENCE):
             await old.wait()
 
@@ -137,9 +146,9 @@ def test_a_call_made_while_the_warm_process_warms_does_not_wait_for_it(
     import loom.mcp.server as server
 
     q = demo(tmp_path)
-    never = "import sys\nfrom loom.mcp import worker\nif sys.argv[1:] == [worker.COLD]:\n    worker.main(cold=True)\nelse:\n    sys.stdin.read()\n"
     own = anyio.run(server._run, q, ["source", "dm-0002"])
-    monkeypatch.setattr(server, "WORKER", ("-P", "-c", never))
+    monkeypatch.setattr(server, "WORKER", ("-P", "-c", NEVER_WARM))
+    monkeypatch.setattr(server, "SPARE_PATIENCE", PATIENCE)  # a spare slow to start would leave the call to its own
     no_own_process(monkeypatch)
 
     async def main() -> None:
