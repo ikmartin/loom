@@ -15,7 +15,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -620,6 +620,8 @@ class LoomHandler(SimpleHTTPRequestHandler):
     rebuild: Callable[..., None] | None = None
     #: The number of the next build to begin, told whether the write it answers changed records alone (`ServeSession.upcoming`); None outside a server.
     upcoming: Callable[..., int] | None = None
+    #: Held around the act of a write that changes records alone (`ServeSession.recording`); None outside a server.
+    recording: Callable[[], contextlib.AbstractContextManager[None]] | None = None
     #: Held by every build; a write takes it only when it publishes the site itself (`render.api.PUBLISHES`).
     publication_lock: Any = None
     #: The server's publications, set when it owns a build: what `/_api/stream` reports.
@@ -801,7 +803,8 @@ class LoomHandler(SimpleHTTPRequestHandler):
             # reads need no rebuild, nor do review decisions, which publish queue metadata themselves
             publishes = self.rebuild is not None and self.upcoming is not None and endpoint not in NO_REBUILD
             records = endpoint in RECORD_WRITES
-            with lock:
+            acting = self.recording() if records and self.recording is not None else nullcontext()
+            with lock, acting:
                 answer = handle(self.quilt_root, endpoint, body)
             # the quilt is in this loom's layout now, so the server stops waiting before it answers, and the viewer's next request is served
             if endpoint == UPGRADE and self.brought_forward is not None:
@@ -1264,6 +1267,10 @@ class ServeSession:
         self._wrote = 0
         self._scanned = 0
         self._counting = threading.Lock()
+        #: Writes through the API that change records alone, those whose act is under way and those ended, and how many had ended when the last publication's reading began (`recording`); under `_counting`.
+        self._acting = 0
+        self._recorded = 0
+        self._recorded_read = 0
         #: Set as `stop` begins: from then nothing rebuilds, so a compile cut short or a late save publishes nothing.
         self._stopping = False
         self._settling: threading.Timer | None = None
@@ -1324,7 +1331,7 @@ class ServeSession:
     ) -> None:
         """Publish the quilt as it is now, building only what changed since the last publication.
 
-        The files are read just before the build, and that reading is what the publication answers for: the watcher is set to it, so a write the API has published is not built again when the watcher sees it, and a change made during a build is seen afterwards. A call from the watcher (`changed` given) builds nothing when everything it saw is already published. A change the scan does not read (`records`, or a watcher's change that `scan_unread` judges so: a record, or a Markdown file) builds from the last scan, unless a write that changed more was answered since that scan began (`upcoming`). `answered`, the build a write's answer named, builds nothing once a build of that number or later has begun, since it began after the write. Every file changed since the last publication, whoever wrote it, asks for the compiles it reaches; the first publication leaves that to `first_build`.
+        The files are read just before the build, and that reading is what the publication answers for: the watcher is set to it, so a write the API has published is not built again when the watcher sees it, and a change made during a build is seen afterwards. A call from the watcher (`changed` given) builds nothing when everything it saw is already published. A change the scan does not read (`records`, or a watcher's change that `scan_unread` judges so: a record, or a Markdown file) builds from the last scan, unless a write that changed more was answered since that scan began (`upcoming`); what a write of records alone moves under `.loom/` (its journal, the history) is no change the scan reads, whether its own build or the watcher's takes it (`recording`), so a tick publishes from the last scan. `answered`, the build a write's answer named, builds nothing once a build of that number or later has begun, since it began after the write. Every file changed since the last publication, whoever wrote it, asks for the compiles it reaches; the first publication leaves that to `first_build`.
         """
         root = self.quilt.root
         if self._stopping:
@@ -1341,6 +1348,9 @@ class ServeSession:
             try:
                 if not records:
                     self._reload()
+                # a write of records alone that ended before this reading has its files in it (`recording`)
+                with self._counting:
+                    recorded = self._recorded
                 seen = snapshot(root, self.shown)
             except Exception as exc:
                 # numbered and said all the same, so no later build is given the number a write already waits on
@@ -1356,7 +1366,6 @@ class ServeSession:
                 changed = moved
                 if not changed:
                     return
-                records = scan_unread(root, changed)
             # a build that fails sweeps nothing, until one succeeds
             self._sweep_due = False
             # numbered, then told how many writes were answered: a write that names this number was counted first (`upcoming`)
@@ -1364,8 +1373,13 @@ class ServeSession:
                 self._building = seen
                 self._begun += 1
                 n, wrote = self._begun, self._wrote
+                # a write of records alone under way, or ended and not yet read by a publication, may have moved files this build read (`recording`)
+                recording = self._acting > 0 or self._recorded > self._recorded_read
             # a file of the person's that the scan reads, saved since the last publication and not yet built, is read now rather than marked published unread; loom's own files a write moves (its journal, the history) a build from the last scan reads again or never reads
             theirs = [p for p in moved if not p.relative_to(root).as_posix().startswith(f"{LOOM}/")]
+            if changed is not None:
+                # the watcher's thread may take a write's files before the write's own build does, and judges them as that build would
+                records = scan_unread(root, theirs if recording else changed)
             reuse = (
                 self.last_report.result
                 if records and self.last_report is not None and self._scanned == wrote and scan_unread(root, theirs)
@@ -1391,6 +1405,7 @@ class ServeSession:
                     self._building = None
                     self.last_report = report = report.kept()
                     self._fresh = None
+                    self._recorded_read = max(self._recorded_read, recorded)
                 if reuse is None:
                     self._scanned = wrote
                 self.builds += 1
@@ -1520,6 +1535,21 @@ class ServeSession:
             return
         if said["blocks"]:
             self.publications.drafted(json.dumps({"server": os.getpid(), "build": n, **said}).encode())
+
+    @contextlib.contextmanager
+    def recording(self) -> Iterator[None]:
+        """Held around the act of a write through the API that changes records alone (`render.api.RECORD_WRITES`), the tick of a box among them.
+
+        From the act's start until a publication whose reading began after it ended, a build judges what moved under `.loom/` (the act's journal, its history line) as that write's, as the write's own build does (`rebuild`); so the watcher's thread, which may take the write's files first, builds them from the last scan too. Counted when the act ends, refused or not.
+        """
+        with self._counting:
+            self._acting += 1
+        try:
+            yield
+        finally:
+            with self._counting:
+                self._acting -= 1
+                self._recorded += 1
 
     def upcoming(self, records: bool = True) -> int:
         """The number of the next build to begin, which a write already recorded names as the one that publishes it: every build counts once it begins, published or failed, and each begins its reading after it is numbered.
@@ -1712,6 +1742,7 @@ class ServeSession:
                 "quilt_root": self.quilt.root,
                 "rebuild": self.rebuild,
                 "upcoming": self.upcoming,
+                "recording": self.recording,
                 "publication_lock": self.lock,
                 "publications": self.publications,
                 "older": self.older,
