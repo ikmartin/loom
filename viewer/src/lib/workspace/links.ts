@@ -49,7 +49,7 @@ export function itemForHref(m: Manifest, href: string): Item | null {
 /**
  * The item a `quilt:` link names, by the key after the scheme, or null when the manifest knows no such thing.
  *
- * An annotation opens what it is on, with its box open (`note`); a session its transcript; a document path its document, at the place after `#`; a work by its reference its pages, at `page=N`; any other key its node, at the place in it. Words the link quotes (`&quote=`) go with the item, lit where it opens.
+ * An annotation opens what it is on, with its box open (`note`); a session its transcript; a document path its document, at the place after `#`; a work by its reference its pages, at `page=N` and a region on it (`pagePlace`); any other key its node, at the place in it. Words the link quotes (`&quote=`) go with the item, lit where it opens.
  */
 export function itemForQuilt(m: Manifest, body: string): Item | null {
 	const { key, place, quote } = quiltParts(body);
@@ -63,8 +63,7 @@ export function itemForQuilt(m: Manifest, body: string): Item | null {
 	const file = m.files?.find((f) => f.path === key);
 	if (file && LINKED.has(file.kind)) return { kind: 'file', id: key, ...(place ? { anchor: place } : {}), ...(file.kind === 'pdf' || file.kind === 'markdown' ? quoted : {}) };
 	if (REFERENCE.test(key)) {
-		const page = Number(/^page=([1-9]\d*)$/.exec(place)?.[1] ?? 0);
-		const at = { ...(page ? { page } : {}), ...quoted };
+		const at = { ...pagePlace(place), ...quoted };
 		return { kind: 'work', id: key, ...(Object.keys(at).length ? { place: at } : {}) };
 	}
 	const at = itemFromPath(m, keyUrl(m, key));
@@ -73,6 +72,14 @@ export function itemForQuilt(m: Manifest, body: string): Item | null {
 	// a place in a node is a region of it (`KEY#label`) or another key it holds, such as its proof
 	const region = m.regions?.[`${key}#${place}`];
 	return { ...at, anchor: anchorId(region ? `${key}#${place}` : place), ...quoted };
+}
+
+/** A place on a PDF's pages, a work's or a project file's: `page=N`, and a region drawn on it, `&box=x0,y0,x1,y1` in points from the page's top left; nothing for any other place. */
+export function pagePlace(place: string): { page?: number; box?: [number, number, number, number] } {
+	const m = /^page=([1-9]\d*)(?:&box=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+))?$/.exec(place);
+	if (!m) return {};
+	const box = m[2] ? ([m[2], m[3], m[4], m[5]].map(Number) as [number, number, number, number]) : null;
+	return { page: Number(m[1]), ...(box && box.every(Number.isFinite) ? { box } : {}) };
 }
 
 /** A work's reference, the library node a `quilt:` link names a work by (`nodes.md` §3): a stem and `-ref`. */

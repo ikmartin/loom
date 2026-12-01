@@ -199,7 +199,9 @@ export const agents = {
 		toastLine: (ok: boolean, inClaude: boolean) => (ok ? `Paste it into your agent's conversation${inClaude ? ' in Claude' : ''}.` : 'This browser refused the clipboard.'),
 		/** When loom could not open Claude. */
 		openFailed: 'loom could not open Claude',
-		/** The request: the place and the mode in one sentence, then the person's own words; the link, where there is one, in brackets after the place. */
-		request: (mode: string, place: string, href: string, quoted: string) => `${mode ? `In loom, work in the ${mode} mode on` : 'In loom, look at'} ${place}${href ? ` (${href})` : ''}${quoted ? `, at the words “${quoted}”` : ''}.`
+		/** Hover text on it at a region drawn on a page. */
+		hoverRegion: "Copy a request about this region for your agent's conversation",
+		/** The request: the place and the mode in one sentence, then the person's own words; the link, where there is one, in brackets after the place; the words selected, or the corners of a region drawn on a page, after it. */
+		request: (mode: string, place: string, href: string, quoted: string, region = '') => `${mode ? `In loom, work in the ${mode} mode on` : 'In loom, look at'} ${place}${href ? ` (${href})` : ''}${quoted ? `, at the words “${quoted}”` : region ? `, at the region drawn there, ${region} in points from the page's top left` : ''}.`
 	}
 };

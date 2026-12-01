@@ -313,6 +313,8 @@
 			const [x, y] = toPoints(rect);
 			if (landed(x, y)) return;
 		}
+		// words an Alt-drag ran across are not what it drew: the region is, so the mouseup after it reads no selection
+		else window.getSelection()?.removeAllRanges();
 		onbox?.({ page, rects: [toPoints(rect)], client: rect });
 	}
 

@@ -378,6 +378,28 @@ test("a file dropped while a work is open in the Library is asked about as that 
 	await expect(msg).toContainText('Added other.pdf');
 });
 
+test('several files dropped on an open work are asked about only where they could all be its documents: two PDFs are works of their own, unasked', async ({ page }) => {
+	await open(page);
+	const msg = page.getByTestId('column-message');
+	await row(page, 'Widgets and their bounds').click();
+	await expect(page.getByTestId('work-reader')).toBeVisible();
+	const drop = (names: string[]) =>
+		page.getByTestId('work-reader').evaluate((el, names) => {
+			const data = new DataTransfer();
+			for (const name of names) data.items.add(new File(['%PDF-1.4'], name, { type: name.endsWith('.pdf') ? 'application/pdf' : 'application/gzip' }));
+			el.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
+			el.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+		}, names);
+	// T089's rehearsal, L3: "Are both files … the work you have open?" cannot be yes
+	await drop(['archak.pdf', 'Stats_for_Quants.pdf']);
+	await expect(msg).toContainText('Added 2 works');
+	await expect(msg.getByTestId('column-message-choice')).toHaveCount(0);
+	await page.getByTestId('column-message-dismiss').click();
+	// a PDF and its source can be one work's, so they are asked about together
+	await drop(['widgets.pdf', 'widgets.tar.gz']);
+	await expect(msg).toContainText(/^Are widgets\.pdf and widgets\.tar\.gz .+, the work you have open\?/);
+});
+
 test('on a window narrow enough to fold the column, what a drop on the works list did is said beside the folded column, with its answers', async ({ page }) => {
 	await page.setViewportSize({ width: 760, height: 800 });
 	await page.goto('/library?fixture=round6');

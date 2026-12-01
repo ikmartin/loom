@@ -17,3 +17,9 @@ export function quoteLink(key: string, place = '', words = ''): string {
 	const keys = [place, said ? 'quote=' + encode(said).replace(/\./g, '%2E') : ''].filter(Boolean);
 	return `quilt:${encode(key, '/:')}${keys.length ? '#' + keys.join('&') : ''}`;
 }
+
+/** A link to page `page` of a PDF, a work's by its reference or a project file's by its path, carrying the words selected there or a region drawn there (`box`, `[x0, y0, x1, y1]` in points from the page's top left, rounded to a point). */
+export function pageLink(key: string, page: number, words = '', box?: number[]): string {
+	const region = box?.length === 4 ? `&box=${box.map((n) => Math.round(n)).join(',')}` : '';
+	return quoteLink(key, `page=${page}${region}`, words);
+}

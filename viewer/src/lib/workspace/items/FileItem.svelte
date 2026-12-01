@@ -13,11 +13,11 @@
 	import { MarkDesk } from '$lib/pdf/desk.svelte';
 	import MarkedDoc from '$lib/pdf/MarkedDoc.svelte';
 	import { paperPlace } from '$lib/pdf/place.svelte';
-	import { quoteLink } from '$lib/notes/link';
+	import { pageLink } from '$lib/notes/link';
 	import { notes as notesWords } from '$lib/words/notes';
 	import { can, write, type WriteResult } from '$lib/write';
 	import { itemKey, type Item } from '../item';
-	import { openOutside } from '../links';
+	import { openOutside, pagePlace } from '../links';
 	import { fileState, paneOf } from '../state.svelte';
 	import { workspace } from '../store.svelte';
 	import { onlyTicks, ticksIn } from '../tasks';
@@ -34,15 +34,20 @@
 	const file = $derived(m.files?.find((f) => f.path === item.id));
 	const name = $derived(item.id.split('/').pop() ?? item.id);
 	const suffix = $derived(name.includes('.') ? name.split('.').pop()!.toLowerCase() : '');
-	const pdfPage = $derived(Number(/^page=(\d+)$/.exec(item.anchor ?? '')?.[1] ?? 1));
+	const onPage = $derived(pagePlace(item.anchor ?? ''));
+	const pdfPage = $derived(onPage.page ?? 1);
 	const paper = $derived(fileState(item).pdf);
 	/** Whether a link names a place on a PDF's pages: its page, its quoted words, or a mark on it. With none, it opens where the reader last was. */
-	const named = $derived(/^page=\d+$/.test(item.anchor ?? '') || !!item.note || !!item.quote);
-	/** The words a link quotes, where loom finds them on the PDF (`locate` with `file`): lit while the link is in force, on the page given or the first that holds them. */
+	const named = $derived(!!onPage.page || !!item.note || !!item.quote);
+	/** The region or the words a link names, lit while the link is in force: a region where it was drawn, words where loom finds them on the PDF (`locate` with `file`), on the page given or the first that holds them. */
 	let lit = $state<{ page: number; rects: number[][] } | null>(null);
 	$effect(() => {
 		const words = item.quote;
-		const at = /^page=(\d+)$/.exec(item.anchor ?? '')?.[1];
+		const at = onPage.page;
+		if (onPage.box && at && file?.kind === 'pdf') {
+			lit = { page: at, rects: [[...onPage.box]] };
+			return;
+		}
 		if (!words || file?.kind !== 'pdf') {
 			lit = null;
 			return;
@@ -228,8 +233,8 @@
 		refused = await openOutside({ file: item.id });
 	}
 
-	/** Words selected on a PDF page are named by the file and the page, and linked to as `loom link FILE --page N --quote` prints. */
-	const offer = $derived(file ? { name: (n: number) => notesWords.page(name, n), link: (n: number, text: string) => quoteLink(file.path, `page=${n}`, text) } : undefined);
+	/** Words selected on a PDF page, or a region drawn there, are named by the file and the page, and linked to with the words or the region (`pageLink`). */
+	const offer = $derived(file ? { name: (n: number) => notesWords.page(name, n), link: (n: number, text: string, box?: number[]) => pageLink(file.path, n, text, box) } : undefined);
 
 </script>
 

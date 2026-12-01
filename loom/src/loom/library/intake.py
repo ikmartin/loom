@@ -729,7 +729,7 @@ def _add_new(
     t: _Take, n: int, d: Path, f: Path, name: str, which: str, digest: str, stated: list[str], packed: Path | None
 ) -> Row:
     """A work of its own: its entry looked up by the identifier it states when the network may be used, else what the document says of itself."""
-    fields, etype, found_by, looked = _entry_for(t, packed, name, which, stated)
+    fields, etype, found_by, looked = _entry_for(t, f, packed, name, which, stated)
     text = _bibtex(etype, _key(t, fields), fields)
     if not t.write:
         return Row(
@@ -776,10 +776,36 @@ def _add_new(
     )
 
 
+#: Fewer letters than this on a PDF's first two pages, and it is a scan, with no text layer to read.
+SCAN_LETTERS = 40
+
+
+def _pdf_says(f: Path, name: str) -> tuple[dict[str, str], bool]:
+    """What a dropped PDF says of itself, and whether that was read from it: the title, authors and year its reference manager's file name gives (`filename_fields`), else the title and authors its first page prints (`printed_fields`); a scan with neither is named by its file, its pages and the day it came in, so two scans are told apart, and that is read from nothing."""
+    from loom.clock import now
+    from loom.refs.ingest import filename_fields, printed_fields
+    from loom.refs.pages import first_pages, page_count, token_boxes
+
+    if named := filename_fields(Path(name).stem):
+        return named, True
+    try:
+        text = "".join(first_pages(f))
+        printed = printed_fields(token_boxes(f, 1)) if sum(c.isalpha() for c in text) >= SCAN_LETTERS else None
+    except Exception:  # noqa: BLE001 -- a PDF poppler cannot read still comes in, named by its file
+        return {}, False
+    if printed:
+        return printed, True
+    if printed is not None:
+        return {}, False
+    pages, day = page_count(f), now()
+    scan = "a scan" if not pages else "a scan of 1 page" if pages == 1 else f"a scan of {pages} pages"
+    return {"title": f"{Path(name).stem}, {scan}, added {day.day} {day:%b %Y}"}, False
+
+
 def _entry_for(
-    t: _Take, packed: Path | None, name: str, which: str, stated: list[str]
+    t: _Take, f: Path, packed: Path | None, name: str, which: str, stated: list[str]
 ) -> tuple[dict[str, str], str, str, bool]:
-    """The fields, entry type, `found_by` and whether looked up, of a new work's entry; `packed` a source's one form, which its title and authors are read from."""
+    """The fields, entry type, `found_by` and whether looked up, of a new work's entry; `f` the dropped file, and `packed` a source's one form, which its title and authors are read from."""
     from loom.refs.lookup import look_up
 
     found_by = stated[0].partition(":")[0] if stated else "none"
@@ -789,12 +815,10 @@ def _entry_for(
             return dict(found.entry), "article", found_by, True
     fields: dict[str, str] = {}
     if which == "pdf":
-        from loom.refs.ingest import filename_title
-
-        named = filename_title(Path(name).stem)
-        if named and named != Path(name).stem:
-            fields["title"] = named
-            found_by = found_by if stated else "title"
+        said, read = _pdf_says(f, name)
+        fields.update(said)
+        if read and not stated:
+            found_by = "title"
     elif packed is not None:
         fields.update(_source_says(packed))
         if fields and not stated:

@@ -186,7 +186,7 @@ test('a selection across a citation and a reference is quoted as they were writt
 		.toBe('true true');
 });
 
-test('a region drawn with Alt is commented on, recorded as drawn, and drawn as an outline in the look in hand', async ({ page, served }) => {
+test('a region drawn with Alt is commented on from its actions, recorded as drawn, and drawn as an outline in the look in hand', async ({ page, served }) => {
 	await page.addInitScript(() => localStorage.setItem('viewer.annotate.hand', JSON.stringify({ type: null, over: {}, plain: { color: 'grey', style: 'underline', weight: 1, opacity: 100 } })));
 	await opened(page, served);
 	const canvas = page.locator('[data-testid="pdf-page-2"] canvas');
@@ -218,6 +218,10 @@ test('a region drawn with Alt is commented on, recorded as drawn, and drawn as a
 	await page.mouse.up();
 	await page.keyboard.up('Alt');
 	const seen = await page.evaluate(() => (window as unknown as { __ev: string[] }).__ev.slice(0, 10));
+	// the region stands with its actions, as words selected do; Comment opens the comment box on it
+	await expect(page.getByTestId('selection-actions'), `the pointer saw: ${seen.join(' ')}`).toBeVisible();
+	await page.getByTestId('selection-actions').click();
+	await page.getByTestId('selection-comment').click();
 	const draft = page.getByTestId('draft-host').getByTestId('ann-popup');
 	await expect(draft, `the pointer saw: ${seen.join(' ')}`).toBeVisible();
 	await draft.getByTestId('popup-comment-field').fill('This is the display I want to cite.');

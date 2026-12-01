@@ -1,6 +1,6 @@
 """Links an agent or a person writes into what the viewer shows (plan 0.14 phase 3, specs/dialect.md §2.13).
 
-Two schemes and one grammar. `quilt:KEY[#PLACE][&quote=WORDS]` names something this quilt owns by its fixed key -- a node, a document, an annotation, a session, the research state (`quilt:state`), a work by its reference, or a shown file by its path with its suffix (`quilt:notes/day1.md#setup`) -- and `cited:SCHEME:VALUE[?page=N&quote=…]` names a place in a cited work by its global identifier. A place in a document, a project PDF, a Markdown file or a work may carry quoted words, which the viewer opens at and lights. **Only what the viewer can show is linkable**: an included `.tex` file, a hidden file (a session's drafts among them), a deleted session are refused, because a link to something the viewer does not display is a link to nothing.
+Two schemes and one grammar. `quilt:KEY[#PLACE][&quote=WORDS]` names something this quilt owns by its fixed key -- a node, a document, an annotation, a session, the research state (`quilt:state`), a work by its reference, or a shown file by its path with its suffix (`quilt:notes/day1.md#setup`) -- and `cited:SCHEME:VALUE[?page=N&quote=…]` names a place in a cited work by its global identifier. A place in a document, a project PDF, a Markdown file or a work may carry quoted words, which the viewer opens at and lights; a page of a PDF or a work may carry a region drawn on it (`page=3&box=x0,y0,x1,y1`), which it lights the same way. **Only what the viewer can show is linkable**: an included `.tex` file, a hidden file (a session's drafts among them), a deleted session are refused, because a link to something the viewer does not display is a link to nothing.
 
 A link is checked when it is posted (`loom session say`, `loom annotate`) and printed correctly by `loom link`, so an agent never composes one by hand. A link written into a shown Markdown file is checked by `loom lint` through the same `resolve` (`scan.lint.markdown_links`).
 """
@@ -23,6 +23,8 @@ RAW = re.compile(r"(?<![A-Za-z0-9])(?:quilt|cited):[^\s\])>\"<]+")
 ORG = re.compile(r"\[\[((?:quilt|cited):[^\]]+)\]")
 #: What a sentence or a markup puts after a raw link and is not part of it: punctuation, and Markdown's and org's emphasis and code markers.
 _TRAILING = ".,;:!?'*_~=`/"
+#: A place on a PDF's pages, a project file's or a work's: the page from 1, and a region drawn on it, its corners in points from the page's top left (`page=3&box=72,100,300,180`), as a region on a scanned page is linked.
+PAGE_PLACE = re.compile(r"page=[1-9]\d*(?:&box=-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?){3})?")
 ANNOTATION = re.compile(rf"^{ids.ANNOTATION}$")
 SESSION = re.compile(rf"^{ids.SESSION}$")
 
@@ -175,8 +177,8 @@ def _file(result: Any, root: Path, href: str, path: str, place: str) -> Target:
         if place not in headings_of(root, path, kind):
             raise LinkError(f"{href}: {path} has no heading {place}", "place")
     elif place and kind == "pdf":
-        if not re.fullmatch(r"page=[1-9]\d*", place):
-            raise LinkError(f"{href}: a place in a PDF is page=N, from 1", "place")
+        if not PAGE_PLACE.fullmatch(place):
+            raise LinkError(f"{href}: a place in a PDF is page=N, from 1, and a region on it &box=x0,y0,x1,y1", "place")
     elif place and kind == "text":
         line = re.fullmatch(r"L([1-9]\d*)", place)
         if line is None:
@@ -225,9 +227,11 @@ def _library_node(root: Path, href: str, key: str, place: str) -> Target | None:
     if parsed is None or not (root / LIBRARY_NODES / file_name(key)).is_file():
         return None
     if parsed.kind == REFERENCE and place:
-        # a place on a work's pages, as a `cited:` link's: the page
-        if not re.fullmatch(r"page=[1-9]\d*", place):
-            raise LinkError(f"{href}: a place on a work's pages is page=N, from 1", "place")
+        # a place on a work's pages, as a `cited:` link's: the page, and a region drawn on it
+        if not PAGE_PLACE.fullmatch(place):
+            raise LinkError(
+                f"{href}: a place on a work's pages is page=N, from 1, and a region on it &box=x0,y0,x1,y1", "place"
+            )
         return Target("work", key, place, href)
     if parsed.kind == REFERENCE:
         return Target("work", key, href=href)

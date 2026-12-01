@@ -60,6 +60,9 @@ describe('a quilt: link', () => {
 		expect(itemForQuilt(m, 'papers/median.pdf#page=2&quote=incidence+matrix')).toEqual({ kind: 'file', id: 'papers/median.pdf', anchor: 'page=2', quote: 'incidence matrix' });
 		expect(itemForQuilt(m, 'sy-0099-ref#page=3&quote=the%20words')).toEqual({ kind: 'work', id: 'sy-0099-ref', place: { page: 3, quote: 'the words' } });
 		expect(itemForQuilt(m, 'sy-0099-ref')).toEqual({ kind: 'work', id: 'sy-0099-ref' });
+		// a region drawn on a scanned page, which a new note's link keeps, opens lit
+		expect(itemForQuilt(m, 'sy-0099-ref#page=3&box=72,100,300,180')).toEqual({ kind: 'work', id: 'sy-0099-ref', place: { page: 3, box: [72, 100, 300, 180] } });
+		expect(itemForQuilt(m, 'sy-0099-ref#page=3&box=72,100')).toEqual({ kind: 'work', id: 'sy-0099-ref' });
 		expect(itemForQuilt(m, 'sy-0003#quote=fixed')).toMatchObject({ kind: 'node', id: 'sy-0003', quote: 'fixed' });
 		expect(itemForQuilt(m, 'notes/a.md#quote=x')).toEqual({ kind: 'file', id: 'notes/a.md', quote: 'x' });
 	});

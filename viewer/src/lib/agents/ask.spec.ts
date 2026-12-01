@@ -20,6 +20,11 @@ describe('the request Ask your agent copies', () => {
 		expect(request({ ...THM, words: 'is the set of\n integer vectors' })).toBe('In loom, look at main.tex, Theorem 3.1 (quilt:drafting/main.tex), at the words “is the set of integer vectors”.');
 	});
 
+	it('names a region drawn on a page by its corners, where a scan holds no words to quote', () => {
+		const scan = { name: 'Casella Berger p. 3', href: 'quilt:Casella-0A1B-ref#page=3&box=72,100,300,180', region: [72.4, 99.6, 300, 180.2] };
+		expect(request(scan)).toBe("In loom, look at Casella Berger p. 3, at the region drawn there, 72,100,300,180 in points from the page's top left.");
+	});
+
 	it('puts the person’s own words after a blank line, and none when they wrote none', () => {
 		expect(request(THM, '', '  Is step 2 right?  ')).toBe('In loom, look at main.tex, Theorem 3.1 (quilt:drafting/main.tex).\n\nIs step 2 right?');
 		expect(request(THM, '', '   ')).not.toContain('\n');

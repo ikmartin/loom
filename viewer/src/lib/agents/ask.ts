@@ -10,6 +10,8 @@ export interface Place {
 	href: string;
 	/** The words selected there, if the request is about them. */
 	words?: string;
+	/** A region drawn on the page there, `[x0, y0, x1, y1]` in points from its top left, if the request is about it: a scan's page holds no words to quote. */
+	region?: number[];
 	/** What the choice between places calls it: "the document", "Theorem 3.1, where you are reading". */
 	label?: string;
 }
@@ -43,6 +45,7 @@ export function plainLink(href: string): string {
  */
 export function request(place: Place, mode = '', said = '', ids = false): string {
 	const own = said.trim();
-	const lead = words.ask.request(mode, place.name, ids ? place.href : plainLink(place.href), place.words?.trim() ? quote(place.words) : '');
+	const corners = place.region?.length === 4 ? place.region.map((n) => Math.round(n)).join(',') : '';
+	const lead = words.ask.request(mode, place.name, ids ? place.href : plainLink(place.href), place.words?.trim() ? quote(place.words) : '', corners);
 	return own ? `${lead}\n\n${own}` : lead;
 }

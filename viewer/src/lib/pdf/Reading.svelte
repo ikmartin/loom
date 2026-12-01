@@ -22,7 +22,7 @@
 	import { MarkDesk } from './desk.svelte';
 	import MarkedDoc from './MarkedDoc.svelte';
 	import type { PdfView } from './view.svelte';
-	import { quoteLink } from '$lib/notes/link';
+	import { pageLink } from '$lib/notes/link';
 	import { notes as notesWords } from '$lib/words/notes';
 	import { here } from '$lib/here.svelte';
 	import { library } from '$lib/words/library';
@@ -105,8 +105,8 @@
 	});
 
 	let active = $state('');
-	/** Words selected on page `n` are named by the work's short name and the page, and linked to as `loom link WORK --page N --quote` prints. */
-	const offer = $derived({ name: (n: number) => notesWords.page(short ?? ref, n), link: (n: number, text: string) => quoteLink(ref, `page=${n}`, text) });
+	/** Words selected on page `n`, or a region drawn there, are named by the work's short name and the page, and linked to with the words or the region (`pageLink`). */
+	const offer = $derived({ name: (n: number) => notesWords.page(short ?? ref, n), link: (n: number, text: string, box?: number[]) => pageLink(ref, n, text, box) });
 
 	/** The place the URL points at, mapped by loom into rectangles, while the URL carries it. */
 	let lit = $state<{ page: number; rects: number[][] } | null>(null);

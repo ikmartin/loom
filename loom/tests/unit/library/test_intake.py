@@ -129,6 +129,59 @@ def test_a_pdf_stating_nothing_is_a_work_of_its_own_stored_by_hash(tmp_path: Pat
     assert (here["state"], here["ref"]) == ("here", ref)
 
 
+def test_a_reference_manager_s_file_name_names_the_work_with_its_authors_and_year(tmp_path: Path) -> None:
+    """T089's rehearsal, L2 and L3: the title was kept and the authors and year dropped."""
+    root = quilt(tmp_path)
+    paper = dropped(root, "Archak and Ipeirotis - 2009 - Modeling Volatility.pdf", a_pdf(tmp_path, ["x"]))
+    book = dropped(root, "Casella Berger - Statistical Inference - Chapter 1.pdf", a_pdf(tmp_path, ["y"]))
+    got = rows(root, Item(drop=paper), Item(drop=book))
+    assert [(r["short"], r["title"], r["authors"], r["year"], r["found_by"]) for r in got] == [
+        ("Archak and Ipeirotis 2009", "Modeling Volatility", ["Archak", "Ipeirotis"], "2009", "title"),
+        ("Casella Berger", "Statistical Inference - Chapter 1", ["Casella Berger"], "", "title"),
+    ]
+    assert check(root) == []
+
+
+@pytest.mark.poppler
+def test_a_pdf_under_a_bare_name_takes_the_title_and_authors_its_first_page_prints(tmp_path: Path) -> None:
+    """T089's rehearsal, L3: revision notes under `Stats_for_Quants__1753634802.pdf` were listed by that name, though their first page prints a title and an author."""
+    root = quilt(tmp_path)
+    page = ["Revision notes on widgets", "", "Jane Smith and John Doe", "July 26, 2025", "", "1 Widgets", "A widget is"]
+    data = lines_pdf(
+        tmp_path / "n.pdf", [[*page, *["a body line of the notes"] * 6]], sizes=(20, 12, 12, 12, 12, 14)
+    ).read_bytes()
+    [row] = rows(root, Item(drop=dropped(root, "Stats_for_Quants__1753634802.pdf", data)))
+    assert (row["title"], row["authors"], row["short"], row["found_by"]) == (
+        "Revision notes on widgets",
+        ["Smith", "Doe"],
+        "Smith and Doe",
+        "title",
+    )
+    assert check(root) == []
+
+
+@pytest.mark.poppler
+def test_a_scan_is_named_by_its_file_its_pages_and_the_day_it_came_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T089's rehearsal, L2: a scan states nothing, so two scans under one name were one name twice."""
+    root = quilt(tmp_path)
+    monkeypatch.setenv("LOOM_FIXED_TIME", "2026-11-30T10:00:00Z")
+    three = lines_pdf(tmp_path / "a.pdf", [[], [], []]).read_bytes()
+    two = lines_pdf(tmp_path / "b.pdf", [[], []]).read_bytes()
+    first, second = rows(root, Item(drop=dropped(root, "Scan.pdf", three)), Item(drop=dropped(root, "Scan.pdf", two)))
+    monkeypatch.setenv("LOOM_FIXED_TIME", "2026-12-02T10:00:00Z")
+    again = lines_pdf(tmp_path / "c.pdf", [[], [], []], tail=b"\n").read_bytes()
+    [third] = rows(root, Item(drop=dropped(root, "Scan.pdf", again)))
+    assert [r["title"] for r in (first, second, third)] == [
+        "Scan, a scan of 3 pages, added 30 Nov 2026",
+        "Scan, a scan of 2 pages, added 30 Nov 2026",
+        "Scan, a scan of 3 pages, added 2 Dec 2026",
+    ]
+    assert {r["found_by"] for r in (first, second, third)} == {"none"}
+    assert check(root) == []
+
+
 def test_a_title_alike_is_never_a_match(tmp_path: Path) -> None:
     """The rulings on Opens 6 and 18: a PDF that shares only its title with a work is a work of its own, and nothing is asked."""
     root = quilt(tmp_path)

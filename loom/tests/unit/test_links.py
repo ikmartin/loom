@@ -65,6 +65,19 @@ def test_quoted_words_need_a_place_that_holds_words(q: Path) -> None:
             resolve(result, q, href)
 
 
+def test_a_page_s_place_carries_a_region_drawn_on_it(q: Path) -> None:
+    """A region on a scanned page, which holds no words to quote, is linked by its corners, as Ask your agent and New note carry it."""
+    from loom.links import LinkError, resolve
+
+    result = scanned(q)
+    har77 = result.refs["Har77"]
+    got = resolve(result, q, f"quilt:{har77}#page=3&box=72,100.5,300,180")
+    assert (got.kind, got.key, got.place, got.quote) == ("work", har77, "page=3&box=72,100.5,300,180", "")
+    for href in (f"quilt:{har77}#page=3&box=72,100", f"quilt:{har77}#box=1,2,3,4", f"quilt:{har77}#page=3&box=a,b,c,d"):
+        with pytest.raises(LinkError, match="&box=x0,y0,x1,y1"):
+            resolve(result, q, href)
+
+
 def test_raw_links_are_read_in_any_text() -> None:
     from loom.links import raw_links
 
