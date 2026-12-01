@@ -247,8 +247,8 @@ def withdraw_command(task: str, declared: str | None, as_json: bool, quilt_path:
     "--paper",
     "ref",
     default=None,
-    metavar="REF",
-    help="Ask for a paper you could not fetch, by its reference's id; give --link.",
+    metavar="KEY",
+    help="Ask for a paper you could not fetch: the key its entry has, or its reference's id; give --link.",
 )
 @click.option(
     "--link",
@@ -306,6 +306,8 @@ def ask_command(
     mine = {"session": session} if session else {}
     if task:
         mine["under"] = task
+    if ref is not None:
+        ref = _work(quilt, ref)
     try:
         if ref is not None:
             if not link:
@@ -340,6 +342,23 @@ def ask_command(
     except AskRefused as exc:
         raise _refused(exc) from None
     Report(verdict, data={"task": made.id}).emit(as_json)
+
+
+def _work(quilt: Any, word: str) -> str:
+    """The reference `--paper` names: a reference's id as given, else the work whose entry has the key `word`, ignoring case.
+
+    An id is taken by its shape, as the ask's record checks it; a key is looked up in a scan, so a key that names no work is refused here, as usage.
+    """
+    from loom.evidence.subjects import is_work
+    from loom.library.references import named
+    from loom.scan.scan import scan
+
+    if is_work(word):
+        return word
+    found = named(scan(quilt), word)
+    if found is None:
+        raise EnvError(f"--paper {word} names no work in this quilt: give its reference's id, or the key its entry has")
+    return found
 
 
 @click.command(name="evidence")

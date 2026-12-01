@@ -175,6 +175,35 @@ def test_loom_link_prints_what_the_viewer_follows(q: Path) -> None:
     refused("link", "a-2026-09-16-tc3rcf", "--quote", "x", cwd=q, code=2, match="quoted words are for")
 
 
+def test_loom_link_carries_a_region_on_a_pdf_page(q: Path, tmp_path: Path) -> None:
+    """A region on a scanned page holds no words to quote; `--box` writes it into the link, on a work's page or a project PDF's."""
+
+    def link(*args: str) -> str:
+        return ok("link", *args, cwd=q).output.strip()
+
+    har77 = scanned(q).refs["Har77"]
+    assert (
+        link("Har77", "--page", "3", "--box", "72, 100.5,300,180.25")
+        == f"[](quilt:{har77}#page=3&box=72,100.5,300,180.25)"
+    )
+    (q / "notes").mkdir(exist_ok=True)
+    (q / "notes" / "scan.pdf").write_bytes(b"%PDF-1.4")
+    assert (
+        link("notes/scan.pdf", "--at", "page=2", "--box", "10,20,30,40")
+        == "[](quilt:notes/scan.pdf#page=2&box=10,20,30,40)"
+    )
+    refused("link", "Har77", "--box", "1,2,3,4", cwd=q, code=2, match="--page")
+    refused("link", "notes/scan.pdf", "--box", "1,2,3,4", cwd=q, code=2, match="--at page=N")
+    refused("link", "Har77", "--page", "3", "--box", "1,2,3", cwd=q, code=2, match="x0,y0,x1,y1")
+    refused("link", "Har77", "--page", "3", "--box", "1,2,3,4;5,6,7,8", cwd=q, code=2, match="one region")
+    refused("link", "Har77", "--page", "3", "--box", "30,40,10,20", cwd=q, code=2, match="above and left")
+    # the instructions an agent reads say how
+    from tests.unit.test_ai_layer import bare
+
+    (tmp_path / "fresh").mkdir()
+    assert "`--box X0,Y0,X1,Y1`" in ok("ai", "orient", cwd=bare(tmp_path / "fresh")).stdout
+
+
 def test_an_agent_posting_a_bad_link_is_refused_and_a_good_one_lands(q: Path) -> None:
     from loom.mailbox import read_events
 

@@ -214,13 +214,14 @@ A number as a reader sees it -- `Theorem 3.4`, `3.4`, `(3)` -- finds what each d
 
 Print a markdown link to THING that the viewer can follow.
 
-THING is a node or any key in it, a document's path, an annotation id, a session id, a work (its reference, or the key its entry has), or a file the viewer shows by its path (`notes/day1.md`, `--at` a heading's id; a PDF `--at page=N`; a text file `--at L12`). `--quote` carries words in a document, a project PDF, a Markdown file or a work, which the viewer opens at and lights. The link's text is empty: the viewer names the thing itself, as `Theorem 3.1`, and keeps the name right when the document is renumbered; write your own words between the brackets to show those instead. A thing the viewer does not show is refused, with why.
+THING is a node or any key in it, a document's path, an annotation id, a session id, a work (its reference, or the key its entry has), or a file the viewer shows by its path (`notes/day1.md`, `--at` a heading's id; a PDF `--at page=N`; a text file `--at L12`). `--box` carries a region drawn on a PDF's page, a scanned one's among them. `--quote` carries words in a document, a project PDF, a Markdown file or a work, which the viewer opens at and lights. The link's text is empty: the viewer names the thing itself, as `Theorem 3.1`, and keeps the name right when the document is renumbered; write your own words between the brackets to show those instead. A thing the viewer does not show is refused, with why.
 
 | option | description |
 |---|---|
 | `--at` | A place in THING: a key inside the document or node, a heading's id in a Markdown file or notebook, page=N in a PDF, L and a line number in a text file. |
 | `--page` | A page of a work's PDF, from 1. |
 | `--quote` | Words to open at and light: on the work's page, on the PDF's page given by --at page=N, at the place in a document, or in a Markdown file; anywhere in it with no page or place. |
+| `--box` `X0,Y0,X1,Y1` | A region on the PDF's page, in points from its top left, which the viewer lights: with --page on a work, or --at page=N on a PDF. |
 | `--quilt` `PATH` | Quilt root (default: discovered by walking up). |
 
 ## Review
@@ -1023,7 +1024,7 @@ A question waits in Review with its choices and a field for the person's own wor
 |---|---|
 | `--choice` `TEXT` | One choice the person may pick; up to six. They may always answer in their own words. |
 | `--on` `PLACE` | What it is about: a result's label or id, a key, a work's id with :PAGE, or a document's path. |
-| `--paper` `REF` | Ask for a paper you could not fetch, by its reference's id; give --link. |
+| `--paper` `KEY` | Ask for a paper you could not fetch: the key its entry has, or its reference's id; give --link. |
 | `--link` `URL` | With --paper: the http or https page you could not fetch it from, which the person opens. |
 | `--want` | With --paper: which document of the work. |
 | `--for` `DOC` | A draft it is asked for, so the person can see it with that draft's; default the documents that read the place. |
