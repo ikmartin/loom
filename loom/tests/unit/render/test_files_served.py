@@ -187,6 +187,7 @@ def test_a_file_the_viewer_shows_is_linked_by_its_path_and_a_place_in_it(served)
     got = resolve(result, q, "quilt:notes/a.md#a")
     assert (got.kind, got.key, got.place) == ("file", "notes/a.md", "a")
     assert resolve(result, q, "quilt:notes/b.pdf#page=2").place == "page=2"
+    assert resolve(result, q, "quilt:notes/b.pdf#page=2&box=10,20,30,40").place == "page=2&box=10,20,30,40"
     assert resolve(result, q, "quilt:notes/page.html#anywhere").kind == "file"
     assert resolve(result, q, "quilt:notes/fig.png").kind == "file"
     for href, why in [
