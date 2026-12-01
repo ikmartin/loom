@@ -1,6 +1,6 @@
 """`loom mcp`'s server: the agent commands as MCP tools over stdio, each call run as the `loom` command it stands for; the modes as prompts; and what a link names as resources.
 
-Every call runs as the `loom` command it stands for, in a process of loom's in the quilt's root under `AI_AGENT=1`, so the agent guard (K5) stands behind each one, and the command it ran is the command a person reruns. The server keeps one such process warm (`worker.py`, `Worker`), loom imported and what a scan derives from each text remembered, and sends it each call while it is idle; while it warms, a spare started beside it with loom imported takes the calls, so the first does not wait for the warming. A call that finds neither free, or the warm one older than loom's code on disk, or one in `FRESH`, starts a process of its own. Reading tools run side by side; every other one takes one lock in the server, so an agent's own writes run in the order it sent them and not every write need be safe beside another. Ids are kept apart by the commands themselves (`loom.locks`), which is what holds across two servers or a shell beside one. A prompt and a resource read run reading commands the same way (`prompts.py`, `resources.py`); only the resource list, and the research state, which no command prints alone, are read in the server itself. The only module that imports the SDK.
+Every call runs as the `loom` command it stands for, in a process of loom's in the quilt's root under `AI_AGENT=1`, so the agent guard (K5) stands behind each one, and the command it ran is the command a person reruns. The server keeps one such process warm (`worker.py`, `Worker`), loom imported and what a scan derives from each text remembered, and sends it each call while it is idle; while it warms, a spare started beside it with loom imported takes the calls, so the first does not wait for the warming. A call that finds neither free, or one in `FRESH`, starts a process of its own; once loom's code on disk changes, both are started again from it. Reading tools run side by side; every other one takes one lock in the server, so an agent's own writes run in the order it sent them and not every write need be safe beside another. Ids are kept apart by the commands themselves (`loom.locks`), which is what holds across two servers or a shell beside one. A prompt and a resource read run reading commands the same way (`prompts.py`, `resources.py`); only the resource list, and the research state, which no command prints alone, are read in the server itself. The only module that imports the SDK.
 """
 
 from __future__ import annotations
@@ -14,9 +14,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any
-
-import mcp.types as types
+from typing import TYPE_CHECKING, Any
 
 from loom import own
 from loom.ai.layout import ACTS, modes
@@ -27,6 +25,9 @@ from loom.mcp.tools import CallRefused, ToolSpec, argv, hints, schema, tools
 from loom.paths import scratch
 from loom.sessions import ID as SESSION_ID
 from loom.version import code_stamp
+
+if TYPE_CHECKING:
+    import mcp.types as types
 
 #: A result longer than this many characters goes to a file the agent reads with its own tools: about ten thousand tokens, where Claude Code starts warning, and well under every client's own limit.
 LARGE = 40_000
@@ -56,20 +57,51 @@ PROTOCOL = "io.modelcontextprotocol/protocolVersion"
 
 
 def serve(root: Path, name: str) -> None:
-    """Serve the quilt at `root` to the agent `name` until the client closes stdin or stops the server with a signal, keeping this process's presence record (`loom.presence`) meanwhile."""
-    import anyio
-    from mcp.server import Server
-    from mcp.server.stdio import stdio_server
-    from mcp.shared.exceptions import MCPError
+    """Serve the quilt at `root` to the agent `name` until the client closes stdin or stops the server with a signal, keeping this process's presence record (`loom.presence`) meanwhile.
 
-    from loom.ai.orient import instructions
+    The worker and its spare are started before the SDK is imported, which takes about a quarter second, so that the spare is ready for a call sent as soon as the client has connected.
+    """
+    import anyio
+
     from loom.presence import Presence, prune
-    from loom.version import __version__
 
     with contextlib.suppress(Exception):  # the records are the viewer's; none of them may stop the server
         prune(root)
     here = Presence(root, name)
     taken = _end_on_signals(here)
+    worker = Worker(root)
+
+    async def main() -> None:
+        async with anyio.create_task_group() as tg:
+            await tg.start(_ended_by_signals, here, taken)
+            worker.tasks = tg
+            await worker.begin()
+            server = _server(root, name, here, worker)
+            from mcp.server.stdio import stdio_server
+
+            try:
+                async with stdio_server() as (read, write):
+                    await server.run(read, write, server.create_initialization_options())
+            finally:
+                await worker.close()
+            tg.cancel_scope.cancel()
+
+    try:
+        anyio.run(main)
+    finally:
+        here.end()
+
+
+def _server(root: Path, name: str, here: Any, worker: Worker) -> Any:
+    """The MCP server for `serve`, its handlers answering from `worker`; the SDK is imported here."""
+    import anyio
+    import mcp.types as types
+    from mcp.server import Server
+    from mcp.shared.exceptions import MCPError
+
+    from loom.ai.orient import instructions
+    from loom.version import __version__
+
     specs = {s.name: s for s in tools()}
     listed = [
         types.Tool(
@@ -81,7 +113,6 @@ def serve(root: Path, name: str) -> None:
         for s in specs.values()
     ]
     lock = anyio.Lock()
-    worker = Worker(root)
     # each call runs the loom on disk, while this server, its tools and its instructions are the one it started as
     started = code_stamp()
 
@@ -271,23 +302,7 @@ def serve(root: Path, name: str) -> None:
         return await call_next(ctx)
 
     server.middleware.append(noted)
-
-    async def main() -> None:
-        async with anyio.create_task_group() as tg:
-            await tg.start(_ended_by_signals, here, taken)
-            worker.tasks = tg
-            worker.start()
-            try:
-                async with stdio_server() as (read, write):
-                    await server.run(read, write, server.create_initialization_options())
-            finally:
-                await worker.close()
-            tg.cancel_scope.cancel()
-
-    try:
-        anyio.run(main)
-    finally:
-        here.end()
+    return server
 
 
 def _client(ctx: Any) -> tuple[dict[str, str] | None, str | None]:
@@ -356,6 +371,7 @@ class Worker:
         self.lines: Any = None
         self.stamp: tuple[int, int] | None = None
         self.starting = False
+        self.spawned: Any = None  # set once a start has its process, or has failed
         self.opened: Any = None  # set when a start ends, ready or not
         self.ready = False
         self.busy = False
@@ -368,11 +384,18 @@ class Worker:
 
         if self.proc is None and not self.starting and self.tasks is not None:
             self.starting = True
-            self.opened = anyio.Event()
+            self.spawned, self.opened = anyio.Event(), anyio.Event()
             self.tasks.start_soon(self._open)
             if self.spare is not None:
                 self.spare.tasks = self.tasks
                 self.spare.start()
+
+    async def begin(self) -> None:
+        """`start`, returning once the process and its spare are running, before either is ready."""
+        self.start()
+        for one in (self, self.spare):
+            if one is not None and one.spawned is not None:
+                await one.spawned.wait()
 
     async def _open(self) -> None:
         import anyio
@@ -391,6 +414,7 @@ class Worker:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,  # a signal to the server's group is the server's; the call it runs finishes
             )
+            self.spawned.set()
             assert proc.stdout is not None
             self.lines = BufferedByteReceiveStream(proc.stdout)
             said = json.loads(await self.lines.receive_until(b"\n", REPLY_LIMIT))
@@ -400,6 +424,7 @@ class Worker:
             await self._end()
         finally:
             self.starting = False
+            self.spawned.set()
             self.opened.set()
         if self.retiring:
             await self.retire()
@@ -531,6 +556,8 @@ def _result(
     done: subprocess.CompletedProcess[bytes],
 ) -> types.CallToolResult:
     """A finished command as a tool result: exit 2, or a crash, is an error carrying what it said; exit 0 or 1 is the report, the exit in `_meta`."""
+    import mcp.types as types
+
     out = done.stdout.decode("utf-8", errors="replace")
     err = done.stderr.decode("utf-8", errors="replace").strip()
     meta = {"loom/command": command, "loom/exit": done.returncode}
@@ -570,6 +597,8 @@ def _crops(root: Path, out: str) -> tuple[list[types.ImageContent], int]:
     import base64
     import re
 
+    import mcp.types as types
+
     from loom.paths import CROPS
 
     named: list[str] = []
@@ -605,6 +634,8 @@ def _crops(root: Path, out: str) -> tuple[list[types.ImageContent], int]:
 
 
 def _annotations(spec: ToolSpec) -> types.ToolAnnotations:
+    import mcp.types as types
+
     said = hints(spec)
     return types.ToolAnnotations(
         read_only_hint=said["read_only_hint"],
@@ -615,6 +646,8 @@ def _annotations(spec: ToolSpec) -> types.ToolAnnotations:
 
 
 def _error(text: str, command: str, code: int = 2) -> types.CallToolResult:
+    import mcp.types as types
+
     return types.CallToolResult(
         content=[types.TextContent(text=text)], is_error=True, _meta={"loom/command": command, "loom/exit": code}
     )

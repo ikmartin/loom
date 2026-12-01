@@ -112,6 +112,24 @@ def test_a_call_the_warm_process_cannot_take_runs_in_its_own(tmp_path: Path, mon
     warm(q, body)
 
 
+def test_the_server_module_leaves_the_sdk_unimported() -> None:
+    """`serve` starts the worker and its spare before it imports the SDK, about a quarter second, so importing the module that holds it must not import the SDK."""
+    import subprocess
+    import sys
+
+    said = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, loom.mcp.server; print(sorted(m for m in sys.modules if m.split('.')[0] == 'mcp'))",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert said.stdout.strip() == "[]"
+
+
 def test_a_call_made_while_the_warm_process_warms_does_not_wait_for_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
