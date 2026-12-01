@@ -44,6 +44,7 @@ MODULES = {
     "render/publish.py": "the build's output",
     "render/assets.py": "the build's output",
     "render/snippets.py": "the build's output",
+    "render/overlays.py": "a figure file's drawing, in the build's cache under `.loom/`",
     "render/build.py": "the build's output",
     "cli/help.py": "click's help formatter, which writes no file",
     "cli/build_cmds.py": "build reports and closures under `.loom/`",
