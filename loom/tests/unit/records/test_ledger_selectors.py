@@ -167,6 +167,6 @@ def test_a_bibliography_entry_reads_as_the_page_prints_it() -> None:
 
 def test_an_address_reads_as_its_words() -> None:
     """amsart prints each author's address after the last section; the source writes it in the front matter, the document's own text."""
-    src = "\\author{A. Author}\n\\address{\\tiny Department of Mathematics, The Univ.\\ of X,\\\\\n1 Road, USA}\n\\email{a@x.org}\n"
+    src = "\\author{A. Author}\n\\address{\\tiny Department of Mathematics, The Univ.\\ of X,\\\\\n1 Road, USA}\n\\email{a@example.org}\n"
     [(a, b)] = find_quote(src, "Department of Mathematics, The Univ. of X, 1 Road, USA")
     assert src[a:b].startswith("Department") and src[a:b].endswith("USA")
