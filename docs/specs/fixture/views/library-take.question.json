@@ -7,11 +7,13 @@
    {
     "candidates": [
      {
-      "authors": [],
+      "authors": [
+       "Arden"
+      ],
       "how": "arxiv:2504.01234v3",
       "ref": "sh-0405-ref",
-      "short": "arden-cycle-spaces-v2.pdf",
-      "title": "arden-cycle-spaces-v2.pdf",
+      "short": "Arden",
+      "title": "Cycle spaces of finite quivers",
       "year": ""
      }
     ],
