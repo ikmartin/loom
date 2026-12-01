@@ -411,7 +411,7 @@ readOnly("a paper's page in view is what loom here reports, at the address loom 
 // Where a work opens: where the reader last was, unless a link names a place. These write nothing to the quilt, only to this browser, so each runs on its worker's copy in a browser of its own.
 const BELLAMY = `/library/${refOf('Bellamy19')}`;
 /** Arden's second version, a work of its own. */
-const SECOND = `/library/${refOf('ArdenCycleSpaces')}`;
+const SECOND = `/library/${refOf('ardenCycleSpacesFinite')}`;
 const QUOTE = 'The median orders of a weighted digraph are in bijection with the vertices';
 
 /** A work's stored PDF in a copy of the quilt, by the key its entry has. */
@@ -581,7 +581,7 @@ readOnly('two works keep a place each', async ({ page }) => {
 	await staysAt(page, second);
 	await openHere(page, BELLAMY);
 	await staysAt(page, first);
-	await page.getByRole('tab', { name: 'arden-cycle-spaces-v2.pdf' }).click();
+	await page.getByRole('tab', { name: 'Arden', exact: true }).click();
 	await staysAt(page, second);
 });
 
@@ -723,7 +723,7 @@ readOnly('a place in another file behind the work is not carried over, and a pag
 	await readTo(page, left);
 	await kept(page, left);
 	// another file of the same length: its page 2 is not the page they were on
-	const another = fileOf(served.root, 'ArdenCycleSpaces');
+	const another = fileOf(served.root, 'ardenCycleSpacesFinite');
 	await page.route('**/_api/library/pdf/**', (r) => r.fulfill({ body: another, contentType: 'application/pdf' }));
 	await page.reload();
 	await staysAt(page, { page: 1, share: 0 });
