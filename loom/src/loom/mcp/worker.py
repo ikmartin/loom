@@ -1,6 +1,6 @@
 """The process `loom mcp` keeps for its calls: loom imported once, each call's command run in it as `python -m loom` would run it, and what a scan derives from a file's text kept between calls (`scan.memo`, `records.selectors`), so a call pays for reading the quilt again but not for importing loom or tokenizing and placing quotes in text it has met before.
 
-Started by the server (`server.Worker`) as `python -P -m loom.mcp.worker` in the quilt's root, with the environment a call's own process has. It reads one request a line on standard input, `{"argv": [...], "session": ...}`, and answers each with one line, `{"exit": n, "out": ..., "err": ...}`, the streams base64; before the first it warms itself with `loom status` and says `{"ready": true}`. Its standard error is `/dev/null`, which stands in for the other two between calls. A call's standard output and error are files of its own at the descriptor level, so what a process it starts writes is the call's too; its standard input is empty. It ends when standard input closes, after the call it is running.
+Started by the server (`server.Worker`) as `python -P -m loom.mcp.worker` in the quilt's root, with the environment a call's own process has. It reads one request a line on standard input, `{"argv": [...], "session": ...}`, and answers each with one line, `{"exit": n, "out": ..., "err": ...}`, the streams base64; before the first it warms itself with `loom status` and says `{"ready": true}`. Started `--cold`, it says so once loom is imported: the server keeps such a one only while the warm one warms, for the calls that come meanwhile. Its standard error is `/dev/null`, which stands in for the other two between calls. A call's standard output and error are files of its own at the descriptor level, so what a process it starts writes is the call's too; its standard input is empty. It ends when standard input closes, after the call it is running.
 
 Nothing a call reads is kept beyond what is keyed by the text or the file's stat it was made from, so an answer is never staler than the files: every call scans again. The calls run inside one memo reading that spans `SPAN` of them, so what one command derives and the next scan does not ask for (a library's bibliographies, read by `lint`) is still there for the command's next call, and what no call in a span asked for, an edited file's old text among it, is let go when the span ends.
 """
@@ -21,14 +21,16 @@ from typing import IO
 
 #: The command the worker warms itself with: it scans the quilt and places every annotation's quote.
 WARM = ("status",)
+#: The argument that starts a worker cold: ready once loom is imported, for the calls that come while the warm one warms.
+COLD = "--cold"
 #: How many calls one memo reading spans.
 SPAN = 16
 #: How click names the program in a usage line, as `python -m loom` does.
 PROG = "python -m loom"
 
 
-def main() -> None:
-    """Serve requests on standard input until it closes."""
+def main(cold: bool = False) -> None:
+    """Serve requests on standard input until it closes; `cold`, ready once loom is imported, without warming."""
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
     # standard error is the server's /dev/null, which stands in for the other two between calls
@@ -39,7 +41,10 @@ def main() -> None:
     here = os.getcwd()
     with contextlib.ExitStack() as span:
         span.enter_context(reading())
-        call(WARM, None, here)
+        if cold:
+            import loom.cli  # noqa: F401
+        else:
+            call(WARM, None, here)
         if not _say(replies, {"ready": True}):
             return
         calls = 0
@@ -124,4 +129,4 @@ def _say(replies: IO[bytes], said: dict[str, object]) -> bool:
 
 
 if __name__ == "__main__":
-    main()
+    main(cold=sys.argv[1:] == [COLD])

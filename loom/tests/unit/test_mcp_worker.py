@@ -81,7 +81,7 @@ def test_an_edit_between_two_calls_is_seen_by_the_second(tmp_path: Path, monkeyp
 
 
 def test_a_call_the_warm_process_cannot_take_runs_in_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Busy with another call, or started before loom's code on disk changed: the call starts a process of its own, and an outdated warm process is ended."""
+    """Busy with another call: the call starts a process of its own. Started before loom's code on disk changed: the outdated warm process is ended, a new one and its spare are started, and the spare takes the call."""
     import loom.mcp.server as server
 
     q = demo(tmp_path)
@@ -104,9 +104,41 @@ def test_a_call_the_warm_process_cannot_take_runs_in_its_own(tmp_path: Path, mon
         assert len(ran) == 2
         old = worker.proc
         monkeypatch.setattr(server, "code_stamp", lambda: (0, 0))
-        await worker.run(["status"])
-        assert len(ran) == 3 and worker.proc is not old
+        assert (await worker.run(["status"])).returncode == 0
+        assert len(ran) == 2 and worker.proc is not old
         with anyio.fail_after(PATIENCE):
             await old.wait()
 
     warm(q, body)
+
+
+def test_a_call_made_while_the_warm_process_warms_does_not_wait_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first calls after the server starts are answered by the spare, loom imported and nothing read, while the warm process has not said it is ready: here it never does."""
+    import loom.mcp.server as server
+
+    q = demo(tmp_path)
+    never = "import sys\nfrom loom.mcp import worker\nif sys.argv[1:] == [worker.COLD]:\n    worker.main(cold=True)\nelse:\n    sys.stdin.read()\n"
+    own = anyio.run(server._run, q, ["source", "dm-0002"])
+    monkeypatch.setattr(server, "WORKER", ("-P", "-c", never))
+    no_own_process(monkeypatch)
+
+    async def main() -> None:
+        async with anyio.create_task_group() as tg:
+            worker = server.Worker(q)
+            worker.tasks = tg
+            worker.start()
+            with anyio.fail_after(PATIENCE):
+                first = await worker.run(["source", "dm-0002"])
+                second = await worker.run(["source", "dm-0002"])
+            assert not worker.ready and worker.spare is not None and worker.spare.ready
+            for got in (first, second):
+                assert (got.returncode, got.stdout, got.stderr) == (own.returncode, own.stdout, own.stderr)
+            procs = [worker.proc, worker.spare.proc]
+            await worker.close()
+            with anyio.fail_after(PATIENCE):
+                for proc in procs:
+                    await proc.wait()
+
+    anyio.run(main)

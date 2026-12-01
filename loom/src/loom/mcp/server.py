@@ -1,6 +1,6 @@
 """`loom mcp`'s server: the agent commands as MCP tools over stdio, each call run as the `loom` command it stands for; the modes as prompts; and what a link names as resources.
 
-Every call runs as the `loom` command it stands for, in a process of loom's in the quilt's root under `AI_AGENT=1`, so the agent guard (K5) stands behind each one, and the command it ran is the command a person reruns. The server keeps one such process warm (`worker.py`, `Worker`), loom imported and what a scan derives from each text remembered, and sends it each call while it is idle; a call that finds it busy, not yet warm or older than loom's code on disk, or one in `FRESH`, starts a process of its own. Reading tools run side by side; every other one takes one lock in the server, so an agent's own writes run in the order it sent them and not every write need be safe beside another. Ids are kept apart by the commands themselves (`loom.locks`), which is what holds across two servers or a shell beside one. A prompt and a resource read run reading commands the same way (`prompts.py`, `resources.py`); only the resource list, and the research state, which no command prints alone, are read in the server itself. The only module that imports the SDK.
+Every call runs as the `loom` command it stands for, in a process of loom's in the quilt's root under `AI_AGENT=1`, so the agent guard (K5) stands behind each one, and the command it ran is the command a person reruns. The server keeps one such process warm (`worker.py`, `Worker`), loom imported and what a scan derives from each text remembered, and sends it each call while it is idle; while it warms, a spare started beside it with loom imported takes the calls, so the first does not wait for the warming. A call that finds neither free, or the warm one older than loom's code on disk, or one in `FRESH`, starts a process of its own. Reading tools run side by side; every other one takes one lock in the server, so an agent's own writes run in the order it sent them and not every write need be safe beside another. Ids are kept apart by the commands themselves (`loom.locks`), which is what holds across two servers or a shell beside one. A prompt and a resource read run reading commands the same way (`prompts.py`, `resources.py`); only the resource list, and the research state, which no command prints alone, are read in the server itself. The only module that imports the SDK.
 """
 
 from __future__ import annotations
@@ -336,36 +336,54 @@ def _end(here: Any, signum: int) -> None:
     os.kill(os.getpid(), signum)
 
 
+#: How the server starts a worker: `worker.py`, Python in safe-path mode (`_run`).
+WORKER = ("-P", "-m", "loom.mcp.worker")
+#: The longest a call waits for the spare to start before it starts a process of its own: the spare started first, so it is ready before such a process would be, unless something holds it.
+SPARE_PATIENCE = 5.0
+
+
 class Worker:
     """The warm process the server keeps for its calls (`worker.py`): started with the server and again after it ends or loom's code on disk changes, warmed before its first call, and given one call at a time.
 
-    `run` sends a call to it when it is warm, idle and as new as the code on disk, and otherwise starts a process for the call (`_run`). A call that could not be handed to it runs in a process of its own; one it ends during, or one cancelled while it runs, ends it, and is then run again in a process of its own if it only reads, or reported as a command that crashed if it writes (`retry=False`), since its write may have landed.
+    `run` sends a call to it when it is warm, idle and as new as the code on disk. While it warms, a call goes to its `spare`, a worker started beside it `--cold`, loom imported and nothing read, waiting for it to finish starting if it has not; the spare takes one call at a time and is retired once the warm one is ready. A call neither can take starts a process of its own (`_run`); one a worker ends during, or one cancelled while it runs, ends it, and is then run again in a process of its own if it only reads, or reported as a command that crashed if it writes (`retry=False`), since its write may have landed.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, cold: bool = False) -> None:
         self.root = root
+        self.cold = cold
         self.tasks: Any = None
         self.proc: Any = None
         self.lines: Any = None
         self.stamp: tuple[int, int] | None = None
         self.starting = False
+        self.opened: Any = None  # set when a start ends, ready or not
         self.ready = False
         self.busy = False
+        self.retiring = False
+        self.spare: Worker | None = None if cold else Worker(root, cold=True)
 
     def start(self) -> None:
-        """Start a new warm process in the background, unless one is starting or running."""
+        """Start a new process in the background, unless one is starting or running, and the spare beside it."""
+        import anyio
+
         if self.proc is None and not self.starting and self.tasks is not None:
             self.starting = True
-            self.tasks.start_soon(self._warm)
+            self.opened = anyio.Event()
+            self.tasks.start_soon(self._open)
+            if self.spare is not None:
+                self.spare.tasks = self.tasks
+                self.spare.start()
 
-    async def _warm(self) -> None:
+    async def _open(self) -> None:
         import anyio
         from anyio.streams.buffered import BufferedByteReceiveStream
+
+        from loom.mcp.worker import COLD
 
         try:
             self.stamp = code_stamp()
             self.proc = proc = await anyio.open_process(
-                [sys.executable, "-P", "-m", "loom.mcp.worker"],
+                [sys.executable, *WORKER, *([COLD] if self.cold else [])],
                 cwd=self.root,
                 env=_env(),
                 stdin=subprocess.PIPE,
@@ -377,33 +395,47 @@ class Worker:
             self.lines = BufferedByteReceiveStream(proc.stdout)
             said = json.loads(await self.lines.receive_until(b"\n", REPLY_LIMIT))
             # closed or ended meanwhile, it is not this server's any more
-            self.ready = said.get("ready") is True and self.proc is proc
+            self.ready = said.get("ready") is True and self.proc is proc and not self.retiring
         except Exception:
             await self._end()
         finally:
             self.starting = False
+            self.opened.set()
+        if self.retiring:
+            await self.retire()
+        elif self.ready and self.spare is not None:
+            await self.spare.retire()
 
     async def run(
         self, words: list[str], session: str | None = None, *, fresh: bool = False, retry: bool = True
     ) -> subprocess.CompletedProcess[bytes]:
-        """`loom WORDS` as `_run` runs it, in the warm process when it can take the call."""
+        """`loom WORDS` as `_run` runs it, in the warm process when it can take the call, else in the spare while the warm one starts."""
         import base64
 
         import anyio
 
         if self.ready and self.stamp != code_stamp():
             await self._end()  # loom changed on disk: the next process is the new code's
-        self.start()
-        if fresh or self.busy or not self.ready:
+        if not self.cold:
+            self.start()
+        if fresh:
             return await _run(self.root, words, session)
+        if not self.ready and self.spare is not None:
+            return await self.spare.run(words, session, retry=retry)
+        if self.starting:
+            with anyio.move_on_after(SPARE_PATIENCE):
+                await self.opened.wait()
+        if self.busy or not self.ready:
+            return await _run(self.root, words, session)
+        proc, lines = self.proc, self.lines
         self.busy = True
         try:
             try:
-                await self.proc.stdin.send(json.dumps({"argv": words, "session": session}).encode() + b"\n")
+                await proc.stdin.send(json.dumps({"argv": words, "session": session}).encode() + b"\n")
             except Exception:
                 await self._end()
                 return await _run(self.root, words, session)
-            said = json.loads(await self.lines.receive_until(b"\n", REPLY_LIMIT))
+            said = json.loads(await lines.receive_until(b"\n", REPLY_LIMIT))
         except anyio.get_cancelled_exc_class():
             with anyio.CancelScope(shield=True):
                 await self._end()
@@ -417,12 +449,14 @@ class Worker:
             )
         finally:
             self.busy = False
+            if self.retiring:
+                self.tasks.start_soon(self.retire)
         return subprocess.CompletedProcess(
             words, int(said["exit"]), base64.b64decode(said["out"]), base64.b64decode(said["err"])
         )
 
     async def _end(self) -> None:
-        """Stop the warm process now, whatever it is running."""
+        """Stop the process now, whatever it is running."""
         proc, self.proc, self.lines, self.ready = self.proc, None, None, False
         if proc is None:
             return
@@ -431,12 +465,26 @@ class Worker:
         with contextlib.suppress(Exception):
             await proc.aclose()
 
+    async def retire(self) -> None:
+        """Take no more calls; once it has started and answered the call it runs, if any, end the process and wait for it."""
+        self.ready = False
+        self.retiring = self.busy or self.starting
+        if self.retiring:
+            return
+        proc = self.proc
+        await self.close()
+        if proc is not None:
+            with contextlib.suppress(Exception):
+                await proc.aclose()
+
     async def close(self) -> None:
-        """Close the warm process's input, so it ends once the call it runs is done, and leave it to finish."""
+        """Close the process's input, so it ends once the call it runs is done, and leave it to finish; the spare too."""
         proc, self.proc, self.lines, self.ready = self.proc, None, None, False
         if proc is not None:
             with contextlib.suppress(Exception):
                 await proc.stdin.aclose()
+        if self.spare is not None:
+            await self.spare.close()
 
 
 def _env(session: str | None = None) -> dict[str, str]:
