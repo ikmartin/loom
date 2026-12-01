@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One pending change as a card: what it is and who made it, its words out and in (struck and underlined in teal; new words that hold an environment or a paragraph break as TeX made them, `new_html`; a Markdown file's words on both sides as its page draws them, `old_html` and `new_html`), what a suggestion's writer says of it and the annotation it answers, why it cannot be kept or discarded where it cannot, and Keep and Discard (Copy new text and Done in Overleaf in place of Keep on a document that mirrors Overleaf, `MirroredActs`), which act as its popup's do (`history.svelte.ts`). In the list beside a text a click opens it at its words; on the page of Your Changes it names where it is, with a link there; in a row of Review's Proposed edits it is drawn bare, the row naming where it is.
+	// One pending change as a card: what it is and who made it, its words out and in (struck and underlined in teal; new words that hold an environment or a paragraph break as TeX made them, `new_html`; a Markdown file's words on both sides as its page draws them, `old_html` and `new_html`), what a suggestion's writer says of it and the annotation it answers, why it cannot be kept or discarded where it cannot, and Keep and Discard (Copy new text and Done in Overleaf in place of Keep on a document that mirrors Overleaf, `MirroredActs`), which act as its popup's do (`history.svelte.ts`). In the list beside a text a click opens it at its words; on the page of Proposed edits it names where it is, with a link there; in a row of Review's Proposed edits it is drawn bare, the row naming where it is.
 	import { refusalOf } from '$lib/library/said';
 	import Icon from '$lib/components/Icon.svelte';
 	import Prose from '$lib/math/Prose.svelte';
@@ -53,8 +53,8 @@
 	const ownFile = $derived(!!c.key && (c.path.split('/').pop() ?? '').replace(/\.tex$/, '') === (m?.keys?.[c.key]?.node ?? c.key));
 	// a passage, not a few words: shown as TeX made it, since raw LaTeX environments read as nothing but source
 	const made = $derived(!!c.new_html && /\\begin\{|\n\s*\n/.test(c.new));
-	// a Markdown file's words are Markdown, drawn on both sides as its page draws them
-	const markdown = $derived(/\.(md|markdown)$/i.test(c.path));
+	// a suggestion's words on a Markdown file are Markdown, drawn on both sides as its page draws them (loom watches no Markdown for edits made in place)
+	const markdown = $derived(c.kind === 'suggested' && /\.(md|markdown)$/i.test(c.path));
 
 	let allowed = $state({ keep: false, discard: false });
 	$effect(() => {
