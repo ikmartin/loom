@@ -172,6 +172,11 @@ function walked(range: Range, commands: boolean): string {
 		}
 		if (node.nodeType !== Node.ELEMENT_NODE) return;
 		const el = node as HTMLElement;
+		// a PDF's text layer ends each line with a break and no space, so without one the last word of a line and the first of the next run together
+		if (el.tagName === 'BR') {
+			out.push(' ');
+			return;
+		}
 		if (el.matches(SKIP)) return;
 		if (el.matches('.math')) {
 			out.push(commands ? texOf(el) : readMath(el));
