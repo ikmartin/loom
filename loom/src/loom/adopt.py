@@ -367,6 +367,37 @@ def _expand(text: str, bodies: dict[str, str], stack: tuple[str, ...] = ()) -> s
     return _MARKER.sub(replace, text)
 
 
+def _edits(a: str, b: str) -> list[tuple[int, int, int, int]]:
+    """Where `b` differs from `a`, as `(lo, hi, start, end)`: `a[lo:hi]` becomes `b[start:end]`, in order.
+
+    Matched by lines, after the lines both share at either end, and by characters only inside a run of lines that differs: a whole paper matched character by character takes minutes for one changed sentence.
+    """
+    left, right = a.splitlines(keepends=True), b.splitlines(keepends=True)
+    head = 0
+    while head < min(len(left), len(right)) and left[head] == right[head]:
+        head += 1
+    tail = 0
+    while tail < min(len(left), len(right)) - head and left[-1 - tail] == right[-1 - tail]:
+        tail += 1
+    at_a = [0]
+    for line in left:
+        at_a.append(at_a[-1] + len(line))
+    at_b = [0]
+    for line in right:
+        at_b.append(at_b[-1] + len(line))
+    out: list[tuple[int, int, int, int]] = []
+    lines = difflib.SequenceMatcher(
+        None, left[head : len(left) - tail], right[head : len(right) - tail], autojunk=False
+    )
+    for kind, i1, i2, j1, j2 in lines.get_opcodes():
+        if kind == "equal":
+            continue
+        lo, hi, start, end = at_a[head + i1], at_a[head + i2], at_b[head + j1], at_b[head + j2]
+        chars = difflib.SequenceMatcher(None, a[lo:hi], b[start:end], autojunk=False)
+        out += [(lo + x1, lo + x2, start + y1, start + y2) for k, x1, x2, y1, y2 in chars.get_opcodes() if k != "equal"]
+    return out
+
+
 def _project(result: ScanResult, source: str, bodies: dict[str, str], document: str) -> dict[str, str]:
     """Restore source inclusions; merge edits crossing file boundaries require explicit reconciliation."""
     old_bodies, _, skeletons = _shape(result, source)
@@ -424,9 +455,7 @@ def _project(result: ScanResult, source: str, bodies: dict[str, str], document: 
             target = target.replace(part, inclusion)
     current_spine, locations = flatten_spine(source, preserve_atomic=True)
     edits: dict[str, list[tuple[int, int, str]]] = {}
-    for kind, lo, hi, start, end in difflib.SequenceMatcher(None, current_spine, target, autojunk=False).get_opcodes():
-        if kind == "equal":
-            continue
+    for lo, hi, start, end in _edits(current_spine, target):
         covered = locations[lo:hi]
         if covered:
             file, at = covered[0]

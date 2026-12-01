@@ -692,3 +692,50 @@ def test_a_section_draft_whose_figure_no_tool_here_converts_is_rendered_once(qui
     edit(quilt, DOC, "Second prose.", "Second prose, changed.")
     assert drafted(quilt, a) == first and 'src="fig.pdf"' in first[0]
     assert len(drafting) == 1
+
+
+def test_taking_a_sections_prose_into_a_long_paper_matches_only_the_lines_that_differ(quilt, monkeypatch):
+    """Taking one changed sentence of a section's agent document into a long paper compares characters only within the lines that differ, never the whole paper, which character by character takes minutes on a paper of 10,000 lines."""
+    import difflib
+
+    filler = "".join(f"Paragraph {i} of the second section, which nobody changed.\n\n" for i in range(300))
+    edit(quilt, DOC, "Second prose.\n", "Second prose.\n" + filler)
+    a = copy(quilt)
+    edit(quilt, a, "First prose.", "First prose, said again.")
+    compared: list[int] = []
+    matcher = difflib.SequenceMatcher
+
+    class Counting(matcher):
+        def set_seqs(self, a, b):
+            if isinstance(a, str):
+                compared.append(max(len(a), len(b)))
+            super().set_seqs(a, b)
+
+    monkeypatch.setattr(difflib, "SequenceMatcher", Counting)
+    p = prepare(scan(quilt), a, [], True)
+    incorporate(scan(quilt), a, p["token"])
+    text = (quilt.root / DOC).read_text()
+    assert text.count("First prose, said again.") == 1 and filler in text
+    assert compared and max(compared) < 1000, max(compared)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("one\ntwo\nthree\n", "one\ntwo, more\nthree\n"),
+        ("one\ntwo\nthree\n", "zero\none\ntwo\nthree\nfour"),
+        ("one\ntwo\nthree", ""),
+        ("", "new\n"),
+        ("a\nb\na\nb\n", "b\na\nb\na\n"),
+        ("same\n" * 50, "same\n" * 49 + "changed\n" + "same\n"),
+    ],
+)
+def test_the_edits_found_between_two_texts_make_the_second_from_the_first(a, b):
+    from loom.adopt import _edits
+
+    made, at = "", 0
+    for lo, hi, start, end in _edits(a, b):
+        assert at <= lo <= hi
+        made += a[at:lo] + b[start:end]
+        at = hi
+    assert made + a[at:] == b
