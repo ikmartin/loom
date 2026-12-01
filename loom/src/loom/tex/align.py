@@ -8,6 +8,7 @@ from __future__ import annotations
 import difflib
 import re
 import unicodedata
+from array import array
 from bisect import bisect_left
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -234,17 +235,30 @@ class Place:
 
 
 class Source:
-    """A source file's words, indexed once for every block placed in it."""
+    """A source file's words, indexed once for every block placed in it.
+
+    Held as a few large blocks, not an object per word: each distinct word's text once, the offsets and each word's places in arrays. A server keeps a library work's index for as long as its scan, and a word per object, made during a build, pins the allocator's memory that build used long after it is freed.
+    """
 
     def __init__(
         self, clean: str, macros: Mapping[str, str] | None = None, environments: Mapping[str, str] | None = None
     ) -> None:
-        self.words = source_words(clean, macros, environments)
-        self.texts = [w.text for w in self.words]
-        self.starts = [w.start for w in self.words]
-        self.at: dict[str, list[int]] = {}
-        for i, t in enumerate(self.texts):
-            self.at.setdefault(t, []).append(i)
+        words = source_words(clean, macros, environments)
+        #: Each word's text, folded, one object per distinct word.
+        self.texts: list[str] = []
+        #: Where each word starts and ends in `clean`.
+        self.starts = array("q", (w.start for w in words))
+        self.ends = array("q", (w.end for w in words))
+        #: Each distinct word's indices in `texts`.
+        self.at: dict[str, array[int]] = {}
+        texts: dict[str, str] = {}
+        for i, w in enumerate(words):
+            text = texts.setdefault(w.text, w.text)
+            self.texts.append(text)
+            places = self.at.get(text)
+            if places is None:
+                places = self.at[text] = array("q")
+            places.append(i)
 
     def place(
         self, words: list[str], near: int, *, window: int = 400, heads: frozenset[str] = frozenset()
@@ -260,7 +274,7 @@ class Source:
         if found is None:
             return None
         first, last, exact = found
-        return Place(self.words[first].start, self.words[last].end, exact)
+        return Place(self.starts[first], self.ends[last], exact)
 
 
 def place_run(
