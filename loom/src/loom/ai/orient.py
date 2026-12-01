@@ -23,6 +23,8 @@ MESSAGE = 1_200
 #: The last lines of a session's command log `orient --session` prints, each cut at `LOG_LINE` characters: an MCP call's line carries its whole text, a report's among them.
 LOG_TAIL = 30
 LOG_LINE = 240
+#: The most of a session's files `orient --session` names, the newest, in name order; the session's folder holds them all.
+FILES = 40
 #: The most open sessions the live state lists, newest first, beside the active one; `loom session list` has them all.
 SESSIONS = 10
 
@@ -290,9 +292,11 @@ def live_text(result: ScanResult, records: Records, run: Path | None, session_id
                 f"(the last {min(LOG_TAIL, len(logged))} of {len(logged)} lines, each cut at {LOG_LINE} characters; the whole log is `{rel}/run.log`)"
             )
         lines.append("\n".join(_cut(ln, LOG_LINE) for ln in tail) if tail else "(empty)")
-        outputs = (
-            sorted(p.name for p in run.iterdir() if p.is_file() and p.name not in SESSION_FILES) if run.is_dir() else []
-        )
+        made = [p for p in run.iterdir() if p.is_file() and p.name not in SESSION_FILES] if run.is_dir() else []
+        newest = sorted(made, key=lambda p: (-p.stat().st_mtime, p.name))[:FILES]
+        outputs = sorted(p.name for p in newest)
         lines += ["", "## files in the session", ""]
+        if len(made) > FILES:
+            lines.append(f"(the newest {FILES} of {len(made)}; the rest are in `{rel}/`)")
         lines.append(", ".join(outputs) if outputs else "(none)")
     return "\n".join(lines) + "\n"

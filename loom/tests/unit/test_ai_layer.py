@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -376,7 +377,7 @@ def test_an_agent_never_sends_the_person_to_a_command_or_into_loom(tmp_path: Pat
 
 
 def test_orient_on_a_long_session_fits_one_tool_result(tmp_path: Path) -> None:
-    """T089's rehearsal read a 101,300-character orientation for a long session, past Claude Code's 100,000 for one tool result. The chat, the command log and the open sessions are cut to their ends, each naming where the rest is."""
+    """T089's rehearsal read a 101,300-character orientation for a long session, past Claude Code's 100,000 for one tool result. The chat, the command log, the session's files and the open sessions are cut to their ends, each naming where the rest is."""
     from loom.mailbox import post
 
     q = bare(tmp_path)
@@ -390,11 +391,16 @@ def test_orient_on_a_long_session_fits_one_tool_result(tmp_path: Path) -> None:
     line = "2026-11-30T10:00:00Z  loom session say '" + "x" * 3_000 + "'  (over MCP)\n"
     (q / rel / "run.log").write_text(line * 2_000, encoding="utf-8")
     (q / "research-state.md").write_text("# Research state\n\n" + "A goal and what is settled of it. " * 180 + "\n")
+    for n in range(3_000):
+        (q / rel / f"a-figure-the-session-drew-of-step-{n:04d}.svg").write_text("<svg/>", encoding="utf-8")
+    newest = q / rel / "a-figure-the-session-drew-of-step-0000.svg"
+    os.utime(newest, (newest.stat().st_atime, newest.stat().st_mtime + 60))
     out = ok("ai", "orient", "--session", sid, cwd=q).stdout
     assert len(out) < 100_000, len(out)
     assert f"the whole transcript is `{rel}/inbox.jsonl`" in out and f"the whole log is `{rel}/run.log`" in out
     assert "`loom session list` lists them all" in out and f"`{sid}` (The long one" in out
     assert "# Research state" in out and "A step the text skips" in out
+    assert f"(the newest 40 of 3000; the rest are in `{rel}/`)" in out and newest.name in out
 
 
 def test_what_agents_are_told_of_markdown_is_what_the_commands_do(tmp_path: Path) -> None:
