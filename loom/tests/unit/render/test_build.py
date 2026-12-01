@@ -692,6 +692,11 @@ PLANTED = [
     ("handler", '<span onclick="x()">x</span>', "inline event handler on <span>"),
     ("unknown-class", '<span class="shiny">x</span>', "<span> has classes outside the dialect: shiny"),
     ("p-without-src", "<p>prose</p>", "<p> without data-src"),
+    (
+        "display-in-p",
+        '<p data-src="a.tex:1:9">x <span>y <div class="math display" data-src="a.tex:3:5">z</div></span></p>',
+        "<div> inside a <p>, which a browser ends before it",
+    ),
     ("env-without-src", '<div class="env env-theorem">x</div>', "div.env.env-theorem without data-src"),
     ("include-without-key", '<div class="include">x</div>', "div.include without data-key"),
     ("malformed-src", '<p data-src="a.tex:one">x</p>', "malformed data-src 'a.tex:one'"),
@@ -722,12 +727,15 @@ def test_the_dialect_validator_rejects_each_rule_it_enforces(
 
 
 def test_the_dialect_validator_accepts_what_the_dialect_allows(tmp_path: Path) -> None:
-    """The positive control for the table above: the allowances beside each rule (a.url, a relative img[src], env-label, svg content, pre in a figure) pass."""
+    """The positive control for the table above: the allowances beside each rule (a.url, a relative img[src], env-label, svg content, pre in a figure, a paragraph holding a display as `div.paragraph`, an svg in a `p`) pass."""
     frag = tmp_path / "fragments" / "fine.html"
     frag.parent.mkdir()
     frag.write_text(
         '<div class="env env-theorem" data-src="a.tex:1:1"><p class="env-label">Theorem</p>'
         '<p data-src="a.tex:2:1">See <a class="url" href="https://example.org">it</a>.</p>'
+        '<div class="paragraph noindent" data-src="a.tex:2:9">so <div class="math display" data-src="a.tex:3:5">z</div> and'
+        ' <figure class="diagram" data-src="a.tex:6:7"><img src="svg/d.svg"></figure> on.</div>'
+        '<p data-src="a.tex:2:1"><svg xmlns="http://www.w3.org/2000/svg"><g><text>t</text></g></svg> after</p>'
         '<div class="include" data-key="drafting/nodes/x.tex"></div>'
         '<figure class="diagram" data-src="a.tex:3:1"><img src="svg/i.svg"><pre>raw</pre>'
         '<svg xmlns="http://www.w3.org/2000/svg"><g onclick="x"><text>t</text></g></svg></figure></div>\n',
