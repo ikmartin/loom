@@ -169,3 +169,69 @@ def test_a_call_made_while_the_warm_process_warms_does_not_wait_for_it(
                     await proc.wait()
 
     anyio.run(main)
+
+
+#: A worker whose call `write PATH` writes PATH in two steps, holding between them until a file `go` beside it appears; every other call answers at once.
+WRITE_HELD = """import pathlib, sys, time
+from loom.mcp import worker
+
+def held(words):
+    if words[:1] != ["write"]:
+        return 0
+    mark = pathlib.Path(words[1])
+    mark.write_text("begun\\n")
+    while not mark.with_name("go").exists():
+        time.sleep(0.01)
+    mark.write_text("begun\\nended\\n")
+    print("written")
+    return 0
+
+worker._invoke = held
+worker.main(cold=sys.argv[1:] == [worker.COLD])
+"""
+
+
+def test_a_write_in_the_warm_process_is_answered_whole_after_loom_changes_on_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read that arrives while the warm process runs a write, after loom's code changed on disk, runs elsewhere; the write finishes and is answered, and only then is the process retired."""
+    import subprocess
+
+    import loom.mcp.server as server
+
+    monkeypatch.setattr(server, "WORKER", ("-P", "-c", WRITE_HELD))
+    mark, go = tmp_path / "written", tmp_path / "go"
+    reads: list[list[str]] = []
+
+    async def own(root: Path, words: list[str], session: str | None = None) -> Any:
+        reads.append(words)
+        return subprocess.CompletedProcess(words, 0, b"read alone", b"")
+
+    monkeypatch.setattr(server, "_run", own)
+
+    async def body(worker: Any) -> None:
+        answered: dict[str, Any] = {}
+
+        async def write() -> None:
+            answered["write"] = await worker.run(["write", str(mark)], retry=False)
+
+        try:
+            worker.tasks.start_soon(write)
+            with anyio.fail_after(PATIENCE):
+                while not mark.exists():
+                    await anyio.sleep(0.01)
+            old = worker.proc
+            monkeypatch.setattr(server, "code_stamp", lambda: (0, 0))
+            read = await worker.run(["status"])
+        finally:
+            go.touch()
+        with anyio.fail_after(PATIENCE):
+            while "write" not in answered:
+                await anyio.sleep(0.01)
+            await old.wait()  # retired once the write has answered
+        done = answered["write"]
+        assert (done.returncode, done.stdout, done.stderr) == (0, b"written\n", b"")
+        assert mark.read_text() == "begun\nended\n"
+        assert (read.returncode, read.stdout) == (0, b"read alone") and reads == [["status"]]
+
+    warm(tmp_path, body)

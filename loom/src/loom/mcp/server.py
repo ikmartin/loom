@@ -360,7 +360,7 @@ SPARE_PATIENCE = 5.0
 class Worker:
     """The warm process the server keeps for its calls (`worker.py`): started with the server and again after it ends or loom's code on disk changes, warmed before its first call, and given one call at a time.
 
-    `run` sends a call to it when it is warm, idle and as new as the code on disk. While it warms, a call goes to its `spare`, a worker started beside it `--cold`, loom imported and nothing read, waiting for it to finish starting if it has not; the spare takes one call at a time and is retired once the warm one is ready. A call neither can take starts a process of its own (`_run`); one a worker ends during, or one cancelled while it runs, ends it, and is then run again in a process of its own if it only reads, or reported as a command that crashed if it writes (`retry=False`), since its write may have landed.
+    `run` sends a call to it when it is warm, idle and as new as the code on disk; one older than the code is ended, or retired once the call it runs has answered, so a write is never cut short by an update. While it warms, a call goes to its `spare`, a worker started beside it `--cold`, loom imported and nothing read, waiting for it to finish starting if it has not; the spare takes one call at a time and is retired once the warm one is ready. A call neither can take starts a process of its own (`_run`); one a worker ends during, or one cancelled while it runs, ends it, and is then run again in a process of its own if it only reads, or reported as a command that crashed if it writes (`retry=False`), since its write may have landed.
     """
 
     def __init__(self, root: Path, *, cold: bool = False) -> None:
@@ -440,7 +440,8 @@ class Worker:
         import anyio
 
         if self.ready and self.stamp != code_stamp():
-            await self._end()  # loom changed on disk: the next process is the new code's
+            # loom changed on disk: the next process is the new code's, once the call this one runs, a write perhaps, has answered
+            await (self.retire() if self.busy else self._end())
         if not self.cold:
             self.start()
         if fresh:
