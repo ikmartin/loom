@@ -636,7 +636,13 @@ def _chosen(result: ScanResult, who: str, ids: list[str]) -> list[Pending]:
 
 
 def keep(
-    result: ScanResult, who: str, ids: list[str], writer: tuple[str, str], said: list[str] | None = None
+    result: ScanResult,
+    who: str,
+    ids: list[str],
+    writer: tuple[str, str],
+    said: list[str] | None = None,
+    *,
+    write: bool = True,
 ) -> tuple[list[str], list[dict[str, str]]]:
     """Keep the changes `ids`: an in-place change goes into `who`'s look alone; a suggested edit is written into its file through the door (`loom.writes`), a version of each document it changes kept first, and recorded kept, resolving the annotation it answers. Each annotation on the changed words is carried onto the new ones.
 
@@ -654,11 +660,13 @@ def keep(
         Who keeps them, as `_annotator` gives it.
     said : list of str, optional
         Where to say which versions were kept.
+    write : bool, default True
+        False records kept only the suggested edits whose words the files read now, and writes none (`keep_typed`).
 
     Returns
     -------
     (list of str, list of dict)
-        The ids kept, and `{id, why}` for each that cannot be, with `code` where it has one: one unplaced, on an agent's copy, no longer open, in a file that is not UTF-8 (`not-utf8`), or in a file that changed while it was being placed (`changed`).
+        The ids kept, and `{id, why}` for each that cannot be, with `code` where it has one: one unplaced, on an agent's copy, no longer open, in a file that is not UTF-8 (`not-utf8`), in a file that changed while it was being placed (`changed`), or, with `write` False, one whose words the files do not read now (`not-taken`).
     """
     from loom import writes
     from loom.history.acts import KEEP, keep_versions, ledger_line
@@ -707,7 +715,7 @@ def keep(
                 _say(said, keep_versions(result, paths, KEEP, "Kept an edit", writer[1]))
             done += taken
             if asked:
-                kept = _keep_suggested(w, result, [p.id for p in asked], writer, said)
+                kept = _keep_suggested(w, result, [p.id for p in asked], writer, said, write=write)
                 refused += kept.refused
                 done += kept.ids
             # what the follow-up does to the look, for recovery to do if a crash comes first (`relook`)
@@ -755,7 +763,7 @@ def keep_typed(result: ScanResult, who: str) -> list[str]:
     `loom serve` runs it after each publication. `who` is the reviewer, whose look takes the kept words as Keep's would.
     """
     ids = [p.id for p in suggested(result) if p.state == "taken"]
-    return keep(result, who, ids, LOOM)[0] if ids else []
+    return keep(result, who, ids, LOOM, write=False)[0] if ids else []
 
 
 @dataclass
@@ -770,11 +778,11 @@ class _Kept:
 
 
 def _keep_suggested(
-    w: Any, result: ScanResult, ids: list[str], writer: tuple[str, str], said: list[str] | None
+    w: Any, result: ScanResult, ids: list[str], writer: tuple[str, str], said: list[str] | None, *, write: bool = True
 ) -> _Kept:
     """Decide, place and stage in the act `w` the Keep of the suggested edits `ids`, all under the door's lock.
 
-    By record: an edit no longer open is refused; one whose `<id>:<generation>` the journal says loom wrote is recorded kept and not written again; one named by an act recovery could not settle is refused. From the files: each remaining edit is judged taken or placed in `result`, and when a file it writes no longer reads as `result` read it, the quilt is scanned again here and the edits placed again, once; a file that moved again is refused (`changed`). An edit in a file that is not UTF-8 is never written (`not-utf8`). What is written is spliced into the file's own bytes, with its `kept` line (the key's hash from the plan), the `resolved` line of the annotation it answers and the ledger's `apply` line journalled with it.
+    By record: an edit no longer open is refused; one whose `<id>:<generation>` the journal says loom wrote is recorded kept and not written again; one named by an act recovery could not settle is refused. From the files: each remaining edit is judged taken or placed in `result`, and when a file it is judged or written in no longer reads as `result` read it, the quilt is scanned again here and the edits judged again, once; a file that moved again is refused (`changed`). A scan published before an undo of a Keep still reads its words, so a taken edit is never recorded from a file that moved since. With `write` False a placed edit is refused (`not-taken`) and nothing is written. An edit in a file that is not UTF-8 is never written (`not-utf8`). What is written is spliced into the file's own bytes, with its `kept` line (the key's hash from the plan), the `resolved` line of the annotation it answers and the ledger's `apply` line journalled with it.
     """
     from loom import writes
     from loom.history.acts import APPLY, keep_versions, ledger_line
@@ -809,10 +817,21 @@ def _keep_suggested(
             # a file moved since the scan this was planned from: plan once more, from a scan taken under the lock
             result = out.result = _rescan(result)
         taken, placed, refused = _place_kept(result, live)
+        if not write:
+            refused += [
+                {"id": e.id, "why": f"the words of {called(e)} are not in the text now", "code": "not-taken"}
+                for e, _ in placed
+            ]
+            placed = []
         files = sorted({pl.file for _, pl in placed})
         # the text each file was placed in: a scanned file's from the scan, a Markdown file's as its placement read it (`Placed.own`), never read again here
         planned = {pl.file: pl.own for _, pl in placed if pl.file not in result.files}
-        stale = {f for f in files if not w.reads_as(f, planned.get(f, file_text(result, f)))}
+        judged = {e.id: _judged_in(result, e) for e in taken}
+        stale = {
+            f
+            for f in {*files, *judged.values()}
+            if f is not None and not w.reads_as(f, planned.get(f, file_text(result, f)))
+        }
         if not stale and placed:
             _say(said, keep_versions(result, files, APPLY, "Before keeping a suggested edit", writer[1]))
             # stamping the versions takes a moment: what is spliced is the bytes read after it, still as planned
@@ -827,8 +846,17 @@ def _keep_suggested(
         }
         for e, pl in placed
         if pl.file in stale
+    ] + [
+        {
+            "id": e.id,
+            "why": f"{judged[e.id]} changed while loom was keeping {e.id}; look at it again",
+            "code": "changed",
+        }
+        for e in taken
+        if judged[e.id] in stale
     ]
     placed = [(e, pl) for e, pl in placed if pl.file not in stale]
+    taken = [e for e in taken if judged[e.id] not in stale]
     out.refused += refused
     out.taken += taken
     answered: set[str] = set()
@@ -867,6 +895,16 @@ def _keep_suggested(
         else:
             records(e, key_hash(result, node.key) if node is not None else "")
     return out
+
+
+def _judged_in(result: ScanResult, edit: Edit) -> str | None:
+    """The file whose text `taken_how` judges `edit` in: its block's, or for one on a Markdown file that file; None on no block."""
+    from loom.records.edits import home, on_file
+
+    if on_file(edit):
+        return edit.target_key
+    node = home(result, edit)
+    return node.file if node is not None else None
 
 
 def _place_kept(

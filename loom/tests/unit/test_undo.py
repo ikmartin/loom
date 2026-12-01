@@ -946,3 +946,19 @@ def test_putting_back_a_text_that_takes_a_kept_edit_out_opens_it_again(q: Path) 
     assert call(q, "history-restore", {"path": LEMMA, "text": aside}).get("ok")
     assert "as claimed" in p.read_text() and "the fixed points are those of" not in p.read_text()
     assert status(q, FIXED) == "open"
+
+
+def test_a_keep_undone_is_not_kept_again_from_a_scan_published_before_the_undo(q: Path) -> None:
+    """`loom serve` keeps typed-in suggestions from the scan it last published, in a thread of its own: one taken after the Keep still reads its words, and an undo that lands first leaves the suggestion waiting."""
+    from loom.pending import keep, keep_typed
+
+    before = files(q)
+    assert call(q, "change-keep", {"changes": [FIXED]})["done"] == [FIXED]
+    published = scan(q)
+    assert call(q, "change-undo", {"changes": [FIXED]})["done"] == [FIXED]
+    assert keep_typed(published, "Pat") == []
+    assert status(q, FIXED) == "open" and files(q) == before
+    assert [p.state for p in waiting(q) if p.id == FIXED] == ["ready"]
+    # the person's Keep from that scan writes the words in again, once, rather than recording them kept unwritten
+    assert keep(published, "Pat", [FIXED], ("person", "Pat"))[0] == [FIXED]
+    assert files(q)[LEMMA].count(b"the fixed points are those of") == 1 and status(q, FIXED) == "kept"
