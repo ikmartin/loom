@@ -14,7 +14,7 @@ import pytest
 from loom.paths import document_build
 from loom.render.normalise import normalise
 from loom.tex.runner import compile_document
-from loom.tex.tex4ht import compile_html
+from loom.tex.tex4ht import compile_html, page_current
 
 DOC = r"""\documentclass{article}
 \usepackage{amsmath,amsthm}
@@ -62,6 +62,7 @@ def test_every_row_and_every_reference_numbers_as_the_pdf_does_and_each_node_is_
     q = _quilt(tmp_path / "q")
     res = _html(q)
     assert res.html is not None and res.passes == 1, res.first_error
+    assert page_current(res.outdir)  # the page says how it was made, so a later fix to the run makes it again
     n = normalise(res.html.read_text(encoding="utf-8"))
     heads = re.findall(r"Lemma (\d+\.\d+)", n.html)
     assert heads == ["1.1", "1.4", "1.5"], heads  # two numbered rows between the first two
@@ -192,7 +193,7 @@ def census_score(pdf_text: str, fragment: str) -> tuple[set[str], set[str]]:
 
 @pytest.mark.tex
 def test_the_census_reads_on_the_page_as_the_pdf_prints_it(tmp_path: Path) -> None:
-    """Forty-two features a translator of LaTeX gets wrong (macros, counters, conditionals, lists, references, floats, tables, footnotes), each read in the fragment against the compiled PDF's words: at most two may differ, and today those are a footnote shown at its mark with its number twice, and a custom item label TeX4ht drops."""
+    """Forty-two features a translator of LaTeX gets wrong (macros, counters, conditionals, lists, references, floats, tables, footnotes), each read in the fragment against the compiled PDF's words: at most one may differ, and today that is a custom item label TeX4ht drops."""
     if shutil.which("pdftotext") is None:
         pytest.skip("no pdftotext to read the PDF with")
     q = tmp_path / "q"
@@ -213,7 +214,7 @@ def test_the_census_reads_on_the_page_as_the_pdf_prints_it(tmp_path: Path) -> No
         ["pdftotext", "-layout", str(pdf.pdf), "-"], capture_output=True, text=True, check=True
     ).stdout
     right, wrong = census_score(text, normalise(res.html.read_text(encoding="utf-8")).html)
-    assert len(right) + len(wrong) >= 42 and len(wrong) <= 2, sorted(wrong)
+    assert len(right) + len(wrong) >= 42 and len(wrong) <= 1, sorted(wrong)
 
 
 UNBALANCED = r"""\documentclass{article}
@@ -426,3 +427,127 @@ def test_a_tikz_picture_on_the_page_draws_its_lines(tmp_path: Path) -> None:
     [picture] = re.findall(r"src='([^']+\.svg)'", res.html.read_text(encoding="utf-8"))
     svg = (res.html.parent / picture).read_text(encoding="utf-8")
     assert len(re.findall(r"<path", re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S))) >= 3, svg
+
+
+COUNTED = r"""\documentclass{amsart}
+\usepackage{amsmath}
+\numberwithin{equation}{section}
+\begin{document}
+\section{One}
+\begin{equation}
+a = b
+\end{equation}
+\begin{equation}
+c = d \notag
+\end{equation}
+\begin{equation}
+\begin{split} e &= f \\ &= g \end{split} \label{e:split}
+\end{equation}
+\begin{align}
+x &= \begin{cases} 1 \\ 2 \end{cases} \\
+y &= z \notag \\
+u &= v
+\end{align}
+\begin{multline}
+p \\ q
+\end{multline}
+See \eqref{e:split}.
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_every_numbered_display_carries_the_numbers_tex_printed_for_its_rows(tmp_path: Path) -> None:
+    """relloc's `toric-examples.tex` prints (0.1) for an equation with no `\\label`, which no aux records: loom's configuration writes after each display the number TeX gave each row, '' for one it did not, and the normaliser carries them on the display; an `equation` holding `\\notag` steps nothing, so a later label prints what the PDF prints."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(COUNTED, encoding="utf-8")
+    pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+    assert pdf.pdf is not None, pdf.first_error
+    res = compile_html(
+        q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=q / ".loom/cache/tex/main"
+    )
+    assert res.html is not None, res.first_error
+    n = normalise(res.html.read_text(encoding="utf-8")).html
+    printed = re.findall(r'<div class="math display"[^>]*?(?: data-printed="([^"]*)")?>', n)
+    assert printed == ["1.1", "", "1.2", "1.3||1.4", "1.5"], printed
+    assert re.findall(r'data-label="e:split" data-made="">([\d.]+)<', n) == ["1.2"], n
+
+
+LISTED = r"""\documentclass{amsart}
+\makeatletter
+\newcommand{\hidefromtoc}[1]{\begingroup\renewcommand{\@tocwrite}[2]{}#1\endgroup}
+\makeatother
+\begin{document}
+\tableofcontents
+\section*{Preface}
+Words.
+\hidefromtoc{\subsection*{Hidden}}
+\section{Intro}
+Text.
+\subsection{Sub}
+More.
+\addtocontents{toc}{\protect\setcounter{tocdepth}{1}}
+\section{Two}
+\subsection{Shallow}
+End.
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_the_contents_heading_holds_the_contents_the_pdf_prints(tmp_path: Path) -> None:
+    """relloc's draft and arXiv 2009.07720 printed the heading "Contents" with nothing under it: TeX4ht fills a table of contents from what its last pass wrote, and a run seeded from the compile takes one pass. A document that prints one takes a second pass while the entries change, and keeps them beside the page for its next run, which takes one. TeX4ht lists what the PDF does not, and its entries are cut to the compile's `.toc`: the contents' own heading, a heading relloc hides with `\\hidefromtoc`, and one at a depth arXiv 2009.07720's `tocdepth` hides on the way."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(LISTED, encoding="utf-8")
+    pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+    assert pdf.pdf is not None, pdf.first_error
+
+    def contents() -> tuple[int, list[str]]:
+        res = compile_html(
+            q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=q / ".loom/cache/tex/main"
+        )
+        assert res.html is not None, res.first_error
+        found = re.search(r'<p data-made="">(.*?)</p>', normalise(res.html.read_text(encoding="utf-8")).html, re.S)
+        assert found is not None
+        return res.passes, [" ".join(line.split()) for line in found.group(1).split("<br>") if line.strip()]
+
+    listed = ["Preface", "1. Intro", "1.1. Sub", "2. Two"]
+    assert contents() == (2, listed)
+    assert contents() == (1, listed)
+    # an edit that leaves the headings be takes one pass, a heading changed two
+    (q / "main.tex").write_text(LISTED.replace("Words.", "Words.\\footnote{A note.}"), encoding="utf-8")
+    assert contents() == (1, listed)
+    (q / "main.tex").write_text(LISTED.replace("{Two}", "{Three}"), encoding="utf-8")
+    assert contents() == (2, [*listed[:3], "2. Three"])
+
+
+NOTED = r"""\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+A word\footnote{The first note.} and another\footnote{The second.} here.
+\end{document}
+"""
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("seeded", [True, False])
+def test_each_footnote_prints_its_mark_once_and_its_text_where_the_mark_is(tmp_path: Path, seeded: bool) -> None:
+    """arXiv 2009.07720's 35 footnotes printed their marks twice, TeX's at the note's head beside the text's; and a run with no compile behind it, which takes a second pass, sent each note's text to a page of its own, lost."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(NOTED, encoding="utf-8")
+    seed = None
+    if seeded:
+        pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+        assert pdf.pdf is not None, pdf.first_error
+        seed = q / ".loom/cache/tex/main"
+    res = compile_html(q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=seed)
+    assert res.html is not None, res.first_error
+    n = normalise(res.html.read_text(encoding="utf-8")).html
+    marks = re.findall(r'<sup class="footnote-mark"[^>]*>(?:<sup>)?(\d)<', n)
+    notes = re.findall(r'<span class="footnote" data-n="(\d)">(.*?)</span></span>', n)
+    assert marks == ["1", "2"], n
+    assert [(k, re.sub(r"<[^>]+>", "", t)) for k, t in notes] == [("1", "The first note."), ("2", "The second.")], n
+    assert re.sub(r"<[^>]+>", "", n).split() == "A word1The first note. and another2The second. here.".split(), n

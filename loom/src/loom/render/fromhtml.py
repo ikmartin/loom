@@ -412,6 +412,7 @@ class DocumentHtml:
                 for e in _walk(k) if isinstance(k, El) else ():
                     if e.tag == "div" and "node" in e.classes:
                         e.attrs["data-remade"] = ""
+                    e.attrs.pop("data-printed", None)  # its run's numbers, not the document's
             _set_in(tree, made_again, n.file, first, self._rel)
 
     # -- reshaping --
@@ -591,14 +592,17 @@ class DocumentHtml:
         at = self._at(el)
         found = self._display_source(at, tex) if at is not None else None
         attrs: dict[str, str] = {}
+        # the number TeX printed for each row, on the document's own page: texts made as snippets number afresh
+        said = el.attrs.get("data-printed") if not self.page.normalised else None
+        printed = said.split("|") if said is not None else None
         if found is not None:
             rel, start, end, env = found
-            shown = set_display(self.files[rel].text[start:end], env, numbers, macros)
+            shown = set_display(self.files[rel].text[start:end], env, numbers, macros, printed)
             attrs["data-src"] = f"{rel}:{start}:{end}"
         else:
             rel = at[0] if at is not None else self.master
             head = _DISPLAY.match(tex.strip())
-            shown = set_display(tex.strip(), head.group(1) if head is not None else None, numbers, macros)
+            shown = set_display(tex.strip(), head.group(1) if head is not None else None, numbers, macros, printed)
         if shown.label:
             target = self.labels.get(shown.label)
             # the anchor a reference to it names, `#sy-0100-eq-prose`, whichever node holds it

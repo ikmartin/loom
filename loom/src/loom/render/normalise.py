@@ -145,6 +145,13 @@ class _Rebuild(HTMLParser):
         self.loose = 0  # paragraphs closed at a mark whose own `</p>` is still to come
         self.bib = 0  # bibliographies set as a list, as TeX Live 2026's TeX4ht sets one, open around the parser
         self.bibwrap = 0  # what holds a bibliography (`div.thebibliography`, `section.thebibliography` in TeX Live 2026), open around the parser
+        self.noted: list[str] | None = None  # a footnote's own mark, held for its `data-n`
+        # the last display: where it stands in `out`, its place, its TeX, and the number TeX gave each row
+        self.shown: tuple[int, str, str, list[str]] | None = None
+        self.anchors: set[str] = set()  # the ids TeX4ht gave the last heading, which a contents entry links to
+        self.entry: int | None = None  # where the table of contents' entry being read begins in `out`
+        self.itself = False  # whether that entry is the contents' own heading's
+        self.unbreak = False  # the line break after an entry left out, left out too
 
     # -- the parser's events --------------------------------------------------------------------------------------
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -168,6 +175,18 @@ class _Rebuild(HTMLParser):
                 repaired=dict(attrs).get("data-loom-display"),
                 in_text=display and tag == "span",
             )
+            return
+        if not self.skip and tag == "span" and cls[:1] == ["loom-eqno"]:
+            # the number TeX gave a row of the display before it, '' for a row it numbered not
+            if self.shown is not None:
+                i, at, tex, rows = self.shown
+                rows.append(dict(attrs).get("data-n") or "")
+                self.out[i] = _display(at, tex, rows)
+            self.skip = 1
+            return
+        if not self.skip and tag == "span" and cls[:1] == ["loom-footnote-mark"]:
+            # the note's own mark, which the mark in the text already printed: read for the note's number, not shown
+            self.skip, self.noted = 1, []
             return
         if self.skip or tag in DROPPED:
             if tag not in VOID:
@@ -198,6 +217,8 @@ class _Rebuild(HTMLParser):
             # a block ends the paragraph given to text before it
             self.stack.pop()
             self.out.append("</p>")
+        if self._contents(tag, cls, a):
+            return
         made = self._open(tag, a)
         if made == "div" and a.get("class", "").split()[:1] == ["loom-node"]:
             made = "div node"  # a stamp, whose words are its statement's, never given a paragraph of their own
@@ -226,7 +247,8 @@ class _Rebuild(HTMLParser):
                     split = f.in_text and bool(self.stack) and self.stack[-1] in ("p", "p auto")
                     if split:
                         self.out.append("</p>")
-                    self.out.append(f'<div class="math display" data-at="{f.at}">{tex}</div>')
+                    self.shown = (len(self.out), f.at, tex, [])
+                    self.out.append(_display(f.at, tex, []))
                     if split:
                         self._emit("p", {})
                 else:
@@ -252,6 +274,12 @@ class _Rebuild(HTMLParser):
         if not self.stack:
             return
         made = self.stack.pop()
+        if made == "entry":
+            if self.itself and self.entry is not None:
+                del self.out[self.entry :]
+                self.unbreak = True
+            self.entry, self.itself = None, False
+            return
         if made == "span cite":
             self.cites -= 1
         if made == "span biblatex":
@@ -298,6 +326,8 @@ class _Rebuild(HTMLParser):
             self.formula.text.append(data)
             return
         if not self.body or self.skip:
+            if self.skip and self.noted is not None:
+                self.noted.append(data)
             return
         if data.strip():
             self._para()
@@ -324,6 +354,32 @@ class _Rebuild(HTMLParser):
             self.out.append(escape(rest, quote=False))
 
     # -- what an element becomes ----------------------------------------------------------------------------------
+    def _contents(self, tag: str, cls: list[str], a: dict[str, str]) -> bool:
+        """Read the table of contents as one paragraph TeX made, an entry to a line, and say whether `tag` was taken.
+
+        TeX4ht lists the contents' own heading first, which the PDF does not: an entry linking to the last heading's ids is left out, with its line break.
+        """
+        if re.fullmatch(r"h[1-6]", tag):
+            self.anchors = {a["id"]} if a.get("id") else set()
+        elif tag == "a" and a.get("id") and any(m and re.fullmatch(r"h[1-6]", m.split()[0]) for m in self.stack):
+            self.anchors.add(a["id"])
+        if "tableofcontents" in cls:
+            self._emit("p", {"data-made": ""}, block=False)
+            self.stack.append("p contents")
+            return True
+        if "p contents" not in self.stack:
+            return False
+        if tag == "span" and cls[:1] and cls[0].endswith("Toc"):
+            self.entry, self.itself, self.unbreak = len(self.out), False, False
+            self.stack.append("entry")
+            return True
+        if tag == "a" and self.entry is not None and a.get("href", "")[1:] in self.anchors:
+            self.itself = True
+        if tag == "br" and self.unbreak:
+            self.unbreak = False
+            return True
+        return False
+
     def _open(self, tag: str, a: dict[str, str]) -> str | None:
         """Write the opening of what `tag` becomes and return its name, or None where it is unwrapped."""
         cls = a.get("class", "").split()
@@ -359,6 +415,9 @@ class _Rebuild(HTMLParser):
             self.cites += 1
             self._emit("span", {"class": "cite", "data-made": ""})
             return "span cite"
+        if tag == "span" and first == "loom-footnote":
+            n, self.noted = "".join(self.noted or ()).strip(), None
+            return self._emit("span", {"class": "footnote", **({"data-n": n} if n else {})})
         if tag == "span" and first == "footnote-mark":
             return self._emit("sup", {"class": "footnote-mark", "data-made": ""})
         if tag in ("span", "b", "i", "tt", "u"):
@@ -492,6 +551,12 @@ def blocks(fragment: str) -> list[Block]:
     p.feed(fragment)
     p.close()
     return p.found
+
+
+def _display(at: str, tex: str, rows: list[str]) -> str:
+    """A display, with `data-printed` the number TeX gave each of its rows, '|' between them and '' for a row it did not number; none where loom's configuration wrote none."""
+    printed = f' data-printed="{escape("|".join(rows), quote=True)}"' if rows else ""
+    return f'<div class="math display" data-at="{at}"{printed}>{tex}</div>'
 
 
 def _inline(tex: str) -> str:

@@ -1,6 +1,6 @@
 """Run TeX4ht on a document, into HTML that loom normalises (plan 0.29.2): TeX decides what the document says.
 
-The run is `make4ht`'s draft mode with loom's own configuration (`configuration`), on a copy of the document's directory outside the quilt from which every TeX4ht file a quilt could carry is removed, with a home of its own: a `.mk4` build file and a `.make4ht` configuration are Lua programs, and `tex4ht.env` names the commands `t4ht` runs, so each would be a quilt's command run unasked. It is seeded with the last `pdflatex` compile's aux and bibliography, so every reference prints the number the PDF prints and one pass is enough; a document with no compile behind it gets a second pass when the first changed its aux. A run that makes no HTML leaves the last good one in place.
+The run is `make4ht`'s draft mode with loom's own configuration (`configuration`), on a copy of the document's directory outside the quilt from which every TeX4ht file a quilt could carry is removed, with a home of its own: a `.mk4` build file and a `.make4ht` configuration are Lua programs, and `tex4ht.env` names the commands `t4ht` runs, so each would be a quilt's command run unasked. It is seeded with the last `pdflatex` compile's aux and bibliography, so every reference prints the number the PDF prints and one pass is enough; a document with no compile behind it gets a second pass when the first changed its aux, and one printing a table of contents when the entries a pass read from the last page's are not the ones it wrote. A run that makes no HTML leaves the last good one in place.
 """
 
 from __future__ import annotations
@@ -49,8 +49,93 @@ def source_hashes(root: Path) -> dict[str, str]:
 
 #: What a run's output directory keeps: the page, its stylesheet and the pictures TeX4ht made.
 KEPT = (".html", ".css", ".svg", ".png", ".jpg", ".jpeg")
+#: What TeX4ht fills a table of contents from, which a pass writes and the next reads, the entries first; kept beside the page for the next run.
+CONTENTS = (".4tc", ".4ct")
+_TOC = re.compile(r"\\tableofcontents(?![A-Za-z@])")
 
-#: Count every numbered row of a multi-row display, as amsmath does: TeX4ht's MathJax mode passes the display through verbatim and steps `equation` once, labelling only the first row, so every later number sharing the counter drifts and later labels print `??`.
+
+#: A heading's level, as LaTeX's `tocdepth` counts it.
+_LEVELS = {
+    "part": -1,
+    "chapter": 0,
+    "section": 1,
+    "subsection": 2,
+    "subsubsection": 3,
+    "paragraph": 4,
+    "subparagraph": 5,
+}
+_TOC_LINE = re.compile(r"\\contentsline\s*\{([A-Za-z]+)\}")
+_TOC_DEPTH = re.compile(r"\\setcounter\s*\{tocdepth\}\s*\{(-?\d+)\}")
+_ENTRY = re.compile(r"\\doTocEntry\\toc([A-Za-z]+)\{([^{}]*)\}")
+
+
+def _key(kind: str, number: str | None, title: str | None) -> str:
+    """An entry of the contents as both TeX's `.toc` and TeX4ht's `.4tc` name it: its kind and number, else its title's letters."""
+    if number and number.strip():
+        return f"{kind}:{number.strip()}"
+    return f"{kind}:" + re.sub(r"\\[A-Za-z@]+|[^A-Za-z0-9]", "", title or "")
+
+
+def printed_contents(toc: str) -> set[str]:
+    """The entries a compile's contents print, read from its `.toc`, each a `_key`: none a `tocdepth` the file sets on the way hides."""
+    from loom.scan.tokenize import read_args
+
+    keys: set[str] = set()
+    depth: int | None = None
+    for line in toc.splitlines():
+        line = line.strip()
+        if (d := _TOC_DEPTH.search(line)) is not None:
+            depth = int(d.group(1))
+            continue
+        if (m := _TOC_LINE.match(line)) is None:
+            continue
+        kind = m.group(1)
+        if depth is not None and _LEVELS.get(kind, 0) > depth:
+            continue
+        (entry,), _, _ = read_args(line, m.end(), "m")
+        entry = entry or ""
+        number: str | None = ""
+        title: str | None = entry
+        if (head := re.match(r"\s*\\toc[A-Za-z]+\s*", entry)) is not None:  # amsart's `\tocsection {}{1}{Title}`
+            (_, number, title), _, _ = read_args(entry, head.end(), "mmm")
+        elif (head := re.match(r"\s*\\numberline\s*", entry)) is not None:
+            # the standard classes' `\numberline {1}Title`
+            (number,), _, after = read_args(entry, head.end(), "m")
+            title = entry[after:]
+        keys.add(_key(kind, number, title))
+    return keys
+
+
+def _listed(entries: bytes, printed: set[str]) -> bytes:
+    """TeX4ht's contents `entries` without one the compile's contents do not print (`printed_contents`): the contents' own heading, one at a depth the document's `tocdepth` hides, one whose heading writes nothing to the `.toc`; all of them where none matches, as a document whose `.toc` loom cannot read."""
+    from loom.scan.tokenize import read_args
+
+    lines = entries.decode("latin-1").split("\n")
+    kept: list[str] = []
+    matched = False
+    for line in lines:
+        m = _ENTRY.match(line)
+        if m is None:
+            kept.append(line)
+            continue
+        (link,), _, _ = read_args(line, m.end(), "m")
+        title = re.sub(r"^\s*\\csname a:TocLink\\endcsname\s*(?:\{[^{}]*\}){3}", "", link or "")
+        if _key(m.group(1), m.group(2), title.removeprefix("{").removesuffix("}")) in printed:
+            kept.append(line)
+            matched = True
+    return "\n".join(kept).encode("latin-1") if matched else entries
+
+
+def _contents(cwd: Path, stem: str, printed: set[str] | None = None) -> bytes | None:
+    """The table of contents' entries as a pass leaves them in `cwd`, with `printed` only those the compile's contents print (`_listed`)."""
+    f = cwd / f"{stem}{CONTENTS[0]}"
+    if not f.is_file():
+        return None
+    entries = f.read_bytes()
+    return _listed(entries, printed) if printed is not None else entries
+
+
+#: Count every numbered row of a display, as amsmath does, and write after the display the number TeX gave each row (`\loomeqno`, empty for a row it did not number), since TeX4ht's MathJax mode passes the display through verbatim: it steps `equation` once for a multi-row display, labelling only the first row, so every later number sharing the counter drifts and later labels print `??`, and once for an `equation` holding `\notag`; and the number of a display with no label is in no aux. An `equation` or a `multline` is one row, its label the first at any depth, as in a `split`.
 ROWS = r"""\ExplSyntaxOn
 \int_new:N \l__loom_depth_int
 \bool_new:N \l__loom_numbered_bool
@@ -59,16 +144,25 @@ ROWS = r"""\ExplSyntaxOn
 \tl_new:N \l__loom_prev_tl
 \cs_new_protected:Npn \__loom_row:
   {
-    \bool_if:NT \l__loom_numbered_bool
+    \bool_if:NTF \l__loom_numbered_bool
       {
         \refstepcounter { equation }
         \tl_if_empty:NF \l__loom_label_tl { \exp_args:NV \label \l__loom_label_tl }
+        \loomeqno { \theequation }
       }
+      { \loomeqno { } }
     \bool_set_true:N \l__loom_numbered_bool
     \bool_set_true:N \l__loom_blank_bool
     \tl_clear:N \l__loom_label_tl
   }
-\cs_new_protected:Npn \loom_rows:nN #1 #2
+\cs_new_protected:Npn \__loom_word:n #1
+  {
+    \bool_set_false:N \l__loom_blank_bool
+    \tl_if_eq:nnT {#1} { \notag } { \bool_set_false:N \l__loom_numbered_bool }
+    \tl_if_eq:nnT {#1} { \nonumber } { \bool_set_false:N \l__loom_numbered_bool }
+    \tl_if_eq:nnT {#1} { \tag } { \bool_set_false:N \l__loom_numbered_bool }
+  }
+\cs_new_protected:Npn \loom_rows:nNN #1 #2 #3
   {
     \int_zero:N \l__loom_depth_int
     \bool_set_true:N \l__loom_numbered_bool
@@ -81,38 +175,39 @@ ROWS = r"""\ExplSyntaxOn
           {
             \tl_if_eq:NnTF \l__loom_prev_tl { \end } { \int_decr:N \l__loom_depth_int }
               {
-                \int_compare:nNnT \l__loom_depth_int = 0
+                \bool_if:nT
+                  {
+                    ( #3 && \int_compare_p:nNn \l__loom_depth_int = 0 )
+                    || ( ! #3 && \tl_if_empty_p:N \l__loom_label_tl )
+                  }
                   { \tl_if_eq:NnT \l__loom_prev_tl { \label } { \tl_set:Nn \l__loom_label_tl {##1} } }
               }
           }
         \tl_set:Nn \l__loom_prev_tl {##1}
         \int_compare:nNnTF \l__loom_depth_int = 0
           {
-            \tl_if_eq:nnTF {##1} { \\ } { \__loom_row: }
-              {
-                \bool_set_false:N \l__loom_blank_bool
-                \tl_if_eq:nnT {##1} { \notag } { \bool_set_false:N \l__loom_numbered_bool }
-                \tl_if_eq:nnT {##1} { \nonumber } { \bool_set_false:N \l__loom_numbered_bool }
-                \tl_if_eq:nnT {##1} { \tag } { \bool_set_false:N \l__loom_numbered_bool }
-              }
+            \bool_if:NTF #3
+              { \tl_if_eq:nnTF {##1} { \\ } { \__loom_row: } { \__loom_word:n {##1} } }
+              { \__loom_word:n {##1} }
           }
           { \bool_set_false:N \l__loom_blank_bool }
       }
     \bool_if:NTF \l__loom_blank_bool { \bool_if:NT #2 { \__loom_row: } } { \__loom_row: }
   }
-\cs_new_protected:Npn \loom_rows:nn #1 #2
+\cs_new_protected:Npn \loom_env:nNN #1 #2 #3
   {
     \cs_if_exist:cT {#1}
       {
         \RenewDocumentEnvironment{#1}{+!b}
           {
             \NoFonts\expandafter\VerbMathToks\expandafter{\detokenize{##1}}{#1}\EndNoFonts
-            \loom_rows:nN {##1} #2
+            \loom_rows:nNN {##1} #2 #3
           }{}
       }
   }
-\clist_map_inline:nn { align, gather, alignat, flalign, xalignat, xxalignat } { \loom_rows:nn {#1} \c_false_bool }
-\loom_rows:nn { eqnarray } \c_true_bool
+\clist_map_inline:nn { align, gather, alignat, flalign, xalignat, xxalignat } { \loom_env:nNN {#1} \c_false_bool \c_true_bool }
+\loom_env:nNN { eqnarray } \c_true_bool \c_true_bool
+\clist_map_inline:nn { equation, multline } { \loom_env:nNN {#1} \c_false_bool \c_false_bool }
 \ExplSyntaxOff
 """
 
@@ -134,11 +229,19 @@ STAMPS = r"""\ExplSyntaxOn
 \AddToHook{file/before}{\HCode{<!--loom-file \loomfile-->}}
 \AddToHook{file/after}{\HCode{<!--loom-file-end-->}}
 \def\loomdisplay#1{\HCode{<div class="mathjax-env" data-loom-display="#1"></div>}}
+\def\loomeqno#1{\HCode{<span class="loom-eqno" data-n="#1"></span>}}
 \makeatletter
 \AddToHook{begindocument/end}{%
 \let\loom@setref\@setref
 \def\@setref#1#2#3{\HCode{<span class="loom-ref" data-label="}\loomattr{#3}\HCode{">}\loom@setref{#1}{#2}{#3}\HCode{</span>}}}
 \makeatother
+"""
+
+#: A footnote's text where its mark is, wrapped, after the mark TeX prints again at the note's head, wrapped apart so the normaliser keeps it once; TeX4ht's own sends the text to a page of its own once a pass has run before, and in a first pass prints it inline with its mark twice.
+FOOTNOTES = r"""\Configure{footnotetext}
+  {\HCode{<span class="loom-footnote-mark">}\NoFonts}
+  {\EndNoFonts\HCode{</span><span class="loom-footnote">}}
+  {\HCode{</span>}}
 """
 
 _ENV = re.compile(r"^[A-Za-z@*]+$")
@@ -196,7 +299,7 @@ def _balanced(body: str) -> bool:
 
 
 def _steps(env: str, body: str) -> str:
-    """What a numbered display would have done to `equation` and its labels, row by row, for one loom reads as written."""
+    """What a numbered display would have done to `equation` and its labels, row by row, and the number each row printed (`ROWS`), for one loom reads as written."""
     if env not in _NUMBERED:
         return ""
     rows: list[str] = []
@@ -218,9 +321,11 @@ def _steps(env: str, body: str) -> str:
     out = []
     for row in rows:
         if re.search(r"\\(?:notag|nonumber|tag)(?![A-Za-z])", row):
+            out.append("\\loomeqno{}")
             continue
         label = re.search(r"\\label\s*\{([^{}]*)\}", row)
-        out.append("\\refstepcounter{equation}" + (f"\\label{{{label.group(1)}}}" if label else ""))
+        labelled = f"\\label{{{label.group(1)}}}" if label else ""
+        out.append(f"\\refstepcounter{{equation}}{labelled}\\loomeqno{{\\theequation}}")
     return "".join(out)
 
 
@@ -297,6 +402,25 @@ def _read_externals(quilt: Path, here: Path, files: list[Path], aux: Path) -> No
 
 #: Where one text of a run of texts begins, between blocks; TeX4ht mangles a hyphen in a comment, so the name has none.
 SNIPPET = "\\def\\loomsnippet#1{\\par\\ifvmode\\IgnorePar\\fi\\EndP\\HCode{<!--loomsnippet #1-->}}\n"
+#: make4ht's draft mode with loom's configuration and build file, and nothing of the quilt's.
+MAKE4HT = ("-m", "draft", "-u", "-c", "loom-html.cfg", "-e", "loom-html.mk4")
+#: TeX4ht's options beside the formulas' mode; `tikz+`: pgf draws as dvisvgm reads it, where its default, PostScript, dvisvgm draws only through a Ghostscript, which the fence keeps from it.
+OPTIONS = "tikz+"
+#: Raised when a run comes to make a different page in a way the configuration and the options above do not show.
+_RUN = "1"
+_MAKES = "\0".join((ROWS, STAMPS, FOOTNOTES, " ".join(MAKE4HT), OPTIONS, _RUN))
+#: What makes a document's page besides its sources; a page whose `MADE` names another is made again (`page_current`).
+RECIPE = hashlib.sha256(_MAKES.encode()).hexdigest()[:16]
+#: Beside a page, the `RECIPE` that made it.
+MADE = "made.txt"
+
+
+def page_current(where: Path) -> bool:
+    """Whether the page in the folder `where` was made as a run makes one now: a page made before a fix to loom's run is made again rather than kept until its document next changes."""
+    try:
+        return (where / MADE).read_text(encoding="utf-8").strip() == RECIPE
+    except OSError:
+        return False
 
 
 def configuration(envs: Sequence[str], *, snippets: bool = False, math: str = "mathjax") -> str:
@@ -308,7 +432,8 @@ def configuration(envs: Sequence[str], *, snippets: bool = False, math: str = "m
     if math == "svg":
         return "\\Preamble{xhtml,svg}\n\\begin{document}\n" + marks + "\n\\EndPreamble\n"
     nodes = "".join(f"\\loomnode{{{e}}}" for e in sorted(set(envs)) if _ENV.match(e))
-    return "\\Preamble{xhtml,mathjax,svg}\n\\begin{document}\n" + ROWS + STAMPS + marks + nodes + "\n\\EndPreamble\n"
+    head = "\\Preamble{xhtml,mathjax,svg}\n\\begin{document}\n"
+    return head + ROWS + STAMPS + FOOTNOTES + marks + nodes + "\n\\EndPreamble\n"
 
 
 @dataclass
@@ -407,7 +532,7 @@ def _html_once(
     timeout: int = 600,
     started: Callable[[subprocess.Popen[str]], None] | None = None,
 ) -> HtmlResult:
-    """One make4ht run of `compile_html`: its passes until the aux settles."""
+    """One make4ht run of `compile_html`: its passes until the aux and the table of contents settle."""
     exe = shutil.which("make4ht")
     if exe is None:
         return HtmlResult(False, outdir, 127, errors=["make4ht is not installed"])
@@ -439,9 +564,24 @@ def _html_once(
         home = Path(tmp) / "home"
         out = Path(tmp) / "out"
         aux = cwd / f"{stem}.aux"
+        seeded = aux.read_bytes() if seed is not None and aux.is_file() else None
+        # TeX4ht fills a table of contents from what its last pass wrote: the last page's, else a pass of its own
+        for suffix in CONTENTS:
+            kept = outdir / f"{stem}{suffix}"
+            if kept.is_file() and not kept.is_symlink():
+                shutil.copyfile(kept, cwd / f"{stem}{suffix}")
+        listed = any(_TOC.search(_blank_comments(t)) for t in texts.values())
+        # the entries the PDF's contents print, as its compile's `.toc` lists them, which TeX4ht's own do not follow
+        toc = seed / f"{stem}.toc" if seed is not None else None
+        printed = printed_contents(toc.read_text(encoding="utf-8", errors="replace")) if toc and toc.is_file() else None
         passes, code, said = 0, 0, ""
         while True:
+            if passes and seeded is not None:
+                aux.write_bytes(seeded)  # every pass prints the numbers the PDF prints
             before = aux.read_bytes() if aux.is_file() else None
+            contents = _contents(cwd, stem, printed)
+            if contents is not None:
+                (cwd / f"{stem}{CONTENTS[0]}").write_bytes(contents)
             code, said = _pass(exe, cwd, name, out, home, engine, timeout, started)
             if code == 124:
                 return HtmlResult(
@@ -454,7 +594,10 @@ def _html_once(
                 )
             passes += 1
             after = aux.read_bytes() if aux.is_file() else None
-            if seed is not None or after == before or passes >= 3 or not (out / f"{stem}.html").is_file():
+            settled = seed is not None or after == before
+            # the contents printed are not the ones the pass wrote
+            unlisted = listed and _contents(cwd, stem, printed) != contents
+            if passes >= 3 or not (out / f"{stem}.html").is_file() or (settled and not unlisted):
                 break
         log = cwd / f"{stem}.log"
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else said
@@ -467,11 +610,15 @@ def _html_once(
             for f in out.iterdir():
                 if f.is_file() and f.suffix.lower() in KEPT:
                     shutil.copy2(f, fresh / f.name)
+            for suffix in CONTENTS:
+                if (cwd / f"{stem}{suffix}").is_file():
+                    shutil.copy2(cwd / f"{stem}{suffix}", fresh / f"{stem}{suffix}")
             # the displays the page holds as placeholders, which the normaliser fills with their TeX as written
             (fresh / REPAIRED).write_text(json.dumps([vars(r) for r in repaired], ensure_ascii=False), encoding="utf-8")
             # what the page was made from, so a publication can tell whether it still says what the sources do
             (fresh / SOURCES).write_text(json.dumps(read, sort_keys=True), encoding="utf-8")
             (fresh / TEXTS).write_text(json.dumps(texts, sort_keys=True, ensure_ascii=False), encoding="utf-8")
+            (fresh / MADE).write_text(RECIPE, encoding="utf-8")
             old = outdir.with_name(f".{outdir.name}.old")
             own.rmtree(old, ignore_errors=True)
             if outdir.exists():
@@ -573,9 +720,7 @@ def _pass(
     env = {**tex_env(), "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
     if "TEXMFHOME" not in os.environ:
         env["TEXMFHOME"] = _texmfhome()
-    cmd = [exe, *ENGINE.get(engine, []), "-m", "draft", "-u", "-c", "loom-html.cfg", "-e", "loom-html.mk4"]
-    # `tikz+`: pgf draws as dvisvgm reads it; its default, PostScript, dvisvgm draws only through a Ghostscript, which the fence keeps from it
-    cmd = [*cmd, "-d", str(out), name, f"{math},tikz+"]
+    cmd = [exe, *ENGINE.get(engine, []), *MAKE4HT, "-d", str(out), name, f"{math},{OPTIONS}"]
     if fence.state() is None:
         run = Path(os.path.commonpath([cwd, out, home]))
         (home / "tmp").mkdir(exist_ok=True)

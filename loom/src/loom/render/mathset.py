@@ -6,7 +6,7 @@ A formula comes from the source, not from TeX4ht's rewriting of it, so a quote c
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from loom.scan.labels import BRACED
@@ -100,10 +100,16 @@ class Display:
     picture: bool
 
 
-def set_display(raw: str, env: str | None, numbers: Mapping[str, AuxNumber], macros: Mapping[str, Macro]) -> Display:
+def set_display(
+    raw: str,
+    env: str | None,
+    numbers: Mapping[str, AuxNumber],
+    macros: Mapping[str, Macro],
+    printed: Sequence[str] | None = None,
+) -> Display:
     """The display `raw`, as the source writes it (`\\begin{env}...\\end{env}`, or `\\[...\\]` when `env` is None), set for the viewer.
 
-    A numbered environment's number rides on `\\tag`, row by row in a multi-row one, since the typesetter numbers nothing itself; comments go first, since a commented-out line carries a commented-out `\\label`.
+    A numbered environment's number rides on `\\tag`, row by row in a multi-row one, since the typesetter numbers nothing itself: a row's label's number from the aux, else `printed`, the number TeX gave each row on the document's page ('' for one it did not number), which a row with no label has only there. Comments go first, since a commented-out line carries a commented-out `\\label`.
     """
     raw = blank_comments(raw)
     if env is None:
@@ -119,11 +125,13 @@ def set_display(raw: str, env: str | None, numbers: Mapping[str, AuxNumber], mac
     else:
         base, starred = env.rstrip("*"), env.endswith("*")
         if base in ("equation", "displaymath"):
+            if base == "equation" and not starred:
+                number = number or (printed[0] if printed else None) or None
             tag = f"\\tag{{{number}}}" if number and not starred else ""
             tex = "\\[" + tag + math_text(inner, numbers, macros) + "\\]"
         else:
             body = (
-                _tag_rows(inner, numbers, macros)
+                _tag_rows(inner, numbers, macros, printed, whole=base == "multline")
                 if not starred and base in _NUMBERED_ROWS
                 else math_text(inner, numbers, macros)
             )
@@ -172,21 +180,51 @@ def _number(numbers: Mapping[str, AuxNumber], label: str) -> str | None:
     return n.number if n else None
 
 
-def _tag_rows(inner: str, numbers: Mapping[str, AuxNumber], macros: Mapping[str, Macro]) -> str:
-    """Each row of a numbered multi-row display with its own label's number as a `\\tag`."""
+def _tag_rows(
+    inner: str,
+    numbers: Mapping[str, AuxNumber],
+    macros: Mapping[str, Macro],
+    printed: Sequence[str] | None = None,
+    *,
+    whole: bool = False,
+) -> str:
+    """Each row of a numbered multi-row display with its number as a `\\tag`: its own label's, else the one TeX printed for it (`set_display`); with `whole`, as `multline`, the display is one row."""
     out = []
-    for piece in re.split(r"(\\\\(?:\[[^\]]*\])?)", inner):
-        if piece.startswith("\\\\"):
-            out.append(piece)
-            continue
+    pieces = [inner] if whole else _rows(inner)
+    for i, piece in enumerate(pieces[::2]):
+        if i:
+            out.append(pieces[2 * i - 1])
         labels = _LABEL.findall(piece)
         cleaned = math_text(piece, numbers, macros)
-        if labels:
-            num = _number(numbers, re.sub(r"\s+", " ", labels[0]).strip())
-            if num and "\\tag" not in cleaned and "\\notag" not in cleaned:
-                cleaned += f"\\tag{{{num}}}"
+        num = _number(numbers, re.sub(r"\s+", " ", labels[0]).strip()) if labels else None
+        num = num or (printed[i] if printed is not None and i < len(printed) else None) or None
+        if num and not re.search(r"\\(?:tag|notag|nonumber)(?![A-Za-z])", cleaned):
+            cleaned += f"\\tag{{{num}}}"
         out.append(cleaned)
     return "".join(out)
+
+
+_BREAK = re.compile(r"\\\\\*?(?:\s*\[[^\]]*\])?")
+_NEST = re.compile(r"\\(begin|end)(?![A-Za-z])|\\.|[{}]", re.S)
+
+
+def _rows(inner: str) -> list[str]:
+    """A multi-row display's body cut at each `\\\\` outside any group or environment, as TeX counts its rows: the rows with each break between them."""
+    out: list[str] = []
+    depth = start = 0
+    pos = 0
+    while (m := _NEST.search(inner, pos)) is not None:
+        token = m.group(0)
+        if token == "\\\\" and depth == 0:
+            cut = _BREAK.match(inner, m.start())
+            end = cut.end() if cut is not None else m.end()
+            out += [inner[start : m.start()], inner[m.start() : end]]
+            start = pos = end
+            continue
+        depth += {"{": 1, "}": -1}.get(token, 0) + {"begin": 1, "end": -1}.get(m.group(1) or "", 0)
+        pos = m.end()
+    out.append(inner[start:])
+    return out
 
 
 def _refs_in_text_arguments(tex: str, repl: Callable[[re.Match[str], bool], str]) -> str:
