@@ -46,6 +46,12 @@ describe('a project file', () => {
 		expect(linkName(m, 'quilt:deck.apkg')).toBe('deck.apkg');
 	});
 
+	it('lists every note at /notes, which reads back as the notes tab', () => {
+		const item = { kind: 'notes' as const, id: 'all' };
+		expect(pathFor(m, item)).toBe('/notes');
+		expect(itemFromPath(m, '/notes')).toEqual(item);
+	});
+
 	it('opens from the tree as a document, as the document that reads it at its first key, or as itself', () => {
 		expect(itemForFile(m, 'paper/main.tex')).toEqual({ kind: 'document', id: 'paper/main.tex' });
 		expect(itemForFile(m, 'paper/parts/a.tex')).toEqual({ kind: 'document', id: 'paper/main.tex', anchor: 'q-0001' });

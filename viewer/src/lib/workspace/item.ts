@@ -79,7 +79,8 @@ export function itemFromPath(m: Documents | null, href: string): Item | null {
 	if (base && path.startsWith(base)) path = path.slice(base.length) || '/';
 	const [, head, ...rest] = path.split('/');
 	const tail = rest.join('/');
-	if (!tail) return null;
+	// every item but the notes tab is named by what follows its head
+	if (!tail && head !== 'notes') return null;
 	const anchor = url.hash ? safe(url.hash.slice(1)) : undefined;
 	const query = url.searchParams;
 	const note = query.get('note') || undefined;
