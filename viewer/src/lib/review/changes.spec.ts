@@ -314,10 +314,24 @@ describe('Keep and Discard', () => {
 		answer = { ok: true, result: 'kept 1', done: ['c-0001'], refused: [{ id: 'e-1', why: 'author-only' }] };
 		await keepChanges({ changes: ['c-0001', 'e-1'] });
 		expect(acted.map).toEqual({ 'c-0001': 'kept' });
-		answer = { ok: false, error: { code: 'no-such-change', message: 'gone' } };
+		answer = { ok: false, error: { code: 'changed', message: 'moved' } };
 		const res = await discardChanges({ changes: ['e-1'] });
 		expect(res.ok).toBe(false);
 		expect(acted.map).toEqual({ 'c-0001': 'kept' });
+		expect(history.done).toHaveLength(0);
+	});
+
+	it('takes a change loom says waits no more out of the lists at once, whole or among others, and nothing else', async () => {
+		live.changes = [change({}), suggestion, change({ id: 'c-0002' })];
+		answer = { ok: false, error: { code: 'no-such-change', message: 'gone' } };
+		expect((await keepChanges({ changes: ['e-1'] })).ok).toBe(false);
+		expect(acted.map).toEqual({ 'e-1': 'gone' });
+		// refused whole for several, loom names none of them: each stays
+		await discardChanges({ changes: ['c-0001', 'c-0002'] });
+		expect(acted.map).toEqual({ 'e-1': 'gone' });
+		answer = { ok: true, result: 'kept 1', done: ['c-0001'], refused: [{ id: 'c-0002', why: 'kept already', code: 'not-open' }] };
+		await keepChanges({ changes: ['c-0001', 'c-0002'] });
+		expect(acted.map).toEqual({ 'e-1': 'gone', 'c-0001': 'kept', 'c-0002': 'gone' });
 		expect(history.done).toHaveLength(0);
 	});
 });

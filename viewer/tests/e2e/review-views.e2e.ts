@@ -687,6 +687,23 @@ test("edits made in place are one row a file, opening to each with Keep and Disc
 	await expect(old.locator('.meta')).toHaveText('2 edits since your look');
 });
 
+test('Keep on a row loom no longer holds says so within a second, and the row leaves while the list is read again', async ({ page }) => {
+	const GONE = 'e-2026-09-16-r2hw0m';
+	await page.route('**/_api', (r) => r.fulfill({ json: { write_api: 1, capabilities: ['change-keep', 'change-discard'], token: 't', quilt: 'q-test' } }));
+	await page.route('**/_api/change-keep', (r) => r.fulfill({ status: 404, json: { error: { code: 'no-such-change', message: `no change ${GONE} waits on you; \`loom changes\` lists them` } } }));
+	await open(page);
+	await page.getByTestId('review-kind-edits').click();
+	const row = page.locator(`[data-testid="review-row"][data-change="${GONE}"]`);
+	await openRow(row);
+	await expect(row.getByTestId('card-keep')).toBeEnabled();
+	await row.getByTestId('card-keep').click();
+	await expect(page.getByTestId('column-message')).toHaveText('That change no longer waits for you.', { timeout: 1000 });
+	await expect(row).toHaveCount(0, { timeout: 1000 });
+	await expect(count(page, 'review-kind-edits')).toHaveText('4');
+	// nothing is left waiting on it
+	await expect(page.getByTestId('updating')).toHaveCount(0);
+});
+
 test("an adoption is one row of Results to accept, opening to the blocks it took in, each with Accept, and accept all for those that can be, the others saying why; the column counts the rows drawn", async ({ page }) => {
 	const COPY = '.loom/agents/copies/aidoc.tex';
 	await serve(page, (m) => {

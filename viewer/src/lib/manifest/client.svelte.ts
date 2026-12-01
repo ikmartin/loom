@@ -3,7 +3,7 @@ import { dataUrl } from '$lib/paths';
 import { loadManifest, type Loaded } from './loader';
 import { ManifestReader } from './parts';
 import { untrack } from 'svelte';
-import type { AdoptionReview, Diagnostic, Macro, Manifest, PendingChange } from './types';
+import type { AdoptionReview, Annotation, Diagnostic, Macro, Manifest, PendingChange } from './types';
 
 /** A manifest's contributions as JSON with each adoption's choices left out; the choices are taken off and put back rather than copied, since a copy of every contribution costs more than the writing. */
 function contributionsOf(m: Manifest): string {
@@ -85,11 +85,46 @@ class ManifestStore {
 		until?.then(go, go);
 	}
 
-	/** `m` with the held rows it does not list added at the end; a row it lists stays held, as a later manifest may not list it. */
+	/** Annotations a write's answer shows before a publication carries them (a reply, a resolve), each put into every manifest shown in place of what it lists under its id: with `until`, until it resolves; with none, until the next manifest loaded. */
+	#notes: { a: Annotation; until: boolean }[] = [];
+
+	/**
+	 * Show annotation `a` at once, as the write just answered made it, before the publication that carries it lands.
+	 *
+	 * Parameters
+	 * ----------
+	 * a : Annotation
+	 *     The annotation whole; it stands in for the one the manifest lists under its id, or is added after the others where none is listed.
+	 * until : Promise, optional
+	 *     Resolves once the manifest held carries the write, when the manifest's own is shown again; without it, at the next manifest loaded.
+	 */
+	holdAnnotation(a: Annotation, until?: Promise<unknown>): void {
+		this.#notes = [...this.#notes.filter((h) => h.a.id !== a.id), { a, until: !!until }];
+		if (this.manifest) this.manifest = this.#withHeld(this.manifest);
+		const go = () => this.#letGo(a);
+		until?.then(go, go);
+	}
+
+	/** `m` with the held rows it does not list added at the end, and the held annotations in place of its own; a row it lists stays held, as a later manifest may not list it. */
 	#withHeld(m: Manifest): Manifest {
 		const listed = new Set((m.changes ?? []).map((c) => c?.id));
 		const add = this.#held.filter((h) => !listed.has(h.row.id)).map((h) => h.row);
-		return add.length ? { ...m, changes: [...(m.changes ?? []), ...add] } : m;
+		const out = add.length ? { ...m, changes: [...(m.changes ?? []), ...add] } : m;
+		const notes = this.#notes.filter((h) => out.annotations?.[h.a.id] !== h.a);
+		return notes.length ? { ...out, annotations: { ...out.annotations, ...Object.fromEntries(notes.map((h) => [h.a.id, h.a])) } } : out;
+	}
+
+	/** Let held annotation `a` go: the manifest shown takes back the last loaded one's under its id, or none. */
+	#letGo(a: Annotation): void {
+		if (!this.#notes.some((h) => h.a === a)) return;
+		this.#notes = this.#notes.filter((h) => h.a !== a);
+		const m = this.manifest;
+		if (m?.annotations?.[a.id] !== a) return;
+		const own = this.#last?.annotations?.[a.id];
+		const annotations = { ...m.annotations };
+		if (own) annotations[a.id] = own;
+		else delete annotations[a.id];
+		this.manifest = { ...m, annotations };
 	}
 
 	/** Let the held rows `ids` go, taking out of the manifest held those it shows only because they were held. */
@@ -105,7 +140,7 @@ class ManifestStore {
 	#again = false;
 	/** Reads each manifest against the last, so every part that did not change is the object already held (`parts.ts`). */
 	#reader = new ManifestReader();
-	/** The last manifest as loaded, before held rows and acknowledged choices were put in it: what the next is compared with. */
+	/** The last manifest as loaded, before held rows, held annotations and acknowledged choices were put in it: what the next is compared with. */
 	#last: Manifest | null = null;
 
 	/** Fetch the manifest if it changed. One fetch at a time: asked again while one is under way, it fetches once more after it, since what prompted the ask may be newer than the fetch in flight. */
@@ -153,6 +188,7 @@ class ManifestStore {
 				} else {
 					// a row held with nothing to wait on goes with the first manifest loaded after it
 					this.#held = this.#held.filter((h) => h.until);
+					this.#notes = this.#notes.filter((h) => h.until);
 					this.manifest = this.#withHeld(loaded.manifest);
 				}
 				this.#last = loaded.manifest;

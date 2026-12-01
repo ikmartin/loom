@@ -1,4 +1,4 @@
-// The person's own annotation writes in this page's life, each kept with the write that undoes it and the write that does it again: Undo and Redo on the toolbar, ⌘Z and ⇧⌘Z. A new annotation or reply is undone by deleting it and done again by restoring what the delete took out; a delete by restoring and deleting again; an edit by an edit back to its type, look and words before; a resolve by reopening. Every annotation write in the viewer goes through here, so there is one record of what can be undone.
+// The person's own annotation writes in this page's life, each kept with the write that undoes it and the write that does it again: Undo and Redo on the toolbar, ⌘Z and ⇧⌘Z. A new annotation or reply is undone by deleting it and done again by restoring what the delete took out; a delete by restoring and deleting again; an edit by an edit back to its type, look and words before; a resolve by reopening. Every annotation write in the viewer goes through here, so there is one record of what can be undone. A reply, a resolve and a reopen are shown from loom's answer, before the publication that carries them (`store.holdAnnotation`), so the person does not send them twice.
 //
 // Keep and Discard of pending changes go through here too, from the document and from Review alike, and are shown so from loom's answer, which comes once it has recorded them, while the page updates (`acted.svelte.ts`). A suggestion loom wrote in when it was kept is undone by `change-undo`, which takes its words out of the file, the text they replaced back, and opens it again; one kept that loom did not write, its words being in already, is not undone. A Keep step names the quilt the server says it serves, and none is made where the server has said none; it is kept in the tab's session storage under that quilt, so a reload still offers its undo in that quilt and no other; loom says, when it is pressed, whether it still can be. A step loom says can no longer be undone leaves the history. A discarded suggestion is undone by `change-discard` with `undo`, which opens it again. A discarded edit in the file has the person's words written back, a version kept first, and comes back from that version in History rather than from here; an edit in the file kept only moved the person's look, and is not undone here either. Neither enters the history.
 //
@@ -174,10 +174,18 @@ export const annotate = recorded(async (body: Record<string, unknown>): Promise<
 	return res;
 });
 
-/** Reply to annotation `id`, kept so it can be undone. */
+/** Until when an annotation a write just answered is shown as that write made it: the publication the answer named, where one was. */
+const untilPublished = (): Promise<void> | undefined => (updating.on ? updating.idle() : undefined);
+
+/** Reply to annotation `id`, kept so it can be undone; shown under its note from loom's answer, before the publication that carries it. */
 export const reply = recorded(async (id: string, message: string): Promise<WriteResult> => {
 	const res = await run('reply', { annotation: id, message });
 	const made = res.ok ? idOf(res) : '';
+	const parent = store.manifest?.annotations[id];
+	if (made && parent && res.annotation?.id === made) {
+		const none = { rects: null, strokes: null, mark: null, purpose: null, node: null, origin: null, hides: null, resolved_why: null, version: null, earlier: null, refound: null };
+		store.holdAnnotation({ ...parent, ...none, type: null, status: 'open', ...res.annotation, in_reply_to: id } as Annotation, untilPublished());
+	}
 	if (made) push(created(made, 'reply'));
 	return res;
 });
@@ -209,10 +217,18 @@ export const edit = recorded(async (a: Annotation, change: Record<string, unknow
 	return res;
 });
 
-/** Resolve annotation `id`, or with `reopen` open it again, kept so it can be undone by the other. */
-export const resolve = recorded(async (id: string, reopen = false): Promise<WriteResult> => {
-	const there = () => run('resolve', { annotation: id, ...(reopen ? { undo: true } : {}) });
-	const back = () => run('resolve', { annotation: id, ...(reopen ? {} : { undo: true }) });
+/** Resolve or reopen annotation `id`, shown so from loom's answer, before the publication that carries it. */
+async function settle(id: string, reopen: boolean): Promise<WriteResult> {
+	const res = await run('resolve', { annotation: id, ...(reopen ? { undo: true } : {}) });
+	const a = store.manifest?.annotations[id];
+	if (res.ok && a) store.holdAnnotation({ ...a, status: reopen ? 'open' : 'resolved' }, untilPublished());
+	return res;
+}
+
+/** Resolve annotation `id`, or with `reopen` open it again, kept so it can be undone by the other; shown so at once from loom's answer. */
+export const resolve = recorded(async (id: string, reopen: boolean = false): Promise<WriteResult> => {
+	const there = () => settle(id, reopen);
+	const back = () => settle(id, !reopen);
 	const res = await there();
 	if (res.ok) push({ label: reopen ? 'reopen' : 'resolve', undo: back, redo: there });
 	return res;
@@ -245,16 +261,30 @@ function idsOf(which: Which): string[] {
 	return (which.document ? changesIn(m, which.document) : pending(m)).filter((c) => c.state === 'ready').map((c) => c.id);
 }
 
-/** Act on `which`, each change loom did shown so from its answer, which comes once it is recorded, until the manifest no longer lists it; nothing is shown done before, and what loom refuses stays pending. `suggested` is which of the changes done were suggestions, as the manifest had them. */
+/** The refusals that say a change waits no more: loom knows no such change, or it was kept or discarded already. */
+const GONE = new Set(['no-such-change', 'not-open']);
+
+/** The changes of `asked` loom's answer says wait no more: each refused so, or the one asked when the whole act was refused so. */
+function goneIn(res: ChangeAnswer, asked: string[]): string[] {
+	if (!res.ok) return GONE.has(res.error?.code ?? '') && asked.length === 1 ? asked : [];
+	return (res.refused ?? []).filter((r) => GONE.has(r.code ?? '')).map((r) => r.id);
+}
+
+/** Act on `which`, each change loom did shown so from its answer, which comes once it is recorded, until the manifest no longer lists it; nothing is shown done before, and what loom refuses stays pending, but for a change it says waits no more, which leaves the lists at once while the manifest is fetched again. `suggested` is which of the changes done were suggestions, as the manifest had them. */
 async function act(endpoint: 'change-keep' | 'change-discard', which: Which, extra: Record<string, unknown> = {}): Promise<{ res: ChangeAnswer; done: string[]; suggested: string[] }> {
 	const asked = idsOf(which);
 	const kinds = new Map(pending(store.manifest).map((c) => [c.id, c.kind]));
 	const res = (await write(endpoint, { ...which, ...extra })) as ChangeAnswer;
 	const done = res.ok ? (Array.isArray(res.done) ? res.done : asked.filter((id) => !(res.refused ?? []).some((r) => r.id === id))) : [];
 	mark(done, endpoint === 'change-keep' ? 'kept' : 'discarded');
+	const gone = goneIn(res, asked);
+	mark(gone, 'gone');
 	if (res.ok) {
 		await store.refresh();
 		prune(store.manifest);
+	} else if (gone.length) {
+		// answered at once: the manifest is fetched behind the answer, as a long paper's takes a while
+		void store.refresh().then(() => prune(store.manifest));
 	}
 	return { res, done, suggested: done.filter((id) => kinds.get(id) === 'suggested') };
 }

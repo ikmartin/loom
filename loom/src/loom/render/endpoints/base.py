@@ -21,12 +21,17 @@ def offer_scan(root: Path, provider: Callable[[], ScanResult | None]) -> None:
     _SCANS[root.resolve()] = provider
 
 
+def _current(root: Path) -> ScanResult | None:
+    """The publisher's own scan while it is current; None where there is none or a file it reads changed since."""
+    provider = _SCANS.get(root.resolve())
+    return provider() if provider is not None else None
+
+
 def _scan(root: Path) -> ScanResult:
     """The quilt's scan: the publisher's own while it is current, else a fresh one."""
     from loom.cli._quilt import open_scan
 
-    provider = _SCANS.get(root.resolve())
-    kept = provider() if provider is not None else None
+    kept = _current(root)
     return kept if kept is not None else open_scan(str(root))
 
 

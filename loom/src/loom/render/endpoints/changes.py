@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from loom.render.endpoints.base import ApiError, Handler, _scan, _str, plain, refusal
+from loom.render.endpoints.base import ApiError, Handler, _current, _scan, _str, plain, refusal
 
 
 def _author(root: Path, body: dict[str, Any]) -> tuple[str, tuple[str, str]]:
@@ -33,11 +33,18 @@ def _change(root: Path, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
     from loom.writes import WriteRefused
 
     who, writer = _author(root, body)
-    # a scan of the files as they are now: what waits is cut from them, and the publisher's may predate an edit
     from loom.cli._quilt import open_scan
 
-    result = open_scan(str(root))
     given = body.get("changes")
+    named = [str(i) for i in given] if isinstance(given, list) and all(isinstance(i, str) for i in given) else []
+    if body.get("all") is not True and not named:
+        raise ApiError("missing-field", "changes is the list of the changes' ids, or send all: true")
+    if body.get("all") is not True:
+        if endpoint == "change-discard" and body.get("undo") is True:
+            return _reopen(root, named, writer)
+        _refuse_gone(root, who, named)
+    # a scan of the files as they are now: what waits is cut from them, and the publisher's may predate an edit
+    result = open_scan(str(root))
     first = []
     if body.get("all") is True:
         document = _str(body, "document")
@@ -46,10 +53,8 @@ def _change(root: Path, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
             keep_all(result.quilt, who)
             first = ["took your first look"]
         ids = [c.id for c in pending(result, who) if document is None or document in c.documents]
-    elif isinstance(given, list) and given and all(isinstance(i, str) for i in given):
-        ids = list(given)
     else:
-        raise ApiError("missing-field", "changes is the list of the changes' ids, or send all: true")
+        ids = named
     if endpoint == "change-discard" and body.get("undo") is True:
         return _reopen(root, ids, writer)
     versions: list[str] = []
@@ -66,6 +71,24 @@ def _change(root: Path, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
         parts.append(f"{len(refused)} could not be")
     said = "; ".join([*first, *parts, *versions])
     return {"ok": True, "result": said, "done": done, "refused": refused}
+
+
+def _refuse_gone(root: Path, who: str, ids: list[str]) -> None:
+    """Refuse at once (`no-such-change`, 404) an id a stale row still names, before the scan a keep or a discard pays for.
+
+    A suggested edit is gone once the edit log holds it no longer open; an in-place change (`c-`) once the publisher's scan, current while no file changed, lists it no more. With no current scan an in-place id is left to `pending`, which refuses it the same way after a fresh one.
+    """
+    from loom.pending import in_place
+    from loom.records.edits import replay
+
+    live = {e.id for e in replay(root)[0] if e.status == "open"}
+    gone = next((i for i in ids if not i.startswith("c-") and i not in live), None)
+    kept = _current(root) if gone is None and any(i.startswith("c-") for i in ids) else None
+    if kept is not None:
+        listed = {c.id for c in in_place(kept, who)}
+        gone = next((i for i in ids if i.startswith("c-") and i not in listed), None)
+    if gone is not None:
+        raise ApiError("no-such-change", f"no change {gone} waits on you; `loom changes` lists them", status=404)
 
 
 def _undo(root: Path, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:

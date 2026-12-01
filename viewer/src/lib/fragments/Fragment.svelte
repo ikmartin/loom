@@ -346,7 +346,7 @@
 			shows: filter ? (a) => passes(m, a, filter) : undefined,
 			changeState: (id) => {
 				const how = acted.map[id];
-				if (how) return how === 'kept' ? 'kept' : 'off';
+				if (how === 'kept' || how === 'discarded') return how === 'kept' ? 'kept' : 'off';
 				const c = changeById(m, id);
 				return c && filter?.hidden.includes(authorOf(c).id) ? 'off' : 'live';
 			},
