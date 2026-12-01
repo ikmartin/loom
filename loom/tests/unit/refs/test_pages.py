@@ -280,6 +280,28 @@ def test_a_first_page_s_title_and_authors_are_read_where_they_stand_out() -> Non
     assert printed_fields(_page(("C = σ ∨ = { m ∈ M | ⟨m, v⟩ ≥ 0 }", 60, 30), *body)) == {}
 
 
+def test_a_page_label_or_a_running_head_is_never_a_title() -> None:
+    from loom.refs.ingest import printed_fields
+
+    body = [(f"a line of the abstract, number {k}", 300 + 12 * k, 10.0) for k in range(8)]
+    more = [(f"a line of the second page, number {k}", 300 + 12 * k, 10.0) for k in range(8)]
+    title = ("Widgets and their bounds", 90, 17.0)
+    # a page headed "Page 1" in its largest type is titled by the line under the label
+    assert printed_fields(_page(("Page 1", 40, 24), title, *body)) == {"title": "Widgets and their bounds"}
+    # a journal's heading that recurs at the same place on page two, its page numbers changed, is passed over
+    head = ("Annals of Widgets 12, p. 3", 40, 22.0)
+    assert printed_fields(_page(head, title, *body), _page(("Annals of Widgets 12, p. 4", 40, 22), *more)) == {
+        "title": "Widgets and their bounds"
+    }
+    # the same heading is the largest line where page two does not print it there
+    assert printed_fields(_page(head, title, *body), _page(*more)) == {"title": head[0]}
+    assert printed_fields(_page(head, title, *body), _page(("Annals of Widgets 12, p. 4", 400, 22), *more)) == {
+        "title": head[0]
+    }
+    # a label with nothing under it standing out leaves the file's name to stand
+    assert printed_fields(_page(("Page 1", 40, 24), *body), _page(("Page 2", 40, 24), *more)) == {}
+
+
 def test_the_library_is_committed_like_anything_else(tmp_path: Path) -> None:
     """The library's nodes and stored documents travel with the quilt, a line of the person's own keeping the PDFs out. `loom init --demo` writes loom's own lines."""
     from loom.gitignore import LOOM_IGNORE

@@ -171,6 +171,14 @@ def first_pages(pdf: Path, n: int = 2) -> list[str]:
     return _split_pages(_pdftotext(["-q", "-f", "1", "-l", str(n), str(pdf), "-"]))[:n]
 
 
+def first_boxes(pdf: Path, n: int = 2) -> list[str]:
+    """The `-bbox-layout` XML of the first `n` pages, one `<page>` element each, from one `pdftotext`; fewer for a shorter document.
+
+    The intake's title reader (`printed_fields`) takes page one, and page two to tell a running head from a title.
+    """
+    return _PAGE_XML.findall(_pdftotext(["-q", "-bbox-layout", "-f", "1", "-l", str(n), str(pdf), "-"]))[:n]
+
+
 def page_texts(pdf: Path, progress: Callable[[int, int], None] | None = None) -> list[str]:
     """Every page of `pdf` as plain text, in order.
 

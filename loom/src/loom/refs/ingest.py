@@ -102,6 +102,8 @@ TITLE_ZONE = 0.6
 TITLE_AMONG = 4
 #: How many lines under a title are read for its authors.
 NAME_LINES = 3
+#: A line that only labels the page: "Page 1", "Page 3 of 12", "Page iv".
+_PAGE_LABEL = re.compile(r"^page\s+(?:\d+|[ivxlc]+)(?:\s*(?:of|/)\s*\d+)?$", re.I)
 
 
 def _names(text: str) -> list[str]:
@@ -111,10 +113,10 @@ def _names(text: str) -> list[str]:
     return pieces if pieces and all(_a_name(p, 2, 5) for p in pieces) else []
 
 
-def printed_fields(bbox_xml: str) -> dict[str, str]:
-    """The `title` and `author` a document's first page prints, from that page's `pdftotext -bbox-layout` output; {} when nothing there reads as a title.
+def _lines(bbox_xml: str) -> list[tuple[float, float, float, str]]:
+    """A page's lines of words as (top, left, size, text), top to bottom, from its `pdftotext -bbox-layout` output.
 
-    Only the page's first `TITLE_AMONG` lines of words in its top `TITLE_ZONE` are read for a title. Where one of them below the first is only names (`_names`), the title is the run of lines just above it at their largest size, so a running head above a title is left out; else the title is the run of lines at the largest size, which must be `TITLE_SCALE` times the page's usual line or more, so a page set in one size with no names under a heading names nothing. A line's size is its words' median height, so a formula's tall brackets do not make it large. The authors are the names on the `NAME_LINES` lines under the title, read until a line that is not names (an affiliation, a date, the abstract). A line taller than it is wide is a word turned on its side, as arXiv's stamp in the margin is, and a line mostly of symbols is mathematics; neither is ever a title.
+    A line's size is its words' median height, so a formula's tall brackets do not make it large; a line taller than it is wide is a word turned on its side (arXiv's stamp in the margin) and is left out.
     """
     every: list[tuple[float, float, float, str]] = []
     for m in _LINE.finditer(bbox_xml):
@@ -124,8 +126,46 @@ def printed_fields(bbox_xml: str) -> dict[str, str]:
             heights = sorted(float(b) - float(a) for a, b, _ in words)
             every.append((y0, x0, heights[len(heights) // 2], " ".join(html.unescape(w) for *_, w in words).strip()))
     every.sort(key=lambda x: (round(x[0]), x[1]))
-    # the lines of words a title may be: not a page number, not mathematics
-    lines = [x for x in every if (n := sum(c.isalpha() for c in x[3])) >= 2 and n >= 0.6 * len("".join(x[3].split()))]
+    return every
+
+
+def _letters(text: str) -> str:
+    """A line's letters alone, lower case: what a running head keeps from page to page while its numbers change."""
+    return "".join(c for c in text.lower() if c.isalpha())
+
+
+def printed_fields(bbox_xml: str, second: str = "") -> dict[str, str]:
+    """The `title` and `author` a document's first page prints; {} when nothing there reads as a title.
+
+    Parameters
+    ----------
+    bbox_xml : str
+        The first page's `pdftotext -bbox-layout` output.
+    second : str, default ''
+        The second page's, which a running head recurs on; '' for a document of one page.
+
+    Returns
+    -------
+    dict of str to str
+        `title`, and `author` where names stand under it; {} when no line reads as a title, so the file's name stands.
+
+    Notes
+    -----
+    A line that only labels the page (`_PAGE_LABEL`: "Page 1") or recurs at the same height on the second page with the same letters (a journal's running head, a preprint's stamp) is passed over, and the next line is a candidate in its place. Only the remaining first `TITLE_AMONG` lines of words in the page's top `TITLE_ZONE` are read for a title. Where one of them below the first is only names (`_names`), the title is the run of lines just above it at their largest size, so a running head above a title is left out; else the title is the run of lines at the largest size, which must be `TITLE_SCALE` times the page's usual line or more, so a page set in one size with no names under a heading names nothing. The authors are the names on the `NAME_LINES` lines under the title, read until a line that is not names (an affiliation, a date, the abstract). A line on its side (`_lines`) or mostly of symbols is never a title.
+    """
+    every = _lines(bbox_xml)
+    again = [(y, _letters(text)) for y, _, _, text in _lines(second)]
+
+    def running(line: tuple[float, float, float, str]) -> bool:
+        y, _, h, text = line
+        return bool(_PAGE_LABEL.match(text)) or any(abs(y - y2) <= h / 2 and _letters(text) == t for y2, t in again)
+
+    # the lines of words a title may be: not a page number or label, not mathematics, not a running head
+    lines = [
+        x
+        for x in every
+        if (n := sum(c.isalpha() for c in x[3])) >= 2 and n >= 0.6 * len("".join(x[3].split())) and not running(x)
+    ]
     if len(lines) < 2:
         return {}
     size = _PAGE_SIZE.search(bbox_xml)

@@ -161,6 +161,28 @@ def test_a_pdf_under_a_bare_name_takes_the_title_and_authors_its_first_page_prin
 
 
 @pytest.mark.poppler
+def test_a_page_label_or_a_running_head_never_titles_a_pdf(tmp_path: Path) -> None:
+    """T100: the write suite's paper, its first page headed "Page 1" in its largest type, was titled "Page 1"; a journal's running head would be taken the same way."""
+    root = quilt(tmp_path)
+    body = [f"line {k} of the first page of the paper" for k in range(8)]
+    more = [f"line {k} of the second page of the paper" for k in range(8)]
+    labelled = [["Page 1", "Widgets and their bounds", "", *body], ["Page 2", "", *more]]
+    journal = [
+        ["Annals of Widgets 12, p. 3", "", "Widgets and their bounds", *body],
+        ["Annals of Widgets 12, p. 4", *more],
+    ]
+    bare = [["Page 1", "", *body], ["Page 2", "", *more]]
+    got = rows(
+        root,
+        Item(drop=dropped(root, "a.pdf", lines_pdf(tmp_path / "a.pdf", labelled, sizes=(24, 18)).read_bytes())),
+        Item(drop=dropped(root, "b.pdf", lines_pdf(tmp_path / "b.pdf", journal, sizes=(22, 12, 18)).read_bytes())),
+        Item(drop=dropped(root, "lattice-walks.pdf", lines_pdf(tmp_path / "c.pdf", bare, sizes=(24,)).read_bytes())),
+    )
+    assert [r["title"] for r in got] == ["Widgets and their bounds", "Widgets and their bounds", "lattice-walks.pdf"]
+    assert check(root) == []
+
+
+@pytest.mark.poppler
 def test_a_scan_is_named_by_its_file_its_pages_and_the_day_it_came_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
