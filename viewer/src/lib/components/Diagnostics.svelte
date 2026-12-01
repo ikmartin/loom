@@ -3,6 +3,8 @@
 	import type { Diagnostic } from '$lib/manifest/types';
 	import { keyTarget } from '$lib/nav';
 	import { store } from '$lib/manifest/client.svelte';
+	import { messageSaid } from '$lib/diagnostics';
+	import { keyName } from '$lib/workspace/names';
 
 	let { items }: { items: Diagnostic[] } = $props();
 </script>
@@ -13,13 +15,13 @@
 			<li class="sev-{d.severity}">
 				<span class="sev">{d.severity}</span>
 				<code>{d.code}</code>
-				{d.message}
+				{store.manifest ? messageSaid(store.manifest, d) : d.message}
 				{#each d.locations as loc, j (j)}
 					<span class="loc">{loc.file}:{loc.line}</span>
 				{/each}
 				{#each d.keys as k (k)}
 					{@const href = keyTarget(store.manifest, k)}
-					{#if href}<a {href}>{k}</a>{:else}<code class="unlinked">{k}</code>{/if}
+					{#if href && store.manifest}<a {href} title={k}>{keyName(store.manifest, k)}</a>{:else}<code class="unlinked">{k}</code>{/if}
 				{/each}
 			</li>
 		{/each}

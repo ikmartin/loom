@@ -173,3 +173,17 @@ test('a quilt with no document of the person\'s says so, never that nothing is w
 	await page.reload();
 	await expect(page.getByTestId('problems-none')).toHaveText('Nothing is wrong in your LaTeX.');
 });
+
+test("a problem names its blocks as the person reads them, never by loom's id, with an agent's copy beside the document", async ({ page }) => {
+	const loose = { severity: 'error', code: 'loom:reference-to-loose', class: 'latex', message: 'sy-0006 refers to sy-0003-ai, which its master does not reach', locations: [{ file: 'drafting/main.tex', line: 72 }], keys: ['sy-0006', 'sy-0003-ai'] };
+	const cycle = { severity: 'warning', code: 'loom:dependency-cycle', class: 'latex', message: 'statement dependencies form a cycle: sy-0006 -> sy-0007 -> sy-0006', locations: [], keys: ['sy-0006', 'sy-0007'] };
+	await serve(page, (m) => void m.diagnostics.push(loose as never, cycle as never));
+	await page.goto('/review/problems');
+	const mine = page.getByTestId('problems-yours');
+	const row = mine.locator('[data-testid="problem-group"][data-codes="loom:reference-to-loose"]').getByTestId('problem');
+	await expect(row.locator('.message')).toHaveText('Proposition 2.2 refers to Theorem 2.1, which its master does not reach');
+	await expect(row.locator('a.key')).toHaveText(['Proposition 2.2', 'Theorem 2.1']);
+	await expect(row.locator('a.key').last()).toHaveAttribute('title', 'sy-0003-ai');
+	const loop = mine.locator('[data-testid="problem-group"][data-codes="loom:dependency-cycle"]').getByTestId('problem');
+	await expect(loop.locator('.message')).toHaveText('statement dependencies form a cycle: Proposition 2.2 -> Lemma 2.3 -> Proposition 2.2');
+});

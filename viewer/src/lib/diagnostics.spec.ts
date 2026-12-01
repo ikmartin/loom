@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classOf, forPerson, groupProblems, movedOut, ownerOf, partsOf, splitFixes, titleOf, yoursCount } from './diagnostics';
+import { classOf, forPerson, groupProblems, messageSaid, movedOut, ownerOf, partsOf, splitFixes, titleOf, yoursCount } from './diagnostics';
 import type { Diagnostic } from './manifest/types';
 
 const d = (code: string, more: Partial<Diagnostic> = {}): Diagnostic => ({ severity: 'error', code, message: `${code} said`, locations: [], keys: [], ...more });
@@ -68,6 +68,26 @@ describe('Problems', () => {
 			['A reference points nowhere', 1, ['dangling-link']],
 			['zzz:made-up said', 1, ['zzz:made-up']]
 		]);
+	});
+
+	it("says each key a problem names as a reader names it, never by loom's id, with an agent's copy beside the person's document", () => {
+		const m = {
+			masters: [{ path: 'drafting/main.tex', default: true }, { path: '.loom/agents/copies/aidoc.tex' }],
+			nodes: {
+				'dm-0004': { taxon: 'Remark', numbers: { 'drafting/main.tex': { number: '2.1' } } },
+				'dm-0005': { taxon: 'Proposition', numbers: { 'drafting/main.tex': { number: '2.2' } } },
+				'dm-0005/proof': { kind: 'proof', taxon: 'proof', numbers: {} },
+				'dm-0004-ai': { taxon: 'Remark', numbers: { '.loom/agents/copies/aidoc.tex': { number: '2.1' } } }
+			},
+			keys: { 'dm-0005/proof': { node: 'dm-0005' } }
+		};
+		const loose = d('loom:reference-to-loose', { message: 'dm-0005 refers to dm-0004-ai, which its master does not reach', keys: ['dm-0005', 'dm-0004-ai'] });
+		expect(messageSaid(m, loose)).toBe('Proposition 2.2 refers to Remark 2.1, which its master does not reach');
+		const cycle = d('loom:dependency-cycle', { message: 'statement dependencies form a cycle: dm-0005 -> dm-0004 -> dm-0005', keys: ['dm-0005', 'dm-0004'] });
+		expect(messageSaid(m, cycle)).toBe('statement dependencies form a cycle: Proposition 2.2 -> Remark 2.1 -> Proposition 2.2');
+		// a longer key holding a named one is not cut; a key the manifest does not hold stays as written
+		expect(messageSaid(m, d('x', { message: 'dm-0005/proof and dm-0099 and dm-0005', keys: ['dm-0005', 'dm-0099'] }))).toBe('dm-0005/proof and dm-0099 and Proposition 2.2');
+		expect(messageSaid(m, d('x', { message: 'dm-0005/proof cites nothing', keys: ['dm-0005/proof'] }))).toBe('proof of Proposition 2.2 cites nothing');
 	});
 
 	it("tells a fix a viewer may do as a button from every other, which is an agent's command", () => {
