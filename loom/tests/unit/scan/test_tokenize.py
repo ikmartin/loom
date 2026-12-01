@@ -3,6 +3,7 @@ import pytest
 from loom.scan.tokenize import (
     CACHED_FROM,
     OUTLINE_CMDS,
+    EnvNode,
     commands,
     env_tree,
     match_group,
@@ -99,3 +100,24 @@ def test_an_outline_is_the_boundaries_and_file_commands_tokenize_finds() -> None
 def test_commands_refuses_a_name_an_outline_does_not_keep() -> None:
     with pytest.raises(ValueError, match="emph"):
         commands("\\emph{x}", ("input", "emph"))
+
+
+def test_env_tree_from_an_offset_reads_the_body_as_a_copy_of_it_would_in_the_whole_text_s_offsets() -> None:
+    """A document's body is nested from the outline of its whole text, which is remembered once, and not from a copy of the body remembered beside it."""
+    text = (
+        "\\newenvironment{named}{\\begin{theorem}}{\\end{theorem}}\n\\begin{document}\n"
+        "\\begin{theorem}[A]\nT\n\\begin{proof}\nP\n\\end{proof}\n\\end{theorem}\n\\end{stray}\n\\begin{lemma}\nopen"
+    )
+    at = text.index("\\begin{document}")
+    roots, problems = env_tree(text, at)
+    copied, copied_problems = env_tree(text[at:])
+
+    def shape(nodes: list[EnvNode], by: int) -> list[tuple[object, ...]]:
+        return [
+            (n.name, n.start + by, n.end + by, n.body_start + by, n.body_end + by, n.optarg, shape(n.children, by))
+            for n in nodes
+        ]
+
+    assert shape(roots, 0) == shape(copied, at)
+    assert problems == [(kind, offset + at, name) for kind, offset, name in copied_problems]
+    assert [r.name for r in roots] == ["document"]

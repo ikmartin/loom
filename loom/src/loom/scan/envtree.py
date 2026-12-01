@@ -67,10 +67,8 @@ def _convert(node: EnvNode, parent: Env | None, theorem_names: set[str]) -> Env:
 def scan_environments(src: SourceFile, theorem_names: set[str], body_start: int = 0) -> FileEnvs:
     """Build the environment tree of the document body and attach every proof."""
     text = src.clean
-    roots_raw, problems = env_tree(text[body_start:] if body_start else text)
-    fe = FileEnvs(file=src.path, problems=[(k, o + body_start, e) for k, o, e in problems])
-    for r in roots_raw:
-        _shift(r, body_start)
+    roots_raw, problems = env_tree(text, body_start)
+    fe = FileEnvs(file=src.path, problems=problems)
     fe.roots = [_convert(r, None, theorem_names) for r in roots_raw]
     for env in fe.all_envs():
         if env.theorem_like:
@@ -80,19 +78,6 @@ def scan_environments(src: SourceFile, theorem_names: set[str], body_start: int 
     for proof in fe.proofs:
         fe.attachments[proof.start] = _attach(proof, fe, text)
     return fe
-
-
-def _shift(node: EnvNode, by: int) -> None:
-    if not by:
-        return
-    node.start += by
-    node.end += by
-    node.body_start += by
-    node.body_end += by
-    if node.optarg_span:
-        node.optarg_span = (node.optarg_span[0] + by, node.optarg_span[1] + by)
-    for c in node.children:
-        _shift(c, by)
 
 
 def _siblings(env: Env, fe: FileEnvs) -> list[Env]:
