@@ -410,6 +410,7 @@ def _scan(quilt: Quilt, overlay: Mapping[str, str | None] | None, bases: dict[st
         result.taxa,
         result.default_master,
         result.quilt.config.basis,
+        result.agent_documents,
     )
     result.diagnostics.extend(result.assembly.diagnostics)
     for path, fe in result.assembly.envs.items():

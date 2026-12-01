@@ -238,7 +238,7 @@ class DocumentHtml:
     pairs : dict, optional
         For a landmark: each key its stamp versioned, by pair hash, so a statement no scan knows still pairs by its label.
     labels : mapping, optional
-        What a reference's label names, by label; default the scan's. A landmark's name its own anchors.
+        What a reference's label names, by label; default the scan's as the owner's document reads them (`Assembly.scope`). A landmark's name its own anchors.
     """
 
     def __init__(
@@ -260,7 +260,7 @@ class DocumentHtml:
         self.page = page
         self.files: Mapping[str, SourceFile] = files if files is not None else self.result.files
         self.pairs = pairs
-        self.labels: Mapping[str, str] = labels if labels is not None else renderer.asm.labels
+        self.labels: Mapping[str, str] = labels if labels is not None else renderer.asm.scope(owner.key)
         self._last_pair: list[str] = []
         closure = owner.closure
         self.macros, self.environments = definitions(closure)

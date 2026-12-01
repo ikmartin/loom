@@ -378,10 +378,10 @@ def lint(result: ScanResult, edges: EdgeResult, graph: Graph) -> list[Diagnostic
     for key, n in asm.nodes.items():
         if n.kind != "proof":
             continue
-        refs = [asm.labels.get(x) for x in edges.refs_in.get(key, [])]
+        refs = [asm.resolve(x, n.file) for x in edges.refs_in.get(key, [])]
         ref_keys = {_stmt(asm, r) for r in refs if r}
-        uses = edges.uses_in.get(key, [])
-        use_keys = {_stmt(asm, asm.labels.get(u)) for u in uses if asm.labels.get(u)}
+        uses = [asm.resolve(u, n.file) for u in edges.uses_in.get(key, [])]
+        use_keys = {_stmt(asm, u) for u in uses if u}
         for rk in sorted(k for k in ref_keys - use_keys if k):
             if rk != n.of:
                 diags.append(

@@ -145,7 +145,7 @@ def _resolve(
     offset: int = -1,
     column: int | None = None,
 ) -> None:
-    target = asm.labels.get(label)
+    target = asm.resolve(label, file)
     src_node = asm.nodes.get(from_key)
     if target is None:
         # a reference a document's compile reads prints ?? there; `\uses` prints nothing, and a file no document reads meets no TeX
