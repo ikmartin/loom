@@ -513,7 +513,9 @@ def attach_pending(
     rows: dict[str, dict[str, Any]] = {}
     for c in changes:
         row = c.to_dict()
-        row.update({"new_html": None, "comment_html": render_markdown(c.comment) if c.comment else None})
+        row.update(
+            {"old_html": None, "new_html": None, "comment_html": render_markdown(c.comment) if c.comment else None}
+        )
         # where its own words stand in the source, which a viewer marks in the margin when it has no block
         place = (
             {"src": f"{c.path}:{c.at[0]}:{c.at[1]}"} if c.path and (c.kind == "edit" or c.state != "unplaced") else None
@@ -525,6 +527,18 @@ def attach_pending(
             files[row["diff"]] = patch
         rows[c.id] = row
     records_out: dict[str, Any] = {}
+    kinds: dict[str, str] = {}
+
+    def as_page(text: str, path: str) -> str | None:
+        """Words of the Markdown file `path` drawn as its page draws them, its links resolved; None for none."""
+        from loom.files import render_file_markdown, shown_kinds
+
+        if not text.strip():
+            return None
+        if not kinds:
+            kinds.update(shown_kinds(result))
+        return render_file_markdown(text, path, kinds)
+
     for edit in sorted(replay(result.quilt.root)[0], key=lambda e: e.created):
         record = edit.to_dict()
         record["author"] = {**record["author"], "label": edit.author_id}
@@ -532,11 +546,11 @@ def attach_pending(
         record["comment_html"] = render_markdown(edit.comment) if edit.comment else None
         records_out[edit.id] = record
         if on_file(edit):
-            # a Markdown file's new words are Markdown, drawn as its page draws them
-            made = render_markdown(edit.with_text) if edit.with_text.strip() else None
+            # a Markdown file's words are Markdown, drawn as its page draws them, the words out as well as in
+            made = as_page(edit.with_text, edit.target_key)
             record["with_html"] = made
             if edit.id in rows:
-                rows[edit.id]["new_html"] = made
+                rows[edit.id].update({"old_html": as_page(rows[edit.id]["old"], edit.target_key), "new_html": made})
             continue
         _ask_new(
             result,

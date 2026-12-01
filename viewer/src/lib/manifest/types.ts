@@ -55,8 +55,10 @@ export interface PendingChange {
   old: string;
   /** The words it puts in, as TeX; '' for words only taken out. */
   new: string;
-  /** `new` as the publisher rendered it, where it could. */
+  /** `new` as the publisher rendered it, where it could; on a Markdown file, as the file's page draws it. */
   new_html?: string | null;
+  /** On a Markdown file, `old` as the file's page draws it; null for any other change. */
+  old_html?: string | null;
   /** Who made it, by name; null for an edit made in the file, which no record names. */
   author?: string | Author | null;
   created?: string | null;
