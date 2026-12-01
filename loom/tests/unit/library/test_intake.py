@@ -129,6 +129,19 @@ def test_a_pdf_stating_nothing_is_a_work_of_its_own_stored_by_hash(tmp_path: Pat
     assert (here["state"], here["ref"]) == ("here", ref)
 
 
+def test_a_reference_manager_s_file_name_names_the_work_with_its_authors_and_year(tmp_path: Path) -> None:
+    """T089's rehearsal, L2 and L3: the title was kept and the authors and year dropped."""
+    root = quilt(tmp_path)
+    paper = dropped(root, "Archak and Ipeirotis - 2009 - Modeling Volatility.pdf", a_pdf(tmp_path, ["x"]))
+    book = dropped(root, "Casella Berger - Statistical Inference - Chapter 1.pdf", a_pdf(tmp_path, ["y"]))
+    got = rows(root, Item(drop=paper), Item(drop=book))
+    assert [(r["short"], r["title"], r["authors"], r["year"], r["found_by"]) for r in got] == [
+        ("Archak and Ipeirotis 2009", "Modeling Volatility", ["Archak", "Ipeirotis"], "2009", "title"),
+        ("Casella Berger", "Statistical Inference - Chapter 1", ["Casella Berger"], "", "title"),
+    ]
+    assert check(root) == []
+
+
 def test_a_title_alike_is_never_a_match(tmp_path: Path) -> None:
     """The rulings on Opens 6 and 18: a PDF that shares only its title with a work is a work of its own, and nothing is asked."""
     root = quilt(tmp_path)

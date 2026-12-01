@@ -221,6 +221,34 @@ def test_a_filename_is_author_year_title() -> None:
     assert filename_title("Behrend and Fantechi - 1997 - The intrinsic normal cone") == "The intrinsic normal cone"
     assert filename_title("Manolache - 2011 - Virtual pull-backs") == "Virtual pull-backs"
     assert filename_title("Virtual_classes") == "Virtual_classes"
+    assert filename_title("Lecture 3 - Linear algebra") == "Lecture 3 - Linear algebra", "a first part that is no names"
+
+
+def test_a_reference_manager_s_file_name_keeps_its_authors_and_year() -> None:
+    from loom.refs.ingest import filename_fields
+
+    assert filename_fields("Archak and Ipeirotis - 2009 - Modeling Volatility in Prediction Markets") == {
+        "title": "Modeling Volatility in Prediction Markets",
+        "author": "Archak and Ipeirotis",
+        "year": "2009",
+    }
+    assert filename_fields("Vance et al. - 2023 - Widgets") == {
+        "title": "Widgets",
+        "author": "Vance and others",
+        "year": "2023",
+    }
+    # one part of several names and no separator is kept as written, since it may be one name or two surnames
+    assert filename_fields("Casella Berger - Statistical Inference - Chapter 1") == {
+        "title": "Statistical Inference - Chapter 1",
+        "author": "{Casella Berger}",
+    }
+    assert filename_fields("van der Berg - 2001 - Sheaves") == {
+        "title": "Sheaves",
+        "author": "{van der Berg}",
+        "year": "2001",
+    }
+    assert filename_fields("Lecture 3 - 2019 - Linear algebra") == {"title": "Linear algebra", "year": "2019"}
+    assert filename_fields("Lecture 3 - Linear algebra") == {} and filename_fields("Stats_for_Quants__1753634802") == {}
 
 
 def test_the_library_is_committed_like_anything_else(tmp_path: Path) -> None:

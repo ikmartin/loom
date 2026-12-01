@@ -729,7 +729,7 @@ def _add_new(
     t: _Take, n: int, d: Path, f: Path, name: str, which: str, digest: str, stated: list[str], packed: Path | None
 ) -> Row:
     """A work of its own: its entry looked up by the identifier it states when the network may be used, else what the document says of itself."""
-    fields, etype, found_by, looked = _entry_for(t, packed, name, which, stated)
+    fields, etype, found_by, looked = _entry_for(t, f, packed, name, which, stated)
     text = _bibtex(etype, _key(t, fields), fields)
     if not t.write:
         return Row(
@@ -776,10 +776,18 @@ def _add_new(
     )
 
 
+def _pdf_says(f: Path, name: str) -> tuple[dict[str, str], bool]:
+    """What a dropped PDF says of itself, and whether that was read from it: the title, authors and year its reference manager's file name gives (`filename_fields`)."""
+    from loom.refs.ingest import filename_fields
+
+    named = filename_fields(Path(name).stem)
+    return named, bool(named)
+
+
 def _entry_for(
-    t: _Take, packed: Path | None, name: str, which: str, stated: list[str]
+    t: _Take, f: Path, packed: Path | None, name: str, which: str, stated: list[str]
 ) -> tuple[dict[str, str], str, str, bool]:
-    """The fields, entry type, `found_by` and whether looked up, of a new work's entry; `packed` a source's one form, which its title and authors are read from."""
+    """The fields, entry type, `found_by` and whether looked up, of a new work's entry; `f` the dropped file, and `packed` a source's one form, which its title and authors are read from."""
     from loom.refs.lookup import look_up
 
     found_by = stated[0].partition(":")[0] if stated else "none"
@@ -789,12 +797,10 @@ def _entry_for(
             return dict(found.entry), "article", found_by, True
     fields: dict[str, str] = {}
     if which == "pdf":
-        from loom.refs.ingest import filename_title
-
-        named = filename_title(Path(name).stem)
-        if named and named != Path(name).stem:
-            fields["title"] = named
-            found_by = found_by if stated else "title"
+        said, read = _pdf_says(f, name)
+        fields.update(said)
+        if read and not stated:
+            found_by = "title"
     elif packed is not None:
         fields.update(_source_says(packed))
         if fields and not stated:

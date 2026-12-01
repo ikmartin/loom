@@ -1,4 +1,4 @@
-"""What a document states of itself: the identifier it prints as its own on its first page, and the title a reference manager's file name gives it.
+"""What a document states of itself: the identifier it prints as its own on its first page, and the title, authors and year a reference manager's file name gives it.
 
 An identifier is a document's own only when it is set apart where a document prints its own, or is arXiv's stamp; one anywhere else may be one it cites. The intake asks whether a document is a work the library has only by such an identifier, never by its title or byline.
 """
@@ -29,13 +29,62 @@ _ANSWERS = re.compile(
 )
 
 
-def filename_title(stem: str) -> str:
-    """The title part of a filename like `Author and Author - 2019 - The Real Title`.
+#: A reference manager's file name: `Author and Author - 2019 - The Real Title`, `Author et al. - 2019 - Title`, `Author - Title`.
+_MANAGER_NAME = re.compile(r"^(.{1,80}?)\s-\s(?:((?:1[5-9]|20)\d\d)\s-\s)?(.+)$")
+_ET_AL = re.compile(r",?\s*\bet\.?\s*al\.?$")
+#: The small words a surname may hold uncapitalised: `van der Berg`, `de Prado`.
+_PARTICLES = {"van", "von", "der", "den", "de", "da", "di", "du", "del", "della", "la", "le", "dos", "das", "y"}
+#: What separates authors in a file name.
+_BETWEEN_NAMES = re.compile(r"\s+and\s+|\s*&\s*|\s*[,;·]\s*")
+#: A word that says a line is an affiliation, an address or a heading rather than names.
+_NOT_NAMES = re.compile(
+    r"\b(?:university|universit[äé]t|department|dept|institute|school|college|laboratory|faculty|centre|center"
+    r"|abstract|introduction|contents|chapter|lecture|notes|email|e-mail)\b",
+    re.I,
+)
 
-    Zotero and most reference managers write that shape, and comparing the whole stem to a title scores the authors and the year against nothing -- which is why two papers that *are* in the bibliography matched none of it.
+
+def _a_name(piece: str, fewest: int, most: int) -> bool:
+    """Whether `piece` reads as one person's name of `fewest` to `most` words: each capitalised, an initial or a particle, no digit, and one capitalised word of two letters or more."""
+    parts = piece.split()
+    if not fewest <= len(parts) <= most or _NOT_NAMES.search(piece) or re.search(r"[\d@]", piece):
+        return False
+    if not all(w[0].isupper() or w.lower() in _PARTICLES for w in parts):
+        return False
+    return any(len(w.strip(".")) >= 2 and w[0].isupper() for w in parts)
+
+
+def _clean(text: str) -> str:
+    """Words as an entry's field holds them: no braces or backslashes, which BibTeX reads as its own, whitespace made single spaces."""
+    return " ".join(re.sub(r"[{}\\]", "", text).split())
+
+
+def filename_fields(stem: str) -> dict[str, str]:
+    """The `title`, `author` and `year` a reference manager's file name gives a document; {} for a name of no such shape.
+
+    Zotero, Mendeley and most reference managers name a file `Author and Author - 2019 - The Real Title`. The part before the first ` - ` is the authors where it reads as names (`_a_name`); one that does not, with no year after it, means the name is of no such shape. One author part of several words and no separator (`Casella Berger`, `George Casella`) is kept as written, braced, since a file name does not say whether it is one name or several surnames.
     """
-    m = re.match(r"^.{0,80}?\s-\s(?:\d{4}\s-\s)?(.+)$", stem)
-    return (m.group(1) if m else stem).strip()
+    m = _MANAGER_NAME.match(stem.strip())
+    if not m:
+        return {}
+    who, when = m.group(1).strip(), m.group(2) or ""
+    pieces = [_clean(p) for p in _BETWEEN_NAMES.split(_ET_AL.sub("", who)) if p.strip()]
+    names = pieces if pieces and all(_a_name(p, 1, 4) for p in pieces) else []
+    if not names and not when:
+        return {}
+    out = {"title": _clean(m.group(3))}
+    if names:
+        if len(names) == 1 and " " in names[0]:
+            names = ["{" + names[0] + "}"]
+        out["author"] = " and ".join([*names, *(["others"] if _ET_AL.search(who) else [])])
+    if when:
+        out["year"] = when
+    return out
+
+
+def filename_title(stem: str) -> str:
+    """The title a reference manager's file name gives a document (`filename_fields`); the whole stem for a name of no such shape."""
+    return filename_fields(stem).get("title") or stem.strip()
 
 
 def identifiers_in(text: str) -> tuple[set[str], set[str]]:

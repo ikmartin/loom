@@ -328,7 +328,7 @@ def _library_take(serve: Serve, tmp_path: Path, _: pytest.MonkeyPatch) -> None:
     items = [{"incoming": new}, {"incoming": asked}, {"text": ENTRY}, {"text": "ISBN 978-3-16-148410-0"}]
     rows = succeeds(s, "library-take", {"items": items})["rows"]
     assert [r["state"] for r in rows] == ["added", "question", "added", "cannot"], rows
-    assert rows[0]["short"] == "Gadget towers" and rows[0]["found_by"] == "title"
+    assert rows[0]["short"] == "Halberd 2021" and rows[0]["found_by"] == "title"
     assert [c["ref"] for c in rows[1]["candidates"]] == [man12] and rows[3]["code"] == "no-service"
     # the same file again is already here, and nothing is matched by its title
     assert succeeds(s, "library-take", {"items": [{"incoming": new}]})["rows"][0]["state"] == "here"
