@@ -1,6 +1,6 @@
 """A version of a document at each of the author's acts, a version of a file no document's version holds, and a version put back.
 
-A version is a landmark (`stamp_document`): Keep and Undo in Your Changes keep one, taking changes in and applying a suggested edit keep one first, the author records one by hand, and restoring keeps the text it replaces as one. A file an update from Overleaf writes over that no such version holds (a bibliography, a figure, a file no document reads) is kept as a version of its own, a `file-version` line naming its bytes by hash. `restore` writes a version back into its document file by file; `restore_file` writes a file's version back; `put_back` writes back the text an undo set aside.
+A version is a landmark (`stamp_document`): Keep and Undo in Proposed edits keep one, taking changes in and applying a suggested edit keep one first, the author records one by hand, and restoring keeps the text it replaces as one. A file an update from Overleaf writes over that no such version holds (a bibliography, a figure, a file no document reads) is kept as a version of its own, a `file-version` line naming its bytes by hash. `restore` writes a version back into its document file by file; `restore_file` writes a file's version back; `put_back` writes back the text an undo set aside.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Any
 from loom.history.ledger import Entry, History, load_history
 from loom.scan.scan import ScanResult
 
-#: The ledger's line for a file kept in Your Changes, beside `undo`'s.
+#: The ledger's line for a file kept in Proposed edits, beside `undo`'s.
 KEEP = "keep"
 #: The ledger's line for a version or a set-aside text put back.
 RESTORE = "restore"

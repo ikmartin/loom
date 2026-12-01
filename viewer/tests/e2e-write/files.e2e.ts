@@ -42,7 +42,7 @@ test('an HTML file runs in a frame of its own origin: its links open in the view
 /** The file as it stands in the served copy. */
 const onDisk = (root: string, path: string) => readFileSync(join(root, path), 'utf8');
 
-test('a box in a Markdown file is ticked in place: one character of the file changes, the page is not drawn again, and Your Changes does not list it', async ({ page, served }) => {
+test('a box in a Markdown file is ticked in place: one character of the file changes, the page is not drawn again, and Proposed edits does not list it', async ({ page, served }) => {
 	await page.goto('/file/notes/intro.md');
 	const file = pane(page, 0).getByTestId('file-item');
 	const boxes = file.locator('li.task input');

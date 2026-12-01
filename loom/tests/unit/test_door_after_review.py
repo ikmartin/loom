@@ -1043,7 +1043,7 @@ def test_an_import_put_back_leaves_no_empty_folder_it_made(tmp_path: Path, monke
 
 
 def _rows(root: Path) -> list[tuple[str, str]]:
-    """The in-place changes Your Changes lists, by path and new words."""
+    """The in-place changes Proposed edits lists, by path and new words."""
     from loom.pending import in_place
     from loom.scan.quilt import load_quilt
     from loom.scan.scan import scan
@@ -1055,7 +1055,7 @@ def _rows(root: Path) -> list[tuple[str, str]]:
 def test_an_act_that_puts_its_words_into_the_look_cut_short_at_any_step_lists_as_before_or_after(
     tmp_path: Path, which: str
 ) -> None:
-    """Keep, its undo, Discard and a tick, each killed at every step it takes holding the door, with an agent's new note waiting: after recovery Your Changes lists what it listed before the act or what the act leaves, never the act's own words as the person's edit (R2-6)."""
+    """Keep, its undo, Discard and a tick, each killed at every step it takes holding the door, with an agent's new note waiting: after recovery Proposed edits lists what it listed before the act or what the act leaves, never the act's own words as the person's edit (R2-6)."""
     import shutil
 
     from loom import tasks, writes

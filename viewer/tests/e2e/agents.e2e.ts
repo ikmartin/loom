@@ -91,7 +91,7 @@ for (const height of [900, 800])
 		await serve(page, (m) => {
 			m.config.agents.layer = true;
 			m.agents.line = 'This directory is a quilt managed by loom.';
-			m.config.agents.holds = 'In the places agents are denied, Claude Code is refused an edit, though whether a command it runs in a shell is held back as well depends on the command and on how you have set it up; Codex, Gemini CLI, Cursor and any other app are only asked not to edit, and a change one of them makes there anyway is not listed in Your Changes.';
+			m.config.agents.holds = 'In the places agents are denied, Claude Code is refused an edit, though whether a command it runs in a shell is held back as well depends on the command and on how you have set it up; Codex, Gemini CLI, Cursor and any other app are only asked not to edit, and a change one of them makes there anyway is not listed in Proposed edits.';
 		});
 		await publisher(page, [], ['agents-setup']);
 		await page.goto('/master/drafting/main');

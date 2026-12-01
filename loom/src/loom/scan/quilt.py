@@ -95,7 +95,7 @@ class QuiltConfig:
             known = CONFIG_KEYS.get(table_name)
             if table_name == "review" and "track_edits" in keys:
                 cfg.warnings.append(
-                    "config.toml: [review] track_edits is gone: every quilt keeps your look now, so your own edits in an editor wait in Your Changes too; delete the [review] table"
+                    "config.toml: [review] track_edits is gone: every quilt keeps your look now, so your own edits in an editor wait in Proposed edits too; delete the [review] table"
                 )
                 continue
             if known is None:

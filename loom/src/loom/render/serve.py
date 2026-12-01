@@ -1767,7 +1767,7 @@ class ServeSession:
         threading.Thread(target=run, name="loom-overleaf-fetch", daemon=True).start()
 
     def first_look(self) -> None:
-        """Take the reviewer's first look at the open files when they have none, so an agent's first edits show in Review's Your Changes; nothing without a reviewer name."""
+        """Take the reviewer's first look at the open files when they have none, so an agent's first edits show in Review's Proposed edits; nothing without a reviewer name."""
         from loom.looks import first
 
         first(self.quilt)

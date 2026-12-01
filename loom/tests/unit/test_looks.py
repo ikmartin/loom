@@ -267,7 +267,7 @@ def test_a_new_name_takes_the_newest_look_and_nothing_waiting_is_lost(q: Path) -
 
 
 def test_a_new_quilt_keeps_the_look_with_no_setting(tmp_path: Path) -> None:
-    """`loom init` writes no setting for the look, and an edit in place since it waits in Your Changes."""
+    """`loom init` writes no setting for the look, and an edit in place since it waits in Proposed edits."""
     from loom.scan.quilt import save_author
 
     save_author("Tester")
@@ -287,7 +287,7 @@ def test_a_track_edits_left_in_a_config_says_the_look_is_kept_now_at_its_line(q:
     line = cfg.read_text().splitlines().index("[review]") + 1
     said = json.loads(run("lint", "--json", cwd=q).stdout)["diagnostics"]
     (d,) = [x for x in said if "track_edits" in x["message"]]
-    assert "your own edits in an editor wait in Your Changes" in d["message"]
+    assert "your own edits in an editor wait in Proposed edits" in d["message"]
     assert d["locations"][0]["line"] == line
 
 
@@ -462,7 +462,7 @@ def _edit(q: Path, rel: str, old: str, new: str) -> None:
 
 
 def test_the_person_s_saves_in_places_agents_are_denied_are_never_listed(person: Path) -> None:
-    """The second look's session: the person saves eight edits in documents agents are denied, an agent edits two places open to it, the person takes in an agent's copy and saves a setting. Your Changes lists the agent's two edits and nothing of the person's, and says which places it leaves to them (R2-1)."""
+    """The second look's session: the person saves eight edits in documents agents are denied, an agent edits two places open to it, the person takes in an agent's copy and saves a setting. Proposed edits lists the agent's two edits and nothing of the person's, and says which places it leaves to them (R2-1)."""
     from loom.config_edit import set_values
     from loom.scan.quilt import load_quilt
 

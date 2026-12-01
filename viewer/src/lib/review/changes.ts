@@ -94,7 +94,7 @@ export function allSays(list: Pick<PendingChange, 'kind'>[]): { keep: string; di
 	};
 }
 
-/** One document's pending changes, as Review › Your Changes groups them; a change in no document is grouped under its file. */
+/** One document's pending changes, as Review › Proposed edits groups them; a change in no document is grouped under its file. */
 export interface ChangeGroup {
 	/** The document's path, or the file's for one in no document. */
 	path: string;

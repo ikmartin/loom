@@ -1,4 +1,4 @@
-// Review › Your Changes read from the manifest: every pending change in the quilt, grouped by the document that lists it (`changes.ts`); the quilt's To do, the open annotations from others, grouped the same way; and, beneath, each document's blocks waiting to be accepted (changed since accepted, taken in from a copy or a pull), with the never accepted and the accepted folded. Model facts in, display facts out.
+// Review › Proposed edits read from the manifest: every pending change in the quilt, grouped by the document that lists it (`changes.ts`); the quilt's To do, the open annotations from others, grouped the same way; and, beneath, each document's blocks waiting to be accepted (changed since accepted, taken in from a copy or a pull), with the never accepted and the accepted folded. Model facts in, display facts out.
 import type { Annotation, Key, Manifest, UnresolvedReview } from '$lib/manifest/types';
 import { documentLabel } from '$lib/workspace/names';
 import { documentOf, isTodo } from './annotating.svelte';
@@ -96,7 +96,7 @@ export function todoOf(m: Manifest): TodoGroup[] {
  * -------
  * int
  */
-export function yourChangesCount(m: Pick<Manifest, 'unresolved'> & Partial<Pick<Manifest, 'changes'>>): number {
+export function proposedEditsCount(m: Pick<Manifest, 'unresolved'> & Partial<Pick<Manifest, 'changes'>>): number {
 	const blocks = new Set((m.unresolved ?? []).filter((r) => r.cause !== 'never-accepted').map((r) => r.key));
 	return pending(m).length + blocks.size;
 }

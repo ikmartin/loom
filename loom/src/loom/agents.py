@@ -215,7 +215,7 @@ def deny_sentence(held: list[str], told: list[str]) -> str:
             f"{names(held)} {'is' if len(held) == 1 else 'are'} refused an edit, though whether a command {'it runs' if len(held) == 1 else 'one of them runs'} in a shell is held back as well depends on the command and on how you have set {'it' if len(held) == 1 else 'them'} up"
         )
     parts.append(
-        f"{names(told)} {'is' if one else 'are'} only asked not to edit, and a change {'it' if one else 'one of them'} makes there anyway is not listed in Your Changes"
+        f"{names(told)} {'is' if one else 'are'} only asked not to edit, and a change {'it' if one else 'one of them'} makes there anyway is not listed in Proposed edits"
     )
     return f"In the places agents are denied, {'; '.join(parts)}."
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Beside a document opened from Your Changes (`?review=KEY`), inside the document's side panel: the block, why it waits, the change when it changed since it was accepted (`SinceAccepted`), and Accept, its answer said here. A block loom cannot accept says why instead. It stands in Docs, so it links nowhere outside Docs: its `close` puts the panel away in place.
+	// Beside a document opened from Proposed edits (`?review=KEY`), inside the document's side panel: the block, why it waits, the change when it changed since it was accepted (`SinceAccepted`), and Accept, its answer said here. A block loom cannot accept says why instead. It stands in Docs, so it links nowhere outside Docs: its `close` puts the panel away in place.
 	import { refusalOf } from '$lib/library/said';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';

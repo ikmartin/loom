@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Review › Your Changes: the mathematics first, then what waits to be kept. One document at a time, the blocks waiting to be accepted (changed since accepted, or taken in from a copy or a pull): Accept records the person's reading, for one block or a selection; what loom cannot accept says why in its row. Never accepted and accepted blocks are folded beneath, uncounted. Then every change waiting in the person's text, quilt-wide, a card each (`ChangeCard`) grouped by the document that lists it: suggestions not yet kept or discarded and edits made in their files since their look. Keep and Discard act as they do in the document, one change or all of a document's at once, and the last keep or discard of a suggestion is undone from the bar; neither says whether the mathematics is right. To do adds, beside each document's changes, the open annotations from others, each linking to its place. Each answer is said in its row while the row stands, else in the bar. Drawn only where the source does not serve Review's reads; where it does, Review's own rows draw the same from the manifest (`views/review/Accepting.svelte`, `Keeping.svelte`).
+	// Review › Proposed edits, where loom serves no lists of Review: the mathematics first, then what waits to be kept. One document at a time, the blocks waiting to be accepted (changed since accepted, or taken in from a copy or a pull): Accept records the person's reading, for one block or a selection; what loom cannot accept says why in its row. Never accepted and accepted blocks are folded beneath, uncounted. Then every change waiting in the person's text, quilt-wide, a card each (`ChangeCard`) grouped by the document that lists it: suggestions not yet kept or discarded and edits made in their files since their look. Keep and Discard act as they do in the document, one change or all of a document's at once, and the last keep or discard of a suggestion is undone from the bar; neither says whether the mathematics is right. To do adds, beside each document's changes, the open annotations from others, each linking to its place. Each answer is said in its row while the row stands, else in the bar. Drawn only where the source does not serve Review's reads; where it does, Review's own rows draw the same from the manifest (`views/review/Accepting.svelte`, `Keeping.svelte`).
 	import { refusalOf } from '$lib/library/said';
 	import { barShown } from '$lib/shell/scrollbars';
 	import '$lib/review/review.css';
@@ -13,7 +13,7 @@
 	import { anchorId, readUrl, reviewReadUrl } from '$lib/nav';
 	import { causeLabel } from '$lib/review/evidence';
 	import { notesOf } from '$lib/review/queue';
-	import { acceptanceOf, todoOf, waitingIn, type BlockRow } from '$lib/review/yourChanges';
+	import { acceptanceOf, todoOf, waitingIn, type BlockRow } from '$lib/review/proposedEdits';
 	import { acted } from '$lib/review/acted.svelte';
 	import { allSays, ready } from '$lib/review/changes';
 	import { changeWhy, discardChanges, history, keepChanges, nextUndo, undo, type ChangeAnswer } from '$lib/review/history.svelte';
@@ -309,8 +309,8 @@
 	</section>
 {/snippet}
 
-	<main class="page review-page" use:barShown data-testid="your-changes">
-		<ReviewHeading title="Your Changes">{#snippet aside()}<HelpDot label="what the Your Changes page shows" topic="review" />{/snippet}</ReviewHeading>
+	<main class="page review-page" use:barShown data-testid="proposed-edits">
+		<ReviewHeading title="Proposed edits">{#snippet aside()}<HelpDot label="what the Proposed edits page shows" topic="review" />{/snippet}</ReviewHeading>
 		{@render bar()}
 		<p class="lead">The mathematics first: the blocks of your documents changed since you accepted them, or taken in from an agent document or a pull, and <b>Accept</b> records that you have read one and vouch for it. Then what waits to be kept: suggestions not yet kept or discarded, and every edit made since your look{since ? ` of ${since}` : ''} to the LaTeX files in the places agents may edit; an edit to Markdown or any other file is never listed.{#if unwatched.length}<span data-testid="unwatched"> Your own places are not watched, so an edit there is never listed: {unwatched.join(', ')}.</span>{/if}{#if m.changes_since?.holds}<span data-testid="deny-holds"> {m.changes_since.holds}</span>{/if} <b>Keep</b> one to take it into your text, or <b>Discard</b> it to put your words back or drop the suggestion; neither says whether the mathematics is right.</p>
 

@@ -317,7 +317,7 @@ def test_an_agents_suggested_edit_is_a_proposed_edit(root: Path) -> None:
 
 
 def test_the_proposed_edits_are_the_changes_a_publication_lists_and_differ_only_until_the_next(root: Path) -> None:
-    """Your Changes lists the publication's `changes`; the column's count for `edits` is the same rows, from the same scan and reviewer, and runs ahead of it only between a write and the publication that follows."""
+    """Proposed edits lists the publication's `changes`; the column's count for `edits` is the same rows, from the same scan and reviewer, and runs ahead of it only between a write and the publication that follows."""
     from loom.looks import take
     from loom.render.build import build
     from loom.scan.quilt import save_author

@@ -1,4 +1,4 @@
-// Review › Your Changes: first, one document's blocks waiting to be accepted; then every pending change in the quilt, a card each grouped by the document that lists it, Keep and Discard acting as they do in the document, To do adding the open annotations from others. The change rows are hand-made and the acts stubbed: e2e-write drives them against a running publisher.
+// Review › Proposed edits: first, one document's blocks waiting to be accepted; then every pending change in the quilt, a card each grouped by the document that lists it, Keep and Discard acting as they do in the document, To do adding the open annotations from others. The change rows are hand-made and the acts stubbed: e2e-write drives them against a running publisher.
 import { expect, test, type Page } from '@playwright/test';
 import { manifest, serve } from '../manifest';
 
@@ -194,7 +194,7 @@ test('a card reads an escaped dollar as a dollar, and however long its words it 
 	const c = card(page, long.id);
 	await expect(c.getByTestId('change-words')).toContainText('win $100 for a profit');
 	await expect(c.getByTestId('change-words')).toContainText('lose all $62');
-	const main = page.getByTestId('your-changes');
+	const main = page.getByTestId('proposed-edits');
 	expect(await main.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 	const box = (await c.boundingBox())!;
 	expect(box.height).toBeLessThan(400);

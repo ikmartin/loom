@@ -885,7 +885,7 @@ export const review = {
 	},
 	help: {
 		review: {
-			title: 'What the Your Changes page shows',
+			title: 'What the Proposed edits page shows',
 			body: "The mathematics first: every statement and proof you have not accepted as it stands, one document at a time, each listed once with every reason it waits. Accepting records your reading of the text against what it rests on; it goes stale when either changes. Blocks taken in from an agent document or a pull are grouped by where they came from; what loom cannot accept says why in its row. Then the changes waiting to be kept, by document: suggestions not yet kept or discarded and edits made since your look to the LaTeX files in the places agents may edit, each a few words out and a few words in. Only LaTeX is watched, so an edit to Markdown or any other file is never listed. Your own places, the config and each place agents are denied (Settings › Agents), are not watched, so an edit there is never listed. Keep writes a suggestion into its file, or takes an edit into your look; Discard drops a suggestion, or writes your words back over an edit, its text kept as a version first. Neither says whether the mathematics is right, and each acts as it does in the document. To do adds the open annotations from others.",
 			states: [
 				['changed since you accepted', 'the text, or something it rests on, changed after you accepted it'],

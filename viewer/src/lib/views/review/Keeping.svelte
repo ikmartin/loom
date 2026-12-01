@@ -10,7 +10,7 @@
 	import { history, nextUndo, undo } from '$lib/review/history.svelte';
 	import { copySays } from '$lib/review/proposed';
 	import SaidOnce from '$lib/review/SaidOnce.svelte';
-	import { todoOf } from '$lib/review/yourChanges';
+	import { todoOf } from '$lib/review/proposedEdits';
 	import { message } from '$lib/shell/message.svelte';
 	import { review as words } from '$lib/words/review';
 	import { can } from '$lib/write';
