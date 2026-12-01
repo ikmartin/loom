@@ -38,6 +38,21 @@ def test_a_run_of_words_is_placed_at_the_occurrence_nearest_its_hint() -> None:
     assert SRC[late.start : late.end] == "A widget has a fixed point"
 
 
+def test_a_source_holds_its_words_as_a_few_blocks_not_an_object_each() -> None:
+    """A served quilt keeps a library work's index for as long as its scan: one text a distinct word, offsets in arrays, the same places as the words read."""
+    from array import array
+
+    src = Source(SRC)
+    words = source_words(SRC)
+    assert src.texts == [w.text for w in words]
+    assert list(src.starts) == [w.start for w in words] and list(src.ends) == [w.end for w in words]
+    assert isinstance(src.starts, array) and isinstance(src.ends, array)
+    assert all(isinstance(at, array) for at in src.at.values())
+    # every "a" is the one object: a word read twice is not held twice
+    assert len({id(t) for t in src.texts}) == len(set(src.texts))
+    assert list(src.at["widget"]) == [i for i, w in enumerate(words) if w.text == "widget"]
+
+
 def test_words_that_differ_a_little_are_placed_near_and_too_much_not_at_all() -> None:
     src = Source(SRC)
     near = src.place(rendered_words("The fixed point is surely unique"), 0)

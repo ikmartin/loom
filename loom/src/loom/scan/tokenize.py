@@ -216,12 +216,17 @@ def read_args(text: str, pos: int, spec: str) -> tuple[list[str | None], list[tu
     return values, spans, pos
 
 
-def env_tree(text: str) -> tuple[list[EnvNode], list[tuple[str, int, str]]]:
-    """Nest every environment in the text. Returns top-level environments and a list of problems (kind, offset, env)."""
+def env_tree(text: str, start: int = 0) -> tuple[list[EnvNode], list[tuple[str, int, str]]]:
+    """Nest every environment in the text from `start` on, offsets in the whole text. Returns top-level environments and a list of problems (kind, offset, env).
+
+    `start` reads a document's body from the outline of its whole text, which is remembered once (`outline`), not from a copy of the body remembered beside it.
+    """
     roots: list[EnvNode] = []
     stack: list[EnvNode] = []
     problems: list[tuple[str, int, str]] = []
     for t in outline(text):
+        if t.start < start:
+            continue
         if t.kind == "begin":
             optarg, s, e, body = read_optional(text, t.end)
             node = EnvNode(t.value, t.start, -1, body, -1, optarg, (s, e) if optarg is not None else None)

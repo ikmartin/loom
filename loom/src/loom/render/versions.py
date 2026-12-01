@@ -6,6 +6,7 @@ Loom keeps every version an annotation is written against, by hash (`records/sna
 from __future__ import annotations
 
 import difflib
+import hashlib
 import re
 from bisect import bisect_right
 from dataclasses import dataclass
@@ -71,17 +72,22 @@ def aligned(old: str, new: str, at: int) -> int | None:
     int or None
         The offset in `new` of the same word where it survives, of what replaced it, or of the word after a cut; past the last word, the end of the new text's last word; None when no word of the two aligns.
     """
-    known = _ALIGNED.get((old, new, at), _MISSING)
+    key = (_digest(old), _digest(new), at)
+    known = _ALIGNED.get(key, _MISSING)
     if known is not _MISSING:
         return known  # type: ignore[return-value]
     if len(_ALIGNED) >= _ALIGNED_MAX:
         _ALIGNED.clear()
-    _ALIGNED[(old, new, at)] = placed = _aligned(old, new, at)
+    _ALIGNED[key] = placed = _aligned(old, new, at)
     return placed
 
 
-#: `aligned`'s answers by its exact inputs: a served quilt re-anchors every gone annotation on every build, and the two texts rarely change between builds.
-_ALIGNED: dict[tuple[str, str, int], int | None] = {}
+def _digest(text: str) -> bytes:
+    return hashlib.blake2b(text.encode("utf-8"), digest_size=16).digest()
+
+
+#: `aligned`'s answers by its inputs, each text by its digest so a long proof is not held twice: a served quilt re-anchors every gone annotation on every build, and the two texts rarely change between builds.
+_ALIGNED: dict[tuple[bytes, bytes, int], int | None] = {}
 _ALIGNED_MAX = 4096
 _MISSING = object()
 

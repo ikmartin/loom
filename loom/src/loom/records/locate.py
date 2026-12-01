@@ -450,23 +450,24 @@ def _own_text(result: ScanResult, node: NodeRec) -> str:
 
 
 def _frozen(result: ScanResult, want: str) -> list[str]:
-    """The words of the text frozen as `want` when a record was written (`cli.review._version`), child markers left out; [] when the store does not hold it."""
+    """The words of the text frozen as `want` when a record was written (`cli.review._version`), child markers left out; [] when the store does not hold it. Kept for the scan as one string, as `_words` is."""
     from loom.records.snapshots import read_snapshot
 
     held = _held(result)
     found = held.get(("frozen", want))
     if found is None:
         text = read_snapshot(result.quilt.root, want, result.quilt.history_dir)
-        found = held[("frozen", want)] = _CHILD.sub("", text).split() if text else []
-    return list(found)
+        found = held[("frozen", want)] = " ".join(_CHILD.sub("", text).split()) if text else ""
+    return str(found).split()
 
 
 def _words(result: ScanResult, node: NodeRec) -> list[str]:
+    """A block's words, child markers left out; kept for the scan as one string, not a list of words, which a server holding the scan would keep as an object a word."""
     held = _held(result)
     found = held.get(("words", node.key))
     if found is None:
-        found = held[("words", node.key)] = _CHILD.sub("", _own_text(result, node)).split()
-    return list(found)
+        found = held[("words", node.key)] = " ".join(_CHILD.sub("", _own_text(result, node)).split())
+    return str(found).split()
 
 
 def _own_words(words: list[str]) -> list[str]:

@@ -116,7 +116,7 @@ def source_of(result: ScanResult, ref: str, exact: str, prefix: str, suffix: str
             at = run_positions(f.source.texts, run, first, last)
             mine = [i for i in at[lead : lead + len(words)] if i is not None]
             if mine:
-                return _span(f, f.source.words[min(mine)].start, f.source.words[max(mine)].end)
+                return _span(f, f.source.starts[min(mine)], f.source.ends[max(mine)])
     return None
 
 
