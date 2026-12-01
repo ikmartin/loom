@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate fragment HTML files against docs/specs/dialect.md.
 
-Usage: validate-dialect.py FILE_OR_DIR... ; prints one line per problem and a summary; exit 1 if any fragment is invalid. Checks the envelope (no page shell, scripts, styles, iframes, forms, inline handlers), the element and class vocabulary, that block elements from source carry data-src, that inclusions carry data-key, and that no absolute URL appears outside a.url and img[src].
+Usage: validate-dialect.py FILE_OR_DIR... ; prints one line per problem and a summary; exit 1 if any fragment is invalid. Checks the envelope (no page shell, scripts, styles, iframes, forms, inline handlers), the element and class vocabulary, that block elements from source carry data-src, that no block stands inside a p (where a browser would end the p), that inclusions carry data-key, and that no absolute URL appears outside a.url and img[src].
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ ALLOWED = {
     "thead", "tbody", "tr", "th", "td", "br", "sup", "sub",
 }
 ALLOWED_CLASSES = {
-    "div": {"env", "include", "included", "math", "display", "annotation-block", "review-changed", "change", "center"},
+    "div": {"env", "include", "included", "math", "display", "annotation-block", "review-changed", "change", "center", "paragraph", "noindent"},
     "details": {"env", "env-proof", "annotation-block"},
     "summary": {"env-label"},
     "p": {"env-label", "annotation-block", "author", "date", "noindent"},
@@ -32,6 +32,13 @@ ALLOWED_CLASSES = {
     "sup": {"footnote-mark"},
     "tr": {"rule"},
 }
+VOID = {"br", "hr", "img"}
+#: The start tags at which a browser's HTML parser ends an open `p`, and the elements that bound where it looks for one (WHATWG HTML, "in body").
+ENDS_P = {
+    "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl", "fieldset", "figcaption", "figure", "footer", "form",
+    "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "listing", "main", "menu", "nav", "ol", "p", "pre", "search", "section", "summary", "table", "ul", "xmp",
+}
+P_SCOPE = {"applet", "button", "caption", "html", "marquee", "object", "table", "td", "template", "th"}
 BLOCKS_NEEDING_SRC = {"section", "h1", "h2", "h3", "h4", "h5", "h6", "p", "details", "figure", "table", "pre", "ul", "ol", "dl", "blockquote"}
 
 
@@ -44,6 +51,7 @@ class Checker(HTMLParser):
         self.figure_depth = 0
         self.seen_any = False
         self.from_tex = False  # made from the page TeX made: data-src only where loom placed a block
+        self.open: list[str] = []  # the elements open around the parser, outside any svg
 
     def _add(self, msg: str) -> None:
         self.problems.append(f"{self.name}:{self.getpos()[0]}: {msg}")
@@ -65,6 +73,10 @@ class Checker(HTMLParser):
         if tag not in ALLOWED:
             self._add(f"element <{tag}> is not in the dialect")
             return
+        if tag in ENDS_P and self._in_p():
+            self._add(f"<{tag}> inside a <p>, which a browser ends before it")
+        if tag not in VOID:
+            self.open.append(tag)
         if any(k.lower().startswith("on") for k in a):
             self._add(f"inline event handler on <{tag}>")
         classes = set(a.get("class", "").split())
@@ -90,9 +102,19 @@ class Checker(HTMLParser):
         if tag == "img" and re.match(r"^(https?:)?//", a.get("src", "")):
             self._add("img with an external src")
 
+    def _in_p(self) -> bool:
+        for t in reversed(self.open):
+            if t == "p":
+                return True
+            if t in P_SCOPE:
+                return False
+        return False
+
     def handle_endtag(self, tag: str) -> None:
         if tag == "svg" and self.svg_depth:
             self.svg_depth -= 1
+        if not self.svg_depth and tag in self.open:
+            del self.open[len(self.open) - 1 - self.open[::-1].index(tag) :]
         if tag == "figure" and self.figure_depth:
             self.figure_depth -= 1
 
