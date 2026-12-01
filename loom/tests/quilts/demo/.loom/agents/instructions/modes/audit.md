@@ -15,3 +15,5 @@ Core: the ledgers the question asks for, and for an audit asked for whole, [hypo
 ## Where changes go
 
 Every item of [uses-ledger], [self-containedness] and [patch-list] that needs a change is an annotation on the author's text — a {type:suggestion}, a {type:revision} for an incidental error, a {type:question} where you could not decide — and on an agent document it is fixed where the fix is yours to make. A choice between hypotheses is the author's either way: annotate it.
+
+**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. A cited work you could not fetch you file under Papers to add, unasked: `loom ask --paper REF --link URL`. Its [citation-ledger] entry says it waits there.

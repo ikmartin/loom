@@ -15,3 +15,5 @@ Core: [gaps-and-ambiguities], [worked-examples], [counterexample], [decision]. O
 ## Where changes go
 
 Every gap, error or unjustified step is a {type:revision} anchored to the exact sentence, every improvement a {type:suggestion}, every doubt a {type:question}. On an agent document, a fault you can fix is fixed and listed in [referee-revised], with no annotation; a gap you cannot close is a {type:revision} there, for the author. The [decision] is yours to state and never touches the ledger.
+
+**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. A cited work you could not fetch you file under Papers to add, unasked: `loom ask --paper REF --link URL`. A trial your app would not run is reported as not run, never left for them to run.

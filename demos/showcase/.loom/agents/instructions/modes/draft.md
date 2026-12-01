@@ -18,3 +18,5 @@ Core: [could-not-do]. Optional: [worked-examples].
 - **Into the author's text**, only when asked: one node is a suggested edit placed where it goes; several are an agent document.
 
 Never write a node file: `loom new TAXON "Title" --print` prints a skeleton in the quilt's environment names.
+
+**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. An agent document waits in Review under Proposed edits, where the author takes or leaves each change: say so, never its path or a command.

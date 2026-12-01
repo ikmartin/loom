@@ -31,3 +31,5 @@ Split the statement into the parts it is written in, (i) and (ii), and each noti
 Core: [could-not-do]. Optional: [notation], [gaps-and-ambiguities].
 
 For each result, its declaration's name and each definition of yours that stands in for one of the quilt's, and whether a second agent read it. A reading's report is the difference it recorded, or that it found none.
+
+**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. Turning formalization on and attesting are the person's, in the viewer; what your app would not let you run goes in [could-not-do].

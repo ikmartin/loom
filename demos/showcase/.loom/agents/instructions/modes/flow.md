@@ -31,3 +31,5 @@ Core: [structure-map], [flow-edits], [rejected], [meaning-drift-check]. Optional
 ## Where changes go
 
 On the author's text, the sentence-level types are suggested edits carrying the new text, and the structural ones — dissolve, a reordering, a hypothesis moved between results — are an agent document of the passage.
+
+**The person types nothing.** Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule. An agent document waits in Review under Proposed edits, where the author takes or leaves each change: say so, never its path or a command.
