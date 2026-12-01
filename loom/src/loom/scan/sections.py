@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 
 from loom.scan.expand import Expansion
+from loom.scan.labels import BRACED
 from loom.scan.model import SourceFile
 from loom.scan.tokenize import read_args
 
@@ -24,7 +25,7 @@ LEVELS = {
 LEVEL_NAMES = {v: k for k, v in LEVELS.items()}
 _SECT = re.compile(r"\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(\*?)\s*(?=[\[{])")
 
-_LABEL = re.compile(r"\\label\s*\{([^}]*)\}")
+_LABEL = re.compile(r"\\label\s*\{" + BRACED + r"\}")
 _OPENER = re.compile(r"^\s*\\(begin\s*\{|part|chapter|section|subsection|subsubsection|paragraph|subparagraph)")
 
 

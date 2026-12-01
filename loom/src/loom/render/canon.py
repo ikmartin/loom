@@ -15,6 +15,7 @@ from loom.paths import document_build
 from loom.render.fragments import FragmentRenderer, Owner, _from_tex, bare_preamble, plain_text
 from loom.render.markup import esc
 from loom.scan.envtree import norm_label
+from loom.scan.labels import BRACED
 from loom.scan.macros import compatibility_macros, declared_alphabets, package_macros, to_mathjax
 from loom.scan.model import SourceFile
 from loom.scan.preamble import PreambleClosure, build_closure, loaded_packages
@@ -24,7 +25,7 @@ from loom.scan.source import read_source
 from loom.tex.aux import read_cite_labels, read_numbers
 from loom.tex.runner import normalise_engine
 
-_LABEL = re.compile(r"\\label\s*\{([^}]*)\}")
+_LABEL = re.compile(r"\\label\s*\{" + BRACED + r"\}")
 
 
 @dataclass

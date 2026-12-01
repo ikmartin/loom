@@ -452,6 +452,68 @@ def test_a_reference_to_an_enumerated_item_is_not_an_equation(tmp_path: Path) ->
     assert re.search(r'class="ref ref-eq" data-target="pp-0001#eq:x" data-tex="\\ref\{eq:x\}"[^>]*>1</a>', html)
 
 
+def test_a_statement_with_no_label_takes_the_number_tex_printed_on_its_page(tmp_path: Path) -> None:
+    """relloc's `toric-examples.tex` states three lemmas with no `\\label`, so the aux numbers none: on the document's page each shows the number TeX printed in its head, and as texts made as snippets, whose run numbers them afresh, none."""
+    from loom.render.fragments import FragmentRenderer, RenderPlan
+    from loom.render.fromhtml import DocumentHtml, Page
+    from loom.render.normalise import normalise
+    from loom.scan.scan import scan
+
+    q = tmp_path / "q"
+    ok("init", str(q), "--prefix", "pp", "--yes", cwd=tmp_path)
+    (q / "drafting").mkdir()
+    (q / "drafting" / "main.tex").write_text(
+        "\\documentclass{amsart}\n\\usepackage{amsthm}\n\\newtheorem{lemma}{Lemma}[section]\n\\begin{document}\n"
+        "\\begin{lemma}\nFirst.\n\\end{lemma}\n\\begin{lemma}[Named]\nSecond.\n\\end{lemma}\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    result = scan(load_quilt(q))
+    renderer = FragmentRenderer(RenderPlan(result=result, numbers={}, cache=tmp_path / "c", svg_out=tmp_path / "s"))
+
+    def node(line: int, head: str, words: str) -> str:
+        """A lemma as TeX4ht writes it on a page."""
+        return (
+            f"<div class='loom-node' data-env='lemma' data-file='' data-line='{line}'><div class='newtheorem'>"
+            f"<!-- l. {line} --><p class='noindent'><span class='head'><span class='cmbx-10'>{head}</span></span>{words}</p></div></div>"
+        )
+
+    page = (
+        "<html><body>" + node(5, "Lemma 0.1.", "First.") + node(8, "Lemma 0.2 (Named).", "Second.") + "</body></html>"
+    )
+    labels = []
+    for made in (Page(page, {}, ""), Page(normalise(page).html, {}, "", normalised=True)):
+        html = DocumentHtml(renderer, renderer.owner("drafting/main.tex"), made).master_html()
+        labels.append([re.sub(r"<[^>]+>", "", x) for x in re.findall(r'<p class="env-label">(.*?)</p>', html)])
+    assert labels == [["Lemma 0.1", "Lemma 0.2 (Named)"], ["Lemma", "Lemma (Named)"]], labels
+
+
+def test_an_appendix_heading_opens_its_section(tmp_path: Path) -> None:
+    """arXiv 2009.07720's appendices: TeX prints `Appendix A.` and `A.1.` before their titles, and the letter of a printed number is no word of the title, so each heading opens its section."""
+    from loom.render.fragments import FragmentRenderer, RenderPlan
+    from loom.render.fromhtml import DocumentHtml, Page
+    from loom.scan.scan import scan
+
+    q = tmp_path / "q"
+    ok("init", str(q), "--prefix", "pp", "--yes", cwd=tmp_path)
+    (q / "drafting").mkdir()
+    (q / "drafting" / "main.tex").write_text(
+        "\\documentclass{amsart}\n\\begin{document}\n\\section{Start}\nWords.\n\\appendix\n"
+        "\\section{Contact orders}\\label{app:a}\nMore.\n\\subsection{Family of cones}\\label{app:a1}\nLast.\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    result = scan(load_quilt(q))
+    renderer = FragmentRenderer(RenderPlan(result=result, numbers={}, cache=tmp_path / "c", svg_out=tmp_path / "s"))
+    page = (
+        "<html><body><h3 class='sectionHead'><span class='titlemark'>1. </span> Start</h3><!-- l. 4 --><p class='noindent'>Words.</p>"
+        "<h3 class='sectionHead'><span class='titlemark'>Appendix A. </span> Contact orders</h3><!-- l. 7 --><p class='noindent'>More.</p>"
+        "<!-- l. 8 --><p class='noindent'><span class='subsectionHead'><span class='titlemark'>A.1. </span> "
+        "<span class='cmbx-10'>Family of cones.</span></span> Last.</p></body></html>"
+    )
+    html = DocumentHtml(renderer, renderer.owner("drafting/main.tex"), Page(page, {}, "")).master_html()
+    opened = [result.nodes[k].title for k in re.findall(r'<section id="[^"]*" data-(?:id|key)="([^"]+)"', html)]
+    assert opened == ["Start", "Contact orders", "Family of cones"], opened
+
+
 #: One planted fragment per rule the dialect validator enforces, with the problem it must name.
 PLANTED = [
     ("script", '<div data-src="a.tex:1:1" class="env"><script>x()</script></div>', "forbidden element <script>"),

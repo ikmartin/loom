@@ -122,7 +122,7 @@ Review comparison fragments may mark changed prose with `<mark class="review-cha
 
 ### 2.11 Figures and diagrams
 
-**[decided]** `figure` with optional `figcaption`; contents either `img[src]` (relative to the build directory) or inline `svg`. A display the viewer's typesetter cannot set, a diagram (`tikzcd`, `\xymatrix`, a picture), is `figure.diagram` holding the `img` of the picture TeX drew of it, with the display's `data-src`, `data-label` and `data-number`, since the picture is drawn unnumbered; one TeX could not draw is `figure.diagram.failed` holding its source in a `pre`.
+**[decided]** `figure` with optional `figcaption`; contents either `img[src]` (relative to the build directory) or inline `svg`. A display the viewer's typesetter cannot set, a diagram (`tikzcd`, `\xymatrix`, a picture), is `figure.diagram` holding the `img` of the picture TeX drew of it, with the display's `data-src`, `data-label` and `data-number`, since the picture is drawn unnumbered; one TeX could not draw is `figure.diagram.failed` holding its source in a `pre`. An included file that writes labels over a graphic it places in a `picture` (xfig's `.pspdftex`, Inkscape's `.pdf_tex`) is one `img` in its figure, graphic and labels drawn together by the document's engine, as the PDF draws them.
 
 ### 2.12 Tables
 

@@ -23,7 +23,7 @@ from loom.render.markup import slug
 from loom.render.mathset import math_text, set_display
 from loom.render.normalise import normalise
 from loom.scan.envtree import norm_label
-from loom.scan.labels import plain_key
+from loom.scan.labels import BRACED, plain_key
 from loom.scan.model import Macro, SourceFile
 from loom.scan.nodes import NodeRec
 from loom.scan.sections import starred_at
@@ -200,10 +200,14 @@ def inline_kids(text: str, numbers: Mapping[str, AuxNumber], macros: Mapping[str
 
 
 def label_el(
-    n: NodeRec, numbers: Mapping[str, AuxNumber], title: list[El | str] | None, macros: Mapping[str, Macro]
+    n: NodeRec,
+    numbers: Mapping[str, AuxNumber],
+    title: list[El | str] | None,
+    macros: Mapping[str, Macro],
+    printed: str | None = None,
 ) -> El:
-    """A statement's `p.env-label`: its taxon, the number the aux gives it, and its title, as TeX printed it when `title` is given, else from its source."""
-    num = next((numbers[lab].number for lab in [n.id, *n.labels] if lab and lab in numbers), None)
+    """A statement's `p.env-label`: its taxon, the number the aux gives it, else `printed`, the number TeX printed in its head on its document's page, and its title, as TeX printed it when `title` is given, else from its source."""
+    num = next((numbers[lab].number for lab in [n.id, *n.labels] if lab and lab in numbers), None) or printed
     kids: list[El | str] = [El("span", {"class": "taxon"}, [n.taxon or ""])]
     if num:
         kids += [" ", El("span", {"class": "number"}, [num])]
@@ -288,7 +292,9 @@ class DocumentHtml:
         if page.lines is not None:
             self._restale(tree)
             self._remake(tree)
-        self.body = self._sections(self._inclusions(self._shape(tree)))
+        shaped = self._shape(tree)
+        self._overlays(shaped)
+        self.body = self._sections(self._inclusions(shaped))
         for k in self.body:
             for e in _walk(k) if isinstance(k, El) else ():
                 e.attrs.pop("data-head", None)  # what kind of heading TeX made, needed only to find the sections
@@ -401,7 +407,12 @@ class DocumentHtml:
             else:
                 self.r._refused(n.file, self.files[n.file].text[n.start : n.end], s.error, s.cached)
                 piece = source_node(self.r, n.key, proofs=False)
-            _set_in(tree, parse(piece).kids, n.file, first, self._rel)
+            made_again = parse(piece).kids
+            for k in made_again:
+                for e in _walk(k) if isinstance(k, El) else ():
+                    if e.tag == "div" and "node" in e.classes:
+                        e.attrs["data-remade"] = ""
+            _set_in(tree, made_again, n.file, first, self._rel)
 
     # -- reshaping --
     def _shape(self, el: El) -> list[El | str]:
@@ -465,7 +476,7 @@ class DocumentHtml:
         if m is None:
             return None
         _args, _spans, after = read_args(src.clean, m.end(), "om")
-        found = re.match(r"\s*\\label\s*\{([^}]*)\}", src.clean[after:])
+        found = re.match(r"\s*\\label\s*\{" + BRACED + r"\}", src.clean[after:])
         return norm_label(found.group(1)) if found else None
 
     def _place(self, el: El) -> str | None:
@@ -617,7 +628,10 @@ class DocumentHtml:
         """A citation with its key, its note and its target (`library.citations`), read from the `\\cite` the block it stands in has for that key, at or after the block's line."""
         key = next((k.attrs.get("data-citekey", "") for k in _walk(el) if "cite-label" in k.classes), "")
         attrs = {"class": "cite", "data-citekey": key}
-        m = self._command(key, _CITES, lambda m: [k.strip() for k in m.group(2).split(",")]) if key else None
+        m = self._command(key, _CITES, lambda m: [n for k in _keys(m) for n in (k, _anchor(k))]) if key else None
+        if m is not None and key not in _keys(m):
+            # TeX4ht names the entry by its anchor, `Parker__log` for `Parker: log`: the key is the one the source cites
+            key = attrs["data-citekey"] = next(k for k in _keys(m) if _anchor(k) == key)
         found = (
             # the note as the scan reads it, ties and all, so it names the edge the scan made of it
             (m.group(0), m.group(1).strip() if m.group(1) else None) if m is not None else None
@@ -676,6 +690,43 @@ class DocumentHtml:
             out.append(k)
             i += 1
         return out
+
+    def _overlays(self, kids: list[El | str]) -> None:
+        """Each included figure file that writes labels over a graphic (`overlays.is_overlay`) drawn whole by TeX, in place of the pictures apart TeX4ht drew of it, in which the graphic is lost.
+
+        Read where TeX4ht marked the file's start and end, before `_inclusions` lifts the marks out of what holds them; a file TeX did not draw keeps TeX4ht's pictures.
+        """
+        from loom.render.overlays import is_overlay
+
+        root = self.result.quilt.root
+        marks = [e for k in kids if isinstance(k, El) for e in _walk(k) if "loom-file" in e.classes]
+        files = sorted({rel for e in marks if is_overlay(root, rel := self._rel(e.attrs.get("data-file", "")))})
+        if not files:
+            return
+        drawn = {rel: d for rel, d in zip(files, self.r.overlays(self.owner, files), strict=True) if d is not None}
+
+        def put(kids: list[El | str]) -> list[El | str]:
+            out: list[El | str] = []
+            i = 0
+            while i < len(kids):
+                k = kids[i]
+                if isinstance(k, El) and "loom-file" in k.classes:
+                    rel = self._rel(k.attrs.get("data-file", ""))
+                    end = next((j for j in range(i + 1, len(kids)) if _is_mark(kids[j])), None)
+                    shown = drawn.get(rel)
+                    closing = kids[end] if end is not None else None
+                    if shown is not None and isinstance(closing, El) and "loom-file-end" in closing.classes:
+                        if end is not None and _pictures_only(kids[i + 1 : end]):
+                            out.append(El("img", {"src": shown, "alt": ""}, []))
+                            i = end + 1
+                            continue
+                if isinstance(k, El):
+                    k.kids = put(k.kids)
+                out.append(k)
+                i += 1
+            return out
+
+        kids[:] = put(kids)
 
     def _display_source(self, at: tuple[str, int], tex: str) -> tuple[str, int, int, str | None] | None:
         """Where in the source a display TeX4ht set begins and ends, with its environment (None for `\\[`): the one near the line it said that reads as it does, else the first of its kind from that line; never one already taken.
@@ -755,9 +806,10 @@ class DocumentHtml:
                 return [self._landmark_env(env, rel, int(line), inner)]
             return inner
         self.stamped.add(key)
-        return [self._wrap(key, inner)]
+        # a statement made again as a snippet prints its own run's number, and texts made as snippets theirs
+        return [self._wrap(key, inner, printed=not self.page.normalised and "data-remade" not in el.attrs)]
 
-    def _wrap(self, key: str, inner: list[El | str]) -> El:
+    def _wrap(self, key: str, inner: list[El | str], *, printed: bool = False) -> El:
         """`inner`, what TeX made of node `key`, wrapped as the dialect wraps the statement or proof it is, its head TeX's own."""
         n = self.result.nodes[key]
         head = _take_head(inner)
@@ -783,7 +835,8 @@ class DocumentHtml:
         attrs.update({"data-key": key, "data-taxon": n.taxon or "", "data-style": n.style or "plain", "data-src": src})
         attrs.update(_pairs(self.r, n))
         title = _head_title(head) if n.title else None
-        return El("div", attrs, [label_el(n, self.owner.numbers, title, self.owner.macros), *inner])
+        number = _head_number(head, n.taxon or "") if printed else None
+        return El("div", attrs, [label_el(n, self.owner.numbers, title, self.owner.macros, number), *inner])
 
     def _adopt(self) -> None:
         """Each statement or proof the owner reaches that TeX4ht did not stamp (beamer's frames hide them), found by where its words were placed: the first run of sibling blocks every one of which lies inside it, wrapped as the node; one with no such run is left as TeX printed it."""
@@ -816,7 +869,7 @@ class DocumentHtml:
                 start = opened.start()
                 closed = re.compile(r"\\end\s*\{" + re.escape(env) + r"\}").search(src.clean, opened.end())
                 end = closed.end() if closed is not None else len(src.clean)
-                found = re.search(r"\\label\s*\{([^}]*)\}", src.clean[start:end])
+                found = re.search(r"\\label\s*\{" + BRACED + r"\}", src.clean[start:end])
                 label = norm_label(found.group(1)) if found else None
         attrs: dict[str, str] = {}
         pairs = self.pairs or {}
@@ -875,7 +928,12 @@ class DocumentHtml:
                 if k.attrs.get("data-head") == "titleHead":
                     continue  # the document's title, which the fragment's own heading carries
                 head = run_in if run_in is not None else k
-                words = rendered_words(text_of(head, made=False))
+                # the number TeX printed is no word of the title, `Appendix A.` and `A.1.` among them
+                words = rendered_words(
+                    "".join(
+                        text_of(c, made=False) for c in head.kids if not (isinstance(c, El) and "number" in c.classes)
+                    )
+                )
                 j = self._next_section
                 hit = next((i for i in range(j, min(j + 4, len(sections))) if sections[i][1] == words), None)
                 if hit is not None:
@@ -954,7 +1012,7 @@ class DocumentHtml:
 
 
 #: References and citations as their commands are written; group 2 holds the labels or keys.
-_REFS = re.compile(r"\\(eqref|ref|cref|Cref|autoref|pageref)\*?\s*\{([^}]*)\}")
+_REFS = re.compile(r"\\(eqref|ref|cref|Cref|autoref|pageref)\*?\s*\{" + BRACED + r"\}")
 _CITES = re.compile(r"\\(?:cite|citep|citet|Cite|parencite|textcite|autocite)\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}")
 _LIST = re.compile(r"\\begin\s*\{(itemize|enumerate|description|compactitem|compactenum|inparaenum)\}")
 #: An inline formula as the source writes it, `\(...\)` or `$...$`; group 1 or 2 holds its TeX.
@@ -976,6 +1034,32 @@ _WORDLESS = (
 _WORDLESS_AFTER = re.compile(_BETWEEN + _WORDLESS, re.DOTALL)
 _WORDLESS_ANY = re.compile(_WORDLESS, re.DOTALL)
 _ONLY_BETWEEN = re.compile(_BETWEEN + r"\Z")
+
+
+def _keys(m: re.Match[str]) -> list[str]:
+    """The keys a `\\cite` (`_CITES`) names."""
+    return [k.strip() for k in m.group(2).split(",")]
+
+
+def _anchor(key: str) -> str:
+    """A citation key as TeX4ht names its entry's anchor: each character an id cannot hold made `_`."""
+    return re.sub(r"[^\w.-]", "_", key)
+
+
+def _pictures_only(kids: list[El | str]) -> bool:
+    """Whether `kids` hold pictures and nothing else, through any paragraph TeX4ht wrapped them in: an overlay figure as TeX4ht drew it."""
+    found = False
+    for k in kids:
+        if isinstance(k, str):
+            if k.strip():
+                return False
+        elif k.tag == "img":
+            found = True
+        elif k.tag == "p" and _pictures_only(k.kids):
+            found = True
+        else:
+            return False
+    return found
 
 
 def _wordless(k: El | str) -> bool:
@@ -1236,6 +1320,16 @@ def _set_in(tree: El, made: list[El | str], file: str, line: int, rel: Callable[
     parent, el = last
     i = parent.kids.index(el)
     parent.kids[i + 1 : i + 1] = made
+
+
+def _head_number(head: El | None, taxon: str) -> str | None:
+    """The number TeX printed in a statement's head after its taxon, `0.1` of `Lemma 0.1.`; None where it printed none, as an unnumbered statement's `Claim.`."""
+    if head is None or not taxon:
+        return None
+    said = " ".join(html.unescape(text_of(head)).split())
+    m = re.match(re.escape(taxon) + r"\s+([^\s(]+)", said)
+    number = m.group(1).rstrip(".:") if m else ""
+    return number if number and any(c.isalnum() for c in number) else None
 
 
 def _head_title(head: El | None) -> list[El | str] | None:

@@ -72,6 +72,22 @@ def test_every_row_and_every_reference_numbers_as_the_pdf_does_and_each_node_is_
 
 
 @pytest.mark.tex
+def test_a_label_holding_html_s_own_characters_numbers_its_reference(tmp_path: Path) -> None:
+    """arXiv 2009.07720 labels a lemma `Lem: properties of cX->B`: the label TeX4ht's stamp names is escaped, so its `>` ends no tag, the reference prints the number alone and names its label whole."""
+    q = tmp_path / "q"
+    q.mkdir()
+    doc = DOC % ""
+    doc = doc.replace("\\label{l2}", '\\label{l: X->B & "y" <z>}').replace("\\ref{l2}", '\\ref{l: X->B & "y" <z>}')
+    (q / "main.tex").write_text(doc, encoding="utf-8")
+    (q / "part.tex").write_text(PART, encoding="utf-8")
+    res = _html(q)
+    assert res.html is not None, res.first_error
+    n = normalise(res.html.read_text(encoding="utf-8"))
+    refs = dict(re.findall(r'<a class="ref" data-label="([^"]+)" data-made="">\(?([\d.]+)\)?</a>', n.html))
+    assert refs == {"l1": "1.1", "l: X-&gt;B &amp; &quot;y&quot; &lt;z&gt;": "1.4", "r1": "1.2", "r3": "1.3"}, refs
+
+
+@pytest.mark.tex
 def test_nothing_a_quilt_carries_for_tex4ht_runs(tmp_path: Path) -> None:
     """A `.mk4` build file and a `.make4ht` configuration are Lua programs, and `tex4ht.env` names commands; the run removes all three from its copy."""
     marker = tmp_path / "ran"
@@ -348,3 +364,65 @@ def test_a_document_is_read_from_its_html_and_an_edit_since_is_made_again_by_tex
     shown = re.search(r'<details class="env env-proof"[^>]*data-src="drafting/nodes/sy-0002.tex:(\d+):(\d+)"', lemma)
     now = node.read_text(encoding="utf-8")
     assert shown is not None and now[int(shown.group(1)) :].startswith("\\begin{proof}")
+
+
+CITED = r"""\documentclass{amsart}
+\begin{document}
+\section{One}
+Logs are exploded \cite[Thm.~2]{Parker: log}.
+\begin{thebibliography}{9}
+\bibitem[Pa1]{Parker: log} B.~Parker, \emph{Log geometry and exploded manifolds}, 2012.
+\end{thebibliography}
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_a_citation_whose_key_holds_a_space_names_its_key(tmp_path: Path) -> None:
+    """arXiv 2009.07720 cites `\\cite{Parker: log}`, whose entry TeX4ht anchors as `Parker__log`: the citation names the key the source cites, its command and its note."""
+    from tests.helpers import exits, ok
+
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "main.tex").write_text(CITED, encoding="utf-8")
+    ok("init", str(tmp_path / "q"), "--from", str(p / "main.tex"), "--prefix", "ct", "--yes", cwd=tmp_path)
+    q = tmp_path / "q"
+    ok("compile", "main/main.tex", "--html", cwd=q)
+    exits(0, "build", cwd=q)
+    frag = (q / ".loom/cache/site/fragments/masters/main/main.html").read_text(encoding="utf-8")
+    cite = re.search(r'<span class="cite"[^>]*>', frag)
+    assert cite is not None, frag
+    assert 'data-citekey="Parker: log"' in cite.group(0) and 'data-tex="\\cite[Thm.~2]{Parker: log}"' in cite.group(0)
+    assert 'data-postnote="Thm.~2"' in cite.group(0), cite.group(0)
+
+
+DRAWN = r"""\documentclass{amsart}
+\usepackage{tikz}
+\begin{document}
+Before.
+\begin{figure}[ht]
+\begin{tikzpicture}
+\draw[->] (0,0) -- (2,1) node[right] {$z_1$};
+\draw (0,0) circle (0.5);
+\end{tikzpicture}
+\caption{A drawing.}
+\end{figure}
+\end{document}
+"""
+
+
+@pytest.mark.tex
+def test_a_tikz_picture_on_the_page_draws_its_lines(tmp_path: Path) -> None:
+    """relloc's `toric-examples.tex` draws its figures in TikZ: pgf draws as dvisvgm reads it, with no Ghostscript, so the picture holds its line, arrow and circle and not its labels alone."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(DRAWN, encoding="utf-8")
+    pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+    assert pdf.pdf is not None, pdf.first_error
+    res = compile_html(
+        q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=q / ".loom/cache/tex/main"
+    )
+    assert res.html is not None, res.first_error
+    [picture] = re.findall(r"src='([^']+\.svg)'", res.html.read_text(encoding="utf-8"))
+    svg = (res.html.parent / picture).read_text(encoding="utf-8")
+    assert len(re.findall(r"<path", re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S))) >= 3, svg

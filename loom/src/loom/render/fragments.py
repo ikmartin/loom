@@ -247,6 +247,21 @@ class FragmentRenderer:
             out.append(None)
         return out
 
+    def overlays(self, owner: Owner, files: list[str]) -> list[str | None]:
+        """Each figure file that writes labels over a graphic, drawn whole by TeX under `owner`'s preamble (`overlays.draw`), published under `svg/`: its path, or None where TeX drew none."""
+        from loom.render.overlays import draw
+
+        drawn = draw(
+            self.result.quilt.root,
+            owner.base,
+            owner.preamble,
+            files,
+            self.plan.cache / within(BLOCKS, SNIPPETS),
+            engine=owner.engine,
+            tex=self.plan.tex,
+        )
+        return [publish_picture(d, self.plan.svg_out) if d is not None else None for d in drawn]
+
     def _refused(self, where: str, text: str, error: str, cached: bool) -> None:
         """A warning for a text TeX refused, once, where the build made it: a machine that runs no TeX refuses nothing.
 
