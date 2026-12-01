@@ -342,10 +342,37 @@ def test_the_orientation_opens_with_what_must_not_be_missed(tmp_path: Path) -> N
     said = ok("ai", "orient", cwd=q).stdout
     assert len(said.encode()) > 30_000, "the orientation now fits a shell's reply: this opening may be unnecessary"
     kept = said.encode()[:2_000].decode(errors="ignore").rsplit("\n", 1)[0]
-    opening = kept[: kept.index("You are working in a **quilt**")]
+    opening = said[: said.index("You are working in a **quilt**")]
+    assert kept.startswith(opening.rstrip("\n")), "the opening runs past what a shell's reply keeps"
     for rule in ("read that file whole", '--as "Claude Code Agent"', "`loom accept`", "`loom session say`", "`loom annotate`", "`config.toml`"):  # fmt: skip
         assert rule in opening, rule
     assert "server signs for you" in opening
+
+
+def test_an_agent_never_sends_the_person_to_a_command_or_into_loom(tmp_path: Path) -> None:
+    """T089's rehearsal: agents told the person to run a script in `.loom`, to `loom adopt` a copy's path and to add permission rules, and one that could not fetch a cited work asked rather than filing it. The orientation's opening and every mode now say the person types nothing and what they do instead, and the papers' default names `loom ask`'s real options."""
+    q = bare(tmp_path)
+    said = ok("ai", "orient", cwd=q).stdout
+    opening = flat(said[: said.index("You are working in a **quilt**")])
+    assert "The person types no command and opens nothing in `.loom/`." in opening
+    assert (
+        "Never ask them to run a command or a script, to open or adopt a path there, or to add a permission rule."
+        in opening
+    )
+    assert "Review under Proposed edits" in opening and "Papers to add yourself, unasked" in opening
+    whole = flat(said)
+    assert "you file under Papers to add at once, without asking first: `loom ask --paper REF --link URL`" in whole
+    asked = ok("ask", "--help", cwd=q).stdout
+    assert "--paper REF" in asked and "--link URL" in asked
+    rule = "Never ask the person to run a command or a script, open a path in `.loom/` or add a permission rule."
+    for m in MODES:
+        text = flat(ok("ai", "mode", m, cwd=q).stdout)
+        assert rule in text, m
+        # every mode that reads a cited work files the one it could not fetch; the two that write agent documents say where those wait
+        if m in ("draft", "flow", "formalize"):
+            assert ("Review under Proposed edits" in text) == (m != "formalize"), m
+        else:
+            assert "Papers to add, unasked: `loom ask --paper REF --link URL`" in text, m
 
 
 def test_what_agents_are_told_of_markdown_is_what_the_commands_do(tmp_path: Path) -> None:
