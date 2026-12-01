@@ -12,14 +12,17 @@ PREFIX = re.compile(r"^[A-Za-z0-9]+$")
 DERIVED = re.compile(r"^([A-Za-z0-9]+-[0-9A-Z]{4})-ai(?:-[0-9A-Z]{2,})?$")
 SUFFIX = "-ai"
 # every place a source names a label: its definition, the reference family with \uses, hyperref's optional argument, a `see:` directive, and a child marker
-LABEL_DEF = re.compile(r"(\\label\s*\{\s*)([^}\s]+)(\s*\})")
-LABEL_REFS = re.compile(r"(\\(?:ref|eqref|cref|Cref|autoref|pageref|vref|Vref|nameref|uses)\*?\s*\{)([^}]*)(\})")
+LABEL_DEF = re.compile(r"(\\label\s*\{\s*)((?:[^{}]|\{[^{}]*\})+?)(\s*\})")
+LABEL_REFS = re.compile(
+    r"(\\(?:ref|eqref|cref|Cref|autoref|pageref|vref|Vref|nameref|uses)\*?\s*\{)((?:[^{}]|\{[^{}]*\})*)(\})"
+)
 HYPERREF = re.compile(r"(\\hyperref\s*\[)([^\]]*)(\])")
 SEE_LINE = re.compile(r"^([ \t]*%[ \t]*!LOOM[ \t]+see[ \t]*:[ \t]*)([^\n]*)()$", re.M)
 CHILD_LINE = re.compile(r"^([ \t]*%[ \t]*!LOOM[ \t]+child:[ \t]*)(\S+)()", re.M)
 #: What a `\\label` or a reference holds, as one group, braces inside it nested one deep (`\\label{Eqn: LL_{N/S}}`).
 BRACED = r"((?:[^{}]|\{[^{}]*\})*)"
 _DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_SUFFIXED = re.compile(r"-ai(?:-[0-9A-Z]{2,})?$")
 
 
 def split_id(label: str) -> tuple[str, str] | None:
@@ -54,15 +57,18 @@ def plain_key(key: str) -> str:
 def rename_labels(text: str, rename: dict[str, str] | None = None, *, plain: bool = False) -> str:
     """Every label `text` names rewritten: through `rename`, or with `plain` each derived name made plain.
 
-    Covers definitions, references (a comma list keeps its separators), `\\hyperref[...]`, `see:` directives and child markers. `plain` strips the suffix from any name ending in it, since a copy suffixes every label it defines, an equation's included.
+    Covers definitions, references (a comma list keeps its separators), `\\hyperref[...]`, `see:` directives and child markers. A name is looked up in `rename` as TeX reads it, its runs of whitespace one space. `plain` strips the suffix from any name ending in it, since a copy suffixes every label it defines, an equation's and one holding a space or a slash included, and from the head of a key (`zk-0001-ai/proof`).
     """
 
     def one(name: str) -> str:
         if rename is not None:
-            return rename.get(name, name)
+            return rename.get(name, rename.get(re.sub(r"\s+", " ", name), name))
         if plain:
+            whole = _SUFFIXED.sub("", name)
+            if whole != name:
+                return whole
             head, sep, rest = name.partition("/")
-            return (re.sub(r"-ai(?:-[0-9A-Z]{2,})?$", "", head)) + sep + rest
+            return _SUFFIXED.sub("", head) + sep + rest
         return name
 
     def names(m: re.Match[str]) -> str:

@@ -8,6 +8,7 @@ from typing import Any
 from loom.history.ledger import History
 from loom.history.steps import FreezePlan, plan_freeze
 from loom.reshape.linearize import flatten
+from loom.scan.envtree import norm_label
 from loom.scan.labels import LABEL_DEF, LOOMLOCAL, SUFFIX, rename_labels, split_id
 from loom.scan.scan import ScanResult
 
@@ -39,7 +40,7 @@ def derive_labels(text: str, suffix: str = SUFFIX) -> tuple[str, dict[str, str]]
 
     Labels are claimed quilt-wide, so an equation's label is suffixed as an id is: the copy defines nothing its source also defines. A reference to a label the copy does not define is left as it is.
     """
-    labels = {m.group(2): m.group(2) + suffix for m in LABEL_DEF.finditer(text)}
+    labels = {norm_label(m.group(2)): norm_label(m.group(2)) + suffix for m in LABEL_DEF.finditer(text)}
     return rename_labels(text, labels), labels
 
 

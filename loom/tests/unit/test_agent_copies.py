@@ -240,6 +240,39 @@ def test_the_copy_is_flat_and_every_label_it_defines_is_derived(tmp_path: Path) 
     assert not [d for d in lint if d["severity"] == "error"], lint
 
 
+def test_a_label_holding_a_space_or_braces_is_derived_in_the_copy_and_plain_again_after() -> None:
+    """T093: a label TeX accepts with a space or a group in it (`Def: contact order`, `Eqn: LL_{N/S}`) was left as it was in the copy, so the copy defined the person's label; it now takes the suffix, its references with it, and loses it again where the copy's text comes back."""
+    from loom.reshape.copy import derive_labels
+    from loom.scan.labels import rename_labels
+
+    source = (
+        "\\begin{remark}\\label{Def: contact\n  order}\\label{Eqn: LL_{N/S}}x\\end{remark}\n"
+        "See \\ref{Def: contact order}, \\eqref{Eqn: LL_{N/S}} and \\cref{Def: contact order,Eqn: LL_{N/S}}.\n"
+    )
+    copy, labels = derive_labels(source)
+    assert labels == {"Def: contact order": "Def: contact order-ai", "Eqn: LL_{N/S}": "Eqn: LL_{N/S}-ai"}
+    assert "\\label{Def: contact order-ai}\\label{Eqn: LL_{N/S}-ai}" in copy
+    assert "\\ref{Def: contact order-ai}, \\eqref{Eqn: LL_{N/S}-ai}" in copy
+    assert "\\cref{Def: contact order-ai,Eqn: LL_{N/S}-ai}" in copy
+    plain = rename_labels(copy, plain=True)
+    assert "\\label{Def: contact order}\\label{Eqn: LL_{N/S}}" in plain
+    assert "\\cref{Def: contact order,Eqn: LL_{N/S}}" in plain
+
+
+def test_a_copy_of_a_document_with_a_spaced_label_defines_none_of_the_persons(tmp_path: Path) -> None:
+    q = demo(tmp_path)
+    main = q / "drafting" / "main.tex"
+    text = main.read_text().replace(
+        "\\begin{remark}\\label{dm-0004}", "\\begin{remark}\\label{dm-0004}\\label{Rem: closed}"
+    )
+    main.write_text(text.replace("restricts to a map", "restricts, as Remark~\\ref{Rem: closed} says, to a map"))
+    ok("draft", "drafting/main.tex", "--ai", "aidoc.tex", cwd=q)
+    copy = (q / ".loom" / "agents" / "copies" / "aidoc.tex").read_text()
+    assert "\\label{Rem: closed-ai}" in copy and "\\ref{Rem: closed-ai}" in copy
+    lint = codes(q)
+    assert not [d for d in lint if d["code"] in ("loom:duplicate-label", "loom:reference-to-loose")], lint
+
+
 def test_the_copy_step_records_a_readable_base_for_every_node(tmp_path: Path) -> None:
     from loom.history.ledger import load_history
     from loom.history.versions import read_version
