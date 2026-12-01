@@ -9,8 +9,8 @@ TOP, LEFT, STEP = 100.0, 72.0, 14.0
 HEIGHT = 792.0
 
 
-def lines_pdf(path: Path, pages: list[list[str]], *, tail: bytes = b"") -> Path:
-    """A PDF of `pages`, each a list of lines set in 12 pt Helvetica from `TOP` down by `STEP`; `tail` appended after it changes the file's bytes and nothing it shows, as a re-save does."""
+def lines_pdf(path: Path, pages: list[list[str]], *, tail: bytes = b"", sizes: tuple[float, ...] = ()) -> Path:
+    """A PDF of `pages`, each a list of lines set in 12 pt Helvetica from `TOP` down by `STEP`, or each page's first lines in `sizes`; `tail` appended after it changes the file's bytes and nothing it shows, as a re-save does."""
 
     def esc(text: str) -> str:
         return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
@@ -20,7 +20,9 @@ def lines_pdf(path: Path, pages: list[list[str]], *, tail: bytes = b"") -> Path:
     kids = []
     for lines in pages:
         rows = " ".join(
-            f"1 0 0 1 {LEFT:g} {HEIGHT - TOP - k * STEP:g} Tm ({esc(line)}) Tj" for k, line in enumerate(lines)
+            (f"/F1 {sizes[k] if k < len(sizes) else 12:g} Tf " if sizes else "")
+            + f"1 0 0 1 {LEFT:g} {HEIGHT - TOP - k * STEP:g} Tm ({esc(line)}) Tj"
+            for k, line in enumerate(lines)
         )
         stream = f"BT /F1 12 Tf {rows} ET".encode()
         page_no = len(objs) + 1

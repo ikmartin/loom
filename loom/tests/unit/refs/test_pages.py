@@ -251,6 +251,35 @@ def test_a_reference_manager_s_file_name_keeps_its_authors_and_year() -> None:
     assert filename_fields("Lecture 3 - Linear algebra") == {} and filename_fields("Stats_for_Quants__1753634802") == {}
 
 
+def _page(*lines: tuple[str, float, float]) -> str:
+    """A first page's `-bbox-layout` output: each line its words, its top and its size, set from the left margin; a size below zero a line turned on its side."""
+    out = ['<page width="612" height="792"><flow><block>']
+    for text, top, size in lines:
+        tall, wide = (abs(size) * 30, abs(size)) if size < 0 else (size, 8 * len(text))
+        out.append(f'<line xMin="72" yMin="{top}" xMax="{72 + wide}" yMax="{top + tall}">')
+        out += [f'<word xMin="72" yMin="{top}" xMax="80" yMax="{top + tall}">{w}</word>' for w in text.split()]
+        out.append("</line>")
+    return "".join([*out, "</block></flow></page>"])
+
+
+def test_a_first_page_s_title_and_authors_are_read_where_they_stand_out() -> None:
+    from loom.refs.ingest import printed_fields
+
+    body = [(f"a line of the abstract, number {k}", 300 + 12 * k, 10.0) for k in range(8)]
+    # names under the first lines: the title is what stands above them, the running head left out
+    assert printed_fields(
+        _page(("Annals of Widgets 12 (2020)", 40, 8), ("Widgets and their", 80, 17), ("bounds", 100, 17),
+              ("Jane Smith*, J. Doe and Ann van der Berg", 130, 11), ("University of Nowhere", 145, 9), *body)
+    ) == {"title": "Widgets and their bounds", "author": "Jane Smith and J. Doe and Ann van der Berg"}  # fmt: skip
+    # no names under it: the largest lines near the top, if they stand out from the page's usual line
+    assert printed_fields(_page(("Revision notes", 60, 20), ("July 26, 2025", 90, 11), *body)) == {
+        "title": "Revision notes"
+    }
+    # arXiv's stamp on its side and a formula's tall brackets are never a title; a page in one size names nothing
+    assert printed_fields(_page(("arXiv:2401.01234v2 [math.AG] 3 Jan 2024", 100, -10), *body)) == {}
+    assert printed_fields(_page(("C = σ ∨ = { m ∈ M | ⟨m, v⟩ ≥ 0 }", 60, 30), *body)) == {}
+
+
 def test_the_library_is_committed_like_anything_else(tmp_path: Path) -> None:
     """The library's nodes and stored documents travel with the quilt, a line of the person's own keeping the PDFs out. `loom init --demo` writes loom's own lines."""
     from loom.gitignore import LOOM_IGNORE

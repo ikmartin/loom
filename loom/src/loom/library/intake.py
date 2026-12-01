@@ -776,12 +776,30 @@ def _add_new(
     )
 
 
-def _pdf_says(f: Path, name: str) -> tuple[dict[str, str], bool]:
-    """What a dropped PDF says of itself, and whether that was read from it: the title, authors and year its reference manager's file name gives (`filename_fields`)."""
-    from loom.refs.ingest import filename_fields
+#: Fewer letters than this on a PDF's first two pages, and it is a scan, with no text layer to read.
+SCAN_LETTERS = 40
 
-    named = filename_fields(Path(name).stem)
-    return named, bool(named)
+
+def _pdf_says(f: Path, name: str) -> tuple[dict[str, str], bool]:
+    """What a dropped PDF says of itself, and whether that was read from it: the title, authors and year its reference manager's file name gives (`filename_fields`), else the title and authors its first page prints (`printed_fields`); a scan with neither is named by its file, its pages and the day it came in, so two scans are told apart, and that is read from nothing."""
+    from loom.clock import now
+    from loom.refs.ingest import filename_fields, printed_fields
+    from loom.refs.pages import first_pages, page_count, token_boxes
+
+    if named := filename_fields(Path(name).stem):
+        return named, True
+    try:
+        text = "".join(first_pages(f))
+        printed = printed_fields(token_boxes(f, 1)) if sum(c.isalpha() for c in text) >= SCAN_LETTERS else None
+    except Exception:  # noqa: BLE001 -- a PDF poppler cannot read still comes in, named by its file
+        return {}, False
+    if printed:
+        return printed, True
+    if printed is not None:
+        return {}, False
+    pages, day = page_count(f), now()
+    scan = "a scan" if not pages else "a scan of 1 page" if pages == 1 else f"a scan of {pages} pages"
+    return {"title": f"{Path(name).stem}, {scan}, added {day.day} {day:%b %Y}"}, False
 
 
 def _entry_for(

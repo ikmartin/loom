@@ -1,10 +1,11 @@
-"""What a document states of itself: the identifier it prints as its own on its first page, and the title, authors and year a reference manager's file name gives it.
+"""What a document states of itself: the identifier it prints as its own on its first page, the title, authors and year a reference manager's file name gives it, and the title and authors its first page prints.
 
 An identifier is a document's own only when it is set apart where a document prints its own, or is arXiv's stamp; one anywhere else may be one it cites. The intake asks whether a document is a work the library has only by such an identifier, never by its title or byline.
 """
 
 from __future__ import annotations
 
+import html
 import re
 
 _DOI = re.compile(r"\b10\.\d{4,9}/[-._;()/:A-Za-z0-9]+\b")
@@ -34,8 +35,9 @@ _MANAGER_NAME = re.compile(r"^(.{1,80}?)\s-\s(?:((?:1[5-9]|20)\d\d)\s-\s)?(.+)$"
 _ET_AL = re.compile(r",?\s*\bet\.?\s*al\.?$")
 #: The small words a surname may hold uncapitalised: `van der Berg`, `de Prado`.
 _PARTICLES = {"van", "von", "der", "den", "de", "da", "di", "du", "del", "della", "la", "le", "dos", "das", "y"}
-#: What separates authors in a file name.
+#: What separates authors in a file name or on a line of names, and the marks that tie a printed name to a footnote or an affiliation.
 _BETWEEN_NAMES = re.compile(r"\s+and\s+|\s*&\s*|\s*[,;·]\s*")
+_NAME_MARKS = re.compile(r"[*†‡§¶∗⋆\d]+")
 #: A word that says a line is an affiliation, an address or a heading rather than names.
 _NOT_NAMES = re.compile(
     r"\b(?:university|universit[äé]t|department|dept|institute|school|college|laboratory|faculty|centre|center"
@@ -85,6 +87,75 @@ def filename_fields(stem: str) -> dict[str, str]:
 def filename_title(stem: str) -> str:
     """The title a reference manager's file name gives a document (`filename_fields`); the whole stem for a name of no such shape."""
     return filename_fields(stem).get("title") or stem.strip()
+
+
+_LINE = re.compile(
+    r'<line\s+xMin="([-\d.]+)"\s+yMin="([-\d.]+)"\s+xMax="([-\d.]+)"\s+yMax="([-\d.]+)"\s*>(.*?)</line>', re.S
+)
+_WORD = re.compile(
+    r'<word\s+xMin="[-\d.]+"\s+yMin="([-\d.]+)"\s+xMax="[-\d.]+"\s+yMax="([-\d.]+)"\s*>(.*?)</word>', re.S
+)
+_PAGE_SIZE = re.compile(r'<page\s+width="([\d.]+)"\s+height="([\d.]+)"')
+#: How much larger than the page's usual line a title is set, at least; how far down the page, and among how many of its first lines, a title starts.
+TITLE_SCALE = 1.2
+TITLE_ZONE = 0.6
+TITLE_AMONG = 4
+#: How many lines under a title are read for its authors.
+NAME_LINES = 3
+
+
+def _names(text: str) -> list[str]:
+    """The names a printed line of authors holds, footnote marks and a leading "by" dropped; [] for a line that is not only names."""
+    said = _NAME_MARKS.sub(" ", re.sub(r"^\s*by\s+", "", text, flags=re.I))
+    pieces = [_clean(p) for p in _BETWEEN_NAMES.split(said) if p.strip()]
+    return pieces if pieces and all(_a_name(p, 2, 5) for p in pieces) else []
+
+
+def printed_fields(bbox_xml: str) -> dict[str, str]:
+    """The `title` and `author` a document's first page prints, from that page's `pdftotext -bbox-layout` output; {} when nothing there reads as a title.
+
+    Only the page's first `TITLE_AMONG` lines of words in its top `TITLE_ZONE` are read for a title. Where one of them below the first is only names (`_names`), the title is the run of lines just above it at their largest size, so a running head above a title is left out; else the title is the run of lines at the largest size, which must be `TITLE_SCALE` times the page's usual line or more, so a page set in one size with no names under a heading names nothing. A line's size is its words' median height, so a formula's tall brackets do not make it large. The authors are the names on the `NAME_LINES` lines under the title, read until a line that is not names (an affiliation, a date, the abstract). A line taller than it is wide is a word turned on its side, as arXiv's stamp in the margin is, and a line mostly of symbols is mathematics; neither is ever a title.
+    """
+    every: list[tuple[float, float, float, str]] = []
+    for m in _LINE.finditer(bbox_xml):
+        x0, y0, x1, y1 = (float(m.group(i)) for i in range(1, 5))
+        words = _WORD.findall(m.group(5))
+        if words and x1 - x0 >= y1 - y0:
+            heights = sorted(float(b) - float(a) for a, b, _ in words)
+            every.append((y0, x0, heights[len(heights) // 2], " ".join(html.unescape(w) for *_, w in words).strip()))
+    every.sort(key=lambda x: (round(x[0]), x[1]))
+    # the lines of words a title may be: not a page number, not mathematics
+    lines = [x for x in every if (n := sum(c.isalpha() for c in x[3])) >= 2 and n >= 0.6 * len("".join(x[3].split()))]
+    if len(lines) < 2:
+        return {}
+    size = _PAGE_SIZE.search(bbox_xml)
+    depth = float(size.group(2)) if size else max(y + h for y, _, h, _ in lines)
+    usual = sorted(h for _, _, h, _ in lines)[(len(lines) - 1) // 2]
+    top = [i for i, x in enumerate(lines[:TITLE_AMONG]) if x[0] < depth * TITLE_ZONE]
+    named = next((i for i in top if i > 0 and _names(lines[i][3])), None)
+    if named is not None:
+        big = max(lines[i][2] for i in range(named))
+        first = last = max(i for i in range(named) if lines[i][2] >= big * 0.9)
+        while first > 0 and lines[first - 1][2] >= big * 0.9:
+            first -= 1
+    else:
+        big = max((lines[i][2] for i in top), default=0.0)
+        if big < usual * TITLE_SCALE:
+            return {}
+        first = last = next(i for i in top if lines[i][2] >= big * 0.9)
+        while (
+            last + 1 < len(lines) and lines[last + 1][2] >= big * 0.85 and lines[last + 1][0] - lines[last][0] < 2 * big
+        ):
+            last += 1
+    title = _clean(" ".join(x[3] for x in lines[first : last + 1])).rstrip("*†‡∗⋆ ")
+    if not title or len(title) > 300:
+        return {}
+    names: list[str] = []
+    for *_, text in [x for x in every if round(x[0]) > round(lines[last][0])][:NAME_LINES]:
+        if not (found := _names(text)):
+            break
+        names += found
+    return {"title": title, **({"author": " and ".join(names)} if names else {})}
 
 
 def identifiers_in(text: str) -> tuple[set[str], set[str]]:
