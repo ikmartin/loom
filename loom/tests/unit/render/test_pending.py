@@ -239,6 +239,28 @@ def test_a_suggested_edit_keeps_its_last_old_word_and_first_new_word_apart_and_t
     assert ident is not None and f'id="{ident.group(1)}"' in shown
 
 
+def test_a_section_drafts_saved_context_gives_no_change_its_leaf(tmp_path: Path) -> None:
+    """A section draft's context is the paper as it stood when the draft was made: after an edit above a change its offsets are not the paper's, and a leaf read from them is not the change's, which made every block after the edit again."""
+    from types import SimpleNamespace
+
+    from loom.render.pending import _elements
+
+    paper = "paper/main.tex"
+    result = SimpleNamespace(nodes={}, quilt=SimpleNamespace(root=tmp_path))
+    manifest = {
+        "nodes": {},
+        "masters": [
+            {"path": paper, "fragment": "fragments/masters/main.html"},
+            {"path": "context/paper-x-main.tex", "fragment": "fragments/contexts/x.html", "context_only": True},
+        ],
+    }
+    files: dict[str, str | bytes] = {
+        "fragments/masters/main.html": f'<p data-src="{paper}:167:300">Words.</p>',
+        "fragments/contexts/x.html": f'<p data-src="{paper}:100:233">Words.</p>',
+    }
+    assert [(e.start, e.end) for e in _elements(result, manifest, files, paper)] == [(167, 300)]  # type: ignore[arg-type]
+
+
 LINES = "".join(f"line {i}\n" for i in range(40))
 
 
