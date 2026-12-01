@@ -490,6 +490,8 @@ trailer<</Root 1 0 R>>
 	await page.getByTestId('selection-ask').click();
 	await expect(page.getByTestId('ask-request')).toHaveText(/^In loom, look at scan\.pdf p\. 1 \(quilt:notes\/scan\.pdf#page=1&box=\d+,\d+,\d+,\d+\), at the region drawn there, \d+,\d+,\d+,\d+ in points from the page's top left\.$/);
 	await page.getByTestId('ask-copy').click();
+	// the box closes once the clipboard has answered, and a drag before that falls on the box, not the page
+	await expect(page.getByTestId('ask-agent')).toHaveCount(0);
 	// New note keeps a link to the region
 	await drag();
 	await page.getByTestId('selection-actions').click();
