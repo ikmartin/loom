@@ -5,8 +5,10 @@
 	import PageNote from '$lib/shell/PageNote.svelte';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import CompareLayer from './CompareLayer.svelte';
+	import ItemSlot from './ItemSlot.svelte';
 	import PaneHead from './PaneHead.svelte';
 	import { itemKey } from './item';
+	import { drawnKeys } from './slots';
 	import { store } from '$lib/manifest/client.svelte';
 	import { kinds, nameOf } from './registry';
 	import { setPane } from './state.svelte';
@@ -25,7 +27,7 @@
 		scroller: () => body,
 		frame: () => frame,
 		look: () => {
-			if (body && key && shown === key) read(body, key);
+			if (key && shown === key) read(key);
 		}
 	});
 
@@ -35,6 +37,20 @@
 	const dim = $derived(workspace.panes.length === 2 && workspace.focus !== index);
 	const Controls = $derived(item ? kinds[item.kind].controls : undefined);
 	const name = $derived(item && store.manifest ? nameOf(item, store.manifest) : '');
+
+	/** The items drawn in the body (`slots.ts`): the front tab, and the document shown before it, kept laid out behind it. */
+	let drawnBefore: string[] = [];
+	const drawn = $derived.by(() => {
+		const p = workspace.panes[index];
+		const keys = p && key ? drawnKeys(p.items, key, (k) => workspace.shownAt(k), drawnBefore, !workspace.comparing) : [];
+		drawnBefore = keys;
+		return keys.flatMap((k) => {
+			const it = k === key ? item : p?.items.find((i) => itemKey(i) === k);
+			return it ? [{ key: k, item: it }] : [];
+		});
+	});
+	/** The element an item is drawn in, in the body: what is read of the reader's place is read in it alone, since a kept document stands beside the front tab. */
+	const slotOf = (k: string): HTMLElement | null => body?.querySelector<HTMLElement>(`:scope > [data-item-key="${CSS.escape(k)}"]`) ?? null;
 
 	// a wheel takes focus without ever being cancelled, so it is listened for passively: a listener that could cancel it makes the browser wait for the page's thread before every step of a scroll, and a long document's typesetting or a new manifest then stalls the scroll itself
 	$effect(() => {
@@ -81,7 +97,7 @@
 		pending = null;
 		// the place of another item shown here since is not this one's; nor, in `read`, is a pane taken down, which loses its content first
 		if (shown !== k) return;
-		const at = read(el, k);
+		const at = read(k);
 		if (at) workspace.scrolls.set(k, { top: el.scrollTop, src: at.block?.dataset.src ?? null, below: at.block ? at.block.getBoundingClientRect().top - at.r.top : 0 });
 	}
 
@@ -90,16 +106,18 @@
 	 *
 	 * Read at each pause in a scroll and again as Ask your agent is pressed (`look`): the page lays itself out after a scroll, fetched, typeset, its fonts arriving, and a page never scrolled has no pause to be read at.
 	 */
-	function read(el: HTMLElement, k: string): { block: HTMLElement | null; r: DOMRect } | null {
-		if (!el.isConnected || !workspace.onScreen || !el.querySelector('[data-src]')) return null;
+	function read(k: string): { block: HTMLElement | null; r: DOMRect } | null {
+		const el = body;
+		const at = slotOf(k);
+		if (!el || !at || !el.isConnected || !workspace.onScreen || !at.querySelector('[data-src]')) return null;
 		const r = el.getBoundingClientRect();
 		// a point in the text column just below the pane's top, clear of the toolbar at its right
 		const hit = document.elementFromPoint(r.left + r.width * 0.3, r.top + 48)?.closest<HTMLElement>('[data-src]');
-		const block = hit && el.contains(hit) ? hit : null;
+		const block = hit && at.contains(hit) ? hit : null;
 		// the block by the key it belongs to
 		const belongs = block ? keyOf(block, '') : '';
 		here.setBlock(k, block?.dataset.src && belongs ? { src: block.dataset.src, key: belongs } : null);
-		here.setSeen(k, onScreen(el, r));
+		here.setSeen(k, onScreen(at, r));
 		return { block, r };
 	}
 
@@ -140,14 +158,16 @@
 		}
 		function attempt(): void {
 			if (shown !== k) return stop();
-			const block = place!.src ? el.querySelector<HTMLElement>(`[data-src="${CSS.escape(place!.src)}"]`) : null;
+			const block = place!.src ? slotOf(k)?.querySelector<HTMLElement>(`[data-src="${CSS.escape(place!.src)}"]`) : null;
 			if (block) el.scrollTop += block.getBoundingClientRect().top - el.getBoundingClientRect().top - place!.below;
 			else if (el.scrollHeight - el.clientHeight >= place!.top - 1) el.scrollTop = place!.top;
 		}
 		for (const e of events) el.addEventListener(e, stop, { passive: true });
 		// a document sent somewhere goes there, and the place it was left at gives way
 		el.addEventListener('arrive', stop);
-		for (const child of el.children) watch.observe(child);
+		// a document's box, else what is drawn without one
+		const at = slotOf(k);
+		for (const child of at ? [at, ...at.children] : el.children) watch.observe(child);
 		attempt();
 	}
 
@@ -178,12 +198,9 @@
 	{/if}
 	<div class="body" bind:this={body} style:width={held === null ? null : `${held}px`} onscroll={remember}>
 		{#if index === 0}<PageNote />{/if}
-		{#if item}
-			{#each [item] as it (key)}
-				{@const Renderer = kinds[it.kind].renderer}
-				<Renderer item={it} />
-			{/each}
-		{/if}
+		{#each drawn as d (d.key)}
+			<ItemSlot item={d.item} key={d.key} shown={d.key === key} />
+		{/each}
 		{#if workspace.comparing && head}<CompareLayer {index} body={() => body} />{/if}
 	</div>
 </section>

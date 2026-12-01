@@ -23,13 +23,15 @@
 	import { typeName } from '$lib/review/annotationTypes';
 	import { slotsFor } from '$lib/fragments/slots';
 	import { isLandmark, itemKey, pathFor, type Item } from '../item';
-	import { documentState, getPane } from '../state.svelte';
+	import { documentState, getPane, itemShown } from '../state.svelte';
 	import { workspace } from '../store.svelte';
 
 	let { item }: { item: Item } = $props();
 
 	const m = $derived(store.manifest!);
 	const pane = getPane();
+	/** Whether the document is on screen, not kept behind its pane's front tab: only then does its list beside the text stand over the pane. */
+	const shown = itemShown();
 	const landmark = $derived(isLandmark(m, item.id));
 	const master = $derived(landmark ? undefined : m.masters.find((x) => x.path === item.id));
 	const doc = $derived(landmark ? m.canon?.find((c) => c.path === item.id) : undefined);
@@ -169,7 +171,7 @@
 				</aside>
 			{/if}
 		</div>
-		<SideHost {notes} />
+		{#if shown()}<SideHost {notes} />{/if}
 		{#if current && !contextShown && !notes.side}
 			{#if graphOpen && reading.node}
 				<div class="local-float" use:onPane>

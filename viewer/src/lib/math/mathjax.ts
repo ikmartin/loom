@@ -127,7 +127,7 @@ function prune(mj: MJ): void {
 }
 
 /** Give the page a turn between batches, so input and painting are never held behind a whole document. */
-function yieldToPage(): Promise<void> {
+export function yieldToPage(): Promise<void> {
 	const s = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
 	return s?.yield ? s.yield() : new Promise((r) => setTimeout(r, 0));
 }

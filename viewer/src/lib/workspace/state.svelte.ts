@@ -119,3 +119,15 @@ export function getPane(): PaneContext {
 export function paneOf(): PaneContext | null {
 	return getContext<PaneContext>(PANE) ?? null;
 }
+
+const SHOWN = Symbol('shown');
+
+/** Say, for everything an item's renderer draws, whether the item is on screen (`itemShown`). */
+export function setShown(shown: () => boolean): void {
+	setContext(SHOWN, shown);
+}
+
+/** Whether the item drawn here is on screen: false while its pane keeps it laid out behind the front tab (`ItemSlot.svelte`), true outside every pane. Read untracked where only a change of what is shown should start work. */
+export function itemShown(): () => boolean {
+	return getContext<() => boolean>(SHOWN) ?? (() => true);
+}

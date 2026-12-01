@@ -28,6 +28,19 @@ export interface WireOptions {
 	shows?: (a: Annotation) => boolean;
 	/** How a pending change's words are shown: as the view says (`live`), as kept, or as the text was before it (`off`): discarded a moment ago, or left out by the filter. */
 	changeState?: (id: string) => 'live' | 'kept' | 'off';
+	/** Wire only these elements and what they hold, the blocks a patch put in: the rest of the root stands as the last pass over it left it, from a manifest that differs from this one in nothing wiring reads. */
+	within?: Element[];
+}
+
+/** The elements of `root` matching `sel`, or, given `within`, those of its elements and of what they hold. */
+function each<T extends Element>(root: HTMLElement, sel: string, within?: Element[]): Iterable<T> {
+	if (!within) return root.querySelectorAll<T>(sel);
+	const out: T[] = [];
+	for (const w of within) {
+		if (w.matches(sel)) out.push(w as T);
+		out.push(...w.querySelectorAll<T>(sel));
+	}
+	return out;
 }
 
 /** One annotation with no mark of its own (no quote, or one that no longer resolves), drawn as a mark on its node's label, which opens its popup like any mark. */
@@ -98,6 +111,12 @@ export function liveChange(el: HTMLElement): HTMLElement | null {
 	return span && span.closest('.changes-markup') && !span.classList.contains('ch-kept') && !span.classList.contains('ch-off') ? span : null;
 }
 
+/** Give a wired root's handlers `manifest` to read when they fire, wiring nothing: for a new manifest that differs from the one it was wired from in nothing wiring reads (`wiring.ts`). */
+export function rebind(root: HTMLElement, manifest: Manifest | null): void {
+	const now = LIVE.get(root);
+	if (now) LIVE.set(root, { ...now, manifest });
+}
+
 /** Whether a mark is not drawn, so it is nothing to click, open or tab to: settled with the settled control off, hidden with every annotation in its pane, or drawn again on a change's new words while those words are the change's. */
 export function inert(mark: HTMLElement): boolean {
 	return mark.classList.contains('hidden') || (mark.classList.contains('settled') && !mark.closest('.show-settled')) || (mark.classList.contains('moved') && !!liveChange(mark));
@@ -115,8 +134,9 @@ export function wire(
 	select: (id: string) => void = () => {},
 	opts: WireOptions = {}
 ): void {
-	LIVE.set(root, { ...opts, manifest, select, include: expand });
-	for (const a of root.querySelectorAll<HTMLAnchorElement>('a.ref[data-target]')) {
+	LIVE.set(root, { ...opts, within: undefined, manifest, select, include: expand });
+	const among = <T extends Element>(sel: string) => each<T>(root, sel, opts.within);
+	for (const a of among<HTMLAnchorElement>('a.ref[data-target]')) {
 		const target = a.dataset.target ?? '';
 		if (a.dataset.contextDocument) {
 			a.href = masterUrl(a.dataset.contextDocument) + '#' + (a.dataset.contextAnchor ?? '');
@@ -137,17 +157,17 @@ export function wire(
 		set(a, 'href', here ? '#' + anchorId(key) : keyUrl(manifest, owner) + (region ? '#' + anchorId(key) : ''));
 	}
 	// One palette, two surfaces: the accent down an environment's edge and the node in the graph are the same colour because both ask `$lib/taxonomy` for it, rather than each keeping a list of taxon names.
-	for (const env of root.querySelectorAll<HTMLElement>('.env[data-taxon]')) {
+	for (const env of among<HTMLElement>('.env[data-taxon]')) {
 		const tone = taxonTone(manifest, env.dataset.taxon);
 		if (env.style.getPropertyValue('--taxon-tone') !== tone) env.style.setProperty('--taxon-tone', tone);
 	}
-	for (const img of root.querySelectorAll<HTMLImageElement>('img[src]')) {
+	for (const img of among<HTMLImageElement>('img[src]')) {
 		const src = img.getAttribute('src') ?? '';
 		if (!/^(\/|https?:)/.test(src)) img.src = dataUrl(src);
 	}
 	if (opts.margins) {
 		// read again on every pass, since a node's state moves with the manifest; the margin is made once and changed only where it differs
-		for (const el of root.querySelectorAll<HTMLElement>('div.env[data-key], details.env-proof[data-key]')) {
+		for (const el of among<HTMLElement>('div.env[data-key], details.env-proof[data-key]')) {
 			const key = el.dataset.key ?? '';
 			const entry = manifest?.keys[key];
 			const label = manifest?.states.labels[entry?.state ?? ''];
@@ -178,7 +198,7 @@ export function wire(
 		}
 	}
 	if (opts.comments) {
-		for (const el of root.querySelectorAll<HTMLElement>('div.env[data-key], details.env-proof[data-key], section[data-key], section[data-id]')) {
+		for (const el of among<HTMLElement>('div.env[data-key], details.env-proof[data-key], section[data-key], section[data-id]')) {
 			if (el.dataset.wiredComments) continue;
 			const key = el.dataset.key ?? el.dataset.id ?? '';
 			const placements = key && !opts.hide ? opts.comments(key) : [];
@@ -198,7 +218,7 @@ export function wire(
 		}
 	}
 	// Every mark, the publisher's and the label marks made above, and the empty one loom leaves where an annotation's words were (`gone`). What a mark looks like is its lead annotation's look, as inline variables and an `ann-<style>` class that theme.css draws, with `settled` for one whose annotation is resolved and `hidden` while the pane hides annotations or the filter leaves its annotations out. The look and classes are read from the manifest on every wire, since a restyle, a resolve or a filter change lands here without the fragment being rebuilt; the handlers are bound once.
-	for (const mark of root.querySelectorAll<HTMLElement>('mark.annotation[data-annotation], .annotation-block[data-annotation]')) {
+	for (const mark of among<HTMLElement>('mark.annotation[data-annotation], .annotation-block[data-annotation]')) {
 		const ids = (mark.dataset.annotation ?? '').split(/\s+/).filter(Boolean);
 		// several annotations can share one phrase, and the mark lists them in no particular order
 		const leads = ids.filter((i) => manifest?.annotations[i] && !manifest.annotations[i].in_reply_to);
@@ -243,7 +263,7 @@ export function wire(
 		mark.addEventListener('keydown', (e) => e.key === 'Enter' && go(e));
 	}
 	// A pending change's words, old and new (`fragments/changes/`): shown as the view says, or as kept or as before it (`ch-kept`, `ch-off`), read afresh on every pass; while drawn in Markup a click or Enter opens its popup, the first of the changes a merged piece stands for. The handlers are bound once.
-	for (const span of root.querySelectorAll<HTMLElement>('span.change[data-change]')) {
+	for (const span of among<HTMLElement>('span.change[data-change]')) {
 		const ids = changeIdsOf(span);
 		const id = ids[0] ?? '';
 		const states = ids.map((i) => opts.changeState?.(i) ?? 'live');
@@ -272,12 +292,12 @@ export function wire(
 		});
 	}
 	// An element a change not merged into the text is marked on (`data-change-at`): marked (`change-at`) while one of its changes is shown as the view says; it opens nothing itself, its margin icon does.
-	for (const at of root.querySelectorAll<HTMLElement>('[data-change-at]')) {
+	for (const at of among<HTMLElement>('[data-change-at]')) {
 		const live = (at.dataset.changeAt ?? '').split(/\s+/).filter(Boolean).some((i) => (opts.changeState?.(i) ?? 'live') === 'live');
 		if (at.classList.contains('change-at') !== live) at.classList.toggle('change-at', live);
 	}
 	if (opts.headingLinks) {
-		for (const el of root.querySelectorAll<HTMLElement>('section[data-id] > :is(h1,h2,h3,h4,h5,h6), div.env[data-id] > p.env-label')) {
+		for (const el of among<HTMLElement>('section[data-id] > :is(h1,h2,h3,h4,h5,h6), div.env[data-id] > p.env-label')) {
 			if (el.dataset.wiredHead) continue;
 			el.dataset.wiredHead = '1';
 			const key = (el.parentElement as HTMLElement | null)?.dataset.id ?? '';
@@ -291,7 +311,7 @@ export function wire(
 			el.appendChild(a);
 		}
 	}
-	for (const inc of root.querySelectorAll<HTMLElement>('div.include[data-key]')) {
+	for (const inc of among<HTMLElement>('div.include[data-key]')) {
 		if (inc.dataset.wired) continue;
 		inc.dataset.wired = '1';
 		const key = inc.dataset.key ?? '';

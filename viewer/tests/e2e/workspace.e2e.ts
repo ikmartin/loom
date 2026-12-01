@@ -2,7 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { beside, openHere, pane, prefs, scrollPane, settings, viewMenu } from '../workspace';
 import { serveWork } from '../works';
-import { PDF, serve } from '../manifest';
+import { manifest, PDF, serve } from '../manifest';
 
 /** Advertise a write API that annotates, so a document's and a node's bar carries the tools. */
 async function writes(page: Page) {
@@ -327,6 +327,47 @@ test.describe('coming back to a document', () => {
 		expect(await page.evaluate(() => (window as unknown as { typeset: string[] }).typeset)).not.toContain('document');
 		await page.locator('.fragment mark.annotation[data-annotation~="a-2026-09-16-ecnav2"]').click();
 		await expect(page.getByTestId('ann-popup')).toBeVisible();
+	});
+
+	// a long document laid out again on every switch back cost about 300 ms on a 150-page paper; kept laid out and hidden, it is shown in a frame
+	test('a document switched away from stays in the page, hidden, and comes back where it was left, as the manifest now says', async ({ page }) => {
+		let state = 'accepted';
+		await page.route('**/build/manifest.json', async (route) => {
+			const m = structuredClone(manifest);
+			m.keys['sy-0001'].state = state;
+			// laid out as loom writes it, so the manifest is read part by part
+			await route.fulfill({ body: JSON.stringify(m, null, 1), contentType: 'application/json' });
+		});
+		await page.goto('/master/drafting/main');
+		await allTypeset(page);
+		const main = pane(page, 0).locator('[data-item-key="document:drafting/main.tex"]');
+		const mstate = main.locator('[data-key="sy-0001"] > .node-margin .mstate');
+		await expect(mstate).toHaveText('accepted');
+		// a place in the middle, which the end of a page still laying itself out would move
+		const body = pane(page, 0).locator('> .body');
+		await body.evaluate((b) => (b.scrollTop = b.scrollHeight / 3));
+		await page.waitForTimeout(400);
+		const at = await body.evaluate((b) => b.scrollTop);
+		expect(at).toBeGreaterThan(0);
+		await page.evaluate(() => ((window as unknown as { first: Element | null }).first = document.querySelector('[data-pane="0"] .fragment [data-src]')));
+
+		await page.getByTestId('docs-tree').getByRole('link', { name: 'talk.tex' }).click();
+		await expect(tabs(page, 0)).toHaveCount(2);
+		await expect(main).toHaveClass(/away/);
+		await expect(main).toBeHidden();
+		expect(await page.evaluate(() => (window as unknown as { first: Element }).first.isConnected)).toBe(true);
+		// a publication while it is hidden
+		state = 'stale';
+		await page.waitForResponse((r) => r.url().includes('/build/manifest.json'));
+		await page.waitForResponse((r) => r.url().includes('/build/manifest.json'));
+
+		await tabs(page, 0).first().getByRole('tab').click();
+		await expect(main).not.toHaveClass(/away/);
+		await expect(mstate).toHaveText('stale');
+		await expect.poll(async () => Math.abs((await body.evaluate((b) => b.scrollTop)) - at)).toBeLessThan(4);
+		// the same elements, never drawn again
+		expect(await page.evaluate(() => (window as unknown as { first: Element }).first === document.querySelector('[data-pane="0"] .fragment [data-src]'))).toBe(true);
+		await expect(pane(page, 0).locator('[data-item-key="document:drafting/talk.tex"]')).toHaveClass(/away/);
 	});
 
 	test('reading come back to from the graph is taken back as it was, with nothing typeset again', async ({ page }) => {
