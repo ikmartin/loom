@@ -1,23 +1,34 @@
 // The manifest store: one loaded manifest, its hash, and a poll that re-fetches with If-None-Match, which the publisher's stream, where it offers one, makes only a fallback (stream.ts). Re-rendering follows the hash; nothing else ever triggers it (spec README, viewer obligation 3).
 import { dataUrl } from '$lib/paths';
 import { loadManifest, type Loaded } from './loader';
+import { ManifestReader } from './parts';
 import { untrack } from 'svelte';
 import type { AdoptionReview, Diagnostic, Macro, Manifest, PendingChange } from './types';
 
-/** A plain manifest as JSON with each adoption's choices left out, to tell a manifest that changed only in them; the choices are taken off and put back rather than copied, since a copy of every contribution costs more than the writing. */
-function contentOf(m: Manifest): string {
+/** A manifest's contributions as JSON with each adoption's choices left out; the choices are taken off and put back rather than copied, since a copy of every contribution costs more than the writing. */
+function contributionsOf(m: Manifest): string {
 	const adopts = (m.contributions ?? []).filter((c) => c.kind === 'adopt');
 	const choices = adopts.map((c) => c.choices);
 	for (const c of adopts) (c as { choices?: unknown }).choices = undefined;
 	try {
-		return JSON.stringify(m);
+		return JSON.stringify(m.contributions ?? null);
 	} finally {
 		adopts.forEach((c, i) => (c.choices = choices[i]));
 	}
 }
 
+/** Whether `b` differs from `a` in nothing but its adoptions' choices. A section the reader kept from `a` is the same object in `b`, so only the others are written out, and the first that differs ends the look. */
+function onlyChoices(a: Manifest, b: Manifest): boolean {
+	const x = a as unknown as Record<string, unknown>;
+	const y = b as unknown as Record<string, unknown>;
+	const names = Object.keys(y);
+	if (names.length !== Object.keys(x).length) return false;
+	for (const k of names) if (k !== 'contributions' && x[k] !== y[k] && (!(k in x) || JSON.stringify(x[k]) !== JSON.stringify(y[k]))) return false;
+	return contributionsOf(a) === contributionsOf(b);
+}
+
 class ManifestStore {
-	/** Replaced whole on every change, never written into: a 10 MB manifest held as deep state gave every object read through it a proxy and a signal, which a republish paid for again in garbage collection. */
+	/** Replaced on every change, never written into, and each part a new manifest did not change kept as the object already here (`parts.ts`), so what is derived from it is not worked out again. Not deep state: a 10 MB manifest held so gave every object read through it a proxy and a signal, which a republish paid for again in garbage collection. */
 	manifest = $state.raw<Manifest | null>(null);
 	hash = $state<string>('');
 	/** The corpus's macros as text: equal across manifests that did not change them, so what depends on it does not run again on every rebuild. */
@@ -92,8 +103,10 @@ class ManifestStore {
 
 	#running: Promise<void> | null = null;
 	#again = false;
-	/** The last manifest as text without its adoption choices (`contentOf`), kept so the one held is not written out again at the next change. */
-	#content = '';
+	/** Reads each manifest against the last, so every part that did not change is the object already held (`parts.ts`). */
+	#reader = new ManifestReader();
+	/** The last manifest as loaded, before held rows and acknowledged choices were put in it: what the next is compared with. */
+	#last: Manifest | null = null;
 
 	/** Fetch the manifest if it changed. One fetch at a time: asked again while one is under way, it fetches once more after it, since what prompted the ask may be newer than the fetch in flight. */
 	refresh(): Promise<void> {
@@ -116,7 +129,7 @@ class ManifestStore {
 
 	async #load(): Promise<void> {
 		try {
-			const r = await loadManifest(this.manifestUrl, this.#etag);
+			const r = await loadManifest(this.manifestUrl, this.#etag, this.#reader);
 			this.polls += 1;
 			if (r === 'unchanged') return;
 			if (r.manifest === null) {
@@ -135,15 +148,14 @@ class ManifestStore {
 					}
 				}
 				// a manifest that differs only in adoption choices keeps the one held, with the new choices, so the comparison it shows is not mounted again
-				const content = contentOf(loaded.manifest);
-				if (this.manifest && content === this.#content) {
+				if (this.manifest && this.#last && onlyChoices(this.#last, loaded.manifest)) {
 					for (const c of loaded.manifest.contributions ?? []) if (c.kind === 'adopt') this.setAdoption(c.copy, c.fingerprint, c.choices);
 				} else {
 					// a row held with nothing to wait on goes with the first manifest loaded after it
 					this.#held = this.#held.filter((h) => h.until);
 					this.manifest = this.#withHeld(loaded.manifest);
 				}
-				this.#content = content;
+				this.#last = loaded.manifest;
 				this.hash = loaded.hash;
 				this.problem = null;
 			}
