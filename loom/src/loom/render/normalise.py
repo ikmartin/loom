@@ -145,6 +145,7 @@ class _Rebuild(HTMLParser):
         self.loose = 0  # paragraphs closed at a mark whose own `</p>` is still to come
         self.bib = 0  # bibliographies set as a list, as TeX Live 2026's TeX4ht sets one, open around the parser
         self.bibwrap = 0  # what holds a bibliography (`div.thebibliography`, `section.thebibliography` in TeX Live 2026), open around the parser
+        self.noted: list[str] | None = None  # a footnote's own mark, held for its `data-n`
 
     # -- the parser's events --------------------------------------------------------------------------------------
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -168,6 +169,10 @@ class _Rebuild(HTMLParser):
                 repaired=dict(attrs).get("data-loom-display"),
                 in_text=display and tag == "span",
             )
+            return
+        if not self.skip and tag == "span" and cls[:1] == ["loom-footnote-mark"]:
+            # the note's own mark, which the mark in the text already printed: read for the note's number, not shown
+            self.skip, self.noted = 1, []
             return
         if self.skip or tag in DROPPED:
             if tag not in VOID:
@@ -298,6 +303,8 @@ class _Rebuild(HTMLParser):
             self.formula.text.append(data)
             return
         if not self.body or self.skip:
+            if self.skip and self.noted is not None:
+                self.noted.append(data)
             return
         if data.strip():
             self._para()
@@ -359,6 +366,9 @@ class _Rebuild(HTMLParser):
             self.cites += 1
             self._emit("span", {"class": "cite", "data-made": ""})
             return "span cite"
+        if tag == "span" and first == "loom-footnote":
+            n, self.noted = "".join(self.noted or ()).strip(), None
+            return self._emit("span", {"class": "footnote", **({"data-n": n} if n else {})})
         if tag == "span" and first == "footnote-mark":
             return self._emit("sup", {"class": "footnote-mark", "data-made": ""})
         if tag in ("span", "b", "i", "tt", "u"):

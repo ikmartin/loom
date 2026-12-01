@@ -192,7 +192,7 @@ def census_score(pdf_text: str, fragment: str) -> tuple[set[str], set[str]]:
 
 @pytest.mark.tex
 def test_the_census_reads_on_the_page_as_the_pdf_prints_it(tmp_path: Path) -> None:
-    """Forty-two features a translator of LaTeX gets wrong (macros, counters, conditionals, lists, references, floats, tables, footnotes), each read in the fragment against the compiled PDF's words: at most two may differ, and today those are a footnote shown at its mark with its number twice, and a custom item label TeX4ht drops."""
+    """Forty-two features a translator of LaTeX gets wrong (macros, counters, conditionals, lists, references, floats, tables, footnotes), each read in the fragment against the compiled PDF's words: at most one may differ, and today that is a custom item label TeX4ht drops."""
     if shutil.which("pdftotext") is None:
         pytest.skip("no pdftotext to read the PDF with")
     q = tmp_path / "q"
@@ -213,7 +213,7 @@ def test_the_census_reads_on_the_page_as_the_pdf_prints_it(tmp_path: Path) -> No
         ["pdftotext", "-layout", str(pdf.pdf), "-"], capture_output=True, text=True, check=True
     ).stdout
     right, wrong = census_score(text, normalise(res.html.read_text(encoding="utf-8")).html)
-    assert len(right) + len(wrong) >= 42 and len(wrong) <= 2, sorted(wrong)
+    assert len(right) + len(wrong) >= 42 and len(wrong) <= 1, sorted(wrong)
 
 
 UNBALANCED = r"""\documentclass{article}
@@ -426,3 +426,33 @@ def test_a_tikz_picture_on_the_page_draws_its_lines(tmp_path: Path) -> None:
     [picture] = re.findall(r"src='([^']+\.svg)'", res.html.read_text(encoding="utf-8"))
     svg = (res.html.parent / picture).read_text(encoding="utf-8")
     assert len(re.findall(r"<path", re.sub(r"<defs>.*?</defs>", "", svg, flags=re.S))) >= 3, svg
+
+
+NOTED = r"""\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+A word\footnote{The first note.} and another\footnote{The second.} here.
+\end{document}
+"""
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("seeded", [True, False])
+def test_each_footnote_prints_its_mark_once_and_its_text_where_the_mark_is(tmp_path: Path, seeded: bool) -> None:
+    """arXiv 2009.07720's 35 footnotes printed their marks twice, TeX's at the note's head beside the text's; and a run with no compile behind it, which takes a second pass, sent each note's text to a page of its own, lost."""
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(NOTED, encoding="utf-8")
+    seed = None
+    if seeded:
+        pdf = compile_document(q, "", "main.tex", q / ".loom/cache/tex/main")
+        assert pdf.pdf is not None, pdf.first_error
+        seed = q / ".loom/cache/tex/main"
+    res = compile_html(q, "", "main.tex", q / ".loom/cache/tex/main/html", envs=["proof"], seed=seed)
+    assert res.html is not None, res.first_error
+    n = normalise(res.html.read_text(encoding="utf-8")).html
+    marks = re.findall(r'<sup class="footnote-mark"[^>]*>(?:<sup>)?(\d)<', n)
+    notes = re.findall(r'<span class="footnote" data-n="(\d)">(.*?)</span></span>', n)
+    assert marks == ["1", "2"], n
+    assert [(k, re.sub(r"<[^>]+>", "", t)) for k, t in notes] == [("1", "The first note."), ("2", "The second.")], n
+    assert re.sub(r"<[^>]+>", "", n).split() == "A word1The first note. and another2The second. here.".split(), n

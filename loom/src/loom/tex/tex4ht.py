@@ -141,6 +141,13 @@ STAMPS = r"""\ExplSyntaxOn
 \makeatother
 """
 
+#: A footnote's text where its mark is, wrapped, after the mark TeX prints again at the note's head, wrapped apart so the normaliser keeps it once; TeX4ht's own sends the text to a page of its own once a pass has run before, and in a first pass prints it inline with its mark twice.
+FOOTNOTES = r"""\Configure{footnotetext}
+  {\HCode{<span class="loom-footnote-mark">}\NoFonts}
+  {\EndNoFonts\HCode{</span><span class="loom-footnote">}}
+  {\HCode{</span>}}
+"""
+
 _ENV = re.compile(r"^[A-Za-z@*]+$")
 
 #: Displays TeX4ht's MathJax mode reads whole as one argument, which no TeX macro can do when their braces do not balance, though pdflatex, which never reads them so, may set them.
@@ -308,7 +315,8 @@ def configuration(envs: Sequence[str], *, snippets: bool = False, math: str = "m
     if math == "svg":
         return "\\Preamble{xhtml,svg}\n\\begin{document}\n" + marks + "\n\\EndPreamble\n"
     nodes = "".join(f"\\loomnode{{{e}}}" for e in sorted(set(envs)) if _ENV.match(e))
-    return "\\Preamble{xhtml,mathjax,svg}\n\\begin{document}\n" + ROWS + STAMPS + marks + nodes + "\n\\EndPreamble\n"
+    head = "\\Preamble{xhtml,mathjax,svg}\n\\begin{document}\n"
+    return head + ROWS + STAMPS + FOOTNOTES + marks + nodes + "\n\\EndPreamble\n"
 
 
 @dataclass
