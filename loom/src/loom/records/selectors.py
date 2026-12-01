@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import html
 import re
+from array import array
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import chain
 
 from loom.records.printed import IGNORED_ARGS, IGNORED_CMDS, SYMBOLS
+from loom.scan.memo import Memo
 from loom.scan.tokenize import read_args
 
 CONTEXT = 32
@@ -27,21 +30,20 @@ class Selector:
         return cls(d.get("exact", ""), d.get("prefix", ""), d.get("suffix", ""))
 
 
+_SPACES = re.compile(r"\s+")
+
+
 def _norm_map(text: str) -> tuple[str, list[int]]:
     """Whitespace-normalised text with a map from each normalised index to the original index."""
     out: list[str] = []
     idx: list[int] = []
-    in_space = False
-    for i, ch in enumerate(text):
-        if ch.isspace():
-            if not in_space:
-                out.append(" ")
-                idx.append(i)
-            in_space = True
-        else:
-            out.append(ch)
-            idx.append(i)
-            in_space = False
+    at = 0
+    for m in _SPACES.finditer(text):
+        out += (text[at : m.start()], " ")
+        idx += range(at, m.start() + 1)
+        at = m.end()
+    out.append(text[at:])
+    idx += range(at, len(text))
     return "".join(out), idx
 
 
@@ -75,7 +77,10 @@ def _find(own_text: str, quote: str) -> tuple[tuple[int, int], ...]:
 _SIMPLE = ("emph", "textit", "textbf", "texttt", "textrm", "textsf", "textsc", "textup")
 #: What TeX prints for the source's quotes and dashes, longest first: a reader's selection carries `Ehrhart’s` where the source has `Ehrhart's`.
 _TYPOGRAPHY = {"---": "—", "--": "–", "``": "“", "''": "”", "`": "‘", "'": "’"}
+_TYPOGRAPHY_FIRST = frozenset(t[0] for t in _TYPOGRAPHY)
 _CONTROL = re.compile(r"\\([A-Za-z@]+\*?|.)", re.S)
+#: A run of characters `project` prints as they are, one for one: none starts a command, a group, math, a tie, a quote or a dash, and none is a space.
+_PLAIN = re.compile(r"[^\\{}~$\s" + re.escape("".join(sorted(_TYPOGRAPHY_FIRST))) + r"]+")
 
 
 def project(text: str) -> tuple[str, list[tuple[int, int]]]:
@@ -99,6 +104,12 @@ def project(text: str) -> tuple[str, list[tuple[int, int]]]:
             where.append((a, b))
 
     while i < n:
+        if run := _PLAIN.match(text, i):
+            j = run.end()
+            out += text[i:j]
+            where += zip(range(i, j), range(i + 1, j + 1), strict=True)
+            i = j
+            continue
         two = text[i : i + 2]
         if two in ("\\(", "\\)"):
             put("$", i, i + 2)
@@ -138,7 +149,7 @@ def project(text: str) -> tuple[str, list[tuple[int, int]]]:
         elif text[i] == "~":
             put(" ", i, i + 1)
             i += 1
-        elif typo := next((t for t in _TYPOGRAPHY if text.startswith(t, i)), None):
+        elif text[i] in _TYPOGRAPHY_FIRST and (typo := next((t for t in _TYPOGRAPHY if text.startswith(t, i)), None)):
             put(_TYPOGRAPHY[typo], i, i + len(typo))
             i += len(typo)
         else:
@@ -156,21 +167,37 @@ def _simple_macro(text: str, i: int) -> int | None:
     return None
 
 
+def _flat_projection(text: str) -> tuple[str, array[int]]:
+    """`project(text)` with its ranges flattened, each character's start then end, so a text's is held in sixteen bytes a character."""
+    printed, where = project(text)
+    return printed, array("q", chain.from_iterable(where))
+
+
+def _flat_norm_map(text: str) -> tuple[str, array[int]]:
+    normalised, where = _norm_map(text)
+    return normalised, array("q", where)
+
+
+#: A key's text as printed and with whitespace normalised, while it is in use: the quotes on one block are looked for in one reading of it, not one each.
+_projected: Memo[str, tuple[str, array[int]]] = Memo(_flat_projection)
+_normalised: Memo[str, tuple[str, array[int]]] = Memo(_flat_norm_map)
+
+
 def _find_projected(own_text: str, quote: str) -> list[tuple[int, int]]:
-    pt, where = project(own_text)
+    pt, where = _projected(own_text)
     pq = project(quote)[0].strip()
     if not pq:
         return []
     out: list[tuple[int, int]] = []
     k = pt.find(pq)
     while k >= 0:
-        out.append((where[k][0], where[k + len(pq) - 1][1]))
+        out.append((where[2 * k], where[2 * (k + len(pq) - 1) + 1]))
         k = pt.find(pq, k + 1)
     return out
 
 
 def _find_normalised(own_text: str, quote: str) -> list[tuple[int, int]]:
-    nt, nmap = _norm_map(own_text)
+    nt, nmap = _normalised(own_text)
     nq, _ = _norm_map(quote)
     nq = nq.strip()
     if not nq:

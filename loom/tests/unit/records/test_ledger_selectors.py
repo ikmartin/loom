@@ -88,3 +88,22 @@ def test_symbols_print_and_layout_commands_read_as_nothing() -> None:
     # the group after an argument-less layout command is no argument, and prints its words
     assert project("\\noindent{Convention (Gysin maps)} If")[0] == "Convention (Gysin maps) If"
     assert project("\\{x\\} \\& y")[0] == "{x} & y"  # an escaped brace is a character, not a group
+
+
+def test_the_quotes_on_one_text_read_it_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every annotation on a block is placed in the same text: it is read as printed once, however many quotes are looked for in it, and the spans are the source's as before."""
+    import loom.records.selectors as selectors
+
+    own = "Let \\(q\\) be a \\emph{widget}~and " + " ".join(f"w{i}'s part" for i in range(40)) + "."
+    read: list[str] = []
+    real = selectors.project
+
+    def counted(text: str) -> tuple[str, list[tuple[int, int]]]:
+        read.append(text)
+        return real(text)
+
+    monkeypatch.setattr(selectors, "project", counted)
+    for i in range(40):
+        [(a, b)] = find_quote(own, f"w{i}’s part")
+        assert own[a:b] == f"w{i}'s part"
+    assert read.count(own) == 1
