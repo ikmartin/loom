@@ -42,7 +42,9 @@ def preview_html(r: FragmentRenderer, group: Sequence[Later]) -> list[str]:
     if "\\documentclass" not in preamble:
         preamble = "\\documentclass{amsart}\n" + preamble
     keys = [
-        hashlib.sha256(json.dumps([r.salt, p.key, owner.key, p.text, preamble, p.spans]).encode()).hexdigest()[:32]
+        hashlib.sha256(
+            json.dumps([r.salt(owner, p.text), p.key, owner.key, p.text, preamble, p.spans]).encode()
+        ).hexdigest()[:32]
         for p in group
     ]
     cache = r.plan.cache / within(BLOCKS, BLOCK_PREVIEWS)

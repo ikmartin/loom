@@ -35,7 +35,7 @@ from loom.records.store import Records
 from loom.render.attach import ATTACH, Attaching
 from loom.render.canon import CanonRenderer, canon_fragment_path, load_canon
 from loom.render.fragments import FragmentRenderer, RenderPlan
-from loom.render.keys import aux_bytes, code_hash
+from loom.render.keys import aux_bytes, code_hash, named
 from loom.render.manifest import build_manifest
 from loom.render.marks import MarkEntry, place_marks
 from loom.render.publish import publish
@@ -95,10 +95,6 @@ def fragment_path(result: ScanResult, key: str) -> str:
     from urllib.parse import quote
 
     return f"fragments/keys/{quote(key, safe='')}.html"
-
-
-#: An argument as a command takes it, `{...}` or `[...]`, holding no group of its own: where a label or a citation key a block names stands, whichever command names it, a macro of the preamble's included.
-_ARGS = re.compile(r"[{\[]([^{}\[\]]*)[}\]]")
 
 
 @dataclass
@@ -243,7 +239,7 @@ def _input_hash(
         text = result.files[f].text[a:b]
         h.update(f"{f}|{b - a}|".encode())
         h.update(text.encode("utf-8", errors="replace"))
-        names.update(t.strip() for m in _ARGS.finditer(text) for t in m[1].split(","))
+        names.update(named(text))
         cites = sorted(
             (c.offset - a, c.citekey, c.postnote or "", c.target or "")
             for c in keying.in_file(result, f)

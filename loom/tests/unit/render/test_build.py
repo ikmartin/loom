@@ -729,6 +729,44 @@ def test_a_preview_and_a_state_are_made_once_while_their_inputs_hold(
     assert renders[0] > 0, "a changed text is rendered again"
 
 
+def test_a_label_defined_elsewhere_makes_no_preview_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An agent document drafted beside the person's adds labels of its own, which no waiting preview names: the build after it makes again none of the previews the build before made, though it makes the new document's own."""
+    from loom.render.snippets import Snippet, Snippets
+
+    d = demo(tmp_path)
+    made: list[list[str]] = [[]]
+
+    def counted_render(root, base, preamble, texts, cache, **kwargs):  # type: ignore[no-untyped-def]
+        made[-1].extend(texts)
+        return Snippets(made=[Snippet(f'<p data-at=":1">{html.escape(t)}</p>') for t in texts])
+
+    monkeypatch.setattr("loom.render.snippets.render_snippets", counted_render)
+    build(load_quilt(d))
+    assert made[0], "the demo has something to review"
+    ok("draft", "drafting/main.tex", "--ai", "copy.tex", cwd=d)
+    made.append([])
+    build(load_quilt(d))
+    assert not set(made[0]) & set(made[1])
+
+
+def test_a_previews_key_moves_with_what_its_text_names_alone(tmp_path: Path) -> None:
+    """A preview's salt holds what each name its text gives a command reaches: a label it names moved to another node moves it, a label it does not name moves nothing."""
+    from loom.render.fragments import FragmentRenderer, RenderPlan
+    from loom.scan.scan import scan
+
+    d = demo(tmp_path)
+    renderer = FragmentRenderer(RenderPlan(result=scan(load_quilt(d)), numbers={}, cache=tmp_path, svg_out=tmp_path))
+    owner = renderer.owner(renderer.result.default_master)
+    some = next(iter(renderer.asm.labels))
+    names, other = f"See \\ref{{{some}}}.", "No reference here."
+    salts = renderer.salt(owner, names), renderer.salt(owner, other)
+    elsewhere = next(k for k in renderer.asm.labels.values() if k != renderer.asm.labels[some])
+    renderer.asm.labels[some] = elsewhere
+    renderer.asm.labels["new-label"] = elsewhere
+    assert renderer.salt(owner, names) != salts[0]
+    assert renderer.salt(owner, other) == salts[1]
+
+
 def test_a_preview_read_in_a_documents_terms_stays_there_once_an_agent_copies_it(tmp_path: Path) -> None:
     """A preview asked for under a document's preamble by a node another document reaches is read in that document, not in an agent document drafted from it since, which shares its preamble and sorts first."""
     from loom.render.fragments import FragmentRenderer, Later, RenderPlan, _preview_owner
