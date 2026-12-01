@@ -1,4 +1,4 @@
-"""A display whose braces do not balance, which pdflatex may set and TeX4ht cannot read, is held as a placeholder in the copy TeX4ht reads (plan 0.29.2): every later line keeps its number, and the counter steps as the display would have."""
+"""A display whose braces do not balance, which pdflatex may set and TeX4ht cannot read, is held as a placeholder in the copy TeX4ht reads (plan 0.29.2): every later line keeps its number, the counter steps as the display would have, and each row writes the number it printed, empty for a row it did not number."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def test_an_unbalanced_display_becomes_a_placeholder_on_the_same_lines_stepping_
     assert found == [(2, BAD)]
     assert (
         fixed.splitlines()[1]
-        == "\\loomdisplay{3}\\refstepcounter{equation}\\label{r1}\\refstepcounter{equation}\\label{r3}"
+        == "\\loomdisplay{3}\\refstepcounter{equation}\\label{r1}\\loomeqno{\\theequation}\\loomeqno{}\\refstepcounter{equation}\\label{r3}\\loomeqno{\\theequation}"
     )
     assert fixed.count("\n") == text.count("\n") and fixed.splitlines()[-1] == "line after"
 
