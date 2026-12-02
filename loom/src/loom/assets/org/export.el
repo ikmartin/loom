@@ -3,7 +3,7 @@
 ;; loom runs this as `emacs -Q --batch -l export.el ROOT INPUT SRCDIR OUTPUT', with HOME and the XDG folders in its own cache, so neither the person's configuration nor an org-id or org-roam database enters a render.
 ;; INPUT is the note as loom hands it over, its transclusions spliced in; SRCDIR is the note's own folder, where its links and #+INCLUDE resolve; the body HTML goes to OUTPUT.
 ;; No code the note carries runs: Babel is off, a macro that evaluates Lisp is refused, file-local variables and #+BIND are never read, and LaTeX is left to MathJax.
-;; Nothing outside ROOT is read: an #+INCLUDE or #+SETUPFILE outside it, or of a URL, is skipped and said on stderr as "loom-refused: WHAT", and any other read outside it fails; each file read inside it is said as "loom-read: PATH", so loom can key its cache by them.
+;; Nothing outside ROOT is read: an #+INCLUDE or #+SETUPFILE outside it, or of a URL, is skipped and said on stderr as "loom-refused: WHAT", and any other read outside it fails, save `load' reading one of Emacs's own libraries; each file read inside it is said as "loom-read: PATH", so loom can key its cache by them.
 ;; Cross-note matters are loom's: an id: link becomes an inert marker (__IDREF__), a citation another (__CITEREF__), and loom resolves both from the quilt after export.
 ;; Each block's line in INPUT is written on it as data-line, so the page and its source can be scrolled to one place.
 ;; After the export.el of the site generator this is ported from: the theorem blocks, the anchors and the markers are its.
@@ -36,6 +36,7 @@
 
 (defvar loom-root nil "The quilt's true name, ending in a slash.")
 (defvar loom-guard nil "Non-nil while the note is exported: reads outside `loom-root' are refused.")
+(defvar loom-lisp nil "The true names of the folders on `load-path' when the guard starts, each ending in a slash: under -Q, with no EMACSLOADPATH, Emacs's own lisp.")
 (define-error 'loom-refused "loom refused to read outside the quilt" 'file-error)
 
 (defun loom--inside-p (file)
@@ -44,8 +45,17 @@
 (defun loom--say (what file)
   (princ (format "loom-%s: %s\n" what (file-truename (expand-file-name file))) #'external-debugging-output))
 
+(defun loom--library-p (file)
+  "Whether FILE is what `load' is reading, a library under `loom-lisp'.
+
+Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' needs where the dump lacks it, through `insert-file-contents'; an #+INCLUDE or #+SETUPFILE of the same file is no load, so the guard still refuses it."
+  (and load-true-file-name
+       (string= (expand-file-name file) load-true-file-name)
+       (let ((true (file-truename file)))
+         (seq-some (lambda (dir) (string-prefix-p dir true)) loom-lisp))))
+
 (defun loom--guard (orig file &rest args)
-  (when loom-guard
+  (when (and loom-guard (not (loom--library-p file)))
     (unless (loom--inside-p file)
       (loom--say "refused" file)
       (signal 'loom-refused (list file)))
@@ -203,6 +213,7 @@
         (forward-line 1)))
     (setq default-directory srcdir
           loom-root root
+          loom-lisp (mapcar (lambda (dir) (file-name-as-directory (file-truename dir))) (seq-filter #'stringp load-path))
           loom-guard t
           loom--anchors nil
           loom--refs 0)

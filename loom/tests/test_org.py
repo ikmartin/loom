@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -170,6 +171,35 @@ def test_an_export_is_kept_until_anything_it_was_made_from_changes(quilt: Path) 
     (quilt / "notes/c.org").write_text(":PROPERTIES:\n:ID: cccc-0004\n:END:\nRewritten lemma.\n", encoding="utf-8")
     page = render(quilt)
     assert page.html is not None and "Rewritten lemma." in page.html
+
+
+#: Lisp that takes the Unicode case tables out of Emacs's dump, as Debian's emacs-nox ships them, so `capitalize` loads one from Emacs's own lisp, through `insert-file-contents`, while the note is exported.
+UNDUMPED_CASE = (
+    '(dolist (p \'(titlecase special-titlecase)) (setcdr (assq p char-code-property-alist) (format "uni-%s.el" p)))'
+)
+
+
+@needs_emacs
+@pytest.mark.parametrize("keyword", ['#+INCLUDE: "{}"', "#+SETUPFILE: {}"])
+def test_emacs_loads_its_own_lisp_during_an_export_but_a_note_never_reads_it(
+    quilt: Path, monkeypatch: pytest.MonkeyPatch, keyword: str
+) -> None:
+    """An Emacs that loads a case table on first use exports the note, and no file of Emacs's is among those read, which key the cache; the note's own #+INCLUDE or #+SETUPFILE of that same file is refused."""
+    program = org.emacs()
+    assert program is not None
+    run = subprocess.run
+    found = '(princ (file-truename (locate-library "international/uni-titlecase.el" t)))'
+    table = run([program, "-Q", "--batch", "--eval", found], capture_output=True, text=True, check=True).stdout
+    monkeypatch.setattr(
+        subprocess, "run", lambda argv, **kw: run([*argv[:3], "--eval", UNDUMPED_CASE, *argv[3:]], **kw)
+    )
+    note = quilt / "notes/a.org"
+    note.write_text(note.read_text(encoding="utf-8") + keyword.format(table) + "\n", encoding="utf-8")
+    text, _ = org.splice(quilt, "notes/a.org", note.read_text(encoding="utf-8"), org.notes(quilt, files.walk(quilt)))
+    done = org.export(quilt.resolve(), "notes/a.org", text, program)
+    assert done.html is not None, done.message
+    assert done.read and all(Path(p).is_relative_to(quilt.resolve()) for p in done.read)
+    assert table in (done.refused or []) and "define-char-code-property" not in done.html
 
 
 def test_a_note_shows_verbatim_where_there_is_no_emacs(quilt: Path, monkeypatch: pytest.MonkeyPatch) -> None:
