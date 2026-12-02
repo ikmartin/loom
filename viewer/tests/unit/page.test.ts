@@ -3,7 +3,10 @@ import { render } from 'svelte/server';
 import Page from '../../src/routes/+page.svelte';
 
 describe('the page', () => {
-	it('renders an empty main', () => {
-		expect(render(Page).body).toContain('<main></main>');
+	it('renders the view of the pages and the footer, waiting for the server', () => {
+		const body = render(Page).body;
+		expect(body).toContain('class="pages');
+		expect(body).toContain('connecting');
+		expect(body).toContain('<footer');
 	});
 });

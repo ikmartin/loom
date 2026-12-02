@@ -1,0 +1,48 @@
+import { describe, expect, it, vi } from 'vitest';
+import { follow, type State } from '../../src/lib/api';
+import { statusOf, stoppedAt } from '../../src/lib/status';
+
+const ok: State = { version: 3, document: 'draft.tex', compiling: false, pdf: 1, last: { ok: true, seconds: 2, message: '', file: null, line: null } };
+const broken: State = { ...ok, last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'draft.tex', line: 12 } };
+
+describe('the footer', () => {
+	it('says nothing of a PDF that is the document as last saved', () => {
+		expect(statusOf(ok, true, true)).toEqual({ tone: 'current', words: '' });
+	});
+
+	it('says a compile is running, one failed, or the server is gone', () => {
+		expect(statusOf({ ...broken, compiling: true }, true, true).words).toBe('compiling');
+		expect(statusOf(broken, true, true)).toEqual({ tone: 'failed', words: 'did not compile; showing the last good PDF' });
+		expect(statusOf({ ...broken, pdf: null }, true, false).words).toBe('did not compile');
+		expect(statusOf(ok, false, true).tone).toBe('offline');
+		expect(statusOf({ ...ok, pdf: null, last: null }, true, false).words).toBe('waiting for the first compile');
+	});
+
+	it('names where a failed compile stopped in the reader’s words', () => {
+		expect(stoppedAt('draft.tex', 12)).toBe('draft.tex, line 12');
+		expect(stoppedAt('amsmath.sty', null)).toBe('amsmath.sty');
+		expect(stoppedAt(null, null)).toBe('');
+	});
+});
+
+describe('following the server', () => {
+	it('asks each time for a state newer than the last, and tells a failure as null before asking afresh', async () => {
+		const asked: string[] = [];
+		const answers: (State | 'fail')[] = [ok, { ...ok, version: 4 }, 'fail', { ...ok, version: 1 }];
+		const stop = new AbortController();
+		const told: (number | null)[] = [];
+		const get = vi.fn(async (url: string) => {
+			asked.push(url);
+			const next = answers.shift();
+			if (next === undefined) {
+				stop.abort();
+				throw new Error('aborted');
+			}
+			if (next === 'fail') throw new Error('refused');
+			return new Response(JSON.stringify(next));
+		});
+		await follow((s) => told.push(s?.version ?? null), stop.signal, get as unknown as typeof fetch, 1);
+		expect(told).toEqual([3, 4, null, 1]);
+		expect(asked).toEqual(['/api/state', '/api/state?since=3', '/api/state?since=4', '/api/state', '/api/state?since=1']);
+	});
+});
