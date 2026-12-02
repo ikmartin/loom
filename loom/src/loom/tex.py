@@ -100,11 +100,6 @@ class Build:
         self._stopped = False
 
     @property
-    def sources(self) -> Path:
-        """A copy of the document's folder as the last good compile read it, its `.tex` files alone: what `texsource.read` takes as `compiled`."""
-        return self.out / ".sources"
-
-    @property
     def pdf(self) -> Path:
         """Where the last good PDF is, whether or not one has been made."""
         return self.out / f"{Path(self.document).stem}.pdf"
@@ -113,6 +108,11 @@ class Build:
     def report(self) -> Path:
         """Where TeX's report of the last good PDF is (`loom.texreport`), whether or not one has been made."""
         return self.out / f"{Path(self.document).stem}.loom"
+
+    @property
+    def sources(self) -> Path:
+        """A copy of the document's folder as the last good compile read it, its `.tex` files alone: what `texsource.read` takes as `compiled`."""
+        return self.out / ".sources"
 
     def files(self) -> dict[str, tuple[int, int]]:
         """Each file of the document's folder the stage mirrors, by its path there: its modification time and size.

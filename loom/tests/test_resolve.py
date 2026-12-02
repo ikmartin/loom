@@ -1,17 +1,17 @@
 """`loom resolve`: a result found by what an agent has in hand, with what it uses and what uses it.
 
-The finding and the answer are tested on small sources against reports written by hand; the command on `texreport/amsart.tex` compiled with the hooks in an isolated TeX tree and kept where a build keeps its last good compile; the real papers, where a copy is at hand (`test_texreport.paper`), against what their PDFs print.
+The finding and the answer are tested on small sources against reports written by hand; the command on `texreport/amsart.tex` compiled as `loom serve` compiles it, in an isolated TeX tree; the real papers, where a copy is at hand (`test_texreport.paper`), against what their PDFs print.
 """
 
 from __future__ import annotations
 
-import shutil
 from collections import Counter
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
+from conftest import needs_tex
 from loom import resolve, texreport, texsource
 from loom.cli import main
 from loom.tex import Build
@@ -87,8 +87,8 @@ def test_what_a_result_uses_in_its_statement_and_proofs_and_what_uses_it_are_lis
             "Uses 1 result:",
             "  Theorem 1  in the proof  t",
             "Cites 2 works:",
-            "  k  in the statement and proof",
-            "  m  in the proof",
+            "  in the statement and proof  k",
+            "  in the proof                m",
             "Used by 2 results:",
             "  Theorem 1  t",
             "  Remark",
@@ -100,14 +100,9 @@ def test_what_a_result_uses_in_its_statement_and_proofs_and_what_uses_it_are_lis
 
 @pytest.fixture
 def quilt(tmp_path: Path) -> Path:
-    """A quilt holding `amsart.tex`, its last good compile kept where its build keeps one, as `loom serve` leaves it."""
-    built = fresh(DOCS / "amsart.tex", tmp_path / "built", "amsart")
-    compile_tex(built, "amsart", runs=2)
+    """A quilt holding `amsart.tex`, compiled as `loom serve` compiles it on a save."""
     q = fresh(DOCS / "amsart.tex", tmp_path / "q", "amsart")
-    b = Build(q, "amsart.tex")
-    b.sources.mkdir(parents=True)
-    shutil.copy(built / "amsart.loom", b.out)
-    shutil.copy(built / "amsart.tex", b.sources)
+    assert Build(q, "amsart.tex").compile().ok
     return q
 
 
@@ -116,7 +111,7 @@ def run(q: Path, *words: str) -> tuple[int, str, str]:
     return done.exit_code, done.stdout, done.stderr
 
 
-@needs_pdflatex
+@needs_tex
 def test_loom_resolve_answers_from_the_last_good_compile_and_the_source_as_it_stands(quilt: Path) -> None:
     code, out, _ = run(quilt, "Theorem", "A")
     assert code == 0 and out.startswith("Theorem A, amsart.tex lines 41–43\n  label thm:A\n  compiled: as the last")
@@ -127,9 +122,13 @@ def test_loom_resolve_answers_from_the_last_good_compile_and_the_source_as_it_st
     code, out, _ = run(quilt, "thm:A")
     assert code == 0 and "  changed since the last good compile, whose number it keeps\n" in out
     assert "A wrapped theorem, edited" in out
+    (quilt / "amsart.tex").write_text(text.replace("A wrapped theorem", "\\nosuchmacro A wrapped theorem"))
+    assert not Build(quilt, "amsart.tex").compile().ok
+    code, out, _ = run(quilt, "Theorem", "A")
+    assert code == 0 and "  changed since the last good compile" in out and "\\nosuchmacro A wrapped" in out
 
 
-@needs_pdflatex
+@needs_tex
 def test_loom_resolve_refuses_a_query_naming_several_results_or_none_and_names_what_to_ask(quilt: Path) -> None:
     code, _, err = run(quilt, "Remark")
     assert code == 2 and err.startswith("'Remark' names 2 results of amsart.tex; ask again with one of these:\n")

@@ -102,29 +102,19 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     quilt = quilt.resolve()
     document = _document(quilt, document)
     build = Build(quilt, document)
-    found = build.out / f"{Path(document).stem}.loom"
-    if not found.is_file() or not (build.sources / Path(document).name).is_file():
+    if not build.report.is_file() or not (build.sources / Path(document).name).is_file():
         raise click.ClickException(f"no compile of {document} has reported its results yet: run loom serve {quilt}")
-    report = texreport.read(found)
+    report = texreport.read(build.report)
     results = texsource.read(quilt / document, report, build.sources)
     query, folder = " ".join(what), Path(document).parent.as_posix().removeprefix(".")
-    if (at := resolving.PLACE.fullmatch(query)) and (file := Path(at["file"])).is_absolute():
-        if file.resolve().is_relative_to(quilt):  # as Claude Code's Grep gives it
-            query = f"{file.resolve().relative_to(quilt).as_posix()}:{at['line']}"
+    file, colon, line = query.rpartition(":")
+    if colon and line.isdigit() and Path(file).is_absolute() and Path(file).resolve().is_relative_to(quilt):
+        query = f"{Path(file).resolve().relative_to(quilt).as_posix()}:{line}"  # as Claude Code's Grep gives it
     named = resolving.find(results, report, query, folder)
-    if len(named) == 1:
-        click.echo(resolving.describe(named[0], results, report, (quilt / document).parent, folder))
-        return
-    if not named:
-        click.echo(
-            f"{query!r} names no result of {document}: ask with a head the PDF prints, a label or FILE:LINE", err=True
-        )
-    else:
-        click.echo(f"{query!r} names {len(named)} results of {document}; ask again with one of these:", err=True)
-        asks = [(resolving.title(r), r.label or f"{resolving.shown(r.file, folder)}:{r.begin}") for r in named]
-        wide = max(len(head) for head, _ in asks)
-        click.echo("\n".join(f"  {head:<{wide}}  loom resolve {ask}" for head, ask in asks), err=True)
-    sys.exit(2)
+    if len(named) != 1:
+        click.echo(resolving.refusal(query, named, document, folder), err=True)
+        sys.exit(2)
+    click.echo(resolving.describe(named[0], results, report, (quilt / document).parent, folder))
 
 
 def _document(quilt: Path, document: str | None) -> str:

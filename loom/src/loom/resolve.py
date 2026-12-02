@@ -16,9 +16,9 @@ from loom.texsource import Mention, Result
 #: What a copied head may carry beyond its name and number: a note in parentheses, a closing period.
 _DECOR = re.compile(r"\s*(\(.*\))?\.?$")
 #: A file and a line in it, as grep gives them; the file relative to the quilt.
-PLACE = re.compile(r"(?P<file>.+):(?P<line>\d+)")
+_PLACE = re.compile(r"(?P<file>.+):(?P<line>\d+)")
 #: How each state reads.
-STATES = {
+_STATES = {
     "compiled": "compiled: as the last good compile read it",
     "changed": "changed since the last good compile, whose number it keeps",
     "unconfirmed": "unconfirmed: written since the last good compile, which has not numbered it",
@@ -47,15 +47,15 @@ def find(results: list[Result], report: texreport.Report, query: str, folder: st
     query = query.strip()
     head = _DECOR.sub("", " ".join(query.replace("~", " ").split())).casefold()
     name, _, number = head.rpartition(" ")
-    place = PLACE.fullmatch(query)
-    labelled = holders(results, report)(query)
+    place = _PLACE.fullmatch(query)
+    labelled = _holders(results, report)(query)
     out = []
     for r in results:
         printed = (r.report.printed.casefold(), r.number.casefold()) if r.report else ()
         short = bool(name and printed and printed[1] == number and printed[0].startswith(name))
         at = (
             place is not None
-            and os.path.normpath(place["file"]) == shown(r.file, folder)
+            and os.path.normpath(place["file"]) == _shown(r.file, folder)
             and r.begin <= int(place["line"]) <= r.end
         )
         if (head and head in printed) or short or labelled is r or query == r.fingerprint or at:
@@ -63,7 +63,7 @@ def find(results: list[Result], report: texreport.Report, query: str, folder: st
     return out
 
 
-def holders(results: list[Result], report: texreport.Report) -> Callable[[str], Result | None]:
+def _holders(results: list[Result], report: texreport.Report) -> Callable[[str], Result | None]:
     """A function from a label to the result it names, or the result holding the equation or item it names as of the last good compile; None for neither."""
     own: dict[str, Result] = {}
     for r in results:
@@ -99,11 +99,11 @@ def describe(result: Result, results: list[Result], report: texreport.Report, ro
     str
         Its head, place, labels, proofs and state; its source; then what it uses, what it cites and what uses it.
     """
-    holder = holders(results, report)
-    lines = [f"{title(result)}, {shown(result.file, folder)} lines {result.begin}–{result.end}"]
+    holder, order = _holders(results, report), {id(r): i for i, r in enumerate(results)}
+    lines = [f"{_title(result)}, {_shown(result.file, folder)} lines {result.begin}–{result.end}"]
     lines += [f"  label {key}" for key in result.labels]
-    lines += [f"  proof {shown(p.file, folder)} lines {p.begin}–{p.end}" for p in result.proofs]
-    lines += [f"  {STATES[result.state]}", ""]
+    lines += [f"  proof {_shown(p.file, folder)} lines {p.begin}–{p.end}" for p in result.proofs]
+    lines += [f"  {_STATES[result.state]}", ""]
     text = (root / result.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines += [*text[result.begin - 1 : result.end], ""]
     uses: dict[int, tuple[Result, set[str]]] = {}
@@ -120,13 +120,43 @@ def describe(result: Result, results: list[Result], report: texreport.Report, ro
         for where, m in _mentions(other):
             if other is not result and any(t is result for t in _targets(m, holder)):
                 used.setdefault(id(other), (other, set()))[1].add(where)
-    lines += _group("Uses", "result", "the", [(title(r), w, r.label) for r, w in uses.values()])
-    lines += _group("Cites", "work", "the", [(key, w, "") for key, w in cites.items()])
-    lines += _group("Used by", "result", "its", [(title(r), w, r.label) for r, w in used.values()])
+    uses = dict(sorted(uses.items(), key=lambda item: order[item[0]]))
+    lines += _group("Uses", "result", "the", [(_title(r), w, r.label) for r, w in uses.values()])
+    lines += _group("Cites", "work", "the", [("", w, key) for key, w in cites.items()])
+    lines += _group("Used by", "result", "its", [(_title(r), w, r.label) for r, w in used.values()])
     return "\n".join(lines)
 
 
-def title(r: Result) -> str:
+def refusal(query: str, named: list[Result], document: str, folder: str = "") -> str:
+    """What the command says when a query names no result, or several.
+
+    Parameters
+    ----------
+    query : str
+        The query as asked.
+    named : list of Result
+        What `find` gave for it: none, or more than one.
+    document : str
+        The document's file in the quilt.
+    folder : str, default ''
+        The document's folder in the quilt.
+
+    Returns
+    -------
+    str
+        For none, what to ask with instead; for several, each with the command that names it alone, by its label or else its file and first line.
+    """
+    if not named:
+        return f"{query!r} names no result of {document}: ask with a head the PDF prints, a label or FILE:LINE"
+    asks = [(_title(r), r.label or f"{_shown(r.file, folder)}:{r.begin}") for r in named]
+    wide = max(len(head) for head, _ in asks)
+    return "\n".join(
+        [f"{query!r} names {len(named)} results of {document}; ask again with one of these:"]
+        + [f"  {head:<{wide}}  loom resolve {ask}" for head, ask in asks]
+    )
+
+
+def _title(r: Result) -> str:
     """A result as its head prints it, `Lemma 3.5 (Existence of embedding data.)`; its environment for one no compile has reported."""
     if r.report is None or not r.report.printed:
         return r.env
@@ -147,18 +177,20 @@ def _targets(m: Mention, holder: Callable[[str], Result | None]) -> list[Result]
 
 
 def _group(heading: str, noun: str, whose: str, items: list[tuple[str, set[str], str]]) -> list[str]:
-    """A heading with its count, then each item aligned: its name, where it is mentioned when not in the statement alone (`in the proof`, or `in its proof` for what uses the result), and its label."""
+    """A heading with its count, then each item's columns aligned, an empty column left out: its name, where it is mentioned when not in the statement alone (`in the proof`, or `in its proof` for what uses the result), and its label or citation key, last since it may be long."""
     if not items:
         return [f"{heading} no {noun}."]
     said = {"proof": f"in {whose} proof", "proof statement": f"in {whose} statement and proof"}
-    rows = [(name, said.get(" ".join(sorted(where)), ""), label) for name, where, label in items]
-    wide, middle = max(len(r[0]) for r in rows), max(len(r[1]) for r in rows)
-    out = [f"{heading} {len(rows)} {noun}{'s' if len(rows) > 1 else ''}:"]
-    return out + [
-        "  ".join(["", n.ljust(wide), *([w.ljust(middle)] if middle else []), label]).rstrip() for n, w, label in rows
+    table = [(name, said.get(" ".join(sorted(where)), ""), key) for name, where, key in items]
+    columns = [c for c in zip(*table, strict=True) if any(c)]
+    widths = [max(map(len, c)) for c in columns]
+    rows = [
+        "  " + "  ".join(v.ljust(w) for v, w in zip(row, widths, strict=True)).rstrip()
+        for row in zip(*columns, strict=True)
     ]
+    return [f"{heading} {len(items)} {noun}{'s' if len(items) > 1 else ''}:", *rows]
 
 
-def shown(file: str, folder: str) -> str:
+def _shown(file: str, folder: str) -> str:
     """A file of the document's folder as the quilt names it."""
     return f"{folder}/{file}" if folder else file
