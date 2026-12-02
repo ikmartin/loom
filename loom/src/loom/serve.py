@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files and that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions and where each stands on the last good PDF (`shown`); a POST to `/api/notes` or `/api/suggestions` files one on a result of the PDF it names, and to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out (`record`). Everything else is the built viewer, with its `index.html` for any path it does not hold.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files and that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result of the PDF it names, and to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out (`record`). Everything else is the built viewer, with its `index.html` for any path it does not hold.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from loom import allow, files, markup, records, texreport
+from loom import allow, files, markup, pdfmap, records, texreport
 from loom.tex import Build, Outcome
 
 #: The port `loom serve` listens on unless told otherwise; apart from v0.1's.
@@ -32,6 +32,8 @@ POLL = 0.2
 LOOK = 1.0
 #: The POSTs that file, keep and undo records.
 RECORDS = ("/api/notes", "/api/suggestions", "/api/keep", "/api/undo")
+#: The POST that maps a selection on the PDF to its source, writing nothing.
+SELECTION = "/api/selection"
 #: Who files and keeps through the viewer.
 PERSON = "person"
 #: What a file of the quilt is served with, so that one opened by itself runs nothing as the viewer.
@@ -85,6 +87,8 @@ class Session:
         self._pdf: bytes | None = None
         self._report: dict[str, Any] = outlines(None)
         self._pdf_version = 0
+        self._read: tuple[int, list[list[pdfmap.Word]], pdfmap.Macros] | None = None
+        self._reading = threading.Lock()
         self._stopped = False
         self._threads: list[threading.Thread] = []
 
@@ -147,6 +151,17 @@ class Session:
         """The results of the last good PDF as the viewer draws them (`outlines`) and the PDF's version, or None before one is made."""
         with self._cond:
             return (self._report, self._pdf_version) if self._pdf is not None else None
+
+    def page(self) -> tuple[int, list[list[pdfmap.Word]], pdfmap.Macros] | None:
+        """The last good PDF's version, its words on each page (`pdfmap.pages`) and the quilt's macros (`markup.macros`), read once for each PDF; None before one is made."""
+        with self._reading:
+            got = self.pdf()
+            if got is None:
+                return None
+            if self._read is None or self._read[0] != got[1]:
+                known = markup.macros(self.quilt, [f["path"] for f in self.listing()])
+                self._read = (got[1], pdfmap.pages(got[0]), known)
+            return self._read
 
     def listing(self) -> list[files.Listed]:
         """The quilt's files as `/api/files` lists them (`files.listing`)."""
@@ -296,7 +311,7 @@ def listen(
             }:
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
             path = urlsplit(self.path).path
-            if path != "/api/open" and path not in RECORDS:
+            if path != "/api/open" and path != SELECTION and path not in RECORDS:
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             try:
                 asked = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
@@ -305,8 +320,8 @@ def listen(
                 asked = rel = None
             if not isinstance(asked, dict) or (path == "/api/open" and not isinstance(rel, str)):
                 return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
-            if path in RECORDS:
-                status, answer = record(session, path, asked)
+            if path in RECORDS or path == SELECTION:
+                status, answer = (record if path in RECORDS else selection)(session, path, asked)
                 return self._send(status, json.dumps(answer).encode(), "application/json")
             try:
                 launch(files.open_command(session.quilt, str(rel), [f["path"] for f in session.listing()]))
@@ -362,18 +377,27 @@ def listen(
 
 
 def shown(session: Session) -> dict[str, Any]:
-    """The document's notes and suggestions as `/api/records` gives them: each with its fields, its state, the result it stands on by its id in `/api/report`, and its span in that result's text; and each log line that did not read."""
+    """The document's notes and suggestions as `/api/records` gives them: each with its fields, its state, the result it stands on by its id in `/api/report`, its span in that result's text and the words standing there now (`now`), and where those words print on the PDF (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its result whole, or one whose words were not found on the page); and each log line that did not read."""
     build = session.build
     if build is None:
         return {"notes": [], "suggestions": [], "problems": []}
     now, spots = records.place(build.quilt, build.document, build.out)
     logs = records.read(build.quilt)
+    page = session.page()
 
     def where(rid: str) -> dict[str, Any]:
         spot = spots.get(rid, records.Spot("kept"))
         r = now.results[spot.statement] if now is not None and spot.statement is not None else None
         result = r.report.id if r is not None and r.report is not None else None
-        return {"state": spot.state, "result": result, "span": list(spot.span) if spot.span else None}
+        boxes: list[list[float]] = []
+        if r is not None and r.report is not None and now is not None and spot.span and spot.state == "placed" and page:
+            held = pdfmap.region(r.report, now.report.block, page[1])
+            boxes = [
+                [p, *(round(v, 2) for v in box)] for p, *box in pdfmap.boxes(r.text, spot.span, page[1], held, page[2])
+            ]
+        span = list(spot.span) if spot.span else None
+        said = r.text[spot.span[0] : spot.span[1]] if r is not None and spot.span else ""
+        return {"state": spot.state, "result": result, "span": span, "now": said, "boxes": boxes}
 
     notes = [
         {"id": n.id, "by": n.by, "time": n.time, "quote": n.quote, "body": n.body, **where(n.id)}
@@ -440,6 +464,36 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
             "error": "bad-request",
             "message": "the request lacks a field or holds one of the wrong kind",
         }
+
+
+def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
+    """A POST to `SELECTION`: where a selection on PDF version `asked["v"]` came from (`pdfmap.pick`), given its page, a point in it (`x`, `y`, PDF points) and its text; the result's id in `/api/report` (None where the point is in no result), the span of its text and the source there (`quote`, '' for the result whole), and whether a display was taken whole."""
+    build = session.build
+    try:
+        page, x, y, text = int(asked["page"]), float(asked["x"]), float(asked["y"]), str(asked["text"])
+    except (KeyError, TypeError, ValueError):
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "bad-request",
+            "message": "the request lacks a field or holds one of the wrong kind",
+        }
+    read, now = session.page(), records.compiled(build.out, build.document) if build is not None else None
+    if read is None or now is None or asked.get("v") != read[0]:
+        return HTTPStatus.CONFLICT, {
+            "error": "stale-pdf",
+            "message": "a newer PDF replaced the one this was selected on",
+        }
+    got = pdfmap.pick(now.results, now.report, page, x, y, text, read[2])
+    if got is None:
+        return HTTPStatus.OK, {"result": None, "span": None, "quote": "", "display": False}
+    r = now.results[got.statement]
+    quote = r.text[got.span[0] : got.span[1]] if got.span else ""
+    result = r.report.id if r.report else None
+    return HTTPStatus.OK, {
+        "result": result,
+        "span": list(got.span) if got.span else None,
+        "quote": quote,
+        "display": got.display,
+    }
 
 
 def outlines(path: Path | None) -> dict[str, Any]:

@@ -1,20 +1,23 @@
-"""Between the PDF and its source (`loom.pdfmap`): a selection mapped to the LaTeX it came from, and a record's words found again on the page.
+"""Between the PDF and its source (`loom.pdfmap`): a selection mapped to the LaTeX it came from, and a record's words found again on the page; through the server, `/api/selection` and the boxes `/api/records` gives.
 
 The compile here is written by hand: a one-page PDF whose lines of text stand where its report places two lemmas, and the source they came from. The real paper is compiled with latexmk as `loom serve` compiles it, in an isolated TeX tree, where a copy is at hand (`test_texreport.paper`).
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 
 from conftest import needs_tex
 from loom import markup, pdfmap, records, texreport
-from loom.tex import Build
-from test_serve import PT
+from loom.serve import Session, listen
+from loom.tex import Build, Outcome
+from test_serve import PT, _get, _post
 from test_texreport import paper
 
 sys.path.insert(0, str(Path(__file__).parent / "tools" / "selection"))
@@ -216,6 +219,69 @@ def test_a_span_is_drawn_on_its_words_one_box_a_line_and_glyphs_between_its_ends
     display = action.text.index(r"\[")
     [(_, left, bottom, right, top)] = pdfmap.boxes(action.text, (display, action.text.index(r"\]") + 2), words, held)
     assert left < 205 and right > 240 and bottom < 640 < top
+
+
+class Served:
+    """A build whose output is the hand-written compile: the server reads its PDF and report and finds nothing to compile."""
+
+    def __init__(self, out: Path) -> None:
+        self.quilt, self.document, self.out = out.parent / "quilt", "main.tex", out
+        self.pdf, self.report = out / "main.pdf", out / "main.loom"
+
+    def files(self) -> dict[str, tuple[int, int]]:
+        return {}
+
+    def inputs(self) -> set[str]:
+        return {"main.tex"}
+
+    def compile(self) -> Outcome:
+        return Outcome(True, 0.0)
+
+    def stop(self) -> None:
+        pass
+
+
+def test_the_server_maps_a_selection_and_draws_each_record_on_its_words(out: Path) -> None:
+    session = Session(Served(out), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session.start()
+    server = listen(session, out, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def post(path: str, body: dict[str, object], origin: str | None = f"http://127.0.0.1:{port}") -> tuple[int, dict]:
+        status, answer = _post(port, path, json.dumps(body).encode(), origin)
+        return status, json.loads(answer) if answer else {}
+
+    try:
+        x, y, text = selected(out, "an even", "cycle", "contains")
+        status, got = post("/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text})
+        assert status == 200 and (got["result"], got["quote"], got["display"]) == (1, "an even cycle", False)
+        assert post("/api/selection", {"v": 2, "page": 1, "x": x, "y": y, "text": text})[1]["error"] == "stale-pdf"
+        assert post("/api/selection", {"v": 1, "page": 1})[0] == 400
+        assert (
+            post("/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text}, "http://elsewhere.test")[0] == 403
+        )
+        assert post("/api/selection", {"v": 1, "page": 1, "x": 300, "y": 400, "text": "x"})[1]["result"] is None
+        assert (
+            post("/api/notes", {"v": 1, "result": 1, "quote": got["quote"], "span": got["span"], "body": "Why?"})[0]
+            == 201
+        )
+        assert post("/api/notes", {"v": 1, "result": 2, "body": "The whole lemma."})[0] == 201
+        status, made = post("/api/suggestions", {"v": 1, "result": 2, "old": "unit section", "new": "identity"})
+        assert status == 201, made
+        listed = json.loads(_get(port, "/api/records?v=1")[2])
+        quoted, whole = sorted(listed["notes"], key=lambda n: n["result"])
+        assert quoted["now"] == "an even cycle" and len(quoted["boxes"]) == 1
+        page, left, bottom, right, top = quoted["boxes"][0]
+        assert page == 1 and bottom < 688 < top and left < 80
+        assert whole["state"] == "whole" and whole["boxes"] == []
+        [suggestion] = listed["suggestions"]
+        assert suggestion["state"] == "placed" and [b[0] for b in suggestion["boxes"]] == [1]
+        assert suggestion["boxes"][0][2] < 660 < suggestion["boxes"][0][4]
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()
 
 
 @needs_tex
