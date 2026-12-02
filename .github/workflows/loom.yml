@@ -4,8 +4,10 @@ name: loom
 
 on:
   push:
+    branches: [main]
     paths: ['loom/**', 'scripts/**', '.github/workflows/loom.yml']
   pull_request:
+    branches: [main]
     paths: ['loom/**', 'scripts/**', '.github/workflows/loom.yml']
   workflow_dispatch:
 

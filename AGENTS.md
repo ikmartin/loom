@@ -1,5 +1,7 @@
 # Agents working in this repository
 
+**On the `v0.2` branch, read this first.** v0.2 is being built in a new tree, and v0.1's code is not on this branch: it is at the tag `v0.1` (`git show v0.1:<path>`), and `main` stays v0.1 because the author's installed loom runs from it. Start from `docs/plans/0.33-v0.2.md`, the master plan, then `docs/plans/v0.2-spine.md`; a task is in `docs/plans/0.33-v0.2-tasks.md`. `docs/design/` and `docs/specs/` describe v0.1: read them for what v0.1 decided and why, never as v0.2's current design. Where this file's rules below conflict with the v0.2 plan, the plan wins on this branch.
+
 This is one repository holding loom and the documents that govern it: `loom` itself (Python, in `loom/`) and its viewer (Svelte, in `viewer/`), which ships inside loom. Each codebase keeps its own build and tests; a change that crosses them is one branch and one pull request. Read in this order:
 
 1. **`docs/design/README.md`: start here.** What loom is for, the three people every decision is tested against (the Learner, the Explorer, the Author), how to judge a change, and what is decided but not built. Then `principles.md`, `model.md`, `agents.md` and `invariants.md` beside it as the work needs them. Judge a change against the principles and cite them by name.

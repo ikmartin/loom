@@ -1,5 +1,7 @@
 # Loom
 
+**On the `v0.2` branch this directory is v0.1's design**, kept for what v0.1 decided and why. v0.2's design is `docs/plans/0.33-v0.2.md` and `docs/plans/v0.2-spine.md`.
+
 Loom is a local application for mathematical research: a person reads, annotates and decides in its viewer, and their own AI agent works beside them through loom's commands. This directory is their design: what they are for, the principles they follow, the model they share, how agents take part, and the invariants that must not be lost. It replaces the design book, whose decision records are frozen in [`decision-records-frozen.md`](decision-records-frozen.md); the book itself is deleted, and git history keeps it.
 
 ## What loom is for

@@ -1,2 +1,0 @@
-info loom:superseded-file model
-warning loom:missing-proof model

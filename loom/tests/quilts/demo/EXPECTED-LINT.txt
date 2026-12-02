@@ -1,3 +1,0 @@
-info loom:uses-missing model
-info loom:uses-unused model
-warning loom:needs-classification model

@@ -4,8 +4,10 @@ name: viewer
 
 on:
   push:
+    branches: [main]
     paths: ['viewer/**', 'loom/**', 'scripts/**', '.github/workflows/viewer.yml']
   pull_request:
+    branches: [main]
     paths: ['viewer/**', 'loom/**', 'scripts/**', '.github/workflows/viewer.yml']
   workflow_dispatch:
 

@@ -1,7 +1,0 @@
-{
-  "reviewers": {
-    "The loom demo": {
-      "[\"dm-0002/proof\",\"2026-09-16T00:00:00Z\",\"sha256:f61ebff4fab345f0088dcc3f282d13e3fe9871e719640cd9abb5a527ee6d44c6\",\"dependency-changed\",\"equation:eq:fix\",null]": "2026-09-16"
-    }
-  }
-}

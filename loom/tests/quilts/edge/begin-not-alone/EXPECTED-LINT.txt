@@ -1,2 +1,0 @@
-warning loom:missing-proof model
-warning loom:unattached-proof model

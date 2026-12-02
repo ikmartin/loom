@@ -1,3 +1,0 @@
-warning loom:environment-spans-files model
-warning loom:environment-spans-files model
-warning loom:missing-proof model
