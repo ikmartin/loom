@@ -1,4 +1,4 @@
-"""The server's compile cycle: a save compiles the document, a save during a compile compiles once more after it, a failed compile keeps the last good PDF, and the viewer hears of each change through `/api/state` and fetches the PDF from `/api/pdf`."""
+"""The server's compile cycle: a save compiles the document, a save during a compile compiles once more after it, a failed compile keeps the last good PDF, and the viewer hears of each change through `/api/state` and fetches the PDF from `/api/pdf` and its results from `/api/report`."""
 
 from __future__ import annotations
 
@@ -15,16 +15,44 @@ from click.testing import CliRunner
 
 from conftest import needs_tex
 from loom.cli import main
-from loom.serve import Session, listen
+from loom.serve import Session, listen, outlines
 from loom.tex import Build, Outcome
+
+#: One PDF point in TeX's scaled points, as the hooks write positions.
+PT = 65536 * 72.27 / 72
+
+
+def loom_file(number: int, page: int = 1, y: float = 600) -> str:
+    """A report as the hooks write it: a letter page whose text block starts an inch in, and one lemma numbered `number` whose head sits on `page` at `y` points."""
+
+    def sp(pt: float) -> str:
+        return str(round(pt * PT))
+
+    return "\n".join(
+        [
+            "loom|1",
+            "env|lemma",
+            "|".join(["page", sp(792), sp(72), sp(468), sp(72), sp(648)]),
+            "begin|1|0|./main.tex|4|lemma",
+            f"head|1|1|{number}",
+            f"number|1|{number}",
+            "name|1|Lemma",
+            "note|1|",
+            f"label|1|./main.tex|4|one|{number}",
+            f"pos|b|1|{page}|{sp(72)}|{sp(y)}",
+            "end|1|6",
+            f"pos|e|1|{page}|{sp(300)}|{sp(y - 30)}",
+        ]
+    )
 
 
 class FakeBuild:
-    """A build whose folder and compiles the test sets: `saved` changes what `files` lists, and each compile takes the next outcome, writing a PDF for a good one, and waits on `gate` while it is cleared."""
+    """A build whose folder and compiles the test sets: `saved` changes what `files` lists, and each compile takes the next outcome, writing a PDF and its report for a good one, and waits on `gate` while it is cleared."""
 
     def __init__(self, tmp: Path, outcomes: list[Outcome]) -> None:
         self.document = "main.tex"
         self.pdf = tmp / "main.pdf"
+        self.report = tmp / "main.loom"
         self.outcomes = outcomes
         self.gate = threading.Event()
         self.gate.set()
@@ -46,6 +74,7 @@ class FakeBuild:
         outcome = self.outcomes.pop(0)
         if outcome.ok and outcome.new_pdf:
             self.pdf.write_bytes(f"%PDF {self.compiles}".encode())
+            self.report.write_text(loom_file(self.compiles), encoding="utf-8")
         return outcome
 
     def stop(self) -> None:
@@ -180,12 +209,49 @@ def test_the_http_api_serves_the_state_the_pdf_and_the_viewer(tmp_path: Path, st
         server.server_close()
 
 
+def test_the_report_is_served_with_its_pdf_and_a_superseded_version_is_refused(tmp_path: Path, started: Any) -> None:
+    """`/api/report` gives the results of the PDF `/api/pdf` serves; asked with `?v=` of a version a newer compile replaced, both answer 409, so a PDF and a report fetched apart are of one compile."""
+    session, build = started([GOOD, GOOD])
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
+        status, headers, body = _get(port, "/api/report?v=1")
+        assert (status, headers["Content-Type"]) == (200, "application/json")
+        [lemma] = json.loads(body)["results"]
+        assert (lemma["printed"], lemma["labels"], lemma["lines"]) == ("Lemma 1", ["one"], [4, 6])
+        build.saved()
+        _until(session, lambda s: s["pdf"] == 2 and not s["compiling"])
+        assert _get(port, "/api/report?v=1")[0] == 409 and _get(port, "/api/pdf?v=1")[0] == 409
+        assert json.loads(_get(port, "/api/report?v=2")[2])["results"][0]["printed"] == "Lemma 2"
+        assert _get(port, "/api/pdf?v=2")[2] == b"%PDF 2"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_outlines_place_each_result_in_pdf_points(tmp_path: Path) -> None:
+    """The text block and each result's head and end, in points from the page's lower left; no report, or one cut short, gives none."""
+    (tmp_path / "main.loom").write_text(loom_file(3, page=2, y=500), encoding="utf-8")
+    drawn = outlines(tmp_path / "main.loom")
+    assert drawn["block"] == pytest.approx({"paper": 792, "left": 72, "width": 468, "top": 72, "height": 648})
+    [lemma] = drawn["results"]
+    assert (lemma["id"], lemma["env"], lemma["number"], lemma["file"]) == (1, "lemma", "3", "./main.tex")
+    assert lemma["start"] == pytest.approx({"page": 2, "x": 72, "y": 500})
+    assert lemma["stop"] == pytest.approx({"page": 2, "x": 300, "y": 470})
+    assert outlines(tmp_path / "none.loom") == {"block": None, "results": []}
+    (tmp_path / "cut.loom").write_text("loom|1\nbegin|1|0", encoding="utf-8")
+    assert outlines(tmp_path / "cut.loom") == {"block": None, "results": []}
+
+
 def test_the_pdf_is_not_found_before_one_is_made(tmp_path: Path, started: Any) -> None:
     session, build = started([BROKEN])
     server = listen(session, tmp_path, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         assert _get(server.server_address[1], "/api/pdf")[0] == 404
+        assert _get(server.server_address[1], "/api/report")[0] == 404
     finally:
         server.shutdown()
         server.server_close()

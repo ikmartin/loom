@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads two things. `/api/state` says the document, whether a compile is running, how the last one ended (TeX's own message where it failed) and the version of the PDF; given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF. Everything else is the built viewer, with its `index.html` for any path it does not hold.
+The viewer reads three things. `/api/state` says the document, whether a compile is running, how the last one ended (TeX's own message where it failed) and the version of the PDF; given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. Everything else is the built viewer, with its `index.html` for any path it does not hold.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from loom import texreport
 from loom.tex import Build, Outcome
 
 #: The port `loom serve` listens on unless told otherwise; apart from v0.1's.
@@ -53,6 +54,7 @@ class Session:
         self._wanted = False
         self._last: Outcome | None = None
         self._pdf: bytes | None = None
+        self._report: dict[str, Any] = outlines(None)
         self._pdf_version = 0
         self._stopped = False
         self._threads: list[threading.Thread] = []
@@ -60,7 +62,7 @@ class Session:
     def start(self) -> None:
         """Show the last good PDF of an earlier session, if there is one, and compile now and on every save."""
         if self.build.pdf.is_file():
-            self._pdf, self._pdf_version = self.build.pdf.read_bytes(), 1
+            self._pdf, self._report, self._pdf_version = self.build.pdf.read_bytes(), outlines(self.build.report), 1
         for work in (self._watch, self._work):
             t = threading.Thread(target=work, name=f"loom-{work.__name__.strip('_')}", daemon=True)
             self._threads.append(t)
@@ -109,6 +111,11 @@ class Session:
         with self._cond:
             return (self._pdf, self._pdf_version) if self._pdf is not None else None
 
+    def report(self) -> tuple[dict[str, Any], int] | None:
+        """The results of the last good PDF as the viewer draws them (`outlines`) and the PDF's version, or None before one is made."""
+        with self._cond:
+            return (self._report, self._pdf_version) if self._pdf is not None else None
+
     def _watch(self) -> None:
         seen = self.build.files()
         while True:
@@ -133,11 +140,12 @@ class Session:
                 outcome = self.build.compile()
             except OSError as exc:
                 outcome = Outcome(False, 0.0, f"loom could not compile: {exc}")
-            pdf = self.build.pdf.read_bytes() if outcome.ok and (outcome.new_pdf or self._pdf is None) else None
+            made = outcome.ok and (outcome.new_pdf or self._pdf is None)
+            new = (self.build.pdf.read_bytes(), outlines(self.build.report)) if made else None
             with self._cond:
                 self._compiling, self._last = False, outcome
-                if pdf is not None:
-                    self._pdf, self._pdf_version = pdf, self._pdf_version + 1
+                if new is not None:
+                    (self._pdf, self._report), self._pdf_version = new, self._pdf_version + 1
                 self._version += 1
                 self._cond.notify_all()
             self._told(outcome)
@@ -163,11 +171,16 @@ def listen(session: Session, viewer: Path, port: int, host: str = "127.0.0.1") -
                 since = parse_qs(url.query).get("since", [""])[0]
                 body = session.state(int(since) if since.isdigit() else None)
                 return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
-            if url.path == "/api/pdf":
-                pdf = session.pdf()
-                if pdf is None:
+            if url.path in ("/api/pdf", "/api/report"):
+                pdf, report = session.pdf(), session.report()
+                if pdf is None or report is None:
                     return self._send(HTTPStatus.NOT_FOUND, b"no PDF yet", "text/plain")
-                return self._send(HTTPStatus.OK, pdf[0], "application/pdf", {"X-Loom-Pdf": str(pdf[1])})
+                got = pdf if url.path == "/api/pdf" else report
+                if parse_qs(url.query).get("v", [str(got[1])])[0] != str(got[1]):
+                    return self._send(HTTPStatus.CONFLICT, b"a newer PDF replaced it", "text/plain")
+                if url.path == "/api/pdf":
+                    return self._send(HTTPStatus.OK, pdf[0], "application/pdf", {"X-Loom-Pdf": str(pdf[1])})
+                return self._send(HTTPStatus.OK, json.dumps(report[0]).encode(), "application/json")
             if url.path.startswith("/api/"):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             file = (viewer / unquote(url.path).lstrip("/")).resolve()
@@ -190,6 +203,39 @@ def listen(session: Session, viewer: Path, port: int, host: str = "127.0.0.1") -
     server.daemon_threads = True
     hosts.update(f"{name}:{server.server_port}" for name in ("127.0.0.1", "localhost", "[::1]"))
     return server
+
+
+def outlines(path: Path | None) -> dict[str, Any]:
+    """What the viewer draws from TeX's report at `path`: the text block and each result TeX placed on the page, in PDF points from the page's lower left.
+
+    `block` is the text block (`paper` the paper's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends. A missing or unreadable report gives no results.
+    """
+    try:
+        report = texreport.read(path) if path is not None else None
+    except (OSError, ValueError):
+        report = None
+    if report is None or len(report.block) < 5:
+        return {"block": None, "results": []}
+    results = [
+        {
+            "id": r.id,
+            "env": r.env,
+            "printed": r.printed,
+            "number": r.number,
+            "note": r.note,
+            "labels": r.labels,
+            "file": r.file,
+            "lines": [r.begin, r.end],
+            "start": vars(r.start),
+            "stop": vars(r.stop) if r.stop else None,
+        }
+        for r in report.results
+        if r.start is not None
+    ]
+    return {
+        "block": dict(zip(("paper", "left", "width", "top", "height"), report.block, strict=False)),
+        "results": results,
+    }
 
 
 def say(outcome: Outcome) -> None:
