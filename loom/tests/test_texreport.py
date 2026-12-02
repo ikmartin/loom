@@ -63,7 +63,10 @@ def fresh(source: Path, folder: Path, stem: str) -> Path:
 
 
 def compile_tex(folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, synctex: bool = False) -> None:
-    """Compile `folder/stem.tex` in place, with an empty HOME and TEXMF trees beside the folder, shared by its siblings, and no TEXINPUTS."""
+    """Compile `folder/stem.tex` in place, with an empty HOME and TEXMF trees beside the folder, shared by its siblings, and no TEXINPUTS.
+
+    Fails with TeX's first error where no PDF is made, so a missing package reads as one and not as an empty report.
+    """
     assert PDFLATEX is not None
     home = folder.parent / "texhome"
     trees = {"TEXMFHOME": "texmf", "TEXMFVAR": "texmf-var", "TEXMFCONFIG": "texmf-config", "TEXMFLOCAL": "texmf-local"}
@@ -75,6 +78,14 @@ def compile_tex(folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, s
     for _ in range(runs):
         cmd = [PDFLATEX, "-interaction=nonstopmode", f"-synctex={int(synctex)}", *args]
         subprocess.run(cmd, cwd=folder, env=env, capture_output=True, timeout=600)
+    if not (folder / f"{stem}.pdf").exists():
+        log = folder / f"{stem}.log"
+        errors = (
+            [line for line in log.read_text(errors="replace").splitlines() if line.startswith("!")]
+            if log.exists()
+            else []
+        )
+        pytest.fail(f"{stem}.tex made no PDF: {errors[0] if errors else 'TeX logged no error'}", pytrace=False)
 
 
 @pytest.fixture(scope="module")
@@ -268,6 +279,18 @@ def test_the_hooks_load_from_a_path_with_spaces(tmp_path: Path, monkeypatch: pyt
     shutil.copy(DOCS / "llncs.tex", folder)
     compile_tex(folder, "llncs")
     assert [r.printed for r in report(folder, "llncs").results][:2] == ["Theorem 1", "Lemma 1"]
+
+
+def test_a_compile_that_makes_no_pdf_fails_with_texs_error(tmp_path: Path) -> None:
+    folder = tmp_path / "doc"
+    folder.mkdir()
+    (folder / "missing.tex").write_text(
+        "\\documentclass{article}\\usepackage{loom-absent}\\begin{document}x\\end{document}\n"
+    )
+    with pytest.raises(
+        pytest.fail.Exception, match=r"missing\.tex made no PDF: ! LaTeX Error: File `loom-absent\.sty' not found"
+    ):
+        compile_tex(folder, "missing")
 
 
 def paper(name: str) -> Path | None:
