@@ -1,0 +1,123 @@
+<script lang="ts">
+	// The box that files a note or a suggested edit on a selection: it shows the LaTeX the selection maps to, which is what is kept, and for a suggestion the new text as it will read. It stands beside or below the selected words, never on them.
+	import { untrack } from 'svelte';
+	import type { Picked } from './api';
+	import Tex from './Tex.svelte';
+	import { docs } from './words/docs';
+
+	const words = docs.records;
+
+	let {
+		picked,
+		printed,
+		style,
+		onfile,
+		onclose
+	}: {
+		picked: Picked;
+		printed: string;
+		style: string;
+		onfile: (kind: 'note' | 'suggestion', text: string, why: string) => Promise<string | null>;
+		onclose: () => void;
+	} = $props();
+	let kind = $state<'note' | 'suggestion'>('note');
+	let note = $state('');
+	let changed = $state(untrack(() => picked.quote));
+	let why = $state('');
+	let refused = $state<string | null>(null);
+	let busy = $state(false);
+	let field: HTMLTextAreaElement | undefined = $state();
+
+	$effect(() => field?.focus());
+
+	async function file(): Promise<void> {
+		busy = true;
+		refused = await onfile(kind, kind === 'note' ? note : changed, why);
+		busy = false;
+	}
+</script>
+
+<div class="composer card" role="dialog" tabindex="-1" aria-label={words.file} {style} onkeydown={(e) => e.key === 'Escape' && onclose()}>
+	{#if picked.result === null}
+		<p>{words.outside}</p>
+		<div class="actions"><button onclick={onclose}>{words.close}</button></div>
+	{:else}
+		<header>
+			<b>{printed}</b>
+			{#if picked.display}<span>{words.display}</span>{:else if !picked.quote}<span>{words.whole}</span>{/if}
+		</header>
+		{#if picked.quote}<pre class="source">{picked.quote}</pre>{/if}
+		<div class="kinds">
+			<button class:on={kind === 'note'} onclick={() => (kind = 'note')}>{words.note}</button>
+			<button class:on={kind === 'suggestion'} onclick={() => (kind = 'suggestion')} disabled={!picked.quote}>{words.suggest}</button>
+		</div>
+		{#if kind === 'note'}
+			<textarea bind:this={field} bind:value={note} aria-label={words.noteField} placeholder={words.noteField} rows="3"></textarea>
+		{:else}
+			<textarea bind:value={changed} aria-label={words.newField} rows="3" spellcheck="false" class="mono"></textarea>
+			<div class="preview"><span class="label">{words.preview}</span> <Tex tex={changed} /></div>
+			<input bind:value={why} aria-label={words.whyField} placeholder={words.whyField} />
+		{/if}
+		{#if !picked.quote}<p class="hint">{words.noWords}</p>{/if}
+		{#if refused}<p class="refused">{refused}</p>{/if}
+		<div class="actions">
+			<button onclick={onclose}>{words.cancel}</button>
+			<button class="primary" onclick={file} disabled={busy || (kind === 'note' ? !note.trim() : changed === picked.quote)}>{words.save}</button>
+		</div>
+	{/if}
+</div>
+
+<style>
+	.composer header {
+		display: flex;
+		gap: var(--gap-tight);
+		align-items: baseline;
+		color: var(--ink-soft);
+	}
+	.composer header b {
+		color: var(--ink);
+	}
+	.source {
+		max-height: 6.5em;
+		overflow: auto;
+		margin: 6px 0;
+		padding: 4px 6px;
+		font: 12px/1.35 var(--mono);
+		white-space: pre-wrap;
+		background: var(--leaf);
+		border-radius: var(--rad-pill);
+	}
+	.kinds {
+		display: flex;
+		gap: var(--gap-hair);
+		margin: 6px 0;
+	}
+	.composer .kinds button.on {
+		background: var(--link-wash);
+		border-color: var(--link);
+	}
+	textarea,
+	input {
+		width: 100%;
+		font: inherit;
+		padding: 4px 6px;
+		border: 1px solid var(--rule-strong);
+		border-radius: var(--rad-pill);
+		background: var(--sheet);
+		color: var(--ink);
+	}
+	.mono {
+		font: 12px/1.35 var(--mono);
+	}
+	.preview {
+		margin: 6px 0;
+	}
+	.label,
+	.hint {
+		color: var(--ink-faint);
+		font-size: 12px;
+	}
+	.refused {
+		color: var(--state-incomplete);
+	}
+</style>

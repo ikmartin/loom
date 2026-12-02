@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, and ⌘K's box.
+// Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, and ⌘K's box.
 
 export const docs = {
 	tree: {
@@ -68,6 +68,47 @@ export const docs = {
 		failedShowing: 'did not compile; showing the last good PDF',
 		failed: 'did not compile',
 		first: 'waiting for the first compile'
+	},
+	/** Notes and suggested edits on the page: the box that files one on a selection, an opened note, a suggestion's card. */
+	records: {
+		/** The filing box: its accessible name, and what it says of where the selection came from. */
+		file: 'note or suggestion on the selection',
+		whole: 'the whole statement',
+		display: 'the whole display',
+		outside: 'Notes stand on a result; this passage is outside every result.',
+		/** The filing box's two kinds, and its fields. */
+		note: 'Note',
+		suggest: 'Suggest an edit',
+		noteField: 'your note',
+		newField: 'the new text, as LaTeX',
+		whyField: 'why (optional)',
+		/** Under the new text: how it will read. */
+		preview: 'Reads',
+		/** A suggestion needs words to replace. */
+		noWords: 'A suggestion replaces words; select the words it changes.',
+		cancel: 'Cancel',
+		save: 'File',
+		/** An opened note: its accessible name, its author and time, the words it was filed on where the page now differs, and its close button. */
+		opened: 'note',
+		by: (who: string, when: string) => `${who} · ${when.slice(0, 10)}`,
+		originally: 'Filed on',
+		close: 'Close',
+		/** A suggestion's card. */
+		card: 'suggested edit',
+		suggestion: 'Suggested edit',
+		keep: 'Keep',
+		undo: 'Undo',
+		kept: 'Kept in the source.',
+		stale: 'Its words have changed since; it cannot be kept.',
+		/** Why loom refused, by its code; the server's own message otherwise. */
+		refused: (code: string | undefined, message: string | undefined) =>
+			({
+				'stale-pdf': 'A newer PDF replaced this one; select again.',
+				'not-there': 'These words stand more than once in the statement; select more of them.',
+				'says-nothing': 'Write a note, or change the text.'
+			})[code ?? ''] ??
+			message ??
+			'loom serve did not answer.'
 	},
 	jump: {
 		/** ⌘K's box: its accessible name, its field's and the field's placeholder. */

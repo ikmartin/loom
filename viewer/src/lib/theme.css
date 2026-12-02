@@ -34,6 +34,13 @@
 	--outline-found: rgb(58 123 213);
 	--outline-found-wash: rgb(58 123 213 / 8%);
 
+	/* records on the page, at 40%: a note's words, a pending suggestion's old words; and the selection */
+	--mark-note: rgb(250 204 21 / 40%);
+	--mark-note-strong: rgb(214 168 0 / 85%);
+	--mark-suggestion: rgb(217 119 87 / 20%);
+	--mark-suggestion-line: rgb(197 72 48 / 70%);
+	--selection: rgb(58 123 213 / 28%);
+
 	/* spacing, radii, fixed widths */
 	--gap-hair: 4px;
 	--gap-tight: 8px;

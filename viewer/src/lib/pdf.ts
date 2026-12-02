@@ -1,7 +1,8 @@
-// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported outlined on it; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two.
+// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported outlined on it and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it, and may keep a column for cards beside the pages.
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
-import type { Report } from './api';
+import type { Records, Report } from './api';
+import { marksOf } from './marks';
 import { ABOVE, boxes } from './outline';
 import { MARGIN as PLACE } from './lines';
 import { layout, placeAt, scrollFor, visible } from './place';
@@ -28,6 +29,9 @@ function pdfjs(): Promise<{ lib: PdfJs; worker: PDFWorker }> {
 	return library;
 }
 
+/** Where each page of the PDF on screen stands in the scrolling element, in pixels, with its size in PDF points; `scale` pixels to a point. */
+export type Geometry = { version: number; scale: number; pages: { top: number; left: number; width: number; height: number; points: [number, number] }[] };
+
 type Shown = {
 	version: number;
 	task: PDFDocumentLoadingTask;
@@ -47,11 +51,15 @@ export class PdfPages {
 	private asked = 0;
 	private resized: ResizeObserver;
 	private width = 0;
+	private gutter = 0;
+	private records: Records | null = null;
+	private lib: PdfJs | null = null;
 
-	/** `onShown` is told each PDF's version and report once they are on screen. */
+	/** `onShown` is told each PDF's version and report once they are on screen, and again when they are laid out anew; a `selectable` column lays each page's text over it, and keeps `overlay` after its pages, scrolling with them. */
 	constructor(
 		private scroller: HTMLElement,
-		private onShown: (version: number, report: Report | null) => void = () => {}
+		private onShown: (version: number, report: Report | null) => void = () => {},
+		private options: { selectable?: boolean; overlay?: HTMLElement } = {}
 	) {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		this.width = scroller.clientWidth;
@@ -68,6 +76,7 @@ export class PdfPages {
 	async show(url: string, version: number, report: Promise<Report> | Report | null = null): Promise<boolean> {
 		const asked = ++this.asked;
 		const { lib, worker } = await pdfjs();
+		this.lib = lib;
 		const task = lib.getDocument({ url, worker });
 		let pages: PDFPageProxy[];
 		let outlined: Report | null;
@@ -123,6 +132,31 @@ export class PdfPages {
 		return true;
 	}
 
+	/** Keep `px` pixels beside the pages for cards, laying them out anew where that changes. */
+	setGutter(px: number): void {
+		if (px === this.gutter) return;
+		this.gutter = px;
+		void this.relayout();
+	}
+
+	/** Mark `records` on the PDF on screen, and on each laid out after it. */
+	mark(records: Records | null): void {
+		this.records = records;
+		if (this.shown) paint(records, this.shown.report, this.shown.sizes, this.shown.els);
+	}
+
+	/** Where the pages on screen stand; null before a PDF is shown. */
+	geometry(): Geometry | null {
+		const shown = this.shown;
+		if (!shown) return null;
+		const middle = (this.scroller.clientWidth - this.gutter) / 2;
+		const pages = shown.sizes.map((v, i) => {
+			const width = v.width * shown.scale;
+			return { top: shown.tops[i], left: middle - width / 2, width, height: shown.heights[i], points: [v.width, v.height] as [number, number] };
+		});
+		return { version: shown.version, scale: shown.scale, pages };
+	}
+
 	destroy(): void {
 		this.asked++;
 		this.resized.disconnect();
@@ -144,7 +178,7 @@ export class PdfPages {
 		const old = this.shown;
 		const sizes = pages.map((p) => p.getViewport({ scale: 1 }));
 		const widest = Math.max(...sizes.map((v) => v.width));
-		const scale = Math.min(MAX_SCALE, Math.max(0.1, (s.clientWidth - 2 * SIDE) / widest));
+		const scale = Math.min(MAX_SCALE, Math.max(0.1, (s.clientWidth - 2 * SIDE - this.gutter) / widest));
 		const heights = sizes.map((v) => v.height * scale);
 		const { tops, total } = layout(heights);
 		const top = old ? scrollFor(placeAt(s.scrollTop, old.tops, old.heights), tops, heights) : 0;
@@ -156,12 +190,14 @@ export class PdfPages {
 			const el = document.createElement('div');
 			el.className = 'page';
 			el.dataset.page = String(i + 1);
-			Object.assign(el.style, { top: `${tops[i]}px`, width: `${v.width * scale}px`, height: `${heights[i]}px` });
+			Object.assign(el.style, { top: `${tops[i]}px`, left: `calc(50% - ${this.gutter / 2}px)`, width: `${v.width * scale}px`, height: `${heights[i]}px` });
+			el.style.setProperty('--total-scale-factor', String(scale));
 			el.append(document.createElement('div')); // the drawing's place, under the outlines
 			sheet.append(el);
 			return el;
 		});
 		outline(report, sizes, els);
+		paint(this.records, report, sizes, els);
 		const next: Shown = { version, task, pages, report, sizes, scale, tops, heights, els, drawing: new Map(), observer: null };
 		await Promise.all(visible(top, s.clientHeight, tops, heights).map((i) => this.draw(next, i)));
 		if (asked !== this.asked) {
@@ -169,7 +205,7 @@ export class PdfPages {
 			if (task !== old?.task) void task.destroy();
 			return false;
 		}
-		s.replaceChildren(sheet);
+		s.replaceChildren(sheet, ...(this.options.overlay ? [this.options.overlay] : []));
 		s.scrollTop = top;
 		if (old) {
 			this.release(old);
@@ -207,7 +243,16 @@ export class PdfPages {
 		} catch {
 			return; // cancelled: the page left the view, or the PDF was replaced
 		}
-		if (shown.drawing.get(i) === task) shown.els[i].firstElementChild?.replaceChildren(canvas);
+		if (shown.drawing.get(i) !== task) return;
+		shown.els[i].firstElementChild?.replaceChildren(canvas);
+		if (this.options.selectable && this.lib) {
+			const layer = document.createElement('div');
+			layer.className = 'textLayer';
+			await new this.lib.TextLayer({ textContentSource: shown.pages[i].streamTextContent(), container: layer, viewport }).render();
+			if (shown.drawing.get(i) !== task) return;
+			shown.els[i].querySelector('.textLayer')?.remove();
+			shown.els[i].append(layer);
+		}
 	}
 
 	/** Free page `i`'s drawing, which a page far from the view does not keep. */
@@ -215,6 +260,7 @@ export class PdfPages {
 		shown.drawing.get(i)?.cancel();
 		shown.drawing.delete(i);
 		shown.els[i].firstElementChild?.replaceChildren();
+		shown.els[i].querySelector('.textLayer')?.remove();
 	}
 
 	private release(shown: Shown): void {
@@ -251,5 +297,26 @@ function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivEleme
 			}
 			els[b.page - 1].append(el);
 		}
+	}
+}
+
+/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place; marks drawn before are removed. */
+function paint(records: Records | null, report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
+	for (const el of els) for (const m of el.querySelectorAll('.mark')) m.remove();
+	for (const m of marksOf(records, report)) {
+		const v = sizes[m.page - 1];
+		if (!v) continue;
+		const [x1, y1] = v.convertToViewportPoint(m.left, m.bottom);
+		const [x2, y2] = v.convertToViewportPoint(m.right, m.top);
+		const el = document.createElement('div');
+		el.className = `mark ${m.kind}`;
+		el.dataset.record = m.id;
+		Object.assign(el.style, {
+			left: `${(100 * Math.min(x1, x2)) / v.width}%`,
+			top: `${(100 * Math.min(y1, y2)) / v.height}%`,
+			width: `${(100 * Math.abs(x2 - x1)) / v.width}%`,
+			height: `${(100 * Math.abs(y2 - y1)) / v.height}%`
+		});
+		els[m.page - 1].append(el);
 	}
 }

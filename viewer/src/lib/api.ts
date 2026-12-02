@@ -127,3 +127,36 @@ export async function openInApp(path: string, get: typeof fetch = fetch): Promis
 		return 'did-not-start';
 	}
 }
+
+/** Where a record's words print: the page, then left, bottom, right and top in PDF points. */
+export type Box = [number, number, number, number, number];
+
+/** A record as `/api/records` gives it: `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on by its id in `/api/report`, its span in that result's source, the source standing there now, and where those words print. */
+type Spot = { id: string; by: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; boxes: Box[] };
+export type Note = Spot & { quote: string };
+export type Suggestion = Spot & { old: string; new: string };
+/** `/api/records`: the document's notes and suggestions on one PDF. */
+export type Records = { notes: Note[]; suggestions: Suggestion[]; problems: string[] };
+
+/** The records of PDF `version`; throws once a newer compile has replaced it. */
+export async function records(version: number, get: typeof fetch = fetch): Promise<Records> {
+	const res = await get(`/api/records?v=${version}`, { cache: 'no-store' });
+	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+	return (await res.json()) as Records;
+}
+
+/** `/api/selection`: the result a selection came from (null outside every result), the span of its source and that source (`quote`, '' for the result whole), and whether a display was taken whole. */
+export type Picked = { result: number | null; span: [number, number] | null; quote: string; display: boolean };
+
+/** What `loom serve` answered a POST: `ok` when it did what was asked, and its JSON; status 0 where the request failed. */
+export type Answer = { ok: boolean; status: number; body: { error?: string; message?: string } & Record<string, unknown> };
+
+/** POST `body` as JSON to `path` of `loom serve`. */
+export async function send(path: string, body: object, get: typeof fetch = fetch): Promise<Answer> {
+	try {
+		const res = await get(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+		return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
+	} catch {
+		return { ok: false, status: 0, body: {} };
+	}
+}
