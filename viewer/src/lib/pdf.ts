@@ -3,6 +3,7 @@
 import type { PageViewport, PDFDocumentLoadingTask, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
 import { marksOf } from './marks';
+import { docs } from './words/docs';
 import { ABOVE, boxes } from './outline';
 import { MARGIN as PLACE } from './lines';
 import { layout, placeAt, scrollFor, visible } from './place';
@@ -270,7 +271,7 @@ export class PdfPages {
 	}
 }
 
-/** Outline each result of `report` on its pages, placed in fractions of a page so a new width keeps them in place; the piece holding the head is tagged with what the head prints. */
+/** Outline each result of `report` on its pages, placed in fractions of a page so a new width keeps them in place; the piece holding the head is tagged with what the head prints, a button that opens the result's check. */
 function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	if (!report?.block) return;
 	for (const r of report.results) {
@@ -291,8 +292,12 @@ function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivEleme
 				height: `${(100 * Math.abs(y2 - y1)) / v.height}%`
 			});
 			if (b.first) {
-				const tag = document.createElement('span');
-				tag.textContent = r.printed || r.env;
+				const tag = document.createElement('button');
+				tag.type = 'button';
+				tag.className = 'name';
+				tag.dataset.result = String(r.id);
+				tag.title = docs.checks.hint(r.printed || r.env);
+				tag.append(r.printed || r.env, document.createElement('span'));
 				el.append(tag);
 			}
 			els[b.page - 1].append(el);
@@ -300,9 +305,15 @@ function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivEleme
 	}
 }
 
-/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place; marks drawn before are removed. */
+/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place, marks drawn before removed; and say after each result's name how its check stands, where it has one or a gap. */
 function paint(records: Records | null, report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	for (const el of els) for (const m of el.querySelectorAll('.mark')) m.remove();
+	for (const el of els)
+		for (const name of el.querySelectorAll<HTMLElement>('.outline .name')) {
+			const state = records?.checks?.find((c) => c.result === Number(name.dataset.result))?.state ?? '';
+			name.dataset.check = state;
+			name.lastElementChild!.textContent = state ? ` · ${docs.checks.margin[state]}` : '';
+		}
 	for (const m of marksOf(records, report)) {
 		const v = sizes[m.page - 1];
 		if (!v) continue;

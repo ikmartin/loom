@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, and ⌘K's box.
+// Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, checks, and ⌘K's box.
 
 export const docs = {
 	tree: {
@@ -109,6 +109,25 @@ export const docs = {
 			})[code ?? ''] ??
 			message ??
 			'loom serve did not answer.'
+	},
+	/** The person's check of a result: what its name in the margin adds at rest, and its card beside the page. */
+	checks: {
+		margin: { current: 'checked', stale: 'check stale', blocked: 'gap' } as Record<string, string>,
+		/** Hover text of a result's name in the margin. */
+		hint: (printed: string) => `${printed}: your check`,
+		card: 'your check',
+		said: (state: string, time: string | null) =>
+			({
+				current: `You checked this on ${time?.slice(0, 10)}. Nothing in it, its proof or what it uses has changed since.`,
+				stale: `You checked this on ${time?.slice(0, 10)}. Since then:`,
+				blocked: time ? `You checked this on ${time.slice(0, 10)}. A gap stands in it now:` : 'A gap stands in it, so it cannot be checked:'
+			})[state] ?? 'You have not checked this.',
+		gap: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
+		check: 'Check',
+		again: 'Check again',
+		/** Hover text of Check: what it records. */
+		checkHint: 'Record that you checked this result: its statement, its proof and what it uses, as they stand now',
+		refused: (code: string | undefined, message: string | undefined) => (code === 'stale-pdf' ? 'A newer PDF replaced this one; check again.' : (message ?? 'loom serve did not answer.'))
 	},
 	jump: {
 		/** ⌘K's box: its accessible name, its field's and the field's placeholder. */

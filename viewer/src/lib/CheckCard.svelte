@@ -1,0 +1,78 @@
+<script lang="ts">
+	// A result's check, beside its head: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it.
+	import type { Checked } from './api';
+	import { docs } from './words/docs';
+
+	const words = docs.checks;
+
+	let {
+		printed,
+		checked = null,
+		busy = false,
+		refused = null,
+		style,
+		onheight,
+		oncheck,
+		onclose
+	}: {
+		printed: string;
+		checked?: Checked | null;
+		busy?: boolean;
+		refused?: string | null;
+		style: string;
+		onheight: (px: number) => void;
+		oncheck: () => void;
+		onclose: () => void;
+	} = $props();
+	let height = $state(0);
+	const standing = $derived(checked?.state ?? 'none');
+
+	$effect(() => onheight(height));
+</script>
+
+<div class="card check" data-state={standing} role="group" aria-label={words.card} {style} bind:clientHeight={height}>
+	<header>
+		<span>{printed}</span>
+		<button class="icon-button" title={docs.records.close} aria-label={docs.records.close} onclick={onclose}>×</button>
+	</header>
+	<p class="said">{words.said(standing, checked?.time ?? null)}</p>
+	{#if checked && (standing === 'stale' || standing === 'blocked')}
+		<ul>
+			{#each standing === 'stale' ? checked.changed : checked.gaps.map(words.gap) as line (line)}<li>{line}</li>{/each}
+		</ul>
+	{/if}
+	{#if refused}<p class="refused">{refused}</p>{/if}
+	{#if standing !== 'blocked'}
+		<div class="actions">
+			<button class:primary={standing !== 'current'} title={words.checkHint} onclick={oncheck} disabled={busy}>{standing === 'none' ? words.check : words.again}</button>
+		</div>
+	{/if}
+</div>
+
+<style>
+	header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		color: var(--ink-faint);
+		font-size: 12px;
+		min-height: 20px;
+	}
+	p,
+	ul {
+		margin: 4px 0;
+	}
+	ul {
+		padding-left: 18px;
+	}
+	.check[data-state='current'] .said {
+		color: var(--state-accepted);
+	}
+	.check[data-state='stale'] .said {
+		color: var(--state-stale);
+	}
+	.check[data-state='blocked'] .said,
+	.refused {
+		color: var(--state-incomplete);
+	}
+</style>

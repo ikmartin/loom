@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads.
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A result's name in the margin says how the person's check of it stands, where it has one or a gap, and opens its check beside the page, where Check records one. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads.
 	import { onMount, tick, untrack } from 'svelte';
 	import {
 		fileUrl,
@@ -18,6 +18,7 @@
 		type State,
 		type Suggestion
 	} from './api';
+	import CheckCard from './CheckCard.svelte';
 	import Composer from './Composer.svelte';
 	import { describe } from './leader';
 	import Jump from './Jump.svelte';
@@ -38,7 +39,7 @@
 	const CARD = GUTTER - 2 * CARD_GAP;
 
 	type Anchor = { page: number; y: number };
-	type Card = { id: string; anchor: number; suggestion?: Suggestion; note?: Records['notes'][number]; kept?: boolean };
+	type Card = { id: string; anchor: number; suggestion?: Suggestion; note?: Records['notes'][number]; kept?: boolean; check?: number };
 
 	let { now, connected, listing = null }: { now: State | null; connected: boolean; listing?: Listing | null } = $props();
 	let shown = $state<number | null>(null);
@@ -49,9 +50,12 @@
 	/** The selection being filed on: what it maps to, its page, and its lines' boxes in the column's pixels, kept marked while the box that files it has the focus. */
 	let composing = $state.raw<{ picked: Picked; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[] } | null>(null);
 	let opened = $state<string | null>(null);
+	/** The result, by its id in the report, whose check is open beside the page; closed by a new PDF, whose ids may name other results. */
+	let checking = $state<number | null>(null);
 	let kept = $state.raw(new Map<string, { suggestion: Suggestion; anchor: Anchor }>());
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
+	let checkRefused = $state<string | null>(null);
 	let heights = $state<Record<string, number>>({});
 	let pages = $state.raw<PdfPages | null>(null);
 	let reader = $state.raw<typeof PdfPages | null>(null);
@@ -134,7 +138,8 @@
 		} else if (opens === 'app') void openInApp(path);
 	}
 	const carded = $derived(!!recs && (recs.notes.length > 0 || recs.suggestions.some((s) => s.state === 'placed' || s.state === 'stale')));
-	const gutter = $derived(carded || kept.size > 0 ? GUTTER : 0);
+	const gutter = $derived(carded || kept.size > 0 || checking !== null ? GUTTER : 0);
+	const saved = $derived(now?.pages ?? 0);
 
 	onMount(() => {
 		ui.toggle = (to) => void toggle(to);
@@ -145,6 +150,7 @@
 			pages = new PdfPages(
 				scroller,
 				(version, got) => {
+					if (version !== shown) checking = null;
 					shown = version;
 					results = got?.results ?? [];
 					outlined = got;
@@ -172,6 +178,12 @@
 	});
 
 	$effect(() => pages?.setGutter(gutter));
+
+	// a save asks for the records again, so a check reads stale or blocked as the source stands even while the PDF does not change or the save does not compile
+	$effect(() => {
+		void saved;
+		untrack(() => void refresh());
+	});
 
 	// a PDF of the quilt over the document, each in a reader of its own, so it opens at its first page
 	$effect(() => {
@@ -214,6 +226,7 @@
 		for (const [id, k] of kept) add({ id, suggestion: k.suggestion, kept: true }, k.anchor);
 		const note = recs?.notes.find((n) => n.id === opened);
 		if (note) add({ id: note.id, note }, anchorOf(note, outlined));
+		if (checking !== null) add({ id: `check:${checking}`, check: checking }, anchorOf({ boxes: [], result: checking }, outlined));
 		return out;
 	});
 	const tops = $derived(stack(cards.map((c) => ({ id: c.id, anchor: c.anchor, height: heights[c.id] ?? 80 }))));
@@ -254,9 +267,13 @@
 		composing = { picked: answer.body as unknown as Picked, page: n, top: r.top + dy, bottom: r.bottom + dy, lines };
 	}
 
-	/** A click on a note's words, or on the tab beside a result a note stands on whole, opens it; a click elsewhere on the pages closes it. */
+	/** A click on a note's words, or on the tab beside a result a note stands on whole, opens it, and one on a result's name in the margin opens its check; a click elsewhere on the pages closes them. */
 	function clicked(e: MouseEvent): void {
 		if (overlay.contains(e.target as Node) || !window.getSelection()?.isCollapsed) return;
+		const name = (e.target as HTMLElement).closest<HTMLElement>('.outline .name');
+		checking = name ? Number(name.dataset.result) : null;
+		checkRefused = null;
+		if (name) return void (opened = null);
 		const page = (e.target as HTMLElement).closest('.page');
 		const hit = [...(page?.querySelectorAll<HTMLElement>('.mark.note, .mark.whole') ?? [])].find((m) => {
 			const r = m.getBoundingClientRect();
@@ -293,6 +310,15 @@
 		await refresh();
 	}
 
+	/** Check the result whose check is open, as its source stands. */
+	async function check(result: number): Promise<void> {
+		busy = `check:${result}`;
+		const answer = await send('/api/checks', { v: shown, result });
+		busy = null;
+		checkRefused = answer.ok ? null : words.checks.refused(answer.body.error, answer.body.message);
+		if (answer.ok) await refresh();
+	}
+
 	function dismiss(id: string): void {
 		const next = new Map(kept);
 		next.delete(id);
@@ -306,6 +332,7 @@
 		if (e.key !== 'Escape') return;
 		composing = null;
 		opened = null;
+		checking = null;
 	}}
 />
 
@@ -332,18 +359,32 @@
 		<div class="reader pages" class:under={kind !== 'document' || verbatim} bind:this={scroller} onpointerup={selected} onclick={clicked} role="presentation">
 			<div class="cards" bind:this={overlay}>
 				{#each cards as c (c.id + (c.kept ? ':kept' : ''))}
-					<RecordCard
-						note={c.note ?? null}
-						suggestion={c.suggestion ?? null}
-						kept={c.kept}
-						busy={busy === c.id}
-						refused={refusals[c.id] || null}
-						style={`left:${beside}px; top:${tops.get(c.id) ?? c.anchor}px; width:${CARD}px`}
-						onheight={(px) => (heights[c.id] = px)}
-						onkeep={() => c.suggestion && act(c.suggestion, false)}
-						onundo={() => c.suggestion && act(c.suggestion, true)}
-						onclose={() => dismiss(c.id)}
-					/>
+					{#if c.check !== undefined}
+						{@const id = c.check}
+						<CheckCard
+							printed={results.find((r) => r.id === id)?.printed ?? ''}
+							checked={recs?.checks?.find((x) => x.result === id) ?? null}
+							busy={busy === c.id}
+							refused={checkRefused}
+							style={`left:${beside}px; top:${tops.get(c.id) ?? c.anchor}px; width:${CARD}px`}
+							onheight={(px) => (heights[c.id] = px)}
+							oncheck={() => check(id)}
+							onclose={() => (checking = null)}
+						/>
+					{:else}
+						<RecordCard
+							note={c.note ?? null}
+							suggestion={c.suggestion ?? null}
+							kept={c.kept}
+							busy={busy === c.id}
+							refused={refusals[c.id] || null}
+							style={`left:${beside}px; top:${tops.get(c.id) ?? c.anchor}px; width:${CARD}px`}
+							onheight={(px) => (heights[c.id] = px)}
+							onkeep={() => c.suggestion && act(c.suggestion, false)}
+							onundo={() => c.suggestion && act(c.suggestion, true)}
+							onclose={() => dismiss(c.id)}
+						/>
+					{/if}
 				{/each}
 				{#if composing}
 					{#each composing.lines as q, i (i)}
@@ -500,14 +541,35 @@
 	.reader :global(.outline.before) {
 		border-bottom-style: dashed;
 	}
-	.reader :global(.outline span) {
+	/* a result's name in the right margin, over the page's text so a click reaches it; after it, quietly, how its check stands */
+	.reader :global(.outline .name) {
 		position: absolute;
-		left: calc(100% + 4px);
-		top: 0;
+		left: calc(100% + 2px);
+		top: -3px;
+		z-index: 2;
+		padding: 3px 4px;
+		border: 0;
+		border-radius: 3px;
+		background: none;
+		font: inherit;
 		font-size: 10px;
 		line-height: 1.2;
 		color: var(--outline-name);
 		white-space: nowrap;
+		pointer-events: auto;
+		cursor: pointer;
+	}
+	.reader :global(.outline .name:hover) {
+		background: var(--outline-found-wash);
+	}
+	.reader :global(.outline .name[data-check='current'] span) {
+		color: var(--state-accepted);
+	}
+	.reader :global(.outline .name[data-check='stale'] span) {
+		color: var(--state-stale);
+	}
+	.reader :global(.outline .name[data-check='blocked'] span) {
+		color: var(--state-incomplete);
 	}
 	.reader :global(.outline.found) {
 		animation: found 2.5s ease-out forwards;
