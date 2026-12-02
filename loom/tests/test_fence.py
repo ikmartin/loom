@@ -1,4 +1,4 @@
-"""The fence around a TeX compile on macOS (`loom.fence`): a document loom compiles reads nothing outside its own folder however it asks, writes nothing outside its run even with TeX's own limit opened, the fence's state is found by trying, and an honest document compiles to the same output fenced and unfenced. Each read and write is tried unfenced too, so a test that holds is one the fence made hold. Skipped where the fence is not up or no latexmk is."""
+"""The fence around a TeX compile on macOS (`loom.fence`): a document loom compiles reads nothing outside its own folder however it asks, writes nothing outside its run even with TeX's own limit opened, the fence's state is found by trying, and an honest document compiles to the same output fenced and unfenced. Each read and write is tried unfenced too, so a test that holds is one the fence made hold. Skipped off macOS, the one system with the fence, and where the fence is not up or no latexmk is."""
 
 from __future__ import annotations
 
@@ -12,7 +12,11 @@ from conftest import needs_tex
 from loom import fence, tex
 from loom.tex import Build
 
-pytestmark = [needs_tex, pytest.mark.skipif(fence.state() is not None, reason="the fence is not up here")]
+pytestmark = [
+    pytest.mark.skipif(sys.platform != "darwin", reason="the fence is Apple's sandbox-exec, which only macOS has"),
+    needs_tex,
+    pytest.mark.skipif(fence.state() is not None, reason="the fence is not up here"),
+]
 
 SECRET = "FENCESECRET7f3a9c"
 #: Enough `../` to climb from any staged folder to the root, after which more stay there.
