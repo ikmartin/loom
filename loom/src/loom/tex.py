@@ -1,6 +1,6 @@
 """Compile a quilt's main document with latexmk, fenced, in a staged copy of its folder, keeping the last good PDF.
 
-Every derived file sits in the document's build folder under loom's cache (`fence.cache_dir`): the stage, a mirror of the document's folder that latexmk runs in, so nothing is written beside the person's files and no editor's leftovers enter a compile; `out`, the last compile that made a PDF; and the document's own TeX cache. A run works in a copy of `out` and replaces it only when it made a PDF, so a failed save leaves the last good PDF, and its aux, as they were.
+Every derived file sits in the document's build folder under loom's cache (`fence.cache_dir`): the stage, a mirror of the document's folder that latexmk runs in, so nothing is written beside the person's files and no editor's leftovers enter a compile; `out`, the last compile that made a PDF, with the `.tex` files it read (`sources`); and the document's own TeX cache. A run works in a copy of `out` and replaces it only when it made a PDF, so a failed save leaves the last good PDF, and its aux, as they were.
 """
 
 from __future__ import annotations
@@ -98,6 +98,11 @@ class Build:
         self.stage, self.out, self.var = self.folder / "stage", self.folder / "out", self.folder / "texmf-var"
         self._proc: subprocess.Popen[str] | None = None
         self._stopped = False
+
+    @property
+    def sources(self) -> Path:
+        """A copy of the document's folder as the last good compile read it, its `.tex` files alone: what `texsource.read` takes as `compiled`."""
+        return self.out / ".sources"
 
     @property
     def pdf(self) -> Path:
@@ -220,6 +225,8 @@ class Build:
         )
         if self._proc.returncode == 0 and (run / f"{stem}.pdf").is_file():
             shutil.rmtree(tmp)
+            shutil.rmtree(run / self.sources.name, ignore_errors=True)
+            shutil.copytree(self.stage, run / self.sources.name, ignore=_not_tex)
             new = not self.pdf.is_file() or self.pdf.read_bytes() != (run / f"{stem}.pdf").read_bytes()
             old = self.folder / "old"
             shutil.rmtree(old, ignore_errors=True)
@@ -276,6 +283,11 @@ def first_error(log: str, said: str, stage: Path, document: str) -> Outcome:
                 return Outcome(False, 0.0, "\n".join(summary))
     last = [x for x in out if x.strip()]
     return Outcome(False, 0.0, last[-1].strip() if last else "latexmk failed and said nothing")
+
+
+def _not_tex(folder: str, names: list[str]) -> list[str]:
+    """The names in `folder` that are neither a `.tex` file nor a folder, for `shutil.copytree` to leave out."""
+    return [n for n in names if not n.endswith(".tex") and not os.path.isdir(os.path.join(folder, n))]
 
 
 def _uses_biblatex(folder: Path) -> bool:

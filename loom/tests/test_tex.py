@@ -190,6 +190,19 @@ def test_a_compile_stopped_from_another_thread_says_so_and_keeps_the_last_pdf(tm
     assert not stopped.ok and stopped.message == "the compile was stopped" and b.pdf.read_bytes() == good
 
 
+@needs_tex
+def test_a_compile_keeps_the_tex_files_it_read_and_a_failed_one_leaves_them(tmp_path: Path) -> None:
+    q = _write(
+        tmp_path / "q", {"main.tex": DOC % "\\input{part}", "part.tex": "Good.", "sub/x.tex": "x", "fig.txt": "f"}
+    )
+    b = Build(q, "main.tex")
+    assert b.compile().ok
+    kept = {p.relative_to(b.sources).as_posix() for p in b.sources.rglob("*") if p.is_file()}
+    assert kept == {"main.tex", "part.tex", "sub/x.tex"} and (b.sources / "part.tex").read_text() == "Good."
+    _write(q, {"part.tex": "\\undefinedmacro"})
+    assert not b.compile().ok and (b.sources / "part.tex").read_text() == "Good."
+
+
 def test_a_compile_that_cannot_start_latexmk_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     q = _write(tmp_path / "q", {"main.tex": DOC % "x"})
     monkeypatch.setattr(tex.shutil, "which", lambda *a, **k: str(tmp_path / "no-latexmk"))
