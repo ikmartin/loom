@@ -1,0 +1,274 @@
+"""Notes forgiving, edits exact (`loom.anchoring`): a note stays on its statement and its quote on the best-matching run of its words; a suggested edit holds only where its old text stands exactly once, at its place; and nothing is placed by a guess between two statements."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+import pytest
+
+from anchoring_cases import CASES, Case, doc
+from loom.anchoring import Edit, Note, Placement, Statement, follow, place_quote
+
+
+def filed(case: Case) -> tuple[list[Statement], list[Statement], dict[str, Placement]]:
+    """A case's two versions, and where its whole note, quoted note and edit stand after the change."""
+    before, after = doc(*case.before), doc(*case.after)
+    on = before[case.on]
+    notes = [Note("whole", on.key)]
+    if case.quote:
+        at = on.text.index(case.quote)
+        notes.append(Note("quoted", on.key, case.quote, (at, at + len(case.quote))))
+    edits = [Edit("edit", on.key, case.edit, "NEW", on.text.index(case.edit))] if case.edit else []
+    return before, after, follow(before, after, notes, edits)
+
+
+def index(after: list[Statement], placed: Placement) -> int | None:
+    return next((i for i, s in enumerate(after) if s.key == placed.statement), None)
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c.name for c in CASES])
+def test_v01s_scenarios_place_each_record_as_the_rules_say(case: Case) -> None:
+    _, after, got = filed(case)
+    assert index(after, got["whole"]) == case.expect
+    if case.quote:
+        assert index(after, got["quoted"]) == case.expect
+        if case.expect is not None and after[case.expect].text.count(case.quote) == 1:
+            span = got["quoted"].span
+            assert span is not None and after[case.expect].text[span[0] : span[1]] == case.quote
+    if case.edit:
+        edit = got["edit"]
+        assert (edit.state == "placed") == case.kept, edit
+        if case.kept:
+            assert case.expect is not None and edit.span is not None
+            assert (
+                index(after, edit) == case.expect and after[case.expect].text[edit.span[0] : edit.span[1]] == case.edit
+            )
+
+
+@pytest.mark.parametrize("threshold", [0.4, 0.5, 0.6, 0.7])
+def test_no_ported_scenario_puts_a_note_on_a_wrong_statement(threshold: float) -> None:
+    wrong = []
+    for case in CASES:
+        before, after = doc(*case.before), doc(*case.after)
+        placed = index(after, follow(before, after, [Note("n", before[case.on].key)], threshold=threshold)["n"])
+        if placed is not None and placed not in case.truth:
+            wrong.append(case.name)
+    assert wrong == []
+
+
+def outcome(case: Case) -> str:
+    if case.expect is None:
+        return "lost" if case.truth else "honest"
+    return "right" if case.expect in case.truth else "wrong"
+
+
+def test_against_v01_on_its_scenarios_the_rules_put_none_wrong_and_lose_one_more() -> None:
+    """A twin edited is now found (B-6); a statement whose kind changed (C-1) and an empty answer filled in under what was an id (B-1) are now on the list of removed statements."""
+    ours, theirs = Counter(map(outcome, CASES)), Counter(c.v01 for c in CASES)
+    assert ours["wrong"] == theirs["wrong"] == 0
+    assert ours["lost"] == theirs["lost"] + 1
+    assert {c.name for c in CASES if outcome(c) != c.v01} == {
+        "B-6 twin edited",
+        "C-1 kind changed",
+        "B-1 empty answer filled",
+    }
+
+
+# ---------------------------------------------------------------- a quote's run
+
+
+TEXT = "Let $G$ be a finite group acting on a set $X$. Then the number of orbits equals the average number of fixed points of $G$ on $X$."
+
+
+def run(quote: str, text: str = TEXT, **kw: object) -> str | None:
+    span = place_quote(quote, text, **kw)  # type: ignore[arg-type]
+    return None if span is None else text[span[0] : span[1]]
+
+
+def test_a_quote_standing_in_the_text_is_placed_on_its_very_words() -> None:
+    assert run("the number of orbits equals") == "the number of orbits equals"
+
+
+def test_a_quote_standing_twice_is_placed_on_the_one_nearest_its_old_place() -> None:
+    later = TEXT.rindex("of $G$")
+    assert place_quote("of $G$", TEXT, near=later) == (later, later + len("of $G"))
+    assert place_quote("of $G$", TEXT, near=TEXT.index("of $G$") + 1) == (
+        TEXT.index("of $G$"),
+        TEXT.index("of $G$") + len("of $G"),
+    )
+
+
+def test_a_run_holding_half_the_quotes_tokens_in_order_takes_it_and_one_holding_fewer_does_not() -> None:
+    # six tokens, three of them still standing in order
+    assert run("the count of orbits is equal") == "the number of orbits equals"[: len("the number of orbits")]
+    # six tokens, two of them standing
+    assert run("the count of circles is equal") is None
+
+
+def test_the_threshold_is_the_share_of_the_quotes_tokens_a_run_must_hold() -> None:
+    quote = "the count of orbits is equal"
+    assert run(quote, threshold=0.5) is not None and run(quote, threshold=0.6) is None
+
+
+def test_tokens_count_in_order() -> None:
+    assert run("equals orbits of number the") is None
+
+
+def test_control_sequences_and_formula_symbols_count_and_delimiters_and_spacing_do_not() -> None:
+    text = r"We have $\sum_{k=1}^{n} (2k-1) = n^2$ by induction."
+    assert run(r"\sum_{k=1}^n(2k-1)=n^2", text) == r"\sum_{k=1}^{n} (2k-1) = n^2"
+    assert run(r"\prod_{k=1}^{n} k", text) == r"_{k=1}^{n} (2k"
+    assert run(r"\alpha \beta \gamma", text) is None
+
+
+def test_comments_and_labels_are_no_tokens() -> None:
+    text = "Every orbit has one point % or two\n\\label{lem:orbit} or two points."
+    assert run("has one point or two points", text) == text[text.index("has") : text.index("points.") + len("points")]
+
+
+def test_a_run_is_at_most_twice_the_quotes_length() -> None:
+    spread = "alpha one two three four five six seven beta eight nine ten eleven twelve gamma"
+    assert run("alpha beta gamma", spread) is None
+    assert run("alpha beta gamma", "alpha one beta two gamma") == "alpha one beta two gamma"
+
+
+def test_a_note_whose_quote_no_run_matches_marks_its_statement_whole() -> None:
+    before = doc(("lemma", "Every widget has a first part that is never empty."))
+    after = doc(("lemma", "Every widget has a first part that holds a point."))
+    got = follow(before, after, [Note("n", "lemma:1", "is never empty", (39, 53))])["n"]
+    assert (got.state, got.statement, got.span) == ("whole", "lemma:1", None)
+
+
+# ---------------------------------------------------------------- a suggested edit
+
+
+LEMMA = "Every finite graph with minimum degree three contains an even cycle."
+
+
+def edit_after(text: str, old: str = "an even cycle", before: str = LEMMA) -> Placement:
+    return follow(
+        doc(("lemma", before)),
+        doc(("lemma", text)),
+        edits=[Edit("e", "lemma:1", old, "a cycle of even length", before.index(old))],
+    )["e"]
+
+
+def test_an_edit_whose_old_text_stands_once_at_its_place_is_placed_there_exactly() -> None:
+    text = "Every finite graph with minimum degree at least three contains an even cycle."
+    got = edit_after(text)
+    assert got.state == "placed" and got.span is not None and text[got.span[0] : got.span[1]] == "an even cycle"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Every finite graph with minimum degree three contains a cycle of even length.",
+        "Every finite graph with minimum degree three contains an even cycle, and an even cycle through a vertex.",
+        "Every finite graph with minimum degree three contains an  even cycle.",
+    ],
+    ids=["gone", "twice", "respaced"],
+)
+def test_an_edit_whose_old_text_is_gone_or_stands_twice_is_stale(text: str) -> None:
+    got = edit_after(text)
+    assert (got.state, got.statement, got.span) == ("stale", "lemma:1", None)
+
+
+def test_an_edit_whose_old_text_now_stands_once_elsewhere_in_its_statement_is_stale() -> None:
+    before = "First we take the closure of A. Later we take its interior."
+    after = "First we compute the closure of A. Later we take the closure of B."
+    assert edit_after(after, "take the closure", before).state == "stale"
+
+
+def test_an_edit_of_nothing_but_space_is_never_placed() -> None:
+    assert edit_after(LEMMA + " ", " ").state == "stale"
+
+
+def test_an_edit_whose_offset_does_not_hold_its_old_text_is_never_placed() -> None:
+    edit = Edit("e", "lemma:1", "an even cycle", "an odd cycle", 0)
+    assert follow(doc(("lemma", LEMMA)), doc(("lemma", LEMMA)), edits=[edit])["e"].state == "stale"
+
+
+def test_an_edit_on_a_statement_found_by_likeness_is_placed_in_it_and_never_in_a_copy() -> None:
+    before = doc(("remark", "We fix notation."), ("lemma", LEMMA), ("remark", "The bound is sharp."))
+    after = doc(
+        ("remark", "We fix notation."),
+        ("lemma", LEMMA.replace("three", "at least three")),
+        ("remark", "The bound is sharp."),
+        ("lemma", LEMMA),
+    )
+    got = follow(before, after, edits=[Edit("e", "lemma:1", "an even cycle", "an odd cycle", LEMMA.index("an even"))])[
+        "e"
+    ]
+    assert (got.state, got.statement) == ("placed", "lemma:1")
+
+
+# ---------------------------------------------------------------- statements
+
+
+def test_on_an_unchanged_document_every_record_stays_where_it_was() -> None:
+    """A-11: whatever its kind, a statement nobody changed keeps its records, quotes and edits in place."""
+    parts = [
+        ("section", "Setup", "sec:setup"),
+        ("para", "We fix notation here and keep it throughout."),
+        ("lemma", "Every compact group admits a Haar measure.", "tq-0001"),
+        ("proof", "By Weil."),
+        ("lemma", LEMMA),
+        ("proof", ""),
+        ("remark", "The bound is sharp."),
+        ("proof", ""),
+        ("lemma", LEMMA),
+        ("section", "More"),
+        ("para", "Further words, said twice."),
+        ("para", "Further words, said twice."),
+    ]
+    version = doc(*parts)
+    notes = [Note(s.key, s.key, s.text[:12], (0, 12)) if s.text else Note(s.key, s.key) for s in version]
+    got = follow(version, doc(*parts), notes)
+    assert {k: (p.statement, p.span) for k, p in got.items()} == {n.id: (n.id, n.span) for n in notes}
+
+
+def test_two_statements_equally_likely_take_none_and_say_so() -> None:
+    before = doc(("remark", "We fix notation."), ("lemma", LEMMA), ("lemma", LEMMA), ("remark", "The bound is sharp."))
+    after = doc(("remark", "We fix notation."), ("lemma", LEMMA), ("remark", "The bound is sharp."))
+    got = follow(before, after, [Note("a", "lemma:1"), Note("b", "lemma:2")])
+    assert {p.state for p in got.values()} == {"ambiguous"} and {p.statement for p in got.values()} == {None}
+
+
+def test_a_note_never_moves_to_another_statement_holding_its_quote() -> None:
+    before = doc(("lemma", LEMMA), ("lemma", "Every planar graph contains an even cycle or a triangle."))
+    after = doc(("lemma", "Every planar graph contains an even cycle or a triangle."))
+    got = follow(
+        before, after, [Note("n", "lemma:1", "contains an even cycle", (LEMMA.index("contains"), len(LEMMA) - 1))]
+    )["n"]
+    assert (got.state, got.statement) == ("removed", None)
+
+
+def test_a_record_on_no_statement_of_the_earlier_version_is_removed() -> None:
+    got = follow(
+        doc(("lemma", LEMMA)), doc(("lemma", LEMMA)), [Note("n", "lemma:9")], [Edit("e", "lemma:9", "an", "a", 0)]
+    )
+    assert {p.state for p in got.values()} == {"removed"}
+
+
+# ---------------------------------------------------------------- prose, by section and paragraph
+
+
+SAME = "We recall the definitions we need, with references for each."
+
+
+def test_a_paragraph_is_looked_for_only_in_its_sections_match() -> None:
+    before = doc(("section", "Widgets"), ("para", SAME), ("section", "Gadgets"), ("para", "Gadgets are finite."))
+    after = doc(("section", "Gadgets"), ("para", "Gadgets are finite."), ("section", "Sprockets"), ("para", SAME))
+    assert follow(before, after, [Note("n", "para:1")])["n"].state == "removed"
+
+
+def test_a_paragraph_follows_its_section_when_the_section_moves() -> None:
+    widgets = (
+        ("section", "Widgets and the involutions they carry"),
+        ("para", SAME),
+        ("para", "A widget is a finite set with an involution."),
+    )
+    other = (("section", "Gadgets"), ("para", "Gadgets are finite sets with a marked point."))
+    before, after = doc(*widgets, *other), doc(*other, *widgets)
+    got = follow(before, after, [Note("n", "para:2", "a finite set", (12, 24))])["n"]
+    assert (got.statement, got.state) == ("para:3", "placed")
