@@ -1,0 +1,284 @@
+"""What TeX reports about a document's structure, from a compile run with loom's hooks.
+
+The hooks (`HOOKS`, TeX shipped beside this module) are loaded before `\\documentclass` and never written into the paper; they change nothing on the page. Each compile then writes `<jobname>.loom`, which `read` turns into a `Report`: every result as TeX sees it (environment, the name and number its head prints, labels, file, lines, page and position), and every `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` with its place and target. Which environments are results is learnt from their declaration or their first use, never by parsing the preamble.
+"""
+
+from __future__ import annotations
+
+import gzip
+import os
+import re
+from dataclasses import dataclass, field
+from functools import cached_property
+from pathlib import Path
+
+#: The hooks: `pdflatex -jobname=MAIN '<pretex()>\\input{MAIN}'` writes `MAIN.loom`.
+HOOKS = Path(__file__).with_name("texreport.tex")
+
+#: PDF points in a scaled point.
+SP = 72 / 72.27 / 65536
+
+#: An unnumbered result whose name writes out its number, perhaps then a note in parentheses: `Lemma 4 (Petersson trace formula)`, `Theorem A`.
+_WRITTEN = re.compile(
+    r"(?P<name>[A-Z][^\W\d_]*(?:[ -][A-Z][^\W\d_]*)*) (?P<number>(?:[A-Z]|[A-Z]?\d+[a-z]?)(?:[.\-]\d+[a-z]?)*'*)(?: \((?P<note>.*)\))?"
+)
+_CITED = re.compile(r"\\[A-Za-z]*cite[a-z]*\*?\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}")
+_REF = re.compile(r"\\(?:ref|eqref)\*?\s*\{([^{}]*)\}")
+_RECORD = re.compile(r"([xgk$])(\d+),(\d+):(-?\d+),(-?\d+)")
+
+
+def pretex(hooks: Path = HOOKS) -> str:
+    """The TeX that loads the hooks ahead of a document; the compile must name its job, or it is named after the hooks.
+
+    Parameters
+    ----------
+    hooks : Path, default HOOKS
+        The hooks file.
+
+    Returns
+    -------
+    str
+        `\\input{"<hooks>"}`, quoted so a path with spaces loads.
+    """
+    return '\\input{"' + str(hooks) + '"}'
+
+
+@dataclass(frozen=True)
+class Place:
+    """A point on the PDF: its page counted from 1, then PDF points from the page's lower left."""
+
+    page: int
+    x: float
+    y: float
+
+
+@dataclass
+class Result:
+    """A statement as TeX sees it.
+
+    `env` is the environment TeX ran (a wrapper's inner one, `namedtheorem` for `named`); `name`, `number` and `note` are what its head prints, a number an unnumbered name writes out (`Lemma 4`) read as its number. `begin` and `end` are lines of `file`; `start` and `stop` where it starts and ends on the page. `labels` are the labels naming it, never those of an equation or item inside it.
+    """
+
+    id: int
+    parent: int
+    env: str
+    file: str
+    begin: int
+    end: int | None = None
+    name: str = ""
+    number: str = ""
+    note: str = ""
+    labels: list[str] = field(default_factory=list)
+    start: Place | None = None
+    stop: Place | None = None
+    own: str | None = None  # the \@currentlabel its labels take; None until its head is set
+
+    @property
+    def printed(self) -> str:
+        """What its head prints before any note: `Lemma 3.2`, `Remark`."""
+        return f"{self.name} {self.number}".strip()
+
+
+@dataclass(frozen=True)
+class Label:
+    """A `\\label`: the statement it sits in (None outside every statement), and the value TeX gives it ('' in a display, whose number comes later)."""
+
+    key: str
+    value: str
+    result: int | None
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
+class Reference:
+    """A `\\ref` (`pageref`, `xref` for cleveref's and hyperref's own), `\\cite`, `\\uses`, `\\lean` or `\\todo` where it stands.
+
+    `keys` are the labels, citation keys or Lean names it names (none for a `\\todo`, whose words are `text`); `result` is the statement it sits in. `printed` is what a `\\ref` printed in this run, None where unknown.
+    """
+
+    kind: str
+    keys: tuple[str, ...]
+    result: int | None
+    file: str
+    line: int
+    text: str = ""
+    printed: str | None = None
+
+
+@dataclass
+class Report:
+    """One compile's report. Positions are PDF points; `block` is the text block as (paper height, left, width, top, height)."""
+
+    environments: list[str]
+    results: list[Result]
+    references: list[Reference]
+    labels: dict[str, Label]
+    block: tuple[float, ...] = ()
+    synctex: Path | None = None
+
+    def target(self, key: str) -> Result | None:
+        """The result a label points into.
+
+        Parameters
+        ----------
+        key : str
+            A label, as `\\ref` or `\\uses` names it.
+
+        Returns
+        -------
+        Result or None
+            The result the label sits in: the one it names, or the one holding the equation or item it names; None for a label outside every result or none at all.
+        """
+        label = self.labels.get(key)
+        return next((r for r in self.results if label is not None and r.id == label.result), None)
+
+    @property
+    def stale(self) -> list[Reference]:
+        """The `\\ref`s that printed another value than their label now has.
+
+        Returns
+        -------
+        list of Reference
+            Each lags one run, since a run prints what the run before it wrote; a compile that leaves any wants one more. A reference to a display's label, whose number TeX sets after the hooks see it, is never judged.
+        """
+        out = []
+        for ref in self.references:
+            label = self.labels.get(ref.keys[0]) if ref.kind == "ref" and ref.keys else None
+            if label is not None and label.value and ref.printed != label.value:
+                out.append(ref)
+        return out
+
+    def line_at(self, page: int, x: float, y: float) -> tuple[str, int] | None:
+        """The source line SyncTeX gives for a point on the page, which breaks ties between repeated words and finds prose near its source.
+
+        Parameters
+        ----------
+        page : int
+            The PDF page, counted from 1.
+        x, y : float
+            PDF points from the page's lower left, as in `Place`.
+
+        Returns
+        -------
+        tuple of (str, int) or None
+            The file and line of the words on the baseline nearest the point, the last of them starting at or before it; the file relative to the report's folder where it sits inside it. None without the compile's `.synctex(.gz)`.
+        """
+        inputs, pages = self._synctex
+        nodes = pages.get(page)
+        if not nodes or not self.block:
+            return None
+        top = self.block[0] - y
+        base = min(nodes, key=lambda n: abs(n[0] - top - 3))[0]  # a point on a line sits a little above its baseline
+        line = [n for n in nodes if n[0] == base]
+        before = [n for n in line if n[1] <= x + 0.5]
+        _, _, tag, number = max(before, key=lambda n: n[1]) if before else min(line, key=lambda n: n[1])
+        return inputs.get(tag, ""), number
+
+    @cached_property
+    def _synctex(self) -> tuple[dict[int, str], dict[int, list[tuple[float, float, int, int]]]]:
+        """SyncTeX's inputs by tag, and each page's words, glue, kerns and formulas as (baseline from the top, left, tag, line)."""
+        inputs: dict[int, str] = {}
+        pages: dict[int, list[tuple[float, float, int, int]]] = {}
+        if self.synctex is None or not self.synctex.exists():
+            return inputs, pages
+        raw = self.synctex.read_bytes()
+        text = (gzip.decompress(raw) if self.synctex.suffix == ".gz" else raw).decode("utf-8", "replace")
+        unit, magnification, page = 1, 1000, 0
+        root = self.synctex.parent
+        for line in text.splitlines():
+            if line.startswith("Input:"):
+                tag, _, path = line[6:].partition(":")
+                rel = os.path.relpath(os.path.normpath(path), root)
+                inputs[int(tag)] = path if rel.startswith("..") else rel
+            elif line.startswith("Unit:"):
+                unit = int(line[5:])
+            elif line.startswith("Magnification:"):
+                magnification = int(line[14:])
+            elif line.startswith("{"):
+                page = int(line[1:])
+            elif (m := _RECORD.match(line)) and page:
+                scale = SP * unit * magnification / 1000
+                pages.setdefault(page, []).append((int(m[5]) * scale, int(m[4]) * scale, int(m[2]), int(m[3])))
+        return inputs, pages
+
+
+def read(path: Path) -> Report:
+    """Read a compile's report.
+
+    Parameters
+    ----------
+    path : Path
+        The `<jobname>.loom` the hooks wrote; its `.synctex.gz` or `.synctex` beside it, when there is one, answers `Report.line_at`.
+
+    Returns
+    -------
+    Report
+        Results in the order they begin, references in the order they stand.
+    """
+    envs: list[str] = []
+    results: dict[str, Result] = {}
+    hidden: set[str] = set()  # statements whose head never prints its number
+    refs: list[Reference] = []
+    seen: set[tuple[object, ...]] = set()
+    labels: dict[str, Label] = {}
+    block: tuple[float, ...] = ()
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        kind, _, rest = raw.partition("|")
+        if kind == "env":
+            envs.append(rest)
+        elif kind == "page":
+            block = tuple(int(v) * SP for v in rest.split("|")[:5])
+        elif kind == "begin":
+            id_, parent, file, line, env = rest.split("|", 4)
+            results[id_] = Result(int(id_), int(parent), env, file, int(line))
+        elif kind == "pos":
+            end, id_, page, x, y = rest.split("|")
+            if (r := results.get(id_)) is not None:
+                where = Place(int(page), int(x) * SP, int(y) * SP)
+                r.start, r.stop = (r.start or where, r.stop) if end == "b" else (r.start, where)
+        elif kind in ("label", "ref", "pageref", "xref", "cite", "uses", "lean", "todo"):
+            id_, file, line, tail = rest.split("|", 3)
+            at = int(id_) or None
+            key, _, value = tail.partition("|") if kind in ("label", "ref", "pageref") else (tail, "", "")
+            if kind == "label":
+                labels.setdefault(key, Label(key, value, at, file, int(line)))
+                continue
+            keys = () if kind == "todo" else tuple(k.strip() for k in key.split(",") if k.strip())
+            text, printed = (tail, None) if kind == "todo" else ("", value if kind in ("ref", "pageref") else None)
+            # once a line: TeX sets some text twice (amsmath's align measures first) and some citations make another (\autocite)
+            if (kind, keys, at, file, line, text) not in seen:
+                seen.add((kind, keys, at, file, line, text))
+                refs.append(Reference(kind, keys, at, file, int(line), text, printed))
+        elif (r := results.get(rest.partition("|")[0])) is not None:
+            tail = rest.partition("|")[2]
+            if kind == "head" and r.own is None:
+                shown, _, r.own = tail.partition("|")
+                if shown == "0":
+                    hidden.add(str(r.id))
+            elif kind in ("number", "name", "note") and not getattr(r, kind):
+                setattr(r, kind, "" if kind == "number" and str(r.id) in hidden else tail)
+            elif kind == "end":
+                r.end = int(tail)
+    for label in labels.values():
+        owner = results.get(str(label.result))
+        if owner is not None and label.value and label.value == owner.own:
+            owner.labels.append(label.key)
+    for r in results.values():
+        r.number, r.name = _plain(r.number, labels), _plain(r.name, labels)
+        written = None if r.number else _WRITTEN.fullmatch(r.name)
+        if written:
+            r.name, r.number = written["name"], written["number"]
+            r.note = r.note or (written["note"] or "")
+    synctex = next((p for p in (path.with_suffix(".synctex.gz"), path.with_suffix(".synctex")) if p.exists()), None)
+    return Report(envs, list(results.values()), refs, labels, block, synctex)
+
+
+def _plain(tex: str, labels: dict[str, Label]) -> str:
+    """A head's name or number as it prints: a citation as its keys in brackets, a `\\ref` as its label's value, fonts and braces dropped, ties as spaces."""
+    tex = _CITED.sub(lambda m: "[" + m[1] + "]", tex)
+    tex = _REF.sub(lambda m: labels[m[1]].value if m[1] in labels else "??", tex)
+    tex = re.sub(r"\\protect\s*", "", tex)
+    tex = re.sub(r"\\no(?:break|nbreaking)space\s*(?:\{\})?|~|\\[ ,;:]", " ", tex)
+    tex = re.sub(r"\\[A-Za-z@]+\s*|[{}]", "", tex)
+    return " ".join(tex.split())

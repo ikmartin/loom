@@ -1,0 +1,154 @@
+% loom's report hooks: loaded before \documentclass, never written into the paper; they change nothing on the page.
+% pdflatex -jobname=MAIN '\input{texreport.tex}\input{MAIN}' writes MAIN.loom, read by loom.texreport. One record a line, fields split by |, the last field free text:
+%   loom|1                                  the format
+%   page|paperheight|left|width|top|height  the text block, in sp
+%   env|name                                a theorem-like environment, from its declaration or its first use
+%   begin|id|parent|file|line|env           a statement opens; parent 0 at top level
+%   head|id|shown|currentlabel              its head is set: shown 0 where the head never prints the number, then the \@currentlabel its labels take
+%   number|id|text, name|id|text            what the head is given, as TeX expands it
+%   note|id|text                            its note as written
+%   end|id|line                             a statement closes
+%   pos|b or e|id|page|x|y                  where it starts and ends: the PDF page counted from 1, then sp from its lower left
+%   label|id|file|line|key|value            a \label in statement id (0 outside every statement) and the value it stands for
+%   ref|id|file|line|key|printed            a \ref, \eqref or \pageref (kind pageref), and what it printed in this run
+%   cite, xref, uses, lean|id|file|line|keys   a citation, a cleveref or hyperref reference, a \uses, a \lean
+%   todo|id|file|line|text                  a \todo and its text
+\catcode`\@=11
+\newwrite\loom@out
+\immediate\openout\loom@out=\jobname.loom
+\newcount\loom@n
+\newcount\loom@wrapn
+\newif\ifloom@pending
+\newif\ifloom@needhead
+\def\loom@cur{0}
+\def\loom@file{\ifx\CurrentFilePath\@empty\else\CurrentFilePath/\fi\CurrentFile}
+\def\loom@w#1{\begingroup\let\protect\@unexpandable@protect\immediate\write\loom@out{#1}\endgroup}
+\def\loom@where{\loom@cur|\loom@file|\the\inputlineno}
+\expandafter\let\expandafter\loom@x\csname text_expand:n\endcsname
+\loom@w{loom|1}
+
+% \loom@wrap{cs}{handler}: \cs becomes \handler{N}, the original kept as \loom@o@N; wrapped again whenever something redefines it.
+\def\loom@wrap#1#2{\ifcsname #1\endcsname
+  \expandafter\ifx\csname loom@last@#1\expandafter\endcsname\csname #1\endcsname\else
+    \global\advance\loom@wrapn\@ne
+    \expandafter\global\expandafter\let\csname loom@o@\the\loom@wrapn\expandafter\endcsname\csname #1\endcsname
+    \expandafter\xdef\csname loom@last@#1\endcsname{\noexpand#2{\the\loom@wrapn}}%
+    \expandafter\global\expandafter\let\csname #1\expandafter\endcsname\csname loom@last@#1\endcsname
+  \fi\fi}
+
+% Which environments are theorem-like: every declaring command is hooked, again after each package that redefines one.
+\def\loom@decl#1{\@ifstar{\loom@decls{#1}{*}}{\loom@decls{#1}{}}}
+\def\loom@decls#1#2{\@ifnextchar[{\loom@declo{#1}{#2}}{\loom@decln{#1}{#2}}}
+\def\loom@declo#1#2[#3]#4{\loom@declare{#4}\csname loom@o@#1\endcsname#2[#3]{#4}}
+\def\loom@decln#1#2#3{\loom@declare{#3}\csname loom@o@#1\endcsname#2{#3}}
+\def\loom@wrapall{\loom@wrap{newtheorem}\loom@decl\loom@wrap{declaretheorem}\loom@decl\loom@wrap{spnewtheorem}\loom@decl\loom@wrap{newdefinition}\loom@decl}
+\loom@wrapall
+\AddToHook{package/after}{\loom@wrapall}
+\AddToHook{class/after}{\loom@wrapall}
+\AddToHook{begindocument/before}{\loom@wrapall}
+\def\loom@declare#1{%
+  \ifcsname loom@d@#1\endcsname\else
+    \expandafter\gdef\csname loom@d@#1\endcsname{}%
+    \loom@w{env|\detokenize{#1}}%
+    \AddToHook{env/#1/begin}{\loom@begin{#1}}%
+    \AddToHook{env/#1/end}{\loom@end}%
+  \fi}
+
+% A statement: its id lives in the environment's group, so nesting needs no stack.
+\def\loom@begin#1{%
+  \global\advance\loom@n\@ne
+  \loom@w{begin|\the\loom@n|\loom@cur|\loom@file|\the\inputlineno|\detokenize{#1}}%
+  \edef\loom@cur{\the\loom@n}%
+  \global\let\loom@pendingid\loom@cur
+  \xdef\loom@pendingenv{#1}%
+  \global\loom@pendingtrue\global\loom@needheadtrue}
+\def\loom@end{%
+  \loom@w{end|\loom@cur|\the\inputlineno}%
+  \if@inlabel\leavevmode\fi % an empty statement: set its head first, as \endtrivlist would
+  \ifhmode\unskip\ifnum\lastnodetype=\m@ne\par\loom@vmark\else\loom@hmark{}\fi\else\loom@vmark\fi}
+% In a paragraph the end mark goes before the glue, kerns and penalties that end it (\\'s \nobreak\hfil\break), put back as they were, so no line is added after a forced break.
+\def\loom@hmark#1{%
+  \ifcase\numexpr\lastnodetype-10\relax\def\loom@next{\loom@mark{e}#1}%
+  \or\edef\loom@next{\noexpand\loom@hmark{\hskip\the\lastskip\relax\unexpanded{#1}}}\unskip
+  \or\edef\loom@next{\noexpand\loom@hmark{\kern\the\lastkern\relax\unexpanded{#1}}}\unkern
+  \or\edef\loom@next{\noexpand\loom@hmark{\penalty\the\lastpenalty\relax\unexpanded{#1}}}\unpenalty
+  \else\def\loom@next{\loom@mark{e}#1}\fi\loom@next}
+% Position marks are written at shipout, so the page and the position are the final ones.
+\def\loom@mark#1{\pdfsavepos\edef\loom@tmp{\noexpand\write\loom@out{pos|#1|\loom@cur|\noexpand\the\ReadonlyShipoutCounter|\noexpand\the\pdflastxpos|\noexpand\the\pdflastypos}}\loom@tmp}
+% An end mark in vertical mode adds no place to break a page: before a last glue or kern it goes between that item and its negative, the glue then held to it, and after a penalty the penalty is repeated.
+\def\loom@vmark{%
+  \ifcase\numexpr\lastnodetype-10\relax\loom@mark{e}%
+  \or\skip@\lastskip\vskip-\skip@\loom@mark{e}\nobreak\vskip\skip@
+  \or\dimen@\lastkern\kern-\dimen@\loom@mark{e}\kern\dimen@
+  \or\count@\lastpenalty\loom@mark{e}\penalty\count@
+  \else\loom@mark{e}\fi}
+% The begin mark goes on the paragraph that carries the statement's head: still in its label, in its own environment or one opening it (a display, a list), never in a float, which prints elsewhere.
+\AddToHook{para/begin}{\ifloom@pending\if@inlabel\ifcsname loom@float@\@currenvir\endcsname\else\global\loom@pendingfalse{\let\loom@cur\loom@pendingid\loom@mark{b}}\fi\fi\fi}
+\@for\loom@c:=figure,table,wrapfigure,wraptable,marginfigure,margintable,algorithm,sidewaysfigure,sidewaystable\do{\expandafter\let\csname loom@float@\loom@c\endcsname\@empty\expandafter\let\csname loom@float@\loom@c*\endcsname\@empty}
+
+% What a head prints, read where each theorem package starts one (\@thm, llncs's \@spthm and \@Thm, elsarticle's \@dfn): the head printers are wrapped there, in the statement's group, after any style has set them. A starter in an environment no hooked command declared (llncs's own theorems) opens its statement there.
+\def\loom@starter#1{\ifloom@needhead\else\expandafter\loom@declare\expandafter{\@currenvir}\expandafter\loom@begin\expandafter{\@currenvir}\fi
+  \loom@arm\@begintheorem\loom@A\loom@arm\@opargbegintheorem\loom@B\loom@arm\@begindefinition\loom@A\loom@arm\@opargbegindefinition\loom@B
+  \loom@arm\@spbegintheorem\loom@A\loom@arm\@spopargbegintheorem\loom@B\loom@arm\@Begintheorem\loom@C\loom@arm\@Opargbegintheorem\loom@D
+  \csname loom@o@#1\endcsname}
+\def\loom@arm#1#2{\ifdefined#1\expandafter\ifx\csname loom@a@\string#1\endcsname#1\else
+  \expandafter\let\csname loom@p@\string#1\endcsname#1%
+  \expandafter\edef\csname loom@a@\string#1\endcsname{\noexpand#2\expandafter\noexpand\csname loom@p@\string#1\endcsname}%
+  \expandafter\let\expandafter#1\csname loom@a@\string#1\endcsname\fi\fi}
+% Each printer's arguments: name and number (amsthm's then a [note]); name, number and note; llncs's unnumbered name; its name and note.
+\def\loom@A#1#2#3{\@ifnextchar[{\loom@Ao#1{#2}{#3}}{\loom@head{#2}{#3}{}#1#1{#2}{#3}}}
+\def\loom@Ao#1#2#3[#4]{\loom@head{#2}{#3}{#4}#1#1{#2}{#3}[{#4}]}
+\def\loom@B#1#2#3#4{\loom@head{#2}{#3}{#4}#1#1{#2}{#3}{#4}}
+\def\loom@C#1#2{\loom@head{#2}{}{}\relax#1{#2}}
+\def\loom@D#1#2#3{\loom@head{#2}{}{#3}\relax#1{#2}{#3}}
+% \loom@head{name}{number}{note}<printer>: the number is shown unless the printer's own text never uses its second argument (ntheorem's nonumber styles).
+{\catcode`\#=12 \gdef\loom@hashtwo{#2}}
+\def\loom@head#1#2#3#4{\ifloom@needhead\global\loom@needheadfalse
+  \ifx#4\relax\in@false\else\edef\loom@tmp{\noexpand\in@{\loom@hashtwo}{\expandafter\strip@prefix\meaning#4}}\loom@tmp\fi
+  \loom@w{head|\loom@cur|\ifin@1\else0\fi|\@currentlabel}%
+  \loom@w{number|\loom@cur|\loom@x{#2}}\loom@w{name|\loom@cur|\loom@x{#1}}\loom@w{note|\loom@cur|\detokenize{#3}}\fi}
+
+% Labels and references, wrapped last so that hyperref's and cleveref's versions are the ones wrapped.
+\protected\def\loom@label{\@ifnextchar[\loom@labelo\loom@labeln}
+\def\loom@labelo[#1]#2{\loom@lab{#2}\loom@o@label[#1]{#2}}
+\def\loom@labeln#1{\loom@lab{#1}\loom@o@label{#1}}
+\def\loom@lab#1{\loom@w{label|\loom@where|\detokenize{#1}|\@currentlabel}}
+\def\loom@ld#1{\loom@w{label|\loom@where|\detokenize{#1}|}\loom@o@ld{#1}} % amsmath's in a display, whose number is set after
+\def\loom@setref#1#2#3{\loom@w{\ifx#2\@secondoftwo page\fi\ifx#2\@secondoffive page\fi ref|\loom@where|\detokenize{#3}|\ifx#1\relax\else\expandafter#2#1\fi}\loom@o@setref{#1}{#2}{#3}}
+% \loom@scan{kind}{original}: a star and two [notes] are passed on as they stand, and the argument after them is recorded.
+\def\loom@scan#1#2{\@ifstar{\loom@scana{#1}{#2*}}{\loom@scana{#1}{#2}}}
+\def\loom@scana#1#2{\@ifnextchar[{\loom@scanb{#1}{#2}}{\loom@scank{#1}{#2}}}
+\def\loom@scanb#1#2[#3]{\@ifnextchar[{\loom@scanc{#1}{#2[{#3}]}}{\loom@scank{#1}{#2[{#3}]}}}
+\def\loom@scanc#1#2[#3]{\loom@scank{#1}{#2[{#3}]}}
+\long\def\loom@scank#1#2#3{\loom@w{#1|\loom@where|\detokenize{#3}}#2{#3}}
+% \loom@cite{kind}{cs}: \cs takes a star, two notes and its keys, as \cite, natbib's and biblatex's citations do and cleveref's and hyperref's references.
+\def\loom@cite#1#2{\ifcsname #2\endcsname\ifcsname loom@o@#2\endcsname\else
+  \expandafter\global\expandafter\let\csname loom@o@#2\expandafter\endcsname\csname #2\endcsname
+  \edef\loom@tmp{\protected\gdef\expandafter\noexpand\csname #2\endcsname{\noexpand\loom@scan{#1}\expandafter\noexpand\csname loom@o@#2\endcsname}}\loom@tmp\fi\fi}
+% \loom@one{kind}{cs}: \uses, \lean or \todo taking one argument, or todonotes' \todo with its options first; any other \todo is recorded with no text.
+\def\loom@sig#1{\expandafter\loom@sigx\meaning#1->\loom@stop}
+\def\loom@sigx#1->#2\loom@stop{#1}
+\def\loom@onearg#1{}\long\def\loom@lonearg#1{}
+\def\loom@one#1#2{\ifcsname #2\endcsname\ifcsname loom@o@#2\endcsname\else
+  \edef\loom@tmp{\expandafter\loom@sig\csname #2\endcsname}\edef\loom@tmpa{\loom@sig\loom@onearg}\edef\loom@tmpb{\loom@sig\loom@lonearg}%
+  \ifx\loom@tmp\loom@tmpb\let\loom@tmp\loom@tmpa\fi
+  \def\loom@tmpb{#2}\def\loom@c{todo}% \@ifpackageloaded leaves \ver@<package> as \relax, so a package is loaded where it is anything else
+  \ifx\loom@tmpb\loom@c\expandafter\ifx\csname ver@todonotes.\@pkgextension\endcsname\relax\else\let\loom@tmp\loom@tmpa\fi\fi
+  \ifx\loom@tmp\loom@tmpa\loom@cite{#1}{#2}\else
+    \expandafter\global\expandafter\let\csname loom@o@#2\expandafter\endcsname\csname #2\endcsname
+    \expandafter\protected\expandafter\gdef\csname #2\endcsname{\loom@w{#1|\loom@where|}\csname loom@o@#2\endcsname}\fi\fi\fi}
+
+\AddToHook{begindocument/end}{%
+  \loom@w{page|\number\paperheight|\number\dimexpr1in+\hoffset+\oddsidemargin|\number\textwidth|\number\dimexpr1in+\voffset+\topmargin+\headheight+\headsep|\number\textheight}%
+  \loom@wrap{@thm}\loom@starter\loom@wrap{@spthm}\loom@starter\loom@wrap{@Thm}\loom@starter\loom@wrap{@dfn}\loom@starter
+  \let\loom@o@label\label\let\label\loom@label
+  \ifdefined\label@in@display\let\loom@o@ld\label@in@display\let\label@in@display\loom@ld\fi
+  \let\loom@o@setref\@setref\let\@setref\loom@setref
+  \AddToHookNext{para/begin}{\loom@late}}
+% Citations and the rest are wrapped at the first paragraph, globally, once every package has set them (biblatex sets its own at the very end of \begin{document}).
+\def\loom@late{%
+  \expandafter\ifx\csname ver@apacite.\@pkgextension\endcsname\relax\loom@cites{cite}{cite,citep,citet,citealp,citealt,citeauthor,citeyear,citeyearpar,citenum,Citep,Citet,Citealp,Citealt,Citeauthor,parencite,Parencite,textcite,Textcite,autocite,Autocite,footcite,footcitetext,smartcite,Smartcite,supercite,citetitle,fullcite,footfullcite,nocite}\fi % apacite's \cite<...> is not read this way
+  \loom@cites{xref}{cref,Cref,cpageref,Cpageref,labelcref,autoref,nameref}%
+  \loom@one{uses}{uses}\loom@one{lean}{lean}\loom@one{todo}{todo}}
+\def\loom@cites#1#2{\@for\loom@c:=#2\do{\edef\loom@tmp{\noexpand\loom@cite{#1}{\loom@c}}\loom@tmp}}
+\catcode`\@=12

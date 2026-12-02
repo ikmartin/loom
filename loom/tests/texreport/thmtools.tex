@@ -1,0 +1,19 @@
+\documentclass{article}
+\usepackage{amsthm,thmtools}
+\usepackage[backend=biber]{biblatex}
+\declaretheorem[name=Theorem,numberwithin=section]{theorem}
+\declaretheorem[name=Lemma,sibling=theorem]{lemma}
+\declaretheorem[name=Remark,numbered=no,style=remark]{remark}
+\begin{document}
+\section{One}
+\begin{theorem}[Main]\label{thm:main}
+  A theorem, as \textcite{knuth} and \parencite[12]{lamport} say,
+  and \autocite{knuth}.
+\end{theorem}
+\begin{lemma}\label{lem:next}
+  A lemma after Theorem~\ref{thm:main}.
+\end{lemma}
+\begin{remark}
+  A remark with no number.
+\end{remark}
+\end{document}

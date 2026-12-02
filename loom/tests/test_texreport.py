@@ -1,0 +1,228 @@
+"""TeX's report of a document's structure (`loom.texreport`), held against what the PDF prints.
+
+Each document is compiled with pdflatex in an isolated TeX tree (an empty HOME and TEXMF trees, no TEXINPUTS) in its own folder. The synthetic documents in `texreport/` cover each case.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from loom import texreport
+from pdf_heads import glyphs, printed
+
+DOCS = Path(__file__).with_name("texreport")
+PDFLATEX = shutil.which("pdflatex")
+pytestmark = pytest.mark.skipif(PDFLATEX is None, reason="pdflatex is not installed")
+
+
+def compile_tex(folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, synctex: bool = False) -> None:
+    """Compile `folder/stem.tex` in place, with an empty HOME and TEXMF trees beside it and no TEXINPUTS."""
+    assert PDFLATEX is not None
+    home = folder.parent / f"{folder.name}.home"
+    trees = {"TEXMFHOME": "texmf", "TEXMFVAR": "texmf-var", "TEXMFCONFIG": "texmf-config", "TEXMFLOCAL": "texmf-local"}
+    for sub in trees.values():
+        (home / sub).mkdir(parents=True, exist_ok=True)
+    env = {"PATH": os.pathsep.join((str(Path(PDFLATEX).parent), "/usr/bin", "/bin")), "HOME": str(home)}
+    env.update({var: str(home / sub) for var, sub in trees.items()})
+    args = [f"-jobname={stem}", texreport.pretex() + "\\input{" + stem + "}"] if hooks else [f"{stem}.tex"]
+    for _ in range(runs):
+        cmd = [PDFLATEX, "-interaction=nonstopmode", f"-synctex={int(synctex)}", *args]
+        subprocess.run(cmd, cwd=folder, env=env, capture_output=True, timeout=600)
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], Path]:
+    """A synthetic document compiled twice with the hooks and SyncTeX, once a module: its folder."""
+    done: dict[str, Path] = {}
+
+    def build(stem: str) -> Path:
+        if stem not in done:
+            folder = tmp_path_factory.mktemp(stem)
+            shutil.copy(DOCS / f"{stem}.tex", folder)
+            compile_tex(folder, stem, runs=2, synctex=True)
+            done[stem] = folder
+        return done[stem]
+
+    return build
+
+
+def report(folder: Path, stem: str) -> texreport.Report:
+    """The report the compile in `folder` wrote."""
+    return texreport.read(folder / f"{stem}.loom")
+
+
+def by_printed(rep: texreport.Report) -> dict[str, texreport.Result]:
+    """The report's results by what their heads print (`Lemma 1.2`)."""
+    return {r.printed: r for r in rep.results}
+
+
+def against_the_pdf(
+    folder: Path, stem: str, by_hand: set[str] | None = None
+) -> tuple[Counter[tuple[int, str]], Counter[tuple[int, str]]]:
+    """What the PDF prints as results and what the report says, each as (page, `Lemma 3.2`), proofs and hand-set heads left out."""
+    pdf = Counter((page, head) for page, head, _ in printed(folder / f"{stem}.pdf") if head not in (by_hand or set()))
+    rep = Counter(
+        (r.start.page if r.start else 0, r.printed) for r in report(folder, stem).results if r.name != "Proof"
+    )
+    return pdf, rep
+
+
+def unchanged(folder: Path, stem: str) -> list[int]:
+    """The pages whose glyphs move once a copy of the document, with the same auxiliary files, is compiled without the hooks."""
+    plain = folder.with_name(folder.name + "-plain")
+    shutil.copytree(folder, plain, dirs_exist_ok=True)
+    compile_tex(plain, stem, hooks=False)
+    with_hooks, without = glyphs(folder / f"{stem}.pdf"), glyphs(plain / f"{stem}.pdf")
+    return [i + 1 for i, (a, b) in enumerate(zip(with_hooks, without, strict=True)) if a != b]
+
+
+SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged"]
+
+
+@pytest.mark.parametrize("stem", SYNTHETIC)
+def test_every_result_the_pdf_prints_is_reported_with_its_name_number_and_page(
+    built: Callable[[str], Path], stem: str
+) -> None:
+    pdf, rep = against_the_pdf(built(stem), stem)
+    assert pdf and rep == pdf
+
+
+@pytest.mark.parametrize("stem", SYNTHETIC)
+def test_the_hooks_change_nothing_on_the_page(built: Callable[[str], Path], stem: str) -> None:
+    assert unchanged(built(stem), stem) == []
+
+
+def test_a_starred_result_whose_name_writes_out_its_number_is_read_with_it(built: Callable[[str], Path]) -> None:
+    results = {r.env: r for r in report(built("amsart"), "amsart").results}
+    assert (results["mainthm"].name, results["mainthm"].number) == ("Theorem", "1.3")
+    assert (results["Petersson"].name, results["Petersson"].number) == ("Lemma", "4")
+    assert results["Petersson"].note == "Petersson trace formula, [knuth]"
+    assert (results["namedthm"].name, results["namedthm"].number) == ("Theorem", "A")  # a wrapper's inner environment
+    assert (results["remark"].name, results["remark"].number) == ("Remark", "")
+
+
+def test_a_label_names_its_result_and_not_an_equation_or_item_inside_it(built: Callable[[str], Path]) -> None:
+    rep = report(built("amsart"), "amsart")
+    lemma = by_printed(rep)["Lemma 1.2"]
+    assert lemma.labels == ["lem:b"]  # inside a group of its own
+    assert rep.target("eq:ab") is lemma and rep.target("it:one") is lemma
+    assert by_printed(rep)["Theorem A"].labels == ["thm:A"]
+    assert by_printed(rep)["Lemma 2.1"].labels == ["lem:display"]
+
+
+def test_what_iffalse_hides_is_not_reported(built: Callable[[str], Path]) -> None:
+    rep = report(built("amsart"), "amsart")
+    assert "lem:hidden" not in rep.labels
+    assert [r.printed for r in rep.results if r.env == "lemma"] == ["Lemma 1.2", "Lemma 2.1"]
+
+
+def test_a_statement_opening_with_a_display_or_empty_is_placed_on_its_head(built: Callable[[str], Path]) -> None:
+    results = report(built("amsart"), "amsart").results
+    display, empty = results[-2], results[-1]
+    assert display.printed == "Lemma 2.1" and display.start is not None and display.stop is not None
+    assert display.start.y > display.stop.y
+    assert empty.printed == "Remark" and empty.start is not None and empty.stop is not None
+
+
+def test_references_citations_uses_lean_and_todos_are_reported_where_they_stand(built: Callable[[str], Path]) -> None:
+    rep = report(built("amsart"), "amsart")
+    theorem, lemma = by_printed(rep)["Theorem 1.1"], by_printed(rep)["Lemma 1.2"]
+    within = [(ref.kind, ref.keys, ref.text, ref.line) for ref in rep.references if ref.result == theorem.id]
+    assert within == [
+        ("todo", (), "say which x", 17),
+        ("uses", ("lem:b",), "", 17),
+        ("lean", ("Widget.self_eq",), "", 18),
+    ]
+    kinds = [(ref.kind, ref.keys) for ref in rep.references if ref.result == lemma.id]
+    assert kinds == [("ref", ("thm:a",)), ("xref", ("thm:a",)), ("cite", ("knuth", "lamport")), ("ref", ("eq:ab",))]
+    assert [rep.target(key) for _, (key, *_) in kinds[:2]] == [theorem, theorem]
+
+
+@pytest.mark.parametrize(
+    ("stem", "expected"),
+    [
+        ("thmtools", [("cite", ("knuth",)), ("cite", ("lamport",)), ("cite", ("knuth",)), ("ref", ("thm:main",))]),
+        (
+            "article",
+            [("cite", ("knuth",)), ("cite", ("lamport",)), ("xref", ("thm:a",)), ("ref", ("thm:a",)), ("todo", ())],
+        ),
+    ],
+)
+def test_natbib_biblatex_and_hyperref_references_are_reported(
+    built: Callable[[str], Path], stem: str, expected: list[tuple[str, tuple[str, ...]]]
+) -> None:
+    rep = report(built(stem), stem)
+    assert [(ref.kind, ref.keys) for ref in rep.references] == expected
+
+
+def test_a_paper_defining_todo_itself_has_its_todo_reported_with_its_text(built: Callable[[str], Path]) -> None:
+    rep = report(built("article"), "article")
+    assert [(ref.text, ref.result) for ref in rep.references if ref.kind == "todo"] == [
+        ("a gap", by_printed(rep)["Proposition 1.2"].id)
+    ]
+
+
+def test_a_classs_own_theorems_are_learnt_at_their_first_use(built: Callable[[str], Path]) -> None:
+    rep = report(built("llncs"), "llncs")
+    printed = [r.printed for r in rep.results]
+    assert printed == ["Theorem 1", "Lemma 1", "Observation 1", "Fact", "Proof"]  # llncs's proof is a theorem
+    assert {"theorem", "lemma", "observation", "fact"} <= set(rep.environments)
+    assert by_printed(rep)["Lemma 1"].note == "Key" and by_printed(rep)["Fact"].note == "Folklore"
+
+
+def test_a_style_that_prints_no_number_reports_none(built: Callable[[str], Path]) -> None:
+    rep = report(built("ntheorem"), "ntheorem")
+    assert [r.printed for r in rep.results] == ["Theorem 1.1", "Fact", "Definition 1.2", "Lemma 1.3"]
+    assert by_printed(rep)["Definition 1.2"].note == "Widget"
+
+
+def test_references_printed_a_run_behind_their_labels_are_stale(tmp_path: Path) -> None:
+    folder = tmp_path / "doc"
+    folder.mkdir()
+    shutil.copy(DOCS / "amsart.tex", folder)
+    compile_tex(folder, "amsart")
+    # the first run prints ?? for each; a display's label takes its number after the hooks see it, so a reference to it is never judged
+    assert {ref.keys[0] for ref in report(folder, "amsart").stale} == {"thm:a", "lem:b", "it:one"}
+    compile_tex(folder, "amsart")
+    assert report(folder, "amsart").stale == []
+    source = (folder / "amsart.tex").read_text()
+    (folder / "amsart.tex").write_text(
+        source.replace("\\section{One}\n", "\\section{One}\n\\begin{lemma}New.\\end{lemma}\n")
+    )
+    compile_tex(folder, "amsart")
+    rep = report(folder, "amsart")
+    assert by_printed(rep)["Theorem 1.2"].labels == ["thm:a"]  # its own number is this run's
+    assert {(ref.keys[0], ref.printed) for ref in rep.stale} == {("thm:a", "1.1"), ("lem:b", "1.2")}
+
+
+def test_synctex_gives_the_source_line_of_a_point_on_the_page(built: Callable[[str], Path]) -> None:
+    rep = report(built("amsart"), "amsart")
+    lemma = by_printed(rep)["Lemma 1.2"]
+    assert lemma.start is not None
+    assert rep.line_at(lemma.start.page, lemma.start.x + 300, lemma.start.y + 2) == ("amsart.tex", 26)
+    display = by_printed(rep)["Lemma 2.1"]
+    assert display.start is not None and display.stop is not None
+    assert rep.line_at(display.start.page, display.start.x + 200, (display.start.y + display.stop.y) / 2) == (
+        "amsart.tex",
+        49,
+    )
+
+
+def test_the_hooks_load_from_a_path_with_spaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spaced = tmp_path / "a folder" / "texreport.tex"
+    spaced.parent.mkdir()
+    shutil.copy(texreport.HOOKS, spaced)
+    monkeypatch.setattr(texreport, "HOOKS", spaced)
+    monkeypatch.setattr(texreport.pretex, "__defaults__", (spaced,))
+    folder = tmp_path / "doc"
+    folder.mkdir()
+    shutil.copy(DOCS / "llncs.tex", folder)
+    compile_tex(folder, "llncs")
+    assert [r.printed for r in report(folder, "llncs").results][:2] == ["Theorem 1", "Lemma 1"]

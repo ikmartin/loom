@@ -1,0 +1,56 @@
+\documentclass{amsart}
+\usepackage{todonotes,hyperref,cleveref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem*{mainthm}{Theorem 1.3}
+\newtheorem*{Petersson}{Lemma 4 \textnormal{(Petersson trace formula, \cite{knuth})}}
+\newtheorem*{remark}{Remark}
+\newcommand{\thmnamed}{}
+\newtheorem*{namedthm}{\thmnamed}
+\newenvironment{named}[1]{\renewcommand\thmnamed{#1}\begin{namedthm}}{\end{namedthm}}
+\providecommand{\uses}[1]{}
+\providecommand{\lean}[1]{}
+\newcommand{\lemref}[1]{Lemma~\ref{#1}}
+\begin{document}
+\section{One}
+\begin{theorem}\label{thm:a}
+  Every $x$ is $x$.\todo{say which x} \uses{lem:b}
+  \lean{Widget.self_eq}
+\end{theorem}
+\iffalse
+\begin{lemma}\label{lem:hidden}
+  Hidden.
+\end{lemma}
+\fi
+\begin{lemma}[Key $|x|$ bound]{\label{lem:b}}
+  By \lemref{thm:a}, \cref{thm:a} and \cite[p.~3]{knuth,lamport},
+  \begin{equation}\label{eq:ab}
+    a = b,
+  \end{equation}
+  \begin{enumerate}
+    \item\label{it:one} one,
+  \end{enumerate}
+  so \eqref{eq:ab} holds.
+\end{lemma}
+\begin{mainthm}
+  The main theorem, numbered in its name.
+\end{mainthm}
+\begin{Petersson}
+  A trace formula, numbered in its name.
+\end{Petersson}
+\begin{named}{Theorem~A}\label{thm:A}
+  A wrapped theorem, after Lemma~\ref{lem:b} and item~\ref{it:one}.
+\end{named}
+\begin{remark}
+  An unnumbered remark.
+\end{remark}
+\section{Two}
+\begin{lemma}\label{lem:display}
+  \[ x = y \]
+\end{lemma}
+\begin{remark}\end{remark}
+\begin{thebibliography}{9}
+\bibitem{knuth} D. Knuth.
+\bibitem{lamport} L. Lamport.
+\end{thebibliography}
+\end{document}

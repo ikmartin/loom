@@ -1,0 +1,18 @@
+\documentclass{article}
+\usepackage{natbib,hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\todo}[1]{\textbf{[#1]}}
+\begin{document}
+\section{One}
+\begin{theorem}\label{thm:a}
+  A kernel theorem, as \citet{knuth} and \citep[see][p.~2]{lamport} say.
+\end{theorem}
+\begin{proposition}[Named]\label{prop:b}
+  By \autoref{thm:a} and \ref{thm:a}.\todo{a gap}
+\end{proposition}
+\begin{thebibliography}{9}
+\bibitem[Knuth(1984)]{knuth} D. Knuth.
+\bibitem[Lamport(1994)]{lamport} L. Lamport.
+\end{thebibliography}
+\end{document}

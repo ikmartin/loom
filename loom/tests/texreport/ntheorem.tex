@@ -1,0 +1,24 @@
+\documentclass{article}
+\usepackage{ntheorem}
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{nonumberplain}
+\newtheorem{fact}{Fact}
+\theoremstyle{break}
+\newtheorem{definition}[theorem]{Definition}
+\begin{document}
+\section{One}
+\begin{theorem}\label{thm:a}
+  A theorem in ntheorem's plain style.
+\end{theorem}
+\begin{fact}
+  Some fact whose style prints no number.
+\end{fact}
+\begin{definition}[Widget]\label{def:w}
+  A definition in the break style, after Theorem~\ref{thm:a}.
+\end{definition}
+\begin{lemma}
+  A lemma.
+\end{lemma}
+\end{document}
