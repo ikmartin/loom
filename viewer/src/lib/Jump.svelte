@@ -45,7 +45,8 @@
 					<button class:chosen={i === chosen} onclick={() => onjump(r)}>
 						<b>{r.printed || r.env}</b>
 						{#if r.note}<span class="note">{r.note}</span>{/if}
-						<span class="where">{r.labels[0] ?? ''} p.&nbsp;{r.start.page}</span>
+						<span class="where">{r.labels[0] ?? ''}</span>
+						<span class="page">p.&nbsp;{r.start.page}</span>
 					</button>
 				</li>
 			{:else}
@@ -100,16 +101,25 @@
 	button:hover {
 		background: #e8f0fb;
 	}
-	.note {
-		color: #555;
+	b,
+	.page {
+		flex: none;
+		white-space: nowrap;
+	}
+	.page {
+		color: #777;
+	}
+	.note,
+	.where {
+		min-width: 0;
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+		color: #555;
 	}
 	.where {
 		margin-left: auto;
 		color: #777;
-		white-space: nowrap;
 	}
 	.none {
 		padding: 5px 12px;
