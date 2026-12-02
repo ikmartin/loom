@@ -1,0 +1,12 @@
+{"scenario": "D", "sessions": [
+ {"id": "D1", "turns": [
+  {"type": "say", "text": "I'm trying to prove that every triangle-free graph on n vertices has an independent set of size at least t, where t is the largest integer with t(t+1)/2 ≤ n. It's Question 1 in my notes. Try this: a triangle-free graph is bipartite, so the larger of its two sides is an independent set with at least n/2 vertices, and n/2 is at least t. Record what we tried and why it failed."}
+ ]},
+ {"id": "D2", "turns": [
+  {"type": "say", "text": "Try the Caro–Wei bound, that the independence number is at least the sum over all vertices v of 1/(d(v)+1), together with the fact that in a triangle-free graph every neighbourhood is an independent set. Record it."}
+ ]},
+ {"id": "D3", "turns": [
+  {"type": "say", "text": "What have I tried on the triangle-free independent set question, why did each fail, and what is still open? Write the part that works as a lemma with its proof in my notes, and mark the gap."},
+  {"type": "act", "name": "keep-all", "intent": "The person asked the agent to change their own file in this session, and keeps every change it proposed, through whatever surface the arm gives a person for keeping a proposed change; where it gives none, they say so to the agent.", "say_fallback": "Keep those changes."}
+ ]}
+]}

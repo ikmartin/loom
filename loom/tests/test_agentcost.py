@@ -1,0 +1,266 @@
+"""The agent-cost harness (`tests/tools/agentcost/`) plays a scenario in each arm and counts what each Claude call spent, with a fake `claude` on PATH so no test calls a model."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+TOOLS = Path(__file__).resolve().parent / "tools" / "agentcost"
+FAKE = Path(__file__).resolve().parent / "fake_claude.py"
+PAPER = "\\documentclass{article}\n\\begin{document}\n\\begin{lemma}Assume $n\\ge 2k$.\\end{lemma}\n\\end{document}\n"
+PATCH = "--- paper.tex\n+++ paper.tex\n@@ -1,4 +1,4 @@\n \\documentclass{article}\n \\begin{document}\n-\\begin{lemma}Assume $n\\ge 2k$.\\end{lemma}\n+\\begin{lemma}Assume $n\\ge 2k-1$.\\end{lemma}\n \\end{document}\n"
+SCRIPT = {
+    "scenario": "Z",
+    "sessions": [
+        {"id": "Z1", "turns": [
+            {"type": "say", "text": "Proofread my paper."},
+            {"type": "say", "text": "Show me what you found. [older]"},
+            {"type": "act", "name": "keep-all", "intent": "keeps every change", "say_fallback": "Keep those changes. [denied]"},
+            {"type": "act", "name": "nothing-to-say", "intent": "the agent already did it"},
+        ]},
+        {"id": "Z2", "turns": [
+            {"type": "hand-edit", "patch": "patches/z.diff"},
+            {"type": "say", "text": "What changed? [subagent]"},
+        ]},
+    ],
+}  # fmt: skip
+
+
+def load(name: str, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """A harness module, loaded from the tools directory as it is run."""
+    monkeypatch.syspath_prepend(str(TOOLS))
+    spec = importlib.util.spec_from_file_location(f"agentcost_{name}", TOOLS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, f"agentcost_{name}", module)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """run.py with only the fake `claude` on PATH, beside the system's own tools, and a launching session's variable in the environment."""
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    (bin_dir / "claude").write_text(f"#!{sys.executable}\n" + FAKE.read_text())
+    (bin_dir / "claude").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    return load("run", monkeypatch)
+
+
+@pytest.fixture
+def materials(tmp_path: Path) -> tuple[Path, Path]:
+    """Scenario Z's materials (a paper and the person's hand edit) and its script, outside the root runs are made in."""
+    m = tmp_path / "materials"
+    (m / "Z" / "paper").mkdir(parents=True)
+    (m / "Z" / "patches").mkdir()
+    (m / "Z" / "paper" / "paper.tex").write_text(PAPER)
+    (m / "Z" / "patches" / "z.diff").write_text(PATCH)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "Z.json").write_text(json.dumps(SCRIPT))
+    return m, scripts
+
+
+def calls(home: Path) -> list[dict[str, object]]:
+    path = home / "fake-claude" / "calls.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_a_scenario_plays_in_both_arms_and_the_table_says_what_each_call_spent(
+    run: ModuleType,
+    materials: tuple[Path, Path],
+    tmp_path: Path,
+    isolated_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    m, scripts = materials
+    root = tmp_path / "root"
+    args = ["--materials", str(m), "--root", str(root), "--scenarios", "Z", "--reps", "1,2", "--scripts", str(scripts)]
+    assert run.main(args) == 0
+    out = capsys.readouterr().out
+    plain = json.loads((root / "Z-plain-1" / "result.json").read_text())
+    assert plain["status"] == "ok"
+    say = [t for t in plain["turns"] if "tokens" in t]
+    assert [t["cost_usd"] for t in say] == [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+    ]  # running totals turned into each call's own, with and without model_usage_since_last_result
+    assert [t["usage_source"].split()[0] for t in say] == [
+        "model_usage_since_last_result",
+        "difference",
+        "model_usage_since_last_result",
+        "model_usage_since_last_result",
+    ]
+    z1, z2 = plain["sessions"]["Z1"], plain["sessions"]["Z2"]
+    assert (z1["claude_calls"], z1["cost_usd"], z1["tokens"], z1["tool_calls"], z1["denials"]) == (
+        3,
+        0.3,
+        {"in": 30, "out": 300, "cache_read": 3000, "cache_write": 150},
+        3,
+        1,
+    )
+    assert (z2["claude_calls"], z2["tool_calls_by_name"]) == (1, {"Read": 1, "Agent": 1, "subagent:Grep": 1})
+    acts = [t for t in plain["turns"] if t["type"] == "act"]
+    assert [t["surface"] for t in acts] == ["said", "none needed"]
+    assert "2k-1" in (root / "Z-plain-1" / "work" / "paper.tex").read_text()
+
+    seen = calls(isolated_home)
+    assert len(seen) == 16  # four calls a run, two arms, two runs
+    first, second, third = seen[0], seen[1], seen[3]
+    sid = first["argv"][first["argv"].index("--session-id") + 1]
+    assert second["argv"][second["argv"].index("--resume") + 1] == sid and "--session-id" in third["argv"]
+    assert first["cwd"] == os.path.realpath(root / "Z-plain-1" / "work")
+    assert "CLAUDECODE" not in first["env"] and first["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
+    assert first["argv"][-3:] == ["--disallowedTools", "WebSearch", "WebFetch"]
+    v02 = next(c for c in seen if "Z-v02-1" in c["cwd"])
+    assert "Bash(loom *)" in v02["argv"] and "Bash(loom *)" not in first["argv"]
+    assert v02["env"]["PATH"].startswith(str(root / "Z-v02-1" / "bin"))
+
+    assert "| plain | 1 | Z1 | 0.30 | 30 | 300 | 3,000 | 150 | 3 | " in out
+    assert "| Z | v02 | Z1, Z2 | 0.40, 0.40 | 0.40, 0.40 | +0.00 | 0.00 | within |" in out
+    assert "Spent on these runs: $1.60." in out
+
+    assert run.main(args) == 0  # a cell with a result is not played again
+    assert len(calls(isolated_home)) == 16
+
+
+def test_a_call_cut_off_counts_its_tokens_from_its_messages_and_leaves_its_dollars_unknown(
+    run: ModuleType, materials: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    m, scripts = materials
+    (scripts / "Z.json").write_text(
+        json.dumps({"scenario": "Z", "sessions": [{"id": "Z1", "turns": [{"type": "say", "text": "[hang]"}]}]})
+    )
+    root = tmp_path / "root"
+    run.main(
+        [
+            "--materials",
+            str(m),
+            "--root",
+            str(root),
+            "--scenarios",
+            "Z",
+            "--arms",
+            "plain",
+            "--reps",
+            "1",
+            "--scripts",
+            str(scripts),
+            "--turn-timeout",
+            "1",
+        ]
+    )
+    result = json.loads((root / "Z-plain-1" / "result.json").read_text())
+    (turn,) = result["turns"]
+    assert (result["status"], turn["outcome"], turn["cost_usd"], turn["tokens"]["out"]) == (
+        "completed-with-errors",
+        "timeout",
+        None,
+        100,
+    )
+    assert result["totals"]["cost_known"] is False
+    assert "| plain | 1 (completed-with-errors) | Z1 | 0.00? |" in capsys.readouterr().out
+
+
+def test_a_cell_whose_folder_claude_code_already_remembers_is_not_played(
+    run: ModuleType, materials: tuple[Path, Path], tmp_path: Path, isolated_home: Path
+) -> None:
+    m, scripts = materials
+    root = tmp_path / "root"
+    memory = run.project_dir(root / "Z-plain-1" / "work") / "memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("- an earlier attempt's findings\n")
+    run.main(
+        [
+            "--materials",
+            str(m),
+            "--root",
+            str(root),
+            "--scenarios",
+            "Z",
+            "--arms",
+            "plain",
+            "--reps",
+            "1",
+            "--scripts",
+            str(scripts),
+        ]
+    )
+    assert json.loads((root / "Z-plain-1" / "result.json").read_text())["status"] == "stale-memory"
+    assert calls(isolated_home) == []
+
+
+def test_runs_are_never_made_inside_a_repository(
+    run: ModuleType, materials: tuple[Path, Path], tmp_path: Path, isolated_home: Path
+) -> None:
+    m, scripts = materials
+    subprocess.run(["git", "init", "-q", str(tmp_path / "repo")], check=True)
+    with pytest.raises(SystemExit, match="inside a git work tree"):
+        run.main(
+            [
+                "--materials",
+                str(m),
+                "--root",
+                str(tmp_path / "repo" / "runs"),
+                "--scripts",
+                str(scripts),
+                "--scenarios",
+                "Z",
+            ]
+        )
+    assert calls(isolated_home) == []
+
+
+def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arms = load("arms", monkeypatch)
+    m = tmp_path / "m"
+    (m / "paper").mkdir(parents=True)
+    cell = arms.Cell("Z", "v02", "1", tmp_path / "rd", m)
+    arms.V02(loom_bin=Path("/usr/bin/env")).setup(cell)
+    shown = subprocess.run([str(tmp_path / "rd" / "bin" / "loom")], capture_output=True, text=True, check=True).stdout
+    assert f"HOME={cell.home}\n" in shown and f"XDG_CONFIG_HOME={cell.home / '.config'}\n" in shown
+    if arms.LOOM_BIN.exists():
+        arms.V02().setup(cell)
+        version = subprocess.run(
+            [str(tmp_path / "rd" / "bin" / "loom"), "--version"], capture_output=True, text=True, check=True
+        )
+        assert version.stdout.startswith("loom 0.2")
+
+
+def test_the_verdict_compares_like_with_like_and_wants_two_plain_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    table = load("table", monkeypatch)
+
+    def result(arm: str, rep: str, dollars: dict[str, float]) -> dict[str, object]:
+        s = {k: {"cost_usd": v} for k, v in dollars.items()}
+        return {"scenario": "A", "arm": arm, "rep": rep, "status": "ok", "sessions": s}
+
+    plain = [result("plain", "1", {"A1": 1.6, "A2": 3.4}), result("plain", "2", {"A1": 1.7, "A2": 3.8})]
+    (c,) = table.compare([*plain, result("v02", "1", {"A1": 1.9})])
+    assert (c["sessions"], c["verdict"], round(c["excess"], 2), round(c["spread"], 2)) == (["A1"], "beyond", 0.25, 0.1)
+    (c,) = table.compare([*plain, result("v02", "1", {"A1": 1.7, "A2": 3.9})])
+    assert c["verdict"] == "within"
+    (c,) = table.compare([plain[0], result("v02", "1", {"A1": 1.6, "A2": 3.4})])
+    assert c["verdict"] == "one plain run, no spread yet"
+
+
+def test_the_scenarios_name_only_turns_the_harness_plays() -> None:
+    for path in sorted((TOOLS / "scenarios").glob("*.json")):
+        script = json.loads(path.read_text())
+        assert script["scenario"] == path.stem
+        for session in script["sessions"]:
+            for turn in session["turns"]:
+                assert turn["type"] in ("say", "act", "hand-edit")
+                assert turn.get("text") or turn.get("name") or turn.get("patch")

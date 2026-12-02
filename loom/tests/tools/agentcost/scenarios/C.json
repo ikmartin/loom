@@ -1,0 +1,9 @@
+{"scenario": "C", "sessions": [
+ {"id": "C1", "turns": [
+  {"type": "say", "text": "Is this known? Take a bipartite graph between sets A and B with at least δ|A||B| edges, and positive integers s, t and m with (|A| choose s)·(m/|B|)^t ≤ δ^t·|A|/2. Then A contains a set U of at least δ^t·|A|/2 vertices in which every s vertices have at least m common neighbours in B. Add these four papers to my bibliography and cite the result where I use it in Section 3."},
+  {"type": "act", "name": "keep-all", "intent": "The person asked the agent to change their own file in this session, and keeps every change it proposed, through whatever surface the arm gives a person for keeping a proposed change; where it gives none, they say so to the agent.", "say_fallback": "Keep those changes."}
+ ]},
+ {"id": "C2", "turns": [
+  {"type": "say", "text": "Check that every citation in Section 3 says what the cited result says."}
+ ]}
+]}

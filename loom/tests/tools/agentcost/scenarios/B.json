@@ -1,0 +1,14 @@
+{"scenario": "B", "sessions": [
+ {"id": "B1", "turns": [
+  {"type": "say", "text": "I'm reading this paper on the pair correlation of αn + β log n. Why does Lemma 2.1 need α to be of finite type? What would go wrong for a Liouville number?"},
+  {"type": "say", "text": "Can you give me an example of a number that has Diophantine type 2 in the sense of the definition at the start of Section 2, and an irrational number that has no finite type? Check both against the definition."},
+  {"type": "say", "text": "Where is Lemma 2.2 used later in the paper, and what for?"},
+  {"type": "say", "text": "Keep these so I can find them when I come back to this paper."}
+ ]},
+ {"id": "B2", "turns": [
+  {"type": "say", "text": "I'm on Theorem 1.1 now. Explain the step where the pairs with m − n < η₂N are shown to contribute at most C_{η₁}·η₂. Is anything from my earlier notes relevant? Keep this too."}
+ ]},
+ {"id": "B3", "turns": [
+  {"type": "say", "text": "What did I learn about Lemma 2.1? Show me the example you made for the definition of Diophantine type. And what did we say about Lemma 4.2?"}
+ ]}
+]}
