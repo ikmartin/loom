@@ -1,0 +1,128 @@
+/* The viewer's tokens and base styles, v0.1's: names drawn from print, every colour, measure and typeface a variable, so no component hardcodes a value. Dark mode is the light set inverted, washes as low-alpha overlays. */
+
+:root {
+	/* surfaces */
+	--paper: #fbfaf8;
+	--leaf: #f4f2ed;
+	--sheet: #ffffff;
+	--rule: #d8d5cd;
+	--rule-strong: #b4b2a9;
+
+	/* ink */
+	--ink: #2c2c2a;
+	--ink-soft: #5f5e5a;
+	--ink-faint: #888780;
+
+	/* accent: links, and the chrome's one warm colour, the current view's underline */
+	--link: #185fa5;
+	--link-wash: #e6f1fb;
+	--accent: #d97757;
+	--accent-wash: rgb(217 119 87 / 18%);
+	/* what floats over the page casts this one shadow */
+	--float-shadow: 0 6px 24px rgb(0 0 0 / 12%);
+	--neutral-wash: rgb(111 109 102 / 10%);
+
+	/* states: a live connection's green dot, what waits, what failed */
+	--state-accepted: #0f6e56;
+	--state-stale: #854f0b;
+	--state-incomplete: #a32d2d;
+	--state-incomplete-wash: #fcebeb;
+
+	/* a result's outline on its page */
+	--outline: rgb(58 123 213 / 40%);
+	--outline-name: rgb(58 123 213 / 85%);
+	--outline-found: rgb(58 123 213);
+	--outline-found-wash: rgb(58 123 213 / 8%);
+
+	/* spacing, radii, fixed widths */
+	--gap-hair: 4px;
+	--gap-tight: 8px;
+	--gap: 12px;
+	--gap-wide: 20px;
+	--rad-pill: 4px;
+	--rad-control: 8px;
+	--rad-card: 12px;
+	--rail-left: 252px;
+	--rail-folded: 60px;
+
+	/* serif for mathematical content, sans for chrome, mono for keys and source */
+	--serif: 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+	--sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+	color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--paper: #17171a;
+		--leaf: #1e1e22;
+		--sheet: #202025;
+		--rule: #33333a;
+		--rule-strong: #4c4c55;
+		--ink: #e7e5e0;
+		--ink-soft: #a8a69f;
+		--ink-faint: #85837c;
+		--link: #7fb0e8;
+		--link-wash: rgb(127 176 232 / 14%);
+		--accent: #e08d70;
+		--accent-wash: rgb(224 141 112 / 22%);
+		--float-shadow: 0 6px 24px rgb(0 0 0 / 45%);
+		--neutral-wash: rgb(154 152 143 / 10%);
+		--state-accepted: #5cc4a3;
+		--state-stale: #d9a44f;
+		--state-incomplete: #e8827c;
+		--state-incomplete-wash: rgb(232 130 124 / 14%);
+		color-scheme: dark;
+	}
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	height: 100%;
+	background: var(--paper);
+	color: var(--ink);
+	font-family: var(--sans);
+	font-size: 13px;
+	line-height: 1.4;
+	-webkit-font-smoothing: antialiased;
+}
+
+kbd {
+	display: inline-block;
+	min-width: 1.6em;
+	padding: 0 5px;
+	font: 12px/1.6 var(--mono);
+	text-align: center;
+	color: var(--ink);
+	background: var(--leaf);
+	border: 1px solid var(--rule);
+	border-radius: var(--rad-pill);
+}
+
+/* an icon control: a 28px target round a 16px glyph */
+.icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--ink-faint);
+	cursor: pointer;
+}
+.icon-button:hover {
+	color: var(--ink);
+	background: var(--neutral-wash);
+}

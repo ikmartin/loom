@@ -1,0 +1,171 @@
+<script lang="ts">
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold above them and the dot at its foot.
+	import type { Listing } from './api';
+	import FileTree from './FileTree.svelte';
+	import { hovercard } from './hovercards.svelte';
+	import Settings from './Settings.svelte';
+	import { ui } from './ui.svelte';
+	import { frame as words, VIEWS } from './words/frame';
+
+	let { listing, connected }: { listing: Listing | null; connected: boolean } = $props();
+	const foot = $derived(connected ? words.foot.connected : words.foot.offline);
+</script>
+
+{#snippet fold()}
+	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+		<path d="M8.5 4 4.5 8l4 4M12.5 4l-4 4 4 4" />
+	</svg>
+{/snippet}
+
+{#snippet names(place: 'below' | 'beside')}
+	<nav class={place === 'below' ? 'views' : 'strip'} aria-label={words.views.nav}>
+		{#each VIEWS as v (v)}
+			<button
+				class:on={ui.view === v}
+				aria-current={ui.view === v ? 'page' : undefined}
+				data-view={v}
+				onclick={() => (ui.view = v)}
+				use:hovercard={{ text: words.views[v].hover, place }}>{words.views[v].name}</button
+			>
+		{/each}
+	</nav>
+{/snippet}
+
+<aside class="column" class:folded={ui.folded}>
+	{#if ui.folded}
+		<button class="icon-button unfold" title={words.column.show} aria-label={words.column.show} aria-expanded="false" onclick={() => ui.fold(false)}>
+			{@render fold()}
+		</button>
+		{@render names('beside')}
+	{:else}
+		<div class="head">
+			<span class="name">{listing?.quilt ?? words.column.unnamed}</span>
+			<Settings />
+			<button class="icon-button" title={words.column.hide} aria-label={words.column.hide} aria-expanded="true" onclick={() => ui.fold(true)}>
+				{@render fold()}
+			</button>
+		</div>
+		{@render names('below')}
+		<div class="part">
+			{#if ui.view === 'docs' && listing}<FileTree {listing} />{/if}
+		</div>
+	{/if}
+	<footer title={ui.folded ? foot : undefined}>
+		<span class="dot" class:live={connected}></span>
+		{#if !ui.folded}<span>{foot}</span>{/if}
+	</footer>
+</aside>
+
+<style>
+	.column {
+		display: flex;
+		flex-direction: column;
+		gap: var(--gap-hair);
+		width: var(--rail-left);
+		height: 100vh;
+		padding: var(--gap) 5px 0 14px;
+		background: var(--leaf);
+		border-right: 1px solid var(--rule);
+		position: relative;
+		z-index: 20;
+	}
+	.column.folded {
+		width: var(--rail-folded);
+		align-items: center;
+		padding: 10px 0 0;
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		margin-bottom: var(--gap-hair);
+	}
+	.name {
+		margin-right: auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 500;
+	}
+	/* the strip's fold points the other way, out */
+	.unfold {
+		transform: scaleX(-1);
+	}
+	.views {
+		display: flex;
+		gap: 16px;
+		margin: 0 9px var(--gap-tight) 0;
+		border-bottom: 1px solid var(--rule);
+		font-size: 12.5px;
+	}
+	nav button {
+		padding: 4px 0 6px;
+		font: inherit;
+		color: var(--ink-soft);
+		background: none;
+		border: 0;
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	nav button:hover {
+		color: var(--ink);
+	}
+	.views button {
+		margin-bottom: -1px;
+	}
+	.views button.on {
+		color: var(--ink);
+		box-shadow: inset 0 -2px 0 var(--accent);
+	}
+	.strip {
+		width: 100%;
+		margin-top: var(--gap-tight);
+	}
+	.strip button {
+		display: block;
+		width: 100%;
+		padding: 6px 0;
+		font-size: 11px;
+		color: var(--ink-faint);
+		border-left: 2px solid transparent;
+	}
+	.strip button.on {
+		color: var(--ink);
+		font-weight: 500;
+		border-left-color: var(--accent);
+	}
+	.part {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	footer {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		align-self: stretch;
+		margin: 0 -5px 0 -14px;
+		padding: 8px 14px;
+		font-size: 12px;
+		color: var(--ink-soft);
+		border-top: 1px solid var(--rule);
+	}
+	.folded footer {
+		margin: auto 0 0;
+		justify-content: center;
+		padding: 12px 0;
+	}
+	.dot {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		box-shadow: inset 0 0 0 1.5px var(--ink-faint);
+	}
+	.dot.live {
+		background: var(--state-accepted);
+		box-shadow: none;
+	}
+</style>

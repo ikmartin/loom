@@ -2,6 +2,7 @@
 	// ⌘K: find a result by what its head prints ("Lemma 3.2"), its number or a label, and jump to it; Enter jumps to the chosen match, the arrows choose, Escape or a click elsewhere closes.
 	import type { Result } from './api';
 	import { find } from './search';
+	import { docs as words } from './words/docs';
 
 	let { results, onjump, onclose }: { results: Result[]; onjump: (r: Result) => void; onclose: () => void } = $props();
 	let query = $state('');
@@ -23,7 +24,7 @@
 <div
 	class="jump"
 	role="dialog"
-	aria-label="go to a result"
+	aria-label={words.jump.label}
 	onfocusout={(e) => {
 		if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onclose();
 	}}
@@ -33,8 +34,8 @@
 		bind:value={query}
 		oninput={() => (chosen = 0)}
 		onkeydown={key}
-		placeholder="Lemma 3.2, 3.2 or a label"
-		aria-label="result to go to"
+		placeholder={words.jump.placeholder}
+		aria-label={words.jump.field}
 		spellcheck="false"
 		autocomplete="off"
 	/>
@@ -46,11 +47,11 @@
 						<b>{r.printed || r.env}</b>
 						{#if r.note}<span class="note">{r.note}</span>{/if}
 						<span class="where">{r.labels[0] ?? ''}</span>
-						<span class="page">p.&nbsp;{r.start.page}</span>
+						<span class="page">{words.jump.page(r.start.page)}</span>
 					</button>
 				</li>
 			{:else}
-				<li class="none">no result is named so</li>
+				<li class="none">{words.jump.none}</li>
 			{/each}
 		</ul>
 	{/if}
@@ -63,10 +64,10 @@
 		left: 50%;
 		transform: translateX(-50%);
 		width: min(480px, calc(100% - 32px));
-		background: white;
-		border: 1px solid #bbb;
-		border-radius: 6px;
-		box-shadow: 0 6px 24px #0003;
+		background: var(--sheet);
+		border: 1px solid var(--rule);
+		border-radius: var(--rad-control);
+		box-shadow: var(--float-shadow);
 		z-index: 10;
 		overflow: hidden;
 	}
@@ -77,13 +78,15 @@
 		border: 0;
 		font: inherit;
 		font-size: 15px;
+		color: var(--ink);
+		background: none;
 		outline: none;
 	}
 	ul {
 		margin: 0;
 		padding: 4px 0;
 		list-style: none;
-		border-top: 1px solid #ddd;
+		border-top: 1px solid var(--rule);
 	}
 	button {
 		display: flex;
@@ -94,12 +97,13 @@
 		border: 0;
 		background: none;
 		font: inherit;
+		color: var(--ink);
 		text-align: left;
 		cursor: pointer;
 	}
 	button.chosen,
 	button:hover {
-		background: #e8f0fb;
+		background: var(--link-wash);
 	}
 	b,
 	.page {
@@ -107,7 +111,7 @@
 		white-space: nowrap;
 	}
 	.page {
-		color: #777;
+		color: var(--ink-faint);
 	}
 	.note,
 	.where {
@@ -115,14 +119,14 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
-		color: #555;
+		color: var(--ink-soft);
 	}
 	.where {
 		margin-left: auto;
-		color: #777;
+		color: var(--ink-faint);
 	}
 	.none {
 		padding: 5px 12px;
-		color: #777;
+		color: var(--ink-faint);
 	}
 </style>

@@ -27,9 +27,12 @@ export function pdf(lines: string[]): Buffer {
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 export const OK: Last = { ok: true, seconds: 2, message: '', file: null, line: null };
 
-/** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once. */
-export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>()) {
-	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, last: OK as Last | null };
+/** What `/api/files` answers unless a test says otherwise: the document alone. */
+export const ONLY_THE_DOCUMENT = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }] };
+
+/** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`. */
+export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>(), files: object = ONLY_THE_DOCUMENT) {
+	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, files: 1, last: OK as Last | null };
 	let waiting: (() => void)[] = [];
 	await page.route('**/api/state*', async (route: Route) => {
 		const since = new URL(route.request().url()).searchParams.get('since');
@@ -45,6 +48,7 @@ export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: R
 		if (refused.delete(v)) return route.fulfill({ status: 409, body: 'a newer PDF replaced it' });
 		return route.fulfill({ json: reports[v] ?? { block: null, results: [] } });
 	});
+	await page.route('**/api/files', (route: Route) => route.fulfill({ json: files }));
 	return {
 		next(change: Partial<typeof state>) {
 			state = { ...state, ...change, version: state.version + 1 };

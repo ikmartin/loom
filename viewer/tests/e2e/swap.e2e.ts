@@ -23,7 +23,7 @@ test('a new PDF replaces the old at the same place, and a failed compile keeps i
 	await page.setViewportSize({ width: 900, height: 700 });
 	await page.goto('/');
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
-	await expect(page.locator('footer')).toContainText('draft.tex');
+	await expect(page.locator('header')).toContainText('draft.tex');
 	const view = page.locator('.pages');
 	const middleOfPage2 = await page.locator('.page[data-page="2"]').evaluate((el) => (el as HTMLElement).offsetTop + el.clientHeight / 2);
 	await view.evaluate((el, y) => (el.scrollTop = y), middleOfPage2);
@@ -31,7 +31,7 @@ test('a new PDF replaces the old at the same place, and a failed compile keeps i
 	const before = { top: await view.evaluate((el) => el.scrollTop), pixels: await drawn(page) };
 
 	server.next({ compiling: true });
-	await expect(page.locator('footer')).toContainText('compiling');
+	await expect(page.locator('header')).toContainText('compiling');
 	server.next({ compiling: false, pdf: 2, last: OK });
 	await expect(page.locator('.sheet[data-pdf="2"]')).toBeAttached();
 	expect(await page.locator('.sheet').count()).toBe(1);
@@ -39,7 +39,7 @@ test('a new PDF replaces the old at the same place, and a failed compile keeps i
 	const after = await drawn(page);
 	expect(after).not.toBe('');
 	expect(after).not.toBe(before.pixels);
-	await expect(page.locator('footer')).not.toContainText('compiling');
+	await expect(page.locator('header')).not.toContainText('compiling');
 
 	const message = 'Undefined control sequence.\nl.12 \\foo';
 	server.next({ last: { ok: false, seconds: 1, message, file: 'draft.tex', line: 12 } });
@@ -47,7 +47,7 @@ test('a new PDF replaces the old at the same place, and a failed compile keeps i
 	await expect(failed).toContainText('Undefined control sequence.');
 	await expect(failed).toContainText('l.12 \\foo');
 	await expect(failed).toContainText('draft.tex, line 12');
-	await expect(page.locator('footer')).toContainText('did not compile; showing the last good PDF');
+	await expect(page.locator('header')).toContainText('did not compile; showing the last good PDF');
 	await expect(page.locator('.sheet[data-pdf="2"]')).toBeAttached();
 	expect(await drawn(page)).toBe(after);
 

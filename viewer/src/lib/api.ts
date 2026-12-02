@@ -3,8 +3,8 @@
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document, whether it compiles now, how the last compile ended, and the version of the last good PDF. */
-export type State = { version: number; document: string; compiling: boolean; pdf: number | null; last: Last | null };
+/** `/api/state`: the document, whether it compiles now, how the last compile ended, the version of the last good PDF and that of the quilt's list of files. */
+export type State = { version: number; document: string; compiling: boolean; pdf: number | null; files?: number; last: Last | null };
 
 /** A point on a PDF page: the page counted from 1, then PDF points from its lower left. */
 export type Point = { page: number; x: number; y: number };
@@ -59,5 +59,34 @@ export async function follow(
 			told(null);
 			await new Promise((done) => setTimeout(done, retry));
 		}
+	}
+}
+
+/** How the viewer opens a file of the quilt: as the document's PDF, in loom's reader, in its own application, or not yet. */
+export type Opens = 'document' | 'pdf' | 'app' | null;
+
+/** `/api/files`: the quilt's name, its document, and each file it lists with how it opens. */
+export type Listing = { quilt: string; document: string; files: { path: string; opens: Opens }[] };
+
+/** The quilt's files as `loom serve` lists them. */
+export async function listing(get: typeof fetch = fetch): Promise<Listing> {
+	const res = await get('/api/files', { cache: 'no-store' });
+	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+	return (await res.json()) as Listing;
+}
+
+/** Where a PDF of the quilt is served. */
+export function fileUrl(path: string): string {
+	return `/api/file?path=${encodeURIComponent(path)}`;
+}
+
+/** Ask `loom serve` to open the quilt's file `path` in its own application: null once it has, else the server's reason (`no-such-file`, `not-openable`, `unsupported`, or why it did not start). */
+export async function openInApp(path: string, get: typeof fetch = fetch): Promise<string | null> {
+	try {
+		const res = await get('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
+		if (res.ok) return null;
+		return ((await res.json()) as { error?: string }).error ?? 'did-not-start';
+	} catch {
+		return 'did-not-start';
 	}
 }

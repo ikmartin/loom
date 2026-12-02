@@ -5,17 +5,17 @@ import { statusOf, stoppedAt } from '../../src/lib/status';
 const ok: State = { version: 3, document: 'draft.tex', compiling: false, pdf: 1, last: { ok: true, seconds: 2, message: '', file: null, line: null } };
 const broken: State = { ...ok, last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'draft.tex', line: 12 } };
 
-describe('the footer', () => {
+describe('the pane head', () => {
 	it('says nothing of a PDF that is the document as last saved', () => {
-		expect(statusOf(ok, true, true)).toEqual({ tone: 'current', words: '' });
+		expect(statusOf(ok, true)).toEqual({ tone: 'current', words: '' });
 	});
 
-	it('says a compile is running, one failed, or the server is gone', () => {
-		expect(statusOf({ ...broken, compiling: true }, true, true).words).toBe('compiling');
-		expect(statusOf(broken, true, true)).toEqual({ tone: 'failed', words: 'did not compile; showing the last good PDF' });
-		expect(statusOf({ ...broken, pdf: null }, true, false).words).toBe('did not compile');
-		expect(statusOf(ok, false, true).tone).toBe('offline');
-		expect(statusOf({ ...ok, pdf: null, last: null }, true, false).words).toBe('waiting for the first compile');
+	it('says a compile is running, or one failed', () => {
+		expect(statusOf({ ...broken, compiling: true }, true).words).toBe('compiling');
+		expect(statusOf(broken, true)).toEqual({ tone: 'failed', words: 'did not compile; showing the last good PDF' });
+		expect(statusOf({ ...broken, pdf: null }, false).words).toBe('did not compile');
+		expect(statusOf(null, false).words).toBe('connecting');
+		expect(statusOf({ ...ok, pdf: null, last: null }, false).words).toBe('waiting for the first compile');
 	});
 
 	it('names where a failed compile stopped in the reader’s words', () => {
