@@ -415,6 +415,59 @@ def test_a_document_shows_its_own_numbers_and_none_it_was_not_given(tmp_path: Pa
     assert '<span class="number">3</span>' in talk_html and "2.1" not in talk_html
 
 
+def test_a_document_s_title_sets_its_formulas_as_its_body_does(tmp_path: Path) -> None:
+    """arXiv 1401.6695 titles itself `Hybrid subconvexity bounds for $L \\left(\\tfrac{1}{2}, ...\\right)$`: the heading loom gives the document sets the formula as the paragraph beside it sets the same one, and leaves the line break, the comment and the `\\thanks`, formula and all, out of its words; a title without a formula is its words."""
+    from loom.render.fragments import FragmentRenderer, RenderPlan
+    from loom.render.fromhtml import Page
+    from loom.render.normalise import normalise
+    from loom.scan.scan import scan
+
+    q = tmp_path / "q"
+    ok("init", str(q), "--prefix", "pp", "--yes", cwd=tmp_path)
+    (q / "drafting").mkdir()
+    formula = r"L \left(\tfrac{1}{2}, \textnormal{Sym}^2 f \otimes g\right)"
+    (q / "drafting" / "main.tex").write_text(
+        "\\documentclass{amsart}\n\\usepackage{loom}\n"
+        f"\\title{{Hybrid subconvexity bounds\\\\ for ${formula}$% as on arXiv\n"
+        "\\thanks{Supported by $\\mathbb{Z}$-grants and \\emph{more}.}}\n"
+        f"\\begin{{document}}\n\\maketitle\n\nWe bound ${formula}$.\n\\end{{document}}\n",
+        encoding="utf-8",
+    )
+    (q / "drafting" / "notes.tex").write_text(
+        "\\documentclass{amsart}\n\\title{Sums of two squares}\n\\begin{document}\nWords.\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    # TeX4ht's page: its own title, which loom's heading stands in for, and the paragraph, each formula as TeX4ht writes it back
+    written = r"\(L \left (\tfrac {1}{2}, \textnormal {Sym}^2 f \otimes g\right )\)"
+    page = (
+        "<html><body><h2 class='titleHead'>Hybrid subconvexity bounds<br/>for "
+        f"<span class='mathjax-inline'>{written}</span></h2>"
+        f"<!-- l. 7 --><p class='noindent'>We bound <span class='mathjax-inline'>{written}</span>.</p></body></html>"
+    )
+    renderer = FragmentRenderer(
+        RenderPlan(
+            result=scan(load_quilt(q)),
+            numbers={},
+            cache=tmp_path / "c",
+            svg_out=tmp_path / "s",
+            pages={"drafting/main.tex": Page(normalise(page).html, {}, "", normalised=True)},
+        )
+    )
+    main = renderer.master_fragment("drafting/main.tex")
+    body = re.search(r"We bound (<span class=\"math inline\">.*?</span>)\.", main)
+    assert (
+        body is not None
+        and body.group(1) == f'<span class="math inline">\\({html.escape(formula, quote=False)}\\)</span>'
+    )
+    assert main.startswith(
+        '<h1 data-from="tex" data-fragment="master" data-documentclass="amsart" data-src="drafting/main.tex:0:0">'
+        f"Hybrid subconvexity bounds for {body.group(1)}</h1>"
+    ), main
+    assert renderer.master_fragment("drafting/notes.tex").startswith(
+        '<h1 data-fragment="master" data-src="drafting/notes.tex:0:0">Sums of two squares</h1>'
+    )
+
+
 def test_a_reference_to_an_enumerated_item_is_not_an_equation(tmp_path: Path) -> None:
     """A label on an `\\item` and one in a display are both regions of their result; only the display's number is set in parentheses, on a page TeX made."""
     from loom.render.fragments import FragmentRenderer, RenderPlan

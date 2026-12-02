@@ -418,11 +418,13 @@ class FragmentRenderer:
 
     def master_fragment(self, master: str) -> str:
         """A document's fragment: its page, else the body snippets made of it, else its source."""
+        from loom.render.fromhtml import html_of, inline_kids
         from loom.render.markup import esc
         from loom.render.sourceview import source_body
 
-        title = self.master_titles.get(master) or master
-        head = f'<h1 data-src="{master}:0:0">{esc(title)}</h1>'
+        title, owner = self.master_titles.get(master), self.owner(master)
+        shown = "".join(html_of(k) for k in inline_kids(title, owner.numbers, owner.macros)) if title else esc(master)
+        head = f'<h1 data-src="{master}:0:0">{shown}</h1>'
         doc = self._document_html(master)
         if doc is not None:
             used(f"@page:{master}")
@@ -435,7 +437,7 @@ class FragmentRenderer:
         src = self.result.files[master]
         begin, end = _BEGIN.search(src.clean), _END.search(src.clean)
         body = source_body(
-            self, master, begin.end() if begin else 0, end.start() if end else len(src.text), owner=self.owner(master)
+            self, master, begin.end() if begin else 0, end.start() if end else len(src.text), owner=owner
         )
         return _stamp_first(head + body, "master")
 
@@ -623,6 +625,7 @@ def _stamp_first(fragment: str, kind: str) -> str:
 
 
 def master_title(result: ScanResult, master: str) -> str | None:
+    """The words of `master`'s `\\title{...}` as `plain_text` gives them, its comments out; None without one."""
     src = result.files.get(master)
     if src is None:
         return None
@@ -634,21 +637,30 @@ def master_title(result: ScanResult, master: str) -> str | None:
     end = match_group(src.clean, m.end() - 1)
     if end < 0:
         return None
-    raw = src.text[m.end() : end - 1]
-    return plain_text(raw)
+    return plain_text(src.clean[m.end() : end - 1])
 
 
 _MATH_SPAN = re.compile(r"\$[^$]*\$|\\\((?:.|\n)*?\\\)")
 _TEXORPDF = re.compile(r"\\texorpdfstring(?![A-Za-z@])")
+_NOTE = re.compile(r"\\(?:thanks|footnote)(?![A-Za-z@])")
 
 
 def _tex_strings(latex: str) -> str:
-    """Each `\\texorpdfstring{TEX}{PDF}` as TEX, the form the document typesets; PDF is for the PDF's bookmarks alone."""
+    """Each `\\texorpdfstring{TEX}{PDF}` as TEX, the form the document typesets, and each `\\thanks` and `\\footnote` gone with its argument, braces matched.
+
+    PDF is for the PDF's bookmarks alone, and a note is no word of what carries it, its formulas neither, so this runs before `plain_text` keeps formulas apart.
+    """
     while m := _TEXORPDF.search(latex):
         (tex, _), _, after = read_args(latex, m.end(), "mm")
         if tex is None:
             break
         latex = latex[: m.start()] + tex + latex[after:]
+    pos = 0
+    while m := _NOTE.search(latex, pos):
+        (_, note), _, after = read_args(latex, m.end(), "om")
+        pos = m.end() if note is None else m.start()
+        if note is not None:
+            latex = latex[: m.start()] + latex[after:]
     return latex
 
 
@@ -659,7 +671,8 @@ def plain_text(latex: str) -> str:
     """
 
     def outside(part: str) -> str:
-        s = re.sub(r"\\(cite|label|uses|footnote|thanks)\s*(\[[^\]]*\])*\s*\{[^}]*\}", "", part)
+        s = re.sub(r"\\\\\*?(\[[^\]]*\])?", " ", part)  # a line break, `\\[2pt]` too
+        s = re.sub(r"\\(cite|label|uses)\s*(\[[^\]]*\])*\s*\{[^}]*\}", "", s)
         s = re.sub(r"\\[A-Za-z@]+\*?\s*(\[[^\]]*\])?\s*\{", "{", s)
         s = re.sub(r"\\[A-Za-z@]+\*?", " ", s)
         return s.replace("{", "").replace("}", "").replace("~", " ").replace("--", "–")

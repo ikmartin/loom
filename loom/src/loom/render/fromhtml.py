@@ -183,19 +183,21 @@ _TITLE_MATH = re.compile(r"\$[^$]*\$|\\\((?:.|\n)*?\\\)")
 
 
 def inline_kids(text: str, numbers: Mapping[str, AuxNumber], macros: Mapping[str, Macro]) -> list[El | str]:
-    """A short text, a title, as plain words and formulas: what loom shows where TeX printed nothing of it, as on a node shown as its source."""
+    """A short text, a title, as plain words and formulas: what loom shows where TeX printed nothing of it, as on a node shown as its source, or as a document's own heading.
+
+    The words are `plain_text`'s of the whole, so the space beside a formula stays and a formula inside `\\texorpdfstring` or `\\thanks` is handled before formulas are cut out; each formula is set by `math_text`, as a paragraph's is.
+    """
     from loom.render.fragments import plain_text
 
+    text = plain_text(text)
     out: list[El | str] = []
     pos = 0
     for m in _TITLE_MATH.finditer(text):
-        if m.start() > pos:
-            out.append(plain_text(text[pos : m.start()]))
+        out.append(text[pos : m.start()])
         inner = re.sub(r"^\$|\$$|^\\\(|\\\)$", "", m.group(0))
         out.append(El("span", {"class": "math inline"}, ["\\(" + math_text(inner, numbers, macros) + "\\)"]))
         pos = m.end()
-    if pos < len(text):
-        out.append(plain_text(text[pos:]))
+    out.append(text[pos:])
     return [k for k in out if not (isinstance(k, str) and not k)]
 
 
