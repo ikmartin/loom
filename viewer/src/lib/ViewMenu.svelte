@@ -54,6 +54,7 @@
 		border: 1px solid transparent;
 		border-radius: var(--rad-pill);
 		cursor: pointer;
+		white-space: nowrap;
 	}
 	.toggle:hover,
 	.toggle[aria-expanded='true'] {
