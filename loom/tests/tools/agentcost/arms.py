@@ -12,6 +12,8 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from loom import modes
+
 #: This tree's loom, from the package's own environment (`uv sync` in loom/), never the `loom` on the person's PATH.
 LOOM_BIN = Path(__file__).resolve().parents[3] / ".venv" / "bin" / "loom"
 
@@ -66,7 +68,7 @@ class Plain:
 
 
 class V02(Plain):
-    """Plain, plus what v0.2 offers an agent. Today that is only this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; no orientation tells the agent of it."""
+    """Plain, plus what v0.2 offers an agent: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; and loom's modes placed in the folder as skills. No orientation tells the agent of loom yet."""
 
     def __init__(self, loom_bin: Path = LOOM_BIN) -> None:
         self.loom_bin = loom_bin
@@ -89,6 +91,7 @@ class V02(Plain):
             f'#!/bin/sh\nexport HOME={shlex.quote(str(home))} {exports}\nexec {shlex.quote(str(self.loom_bin))} "$@"\n'
         )
         shim.chmod(shim.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        modes.place(cell.work)
 
     def allowed(self, cell: Cell) -> list[str]:
         return ["Bash(loom)", "Bash(loom *)"]

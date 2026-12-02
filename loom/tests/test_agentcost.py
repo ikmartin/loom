@@ -193,7 +193,7 @@ def test_runs_are_never_made_inside_a_repository(
     assert calls(isolated_home) == []
 
 
-def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch(
+def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_and_its_modes_are_skills(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     arms = load("arms", monkeypatch)
@@ -203,6 +203,7 @@ def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch(
     arms.V02(loom_bin=Path("/usr/bin/env")).setup(cell)
     shown = subprocess.run([str(tmp_path / "rd" / "bin" / "loom")], capture_output=True, text=True, check=True).stdout
     assert f"HOME={cell.home}\n" in shown and f"XDG_CONFIG_HOME={cell.home / '.config'}\n" in shown
+    assert (cell.work / ".claude" / "skills" / "loom-referee" / "SKILL.md").is_file()  # the modes, as skills
     if arms.LOOM_BIN.exists():
         arms.V02().setup(cell)
         version = subprocess.run(

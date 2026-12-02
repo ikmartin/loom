@@ -7,11 +7,11 @@ Plays the value study's scenarios A to D in two arms and prints what the agent s
 | arm | the session's folder |
 |---|---|
 | `plain` | the scenario's paper, nothing else |
-| `v02` | the same, with what v0.2 offers an agent: today only this tree's `loom` first on PATH, with its HOME and XDG folders in the run's scratch `home/`, and allowed as a Bash command; no orientation names it |
+| `v02` | the same, with what v0.2 offers an agent: this tree's `loom` first on PATH, with its HOME and XDG folders in the run's scratch `home/`, and allowed as a Bash command, and loom's modes as skills in `.claude/skills/`; no orientation names loom yet |
 
 Both arms make the same Claude call from the session's folder: `claude -p TEXT --model opus --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none`, a new session id per scripted session and `--resume` within one, file tools, subagents and Bash for git, TeX and read-only shell commands allowed, WebSearch and WebFetch refused (both papers are on arXiv), and a minimal environment (`run.py`, `base_env`). A person's act (Keep, "I checked this") is said to the agent in the script's words where the arm has no surface for it; a hand edit is applied as a patch.
 
-Adding v0.2's agent surface (V013, V019) is a change to `V02` in `arms.py`: write the orientation and the modes as skills into the folder in `setup`, add the MCP server with `flags` (`--mcp-config FILE`) and its tools or commands with `allowed`, and perform an act through loom (Keep, a check) in `act`, returning what it did. A `.claude/settings.json` the arm writes in the folder is passed with `--settings`, since headless Claude Code ignores an untrusted folder's own.
+Adding v0.2's agent surface (V019) is a change to `V02` in `arms.py`: write the orientation into the folder in `setup`, beside the modes it places, add the MCP server with `flags` (`--mcp-config FILE`) and its tools or commands with `allowed`, and perform an act through loom (Keep, a check) in `act`, returning what it did. A `.claude/settings.json` the arm writes in the folder is passed with `--settings`, since headless Claude Code ignores an untrusted folder's own.
 
 ## Running it
 
