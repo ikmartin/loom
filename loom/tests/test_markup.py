@@ -34,13 +34,16 @@ def test_a_link_opens_a_file_of_the_quilt_or_the_web_and_anything_else_keeps_onl
         == '<a href="notes/b.org#one" data-path="notes/b.org" data-fragment="one">b</a>'
     )
     assert clean('<a href="../top.md">t</a>') == '<a href="top.md" data-path="top.md">t</a>'
+    assert clean('<a href="/notes/b.org">r</a>') == '<a href="notes/b.org" data-path="notes/b.org">r</a>'
     assert clean('<a href="#here">h</a>') == '<a href="#here" data-fragment="here">h</a>'
     assert clean('<a href="https://example.org/x">w</a>') == (
         '<a href="https://example.org/x" target="_blank" rel="noopener noreferrer">w</a>'
     )
     refused = {
         "../../outside.md": "outside",
-        "/etc/passwd": "outside",
+        "/etc/passwd": "missing",
+        "//example.org/x": "outside",
+        "/../x.md": "outside",
         "~/notes/x.org": "outside",
         "gone.md": "missing",
         "javascript:alert(1)": "scheme",

@@ -61,14 +61,14 @@ class _Cleaner(HTMLParser):
         self.links: list[bool] = []  # for each <a> open, whether it went out as a span
 
     def _target(self, value: str) -> tuple[str, str] | str:
-        """A relative URL as the quilt's file and fragment it names, or why not."""
+        """A relative URL as the quilt's file and fragment it names, or why not; one that starts with `/` is read from the quilt's root, as GitHub reads a repository's."""
         path, _, fragment = value.partition("#")
         path = unquote(path.partition("?")[0])
         if not path:
             return "", fragment
-        if path.startswith(("/", "~")):
+        if path.startswith(("~", "//")):
             return "outside"
-        rel = posixpath.normpath(posixpath.join(self.folder, path))
+        rel = posixpath.normpath(path.lstrip("/") if path.startswith("/") else posixpath.join(self.folder, path))
         if rel == ".." or rel.startswith("../"):
             return "outside"
         return (rel, fragment) if rel in self.listed else "missing"
