@@ -119,6 +119,156 @@ def fence_refused(error: str, here: Path, quilt: Path) -> str:
     return ""
 
 
+#: `\\externaldocument[prefix][nocite]{name}[url]`, xr's and xr-hyper's: the optional arguments before the name in group 1, the name in group 2, xr-hyper's URL after it in group 3. xr reads `name.aux`.
+EXTERNAL = re.compile(r"\\externaldocument\s*((?:\[[^\]]*\]\s*){0,2})\{([^}]*)\}([ \t]*\[[^\]]*\])?")
+#: xr-hyper loaded, by `\\usepackage` or `\\RequirePackage`, alone or in a list.
+_XR_HYPER = re.compile(r"\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*(?<![\w-])xr-hyper(?![\w-])[^}]*\}")
+#: The folder in a staged document's folder holding the copies of the `.aux` files its `\\externaldocument`s name, each at its place under the quilt's compile folders (`stage_externals`). Dot-named, so no folder of the document's is ever staged there.
+EXTERNALS = ".loom-external"
+#: xr's word in a log for an external `.aux` it could not open, with the name TeX was given; LaTeX's own "No file x.aux." for a missing aux of the document's is not it.
+_XR_NO_FILE = re.compile(r"^Package xr Warning:\s*\n(?:\(xr\)\s+)?No file (.+?)\s*$", re.M)
+#: An `.aux` line reading a part's own `.aux`, which xr follows from the same folder.
+_AUX_INPUT = re.compile(r"^\\@input\{([^}]*)\}", re.M)
+_TEX_SUFFIXES = (".tex", ".sty", ".cls", ".ltx")
+
+
+def stage_externals(stage: Path, base: str, root: Path) -> None:
+    """Give a staged document the `.aux` files its `\\externaldocument`s name that are the quilt's own compile outputs: each copied read-only under `EXTERNALS` in the staged folder `base`, where TeX runs, and each staged TeX file naming one pointed at the copy.
+
+    A run reads only its stage where the fence is up, and xr says no more than "No file" in the log when it cannot open an `.aux`, so another document's compile folder must come to the run. Only an `.aux` whose real file lies under the quilt's compile folders (`paths.TEX`) is copied, with the parts' `.aux` it reads by `\\@input`; any other name is left as written, for `unread_externals` to report. A name is read as TeX reads it, from the document's folder. The path written is relative and the same on every run, so latexmk's record compares this run's copy with the last and runs TeX again when the other document's numbers moved. Under xr-hyper the link to the other document's PDF stays the one the name gave. Only the staged copy is rewritten, with every line where it was.
+    """
+    from loom.paths import TEX
+    from loom.scan.source import blank_comments
+
+    files = [f for f in sorted(stage.rglob("*")) if f.suffix in _TEX_SUFFIXES and f.is_file()]
+    texts = {f: f.read_text(encoding="utf-8", errors="replace") for f in files}
+    texts = {f: t for f, t in texts.items() if "externaldocument" in t or "xr-hyper" in t}
+    hyper = any(_XR_HYPER.search(blank_comments(t)) for t in texts.values())
+    folders = Path(os.path.realpath(root / TEX))
+    here, copies = root / base, stage / base / EXTERNALS
+    for f, text in texts.items():
+        out, at = [], 0
+        for m in EXTERNAL.finditer(blank_comments(text)):
+            name = text[m.start(2) : m.end(2)].strip()
+            place = Path(name + ".aux")
+            real = Path(os.path.realpath(place if place.is_absolute() else here / place))
+            if not real.is_file() or not real.is_relative_to(folders):
+                continue
+            rel = real.relative_to(folders)
+            _copy_aux(real, copies / rel, folders, copies)
+            url = m.group(3) or (f"[{name}.pdf]" if hyper else "")
+            staged = f"{EXTERNALS}/{rel.as_posix().removesuffix('.aux')}"
+            out.append(text[at : m.start()] + f"\\externaldocument{text[m.start(1) : m.end(1)]}{{{staged}}}{url}")
+            at = m.end()
+        if out:
+            f.write_text("".join(out) + text[at:], encoding="utf-8")
+
+
+def _copy_aux(real: Path, copy: Path, folders: Path, copies: Path) -> None:
+    """Copy the `.aux` `real` to `copy`, read-only, with each part's `.aux` it reads by `\\@input`, from its folder to the copy's, where xr looks; one copied already is kept, and a part that is no `.aux`, whose real file is not under `folders`, or whose copy would leave `copies`, is left out."""
+    todo = [(real, copy)]
+    while todo:
+        src, dst = todo.pop()
+        if dst.exists() or not src.is_file():
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        dst.chmod(0o444)
+        for part in _AUX_INPUT.findall(src.read_text(encoding="utf-8", errors="replace")):
+            nxt = Path(os.path.realpath(src.parent / part))
+            to = Path(os.path.normpath(dst.parent / part))
+            if part.endswith(".aux") and nxt.is_relative_to(folders) and to.is_relative_to(copies):
+                todo.append((nxt, to))
+
+
+def unread_externals(log: str, here: Path, quilt: Path) -> list[str]:
+    """What to tell the person for each `.aux` named by `\\externaldocument` that xr could not open, as the log `log` says, in order and once each; [] when it read them all.
+
+    Parameters
+    ----------
+    log : str
+        A compile's log.
+    here : Path
+        The document's folder in `quilt`, which TeX read a relative name from.
+    quilt : Path
+        The quilt root.
+
+    Returns
+    -------
+    list of str
+        One sentence each: the `.aux` does not exist, with the document whose compile makes it; the fence kept it out, or the compile is not given it, with the compile folder to name instead; or it was made after the compile.
+    """
+    return [_unread(name, here, quilt) for name in dict.fromkeys(_XR_NO_FILE.findall(log))]
+
+
+def _unread(name: str, here: Path, quilt: Path) -> str:
+    """`unread_externals` for one name, as xr gave it: a staged copy's (`EXTERNALS`) is said as the compile folder's file it copies."""
+    from loom.paths import TEX
+
+    folders = quilt / TEX
+    staged = name.removeprefix(f"{EXTERNALS}/")
+    place = folders / staged if staged != name else (Path(name) if Path(name).is_absolute() else here / name)
+    place = Path(os.path.normpath(place))
+    shown = place.relative_to(quilt).as_posix() if place.is_relative_to(quilt) else name
+    unread = f"\\externaldocument names {shown}, which"
+    if not place.is_file():
+        made = _compiled_from(quilt, place)
+        return f"{unread} does not exist, so the references into it print ??" + (
+            f"; compile {made} first" if made else ""
+        )
+    absolute = Path(name).is_absolute()
+    if Path(os.path.realpath(place)).is_relative_to(os.path.realpath(folders)) or (
+        absolute and fence.state() is not None
+    ):
+        return (
+            f"{unread} was not there when this document compiled, so the references into it print ??; compile it again"
+        )
+    instead = _folder_for(quilt, place)
+    hint = f"; name {instead} instead" if instead else f"; name the .aux in its document's compile folder, under {TEX}/"
+    if absolute:
+        return f"the fence kept TeX from reading {shown}, which \\externaldocument names, so the references into it print ??{hint}"
+    # a relative name is read from the staged folder, which holds no build product and nothing outside the document's folder
+    return f"{unread} a compile is not given, so the references into it print ??: it reads another document's .aux only from that document's compile folder{hint}"
+
+
+def _compiled_from(quilt: Path, aux: Path) -> str | None:
+    """The quilt's document whose compile folder holds `aux`, quilt-relative; None where `aux` is in none, or no document of the quilt compiles there."""
+    from loom.paths import TEX, document_build
+
+    folders = quilt / TEX
+    if not aux.is_relative_to(folders) or len(aux.relative_to(folders).parts) < 2:
+        return None
+    folder = aux.relative_to(folders).parts[0]
+    stem = folder.rpartition("-")[0]
+    for found in _documents_named(quilt, f"{stem}.tex"):
+        if document_build(found) == f"{TEX}/{folder}":
+            return found
+    return None
+
+
+def _folder_for(quilt: Path, aux: Path) -> str | None:
+    """The name `\\externaldocument` should give for `aux`, the `.aux` of a document of the quilt sitting beside it: that document's compile folder and stem; None where no such document is there."""
+    from loom.paths import document_build
+
+    tex = aux.with_suffix(".tex")
+    if not tex.is_file() or not tex.is_relative_to(quilt):
+        return None
+    rel = tex.relative_to(quilt).as_posix()
+    return f"{document_build(rel)}/{tex.stem}"
+
+
+def _documents_named(quilt: Path, filename: str) -> list[str]:
+    """Each file of the quilt called `filename`, quilt-relative, outside hidden folders and those never read as a document's (`scan.source.SKIP_DIRS`)."""
+    from loom.scan.source import SKIP_DIRS
+
+    found = []
+    for folder, dirs, files in os.walk(quilt):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS]
+        if filename in files:
+            found.append((Path(folder) / filename).relative_to(quilt).as_posix())
+    return sorted(found)
+
+
 @dataclass
 class CompileResult:
     ok: bool
@@ -137,6 +287,8 @@ class CompileResult:
     note: str = ""  # what loom fetched for this compile and what it still needs, for the person
     stopped: bool = False  # ended by `stop_run` or a signal before it finished: it says nothing of the document, and left nothing in `outdir`
     refused: str = ""  # the first error, a file not found, said as the fence keeping it out (`fence_refused`)
+    # each `.aux` an `\externaldocument` names that TeX could not open, said for the person (`unread_externals`); also first among `warnings`
+    unread: list[str] = field(default_factory=list)
 
     @property
     def first_error(self) -> str:
@@ -270,7 +422,7 @@ def compile_document(
 ) -> CompileResult:
     """Compile a document from `base`, the quilt-relative directory it compiles from (P12), in a clean copy of that directory (`stage_document`), with `overlay`'s files (quilt-relative) written into the copy: a document not yet written, compiled as it would be.
 
-    A document's directory holds whatever its author's editor left there, and latexmk reads a `.bcf`, `.aux` or `.toc` it finds in its working directory and runs biber there even under `-outdir`; compiling the directory in place both depends on those leftovers and writes into it. The log's relative names are the document's directory's, which `CompileResult.cwd` says.
+    A document's directory holds whatever its author's editor left there, and latexmk reads a `.bcf`, `.aux` or `.toc` it finds in its working directory and runs biber there even under `-outdir`; compiling the directory in place both depends on those leftovers and writes into it. The log's relative names are the document's directory's, which `CompileResult.cwd` says. Another document's `.aux` named by `\\externaldocument` is staged with it from the quilt's compile folders (`stage_externals`), and one TeX could not open is said in `CompileResult.unread`.
 
     Parameters
     ----------
@@ -297,12 +449,16 @@ def compile_document(
     tex_rel = Path(tex).relative_to(root).as_posix() if Path(tex).is_absolute() else Path(tex).as_posix()
     with tempfile.TemporaryDirectory(prefix="loom-compile-") as tmp:
         stage = stage_document(root, base, [tex_rel], Path(tmp), overlay)
+        stage_externals(stage, base, root)
         cwd = stage / base
         res = compile_tex(
             cwd, os.path.relpath(stage / tex_rel, cwd), outdir, engine, halt_on_error, timeout, started, reads=stage
         )
     res.cwd = root / base
     res.refused = fence_refused(res.errors[0], res.cwd, root) if res.errors else ""
+    if res.log is not None and not res.stopped:
+        res.unread = unread_externals(res.log.read_text(encoding="utf-8", errors="replace"), res.cwd, root)
+        res.warnings = [*res.unread, *res.warnings]
     return res
 
 

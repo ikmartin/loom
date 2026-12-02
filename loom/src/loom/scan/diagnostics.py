@@ -81,6 +81,8 @@ LOOM: dict[str, Code] = {
     # a document's last compile, read from its log: TeX's word, which no setting silences
     "loom:compile-failed": Code("error", LATEX, fixed=True),
     "loom:compile-errors": Code("error", LATEX, fixed=True),
+    # another document's `.aux` an `\externaldocument` names that the compile could not open, so its references into that document print ??
+    "loom:compile-external-unread": Code("warning", LATEX, fixed=True),
     # the workbench and the record (docs/specs/diagnostics.md §3)
     "loom:superseded-file": Code("info", MODEL),
     "loom:history-missing": Code("error", INTERNAL),

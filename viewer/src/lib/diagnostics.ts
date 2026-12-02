@@ -97,7 +97,8 @@ const TITLES: Record<string, string> = {
 	'write-left': 'A write loom could neither finish nor undo',
 	'document-gone': 'A document is gone',
 	'compile-failed': 'A document did not compile',
-	'compile-errors': 'A document compiled with errors'
+	'compile-errors': 'A document compiled with errors',
+	'compile-external-unread': 'A document read no numbers from another'
 };
 
 /** What `d` says is wrong: its code's title at its severity, else its code's, else its message. */

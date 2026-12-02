@@ -311,7 +311,7 @@ def failure(res: CompileResult, root: Path) -> tuple[str, dict[str, Any] | None,
 def compile_report(res: CompileResult, label: str, root: Path) -> Report:
     """The outcome of one compile, as `loom compile` reports it: exit 0 when it produced a PDF, whether or not the log carried warnings.
 
-    A nonzero exit with a readable PDF and no `!` line is reported as warnings, not as a failure: latexmk exits nonzero on an undefined reference, and an agent told FAILED cannot tell its own proposal from a document that was already like that.
+    A nonzero exit with a readable PDF and no `!` line is reported as warnings, not as a failure: latexmk exits nonzero on an undefined reference, and an agent told FAILED cannot tell its own proposal from a document that was already like that. An `.aux` an `\\externaldocument` names that TeX could not open is said among the warnings, first, even where latexmk saw nothing wrong (`CompileResult.unread`).
     """
     state = res.usable
     where = f"{res.outdir.relative_to(root).as_posix()}/"
@@ -323,9 +323,9 @@ def compile_report(res: CompileResult, label: str, root: Path) -> Report:
         "warnings": list(res.warnings),
         "errors": list(res.errors),
     }
-    if state == "ok":
+    if state == "ok" and not res.unread:
         return Report(f"compiled {label} into {where} ({res.engine})", data=data)
-    if state == "warnings":
+    if state in ("ok", "warnings"):
         return Report(
             f"compiled {label} into {where} ({res.engine}), with {counted(len(res.warnings), 'warning')}",
             groups=[Group("warnings", [Item(w) for w in res.warnings], next=None)],
@@ -367,6 +367,7 @@ def check(closures: str, as_json: bool, quilt_path: str | None) -> None:
     from loom.cli import lint_cmd
 
     documents: list[dict[str, object]] = []
+    unread: list[list[str]] = []  # each document's `CompileResult.unread`, by its row
     compiled: list[dict[str, object]] = []
     # one progress line from the start: the scan and the lint before the first compile are the slow part on a large quilt
     with Progress("reading the quilt") as p:
@@ -383,7 +384,8 @@ def check(closures: str, as_json: bool, quilt_path: str | None) -> None:
                 root, result.base_of(master), master, root / document_build(master), engine_for(result, master)
             )
             bad = res.usable == "failed"
-            documents.append({"document": master, "ok": not bad, **_failed(res, root, bad)})
+            documents.append({"document": master, "ok": not bad, "unread": res.unread, **_failed(res, root, bad)})
+            unread.append(res.unread)
         for key in keys:
             p.item(key)
             b = build_bundle(result, key)
@@ -429,8 +431,11 @@ def check(closures: str, as_json: bool, quilt_path: str | None) -> None:
             Group(
                 "documents",
                 [
-                    Item(f"does not compile: {d['error']}" if not d["ok"] else "compiles", key=str(d["document"]))
-                    for d in documents
+                    Item(
+                        f"does not compile: {d['error']}" if not d["ok"] else "; ".join(["compiles", *unread[i]]),
+                        key=str(d["document"]),
+                    )
+                    for i, d in enumerate(documents)
                 ],
                 limit=None,
                 problem=bool(failed_docs),

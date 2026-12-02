@@ -11,10 +11,14 @@ from pathlib import Path
 
 import pytest
 
+from loom import fence
 from loom.paths import document_build
 from loom.render.normalise import normalise
-from loom.tex.runner import compile_document
+from loom.tex import runner
+from loom.tex.runner import EXTERNALS, compile_document
 from loom.tex.tex4ht import _listed, compile_html, page_current, printed_contents
+from tests.helpers import json_of, ok
+from tests.unit._quilts import demo
 
 DOC = r"""\documentclass{article}
 \usepackage{amsmath,amsthm}
@@ -262,6 +266,92 @@ def test_a_document_reading_another_s_labels_through_xr_makes_html_with_their_nu
     assert re.search(r'data-label="o-thm:a" data-made="">(?:<span[^>]*>)?2\.3<', n.html), n.html
     # the quilt's own file is untouched: only the stage was blanked
     assert "\\externaldocument[o-]{other}" in (q / "main.tex").read_text(encoding="utf-8")
+
+
+FIRST = r"""\documentclass{article}
+\begin{document}
+\section{Zero}%s
+\section{One}\label{sec:one}
+\begin{equation}\label{eq:a}x=1\end{equation}
+\end{document}
+"""
+SECOND = r"""\documentclass{article}
+\usepackage{xr-hyper}
+\usepackage{hyperref}
+\input{setup}
+\begin{document}
+See Section~\ref{sec:one} and equation~(\ref{eq:a}).
+\end{document}
+"""
+
+
+def _two_documents(tmp_path: Path) -> tuple[Path, str]:
+    """A quilt with `first/first.tex` and `second/second.tex`, the second reading the first's numbers through a file it inputs, which names the first's `.aux` in its compile folder by its full path, as relloc's examples do; and that file's text."""
+    q = demo(tmp_path)
+    (q / "first").mkdir()
+    (q / "first/first.tex").write_text(FIRST % "", encoding="utf-8")
+    (q / "second").mkdir()
+    setup = f"\\externaldocument{{{q / document_build('first/first.tex')}/first}}\n"
+    (q / "second/setup.tex").write_text(setup, encoding="utf-8")
+    (q / "second/second.tex").write_text(SECOND, encoding="utf-8")
+    return q, setup
+
+
+def _printed(pdf: Path, log: Path) -> str:
+    """What the PDF prints, where pdftotext is here to read it; else '' once the log shows every reference resolved."""
+    text = log.read_text(encoding="utf-8", errors="replace")
+    assert "No file" not in text and not re.search(r"Reference .* undefined", text), text
+    if shutil.which("pdftotext") is None:
+        return ""
+    return subprocess.run(["pdftotext", str(pdf), "-"], capture_output=True, text=True, check=True).stdout
+
+
+@pytest.mark.tex
+def test_a_document_reads_another_s_numbers_from_its_compile_folder_by_its_full_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """relloc's examples: the second document names the first's `.aux` in its compile folder by its full path, which the fence keeps a run from where it is up, so the compile is given a copy of it and every reference resolves; the person's file is left as it was. latexmk records the copy as a source, and a change to the first document's numbers reaches the second's next compile."""
+    q, setup = _two_documents(tmp_path)
+    ok("compile", "first/first.tex", cwd=q)
+    ok("compile", "second/second.tex", cwd=q)
+    out = q / document_build("second/second.tex")
+    printed = _printed(out / "second.pdf", out / "second.log")
+    assert not printed or "See Section 2 and equation (1)." in printed, printed
+    assert (q / "second/setup.tex").read_text(encoding="utf-8") == setup
+    copy = f"{EXTERNALS}/{Path(document_build('first/first.tex')).name}/first.aux"
+    assert f'"{copy}"' in (out / "second.fdb_latexmk").read_text(encoding="utf-8")
+    (q / "first/first.tex").write_text(FIRST % "\\section{Half}", encoding="utf-8")
+    ok("compile", "first/first.tex", cwd=q)
+    ok("compile", "second/second.tex", cwd=q)
+    printed = _printed(out / "second.pdf", out / "second.log")
+    assert not printed or "See Section 3 and equation (1)." in printed, printed
+    if fence.state() is None:
+        # where the fence is up, the same compile given no copy reads no labels: the fence is what the copy answers
+        monkeypatch.setattr(runner, "stage_externals", lambda *args: None)
+        res = compile_document(q, "second", "second/second.tex", tmp_path / "bare")
+        assert res.pdf is not None and len(res.unread) == 1, res.unread
+
+
+@pytest.mark.tex
+def test_an_external_aux_that_does_not_exist_is_said_by_the_compile_and_as_a_problem_until_it_does(
+    tmp_path: Path,
+) -> None:
+    """The second document compiled before the first: xr finds no `.aux` and TeX says only "No file" in the log, so `loom compile` says it first among the warnings, with the document to compile first, and lint has it as a problem on the document until a compile reads it."""
+    q, _ = _two_documents(tmp_path)
+    said = f"\\externaldocument names {document_build('first/first.tex')}/first.aux, which does not exist, so the references into it print ??; compile first/first.tex first"
+    report = json_of("compile", "second/second.tex", "--json", cwd=q)
+    assert report["warnings"][0] == said, report
+
+    def unread() -> list[dict]:  # type: ignore[type-arg]
+        found = json_of("lint", "--json", cwd=q)["diagnostics"]
+        return [d for d in found if d["code"] == "loom:compile-external-unread"]
+
+    (d,) = unread()
+    assert (d["severity"], d["class"], d["keys"], d["locations"]) == ("warning", "latex", ["second/second.tex"], [])
+    assert d["message"] == f"second/second.tex read no labels from another document: {said}"
+    ok("compile", "first/first.tex", cwd=q)
+    ok("compile", "second/second.tex", cwd=q)
+    assert unread() == []
 
 
 @pytest.mark.tex

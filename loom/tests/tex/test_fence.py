@@ -237,6 +237,26 @@ def test_a_file_the_fence_kept_out_is_said_as_that_by_a_fenced_compile(tmp_path:
     assert page.first_error == said
 
 
+def test_an_external_aux_outside_the_quilt_is_kept_out_and_said_as_that(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An `\\externaldocument` naming an `.aux` outside the quilt by its full path is given no copy, so fenced its labels are not read and the compile says the fence kept it out, where TeX's log says only "No file"; unfenced the same document reads them."""
+    outside = _outside(tmp_path)
+    (outside / "x.aux").write_text(f"\\newlabel{{s}}{{{{{SECRET}}}{{1}}}}\n", encoding="utf-8")
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "main.tex").write_text(
+        f"\\documentclass{{article}}\\usepackage{{xr}}\\externaldocument{{{outside}/x}}\\begin{{document}}\\ref{{s}}\\end{{document}}\n",
+        encoding="utf-8",
+    )
+    said = f"the fence kept TeX from reading {outside}/x.aux, which \\externaldocument names, so the references into it print ??; name the .aux in its document's compile folder, under .loom/cache/tex/"
+    res = compile_document(q, "", "main.tex", tmp_path / "fenced")
+    assert res.pdf is not None and res.unread == [said] and res.warnings[0] == said, res.warnings
+    monkeypatch.setenv(fence.OFF, "off")
+    res = compile_document(q, "", "main.tex", tmp_path / "unfenced")
+    assert res.unread == [] and res.pdf is not None, res.warnings
+
+
 @pytest.mark.parametrize("where", [".git/config", ".loom/records/kept.txt"])
 def test_a_link_into_a_dot_named_folder_of_the_quilt_is_left_out_of_a_fenced_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str

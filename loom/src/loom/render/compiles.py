@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from loom.scan.model import Diagnostic, Location
-from loom.tex.runner import CompileResult, fence_refused, stop_run, tex_errors
+from loom.tex.runner import CompileResult, fence_refused, stop_run, tex_errors, unread_externals
 
 #: The line of the log that says where TeX was when it stopped: `l.12 \hlind{...}`.
 _AT = re.compile(r"^l\.\d+ .*$", re.M)
@@ -27,7 +27,7 @@ _MACRO = re.compile(r"\\(?:[A-Za-z@]+|.)")
 #: What TeX writes when it made a PDF or DVI, whatever went wrong before it.
 _WRITTEN = re.compile(r"^Output written on ", re.M)
 #: The codes `compile_problems` reports.
-COMPILE_CODES = frozenset({"loom:compile-failed", "loom:compile-errors"})
+COMPILE_CODES = frozenset({"loom:compile-failed", "loom:compile-errors", "loom:compile-external-unread"})
 
 
 @dataclass
@@ -121,7 +121,7 @@ def _changed_since(result: Any, doc: str, made: float) -> str | None:
 
 
 def compile_problems(result: Any) -> list[Diagnostic]:
-    """`loom:compile-failed` for each document whose last compile stopped on a TeX error and made no PDF, `loom:compile-errors` for one that made its PDF though TeX reported errors; none where its log reports no error, or where it has none.
+    """`loom:compile-failed` for each document whose last compile stopped on a TeX error and made no PDF, `loom:compile-errors` for one that made its PDF though TeX reported errors; none where its log reports no error, or where it has none. `loom:compile-external-unread`, a warning, for each `.aux` its `\\externaldocument` names that the compile could not open (`runner.unread_externals`).
 
     Read from the log in the document's compile folder, which every compile of it leaves, so the problem goes when a compile succeeds. Each is on the document's key; its location is the file TeX was reading and its line where that file is one the person can open, and none otherwise, the message naming the file. It is an error while the log is newer than every file the document reads, and a warning saying so once one has changed since, until the next compile: what it says may be mended already.
     """
@@ -136,6 +136,16 @@ def compile_problems(result: Any) -> list[Diagnostic]:
             made = log.stat().st_mtime
         except OSError:
             continue
+        out += [
+            Diagnostic(
+                "warning",
+                "loom:compile-external-unread",
+                f"{doc} read no labels from another document: {said}",
+                [],
+                [doc],
+            )
+            for said in unread_externals(text, root / result.base_of(doc), root)
+        ]
         errors = tex_errors(text)
         if not errors:
             continue
