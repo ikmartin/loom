@@ -44,12 +44,12 @@ def test_the_listing_leaves_out_dot_names_tools_folders_and_latex_s_own_files(tm
     assert listed == {
         "draft.tex": "document",
         "preamble.tex": "document",
-        "old/draft2.tex": None,
+        "old/draft2.tex": "source",
         "refs.bib": None,
         "figures/plot.pdf": "pdf",
         "data/table.xlsx": "app",
         "data/run.ipynb": "app",
-        "notes/ideas.md": None,
+        "notes/ideas.md": "markup",
         "scripts/run.sh": None,
         "page.html": None,
     }

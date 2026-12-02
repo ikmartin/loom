@@ -268,6 +268,17 @@ def test_synctex_gives_the_source_line_of_a_point_on_the_page(built: Callable[[s
     )
 
 
+def test_synctex_gives_the_place_on_the_page_of_a_source_line(built: Callable[[str], Path]) -> None:
+    folder = built("amsart")
+    rep = report(folder, "amsart")
+    lemma = by_printed(rep)["Lemma 1.2"]
+    assert lemma.start is not None
+    page, y = rep.place_of(str(folder / "amsart.tex"), 26) or (0, 0.0)
+    assert page == lemma.start.page and abs(y - lemma.start.y) < 15
+    assert rep.place_of(str(folder / "amsart.tex"), 1) is None  # the preamble sets nothing
+    assert rep.place_of(str(folder / "elsewhere.tex"), 26) is None
+
+
 def test_the_hooks_load_from_a_path_with_spaces(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spaced = tmp_path / "a folder" / "texreport.tex"
     spaced.parent.mkdir()

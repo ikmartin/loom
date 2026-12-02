@@ -335,6 +335,9 @@ def test_a_quilt_s_saves_reach_the_served_pdf(tmp_path: Path) -> None:
     try:
         first = _until(session, lambda s: s["pdf"] == 1 and not s["compiling"], 120)
         assert first["last"]["ok"]
+        at = session.place({"file": "main.tex", "line": "3"})
+        assert at is not None and at["page"] == 1
+        assert session.place({"page": "1", "y": str(at["y"] + 2)}) == {"file": "main.tex", "line": 3}
         good = session.pdf()
         assert good is not None and good[0].startswith(b"%PDF")
         doc.write_text(
@@ -353,7 +356,6 @@ def test_a_quilt_s_saves_reach_the_served_pdf(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("files", "args", "said"),
     [
-        ({}, [], "no .tex file in"),
         (
             {
                 "a.tex": "\\documentclass{article}\\begin{document}\\end{document}",
@@ -364,7 +366,7 @@ def test_a_quilt_s_saves_reach_the_served_pdf(tmp_path: Path) -> None:
         ),
         ({}, ["--main", "nothere.tex"], "nothere.tex is not a file in"),
     ],
-    ids=["no document", "two documents", "no such file"],
+    ids=["two documents", "no such file"],
 )
 def test_serve_refuses_what_names_no_one_document(
     tmp_path: Path, files: dict[str, str], args: list[str], said: str
@@ -380,3 +382,84 @@ def test_serve_refuses_without_a_built_viewer(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr("loom.cli.shutil.which", lambda name: "/bin/latexmk")
     result = CliRunner().invoke(main, ["serve", str(tmp_path), "--viewer", str(tmp_path / "none")])
     assert result.exit_code == 1 and "the viewer is not built" in result.output and "npm run build" in result.output
+
+
+def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tmp_path: Path) -> None:
+    """A quilt of notes compiles nothing; `/api/page` renders a Markdown file it lists, `/api/source` gives a markup or `.tex` file as it stands, `/api/file` serves an image sandboxed, and a saved note raises the pages' version."""
+    q = tmp_path / "notes"
+    (q / "lessons").mkdir(parents=True)
+    (q / "lessons/one.md").write_text("# One\n\n![a plot](plot.png) and $x^2$\n", encoding="utf-8")
+    (q / "lessons/plot.png").write_bytes(b"\x89PNG plot")
+    (q / "solution.tex").write_text("\\section{Not a document}\n", encoding="utf-8")
+    (q / "run.py").write_text("print(1)\n", encoding="utf-8")
+    (q / "macros.sty").write_text("\\newcommand{\\RR}{\\mathbb{R}}\n", encoding="utf-8")
+    session = Session(None, quilt=q, look=0.05)
+    session.start()
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        state = json.loads(_get(port, "/api/state")[2])
+        assert (state["document"], state["pdf"], state["compiling"]) == (None, None, False)
+        listed = json.loads(_get(port, "/api/files")[2])
+        opens = {f["path"]: f["opens"] for f in listed["files"]}
+        assert listed["document"] is None
+        assert (opens["lessons/one.md"], opens["solution.tex"], opens["lessons/plot.png"]) == (
+            "markup",
+            "source",
+            "app",
+        )
+        status, _, body = _get(port, "/api/page?path=lessons/one.md")
+        page = json.loads(body)
+        assert status == 200 and page["why"] is None and page["refused"] == []
+        assert '<img src="/api/file?path=lessons%2Fplot.png" alt="a plot">' in page["html"]
+        assert '<span class="m-math">\\(x^2\\)</span>' in page["html"]
+        status, headers, body = _get(port, "/api/source?path=lessons/one.md")
+        assert (status, headers["Content-Type"]) == (200, "text/plain; charset=utf-8")
+        assert body == b"# One\n\n![a plot](plot.png) and $x^2$\n"
+        assert _get(port, "/api/source?path=solution.tex")[2] == b"\\section{Not a document}\n"
+        status, headers, body = _get(port, "/api/file?path=lessons/plot.png")
+        assert (status, headers["Content-Type"], headers["Content-Security-Policy"]) == (200, "image/png", "sandbox")
+        assert body == b"\x89PNG plot"
+        assert json.loads(_get(port, "/api/macros")[2]) == {"RR": "\\mathbb{R}"}
+        for refused in (
+            "/api/page?path=solution.tex",
+            "/api/source?path=run.py",
+            "/api/page?path=../notes/lessons/one.md",
+            "/api/file?path=run.py",
+            "/api/pdf",
+            "/api/place?page=1&y=10",
+        ):
+            assert _get(port, refused)[0] == 404, refused
+        (q / "lessons/one.md").write_text("# One, edited\n", encoding="utf-8")
+        later = _until(session, lambda s: s["pages"] > state["pages"])
+        assert later["files"] == state["files"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()
+
+
+def test_serve_serves_a_quilt_without_a_document_and_resolve_refuses_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "note.md").write_text("# A note\n", encoding="utf-8")
+    viewer = tmp_path / "viewer"
+    viewer.mkdir()
+    (viewer / "index.html").write_text("<main></main>", encoding="utf-8")
+    monkeypatch.setattr("loom.cli.shutil.which", lambda name: None)  # no TeX is needed without a document
+
+    class Stopped:
+        server_address = ("127.0.0.1", 1)
+
+        def serve_forever(self) -> None:
+            raise KeyboardInterrupt
+
+        def server_close(self) -> None:
+            pass
+
+    monkeypatch.setattr("loom.serve.listen", lambda *a, **k: Stopped())
+    result = CliRunner().invoke(main, ["serve", str(tmp_path), "--viewer", str(viewer)])
+    assert result.exit_code == 0 and "(no document; Ctrl-C to stop)" in result.output, result.output
+    result = CliRunner().invoke(main, ["resolve", "--quilt", str(tmp_path), "Lemma 1"])
+    assert result.exit_code == 2 and "no .tex file in" in result.output

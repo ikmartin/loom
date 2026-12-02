@@ -1,6 +1,6 @@
 """A quilt's files as the viewer lists them, and opening one in its own application on the person's click.
 
-Listed: every file git does not ignore, where the quilt is in a git work tree, else every file; never one under a name that starts with a dot, in a tool's folder, or that LaTeX writes beside a document for its next run. Each says how the viewer opens it (`opens`): the document, and a `.tex` file its last good compile read, as the document's PDF; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
+Listed: every file git does not ignore, where the quilt is in a git work tree, else every file; never one under a name that starts with a dot, in a tool's folder, or that LaTeX writes beside a document for its next run. Each says how the viewer opens it (`opens`): the document, and a `.tex` file its last good compile read, as the document's PDF; any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ import sys
 from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 from typing import TypedDict
+
+from loom.markup import MARKUP
 
 #: Tools' folders, left out by name at any depth, as a folder whose name starts with a dot is.
 TOOL_DIRS = frozenset({"node_modules", "__pycache__"})
@@ -80,17 +82,21 @@ def shown(quilt: Path) -> list[str]:
     return [f for f in files if f in kept]
 
 
-def opens(rel: str, document: str, read: Collection[str]) -> str | None:
-    """How the viewer opens the quilt's file `rel`, the quilt's document being `document` and `read` the files its last good compile read: `document`, `pdf`, `app` or None."""
+def opens(rel: str, document: str | None, read: Collection[str]) -> str | None:
+    """How the viewer opens the quilt's file `rel`, the quilt's document being `document` (None where it has none) and `read` the files its last good compile read: `document`, `source`, `markup`, `pdf`, `app` or None."""
     suffix = PurePosixPath(rel).suffix.lower()
     if rel == document or (suffix == ".tex" and rel in read):
         return "document"
+    if suffix == ".tex":
+        return "source"
+    if suffix in MARKUP:
+        return "markup"
     if suffix == ".pdf":
         return "pdf"
     return "app" if suffix in IN_APP else None
 
 
-def listing(quilt: Path, document: str, read: Collection[str] = ()) -> list[Listed]:
+def listing(quilt: Path, document: str | None, read: Collection[str] = ()) -> list[Listed]:
     """Each listed file of `quilt`, by its quilt-relative `path`, with how the viewer `opens` it."""
     return [Listed(path=f, opens=opens(f, document, read)) for f in shown(quilt)]
 

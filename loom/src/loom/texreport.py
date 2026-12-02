@@ -175,6 +175,21 @@ class Report:
         _, _, tag, number = max(before, key=lambda n: n[1]) if before else min(line, key=lambda n: n[1])
         return inputs.get(tag, ""), number
 
+    def place_of(self, file: str, line: int) -> tuple[int, float] | None:
+        """Where SyncTeX sets line `line` of `file`, or the nearest line before it that it sets: its first page and baseline, the baseline in PDF points from the page's lower left; `file` is a path as TeX read it, compared resolved. None without the compile's `.synctex(.gz)` or any line of `file` up to `line`."""
+        inputs, pages = self._synctex
+        tags = {
+            t
+            for t, f in inputs.items()
+            if os.path.realpath(self.synctex.parent / f if self.synctex else f) == os.path.realpath(file)
+        }
+        best: tuple[int, int, float] | None = None
+        for page in sorted(pages):
+            for base, _, tag, number in pages[page]:
+                if tag in tags and number <= line and (best is None or number > best[0]):
+                    best = (number, page, base)
+        return (best[1], self.block[0] - best[2]) if best and self.block else None
+
     @cached_property
     def _synctex(self) -> tuple[dict[int, str], dict[int, list[tuple[float, float, int, int]]]]:
         """SyncTeX's inputs by tag, and each page's words, glue, kerns and formulas as (baseline from the top, left, tag, line)."""

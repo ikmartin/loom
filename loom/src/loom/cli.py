@@ -7,6 +7,7 @@ import signal
 import sys
 import webbrowser
 from pathlib import Path
+from typing import overload
 
 import click
 
@@ -44,24 +45,29 @@ def main() -> None:
     help="The built viewer to serve, for work on it.",
 )
 def serve(quilt: Path, document: str | None, port: int | None, open_browser: bool, viewer: Path | None) -> None:
-    """Show a quilt's main document as its PDF, compiled again on every save, until interrupted.
+    """Show a quilt's main document as its PDF, compiled again on every save, and its notes, until interrupted.
 
-    The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. Each result TeX reports is outlined on its page, and ⌘K (Ctrl-K) goes to one by its printed number, as in "Lemma 3.2", or its label. Beside it are the quilt's files: a PDF opens in the same reader, and a notebook, spreadsheet or office document in its own application when you click it. Ctrl-l, then one key, runs a command; the keys are listed after Ctrl-l, which the viewer's Settings can change.
+    The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. Each result TeX reports is outlined on its page, and ⌘K (Ctrl-K) goes to one by its printed number, as in "Lemma 3.2", or its label. A quilt with no document shows its files alone.
+
+    Beside it are the quilt's files: a PDF opens in the same reader, a Markdown or Org file as its page, rendered again on every save, and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
     from loom import records
     from loom.serve import DEFAULT_PORT, VIEWER, Session, listen, say
     from loom.tex import Build
 
     quilt = quilt.resolve()
-    document = _document(quilt, document)
-    if shutil.which("latexmk") is None:
+    document = _document(quilt, document, needed=False)
+    if document is not None and shutil.which("latexmk") is None:
         raise click.ClickException("latexmk is not on PATH: install TeX Live, or put its programs on PATH")
     viewer = viewer or VIEWER
     if not (viewer / "index.html").is_file():
         raise click.ClickException(f"the viewer is not built at {viewer}: run npm run build in viewer/")
     port = DEFAULT_PORT if port is None else port
-    document = Path(document).as_posix()
-    session = Session(Build(quilt, document, carry=records.carry(quilt, document)), told=say)
+    build = None
+    if document is not None:
+        document = Path(document).as_posix()
+        build = Build(quilt, document, carry=records.carry(quilt, document))
+    session = Session(build, quilt=quilt, told=say)
     try:
         server = listen(session, viewer, port)
     except OSError as exc:
@@ -69,7 +75,7 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
             f"cannot listen on port {port}: {exc.strerror or exc}; pass --port N for another"
         ) from None
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    click.echo(f"loom serve: {url}  ({document}; Ctrl-C to stop)", err=True)
+    click.echo(f"loom serve: {url}  ({document or 'no document'}; Ctrl-C to stop)", err=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     session.start()
     if open_browser:
@@ -119,14 +125,20 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     click.echo(resolving.describe(named[0], results, report, (quilt / document).parent, folder))
 
 
-def _document(quilt: Path, document: str | None) -> str:
-    """The quilt's main document, quilt-relative: `--main`'s, checked, else the one .tex file that begins a document; refused where there is none or several."""
+@overload
+def _document(quilt: Path, document: str | None) -> str: ...
+@overload
+def _document(quilt: Path, document: str | None, needed: bool) -> str | None: ...
+def _document(quilt: Path, document: str | None, needed: bool = True) -> str | None:
+    """The quilt's main document, quilt-relative: `--main`'s, checked, else the one .tex file that begins a document; refused where there are several, and where there is none unless the document is not `needed`."""
     from loom.tex import NoMainDocument, main_document
 
     if document is None:
         try:
             return main_document(quilt)
         except NoMainDocument as none:
+            if not none.found and not needed:
+                return None
             if not none.found:
                 raise click.UsageError(f"no .tex file in {quilt} begins a document; pass --main FILE") from None
             listed = ", ".join(none.found[:5]) + (f" and {len(none.found) - 5} more" if len(none.found) > 5 else "")

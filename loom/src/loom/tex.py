@@ -199,6 +199,7 @@ class Build:
         argv = [shutil.which("latexmk") or "latexmk", "-norc", "-pdf", "-interaction=nonstopmode", "-halt-on-error"]
         argv += [
             "-file-line-error",
+            "-synctex=1",
             f"-outdir={run}",
             f"-jobname={Path(name).stem}",
             f"-usepretex={texreport.pretex()}",

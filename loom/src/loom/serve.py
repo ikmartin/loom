@@ -1,12 +1,14 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document, whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF and that of the quilt's list of files; given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF it lists, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/records` gives the document's notes and suggestions and where each stands on the last good PDF (`shown`); a POST to `/api/notes` or `/api/suggestions` files one on a result of the PDF it names, and to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out (`record`). Everything else is the built viewer, with its `index.html` for any path it does not hold.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files and that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions and where each stands on the last good PDF (`shown`); a POST to `/api/notes` or `/api/suggestions` files one on a result of the PDF it names, and to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out (`record`). Everything else is the built viewer, with its `index.html` for any path it does not hold.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import mimetypes
+import os
 import sys
 import threading
 import time
@@ -17,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from loom import files, records, texreport
+from loom import allow, files, markup, records, texreport
 from loom.tex import Build, Outcome
 
 #: The port `loom serve` listens on unless told otherwise; apart from v0.1's.
@@ -32,6 +34,10 @@ LOOK = 1.0
 RECORDS = ("/api/notes", "/api/suggestions", "/api/keep", "/api/undo")
 #: Who files and keeps through the viewer.
 PERSON = "person"
+#: What a file of the quilt is served with, so that one opened by itself runs nothing as the viewer.
+SANDBOXED = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+#: The files whose saves the viewer hears of as a new version of the quilt's pages.
+PAGES = (*markup.MARKUP, ".tex", ".sty")
 #: The built viewer in a checkout of loom, where v0.2 runs from.
 VIEWER = Path(__file__).resolve().parents[3] / "viewer" / "build"
 
@@ -39,12 +45,14 @@ VIEWER = Path(__file__).resolve().parents[3] / "viewer" / "build"
 class Session:
     """One document's compiles and what the viewer is told of them.
 
-    A save, seen by a look at the document's folder every `poll` seconds, asks for a compile; one asked for while another runs runs once after it, however often it was asked. Each change to how the compile stands raises `version`; each new PDF raises the PDF's own version too, and a file added to the quilt, removed or renamed, seen every `look` seconds, that of its list of files.
+    A save, seen by a look at the document's folder every `poll` seconds, asks for a compile; one asked for while another runs runs once after it, however often it was asked. Each change to how the compile stands raises `version`; each new PDF raises the PDF's own version too, a file added to the quilt, removed or renamed, seen every `look` seconds, that of its list of files, and a markup file saved that of its pages.
 
     Parameters
     ----------
-    build : Build
-        The document's build.
+    build : Build or None
+        The document's build; None for a quilt without a document, which compiles nothing.
+    quilt : Path, optional
+        The quilt's folder, where there is no build.
     poll : float, default POLL
         Seconds between two looks at the document's folder.
     look : float, default LOOK
@@ -54,12 +62,20 @@ class Session:
     """
 
     def __init__(
-        self, build: Build, *, poll: float = POLL, look: float = LOOK, told: Callable[[Outcome], None] = lambda o: None
+        self,
+        build: Build | None,
+        *,
+        quilt: Path | None = None,
+        poll: float = POLL,
+        look: float = LOOK,
+        told: Callable[[Outcome], None] = lambda o: None,
     ) -> None:
         self.build = build
+        self.quilt = build.quilt if build is not None else (quilt or Path(".")).resolve()
         self.poll = poll
         self.look = look
         self._files_version = 1
+        self._pages_version = 1
         self._told = told
         self._cond = threading.Condition()
         self._version = 0
@@ -74,9 +90,9 @@ class Session:
 
     def start(self) -> None:
         """Show the last good PDF of an earlier session, if there is one, and compile now and on every save."""
-        if self.build.pdf.is_file():
+        if self.build is not None and self.build.pdf.is_file():
             self._pdf, self._report, self._pdf_version = self.build.pdf.read_bytes(), outlines(self.build.report), 1
-        for work in (self._watch, self._work):
+        for work in (self._watch, self._work) if self.build is not None else (self._watch,):
             t = threading.Thread(target=work, name=f"loom-{work.__name__.strip('_')}", daemon=True)
             self._threads.append(t)
             t.start()
@@ -87,7 +103,8 @@ class Session:
         with self._cond:
             self._stopped = True
             self._cond.notify_all()
-        self.build.stop()
+        if self.build is not None:
+            self.build.stop()
         for t in self._threads:
             t.join(timeout=10)
 
@@ -105,10 +122,11 @@ class Session:
             last = self._last
             return {
                 "version": self._version,
-                "document": self.build.document,
+                "document": self.build.document if self.build is not None else None,
                 "compiling": self._compiling,
                 "pdf": self._pdf_version or None,
                 "files": self._files_version,
+                "pages": self._pages_version,
                 "last": None
                 if last is None
                 else {
@@ -132,26 +150,62 @@ class Session:
 
     def listing(self) -> list[files.Listed]:
         """The quilt's files as `/api/files` lists them (`files.listing`)."""
-        return files.listing(self.build.quilt, self.build.document, self.build.inputs())
+        if self.build is None:
+            return files.listing(self.quilt, None)
+        return files.listing(self.quilt, self.build.document, self.build.inputs())
+
+    def place(self, query: dict[str, str]) -> dict[str, Any] | None:
+        """`/api/place`: given `page` and `y`, the `.tex` file, quilt-relative, and line SyncTeX gives at that height of the last good PDF; given `file` and `line`, the page and height it sets that line at. None where SyncTeX does not say."""
+        build = self.build
+        if build is None or self._pdf is None:
+            return None
+        try:
+            report = texreport.read(build.report)
+            stage, base = Path(os.path.realpath(build.stage)), Path(build.document).parent
+            if "file" in query:
+                at = report.place_of(str(stage / Path(query["file"]).relative_to(base)), int(query["line"]))
+                return {"page": at[0], "y": round(at[1], 2)} if at else None
+            page, y = int(query["page"]), float(query["y"])
+            found = report.line_at(page, (report.block[1] if len(report.block) > 1 else 0) + 1, y)
+            if found is None:
+                return None
+            real = Path(os.path.realpath(build.report.parent / found[0]))
+            return {"file": (base / real.relative_to(stage)).as_posix(), "line": found[1]}
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def _pages(self, walked: list[str]) -> dict[str, tuple[int, int]]:
+        """Each markup file of `walked` by its time and size, a change in which is a new version of the pages."""
+        seen = {}
+        for rel in walked:
+            if rel.lower().endswith(PAGES):
+                with contextlib.suppress(OSError):
+                    st = (self.quilt / rel).stat()
+                    seen[rel] = (st.st_mtime_ns, st.st_size)
+        return seen
 
     def _watch(self) -> None:
-        seen, listed, looked = self.build.files(), files.walk(self.build.quilt), time.monotonic()
+        build = self.build
+        seen, listed, looked = build.files() if build else {}, files.walk(self.quilt), time.monotonic()
+        pages = self._pages(listed)
         while True:
             with self._cond:
                 if self._cond.wait_for(lambda: self._stopped, self.poll):
                     return
-            now = self.build.files()
+            now = build.files() if build else {}
             if now != seen:
                 seen = now
                 self.want()
             if time.monotonic() - looked >= self.look:
-                looked, walked = time.monotonic(), files.walk(self.build.quilt)
-                if walked != listed:
-                    listed = walked
+                looked, walked = time.monotonic(), files.walk(self.quilt)
+                saved = self._pages(walked)
+                if walked != listed or saved != pages:
                     with self._cond:
-                        self._files_version += 1
+                        self._files_version += walked != listed
+                        self._pages_version += saved != pages
                         self._version += 1
                         self._cond.notify_all()
+                    listed, pages = walked, saved
 
     def _work(self) -> None:
         while True:
@@ -162,6 +216,7 @@ class Session:
                 self._wanted, self._compiling = False, True
                 self._version += 1
                 self._cond.notify_all()
+            assert self.build is not None  # started only with a build
             try:
                 outcome = self.build.compile()
             except OSError as exc:
@@ -213,23 +268,20 @@ def listen(
                 if url.path == "/api/pdf":
                     return self._send(HTTPStatus.OK, pdf[0], "application/pdf", {"X-Loom-Pdf": str(pdf[1])})
                 return self._send(HTTPStatus.OK, json.dumps(report[0]).encode(), "application/json")
-            if url.path == "/api/files":
-                body = {
-                    "quilt": session.build.quilt.name,
-                    "document": session.build.document,
-                    "files": session.listing(),
-                }
-                return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
-            if url.path == "/api/file":
-                rel = parse_qs(url.query).get("path", [""])[0]
-                if {"path": rel, "opens": "pdf"} not in session.listing():
-                    return self._send(HTTPStatus.NOT_FOUND, b"no such PDF in the quilt", "text/plain")
-                return self._send(HTTPStatus.OK, (session.build.quilt / rel).read_bytes(), "application/pdf")
             if url.path == "/api/records":
                 pdf, v = session.pdf(), parse_qs(url.query).get("v", [""])[0]
                 if pdf is not None and v and v != str(pdf[1]):
                     return self._send(HTTPStatus.CONFLICT, b"a newer PDF replaced it", "text/plain")
                 return self._send(HTTPStatus.OK, json.dumps(shown(session)).encode(), "application/json")
+            query = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path in ("/api/files", "/api/file", "/api/page", "/api/source", "/api/macros"):
+                listed = {f["path"]: f["opens"] for f in session.listing()}
+                return self._quilt(url.path, query.get("path", ""), listed)
+            if url.path == "/api/place":
+                place = session.place(query)
+                if place is None:
+                    return self._send(HTTPStatus.NOT_FOUND, b"SyncTeX does not say", "text/plain")
+                return self._send(HTTPStatus.OK, json.dumps(place).encode(), "application/json")
             if url.path.startswith("/api/"):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             file = (viewer / unquote(url.path).lstrip("/")).resolve()
@@ -257,12 +309,38 @@ def listen(
                 status, answer = record(session, path, asked)
                 return self._send(status, json.dumps(answer).encode(), "application/json")
             try:
-                launch(files.open_command(session.build.quilt, str(rel), [f["path"] for f in session.listing()]))
+                launch(files.open_command(session.quilt, str(rel), [f["path"] for f in session.listing()]))
             except files.Refused as no:
                 return self._refuse(HTTPStatus.NOT_FOUND if no.code == "no-such-file" else HTTPStatus.CONFLICT, no.code)
             except OSError:
                 return self._refuse(HTTPStatus.INTERNAL_SERVER_ERROR, "did-not-start")
             self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
+
+        def _quilt(self, path: str, rel: str, listed: dict[str, str | None]) -> None:
+            """What the quilt's files answer: their list, a PDF or an image, a page, a source, the macros."""
+            if path == "/api/files":
+                document = session.build.document if session.build is not None else None
+                body: Any = {"quilt": session.quilt.name, "document": document, "files": session.listing()}
+                return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
+            if path == "/api/macros":
+                return self._send(
+                    HTTPStatus.OK, json.dumps(markup.macros(session.quilt, listed)).encode(), "application/json"
+                )
+            suffix, opens = Path(rel).suffix.lower(), listed.get(rel, "none")
+            try:
+                if path == "/api/file" and rel in listed and suffix in (".pdf", *allow.IMAGES):
+                    kind = mimetypes.guess_type(rel)[0] or "application/octet-stream"
+                    return self._send(HTTPStatus.OK, (session.quilt / rel).read_bytes(), kind, SANDBOXED)
+                if path == "/api/page" and opens == "markup":
+                    body = vars(markup.render(session.quilt, rel, listed))
+                    return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
+                if path == "/api/source" and (
+                    opens in ("markup", "source") or (opens == "document" and suffix == ".tex")
+                ):
+                    return self._send(HTTPStatus.OK, (session.quilt / rel).read_bytes(), "text/plain; charset=utf-8")
+            except OSError:
+                pass
+            self._send(HTTPStatus.NOT_FOUND, b"no such file in the quilt", "text/plain")
 
         def _refuse(self, status: HTTPStatus, code: str) -> None:
             self._send(status, json.dumps({"error": code}).encode(), "application/json")
@@ -286,6 +364,8 @@ def listen(
 def shown(session: Session) -> dict[str, Any]:
     """The document's notes and suggestions as `/api/records` gives them: each with its fields, its state, the result it stands on by its id in `/api/report`, and its span in that result's text; and each log line that did not read."""
     build = session.build
+    if build is None:
+        return {"notes": [], "suggestions": [], "problems": []}
     now, spots = records.place(build.quilt, build.document, build.out)
     logs = records.read(build.quilt)
 
@@ -311,6 +391,8 @@ def shown(session: Session) -> dict[str, Any]:
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
     """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), or a suggestion `asked["id"]` kept or undone; the status and the answer, `{"error": code, "message": why}` where refused."""
     build = session.build
+    if build is None:
+        return HTTPStatus.CONFLICT, {"error": "no-document", "message": "this quilt has no document to file on"}
     try:
         if path in ("/api/keep", "/api/undo"):
             rid = str(asked["id"])
