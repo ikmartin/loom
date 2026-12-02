@@ -1,0 +1,303 @@
+"""Compile a quilt's main document with latexmk, fenced, in a staged copy of its folder, keeping the last good PDF.
+
+Every derived file sits in the document's build folder under loom's cache (`fence.cache_dir`): the stage, a mirror of the document's folder that latexmk runs in, so nothing is written beside the person's files and no editor's leftovers enter a compile; `out`, the last compile that made a PDF; and the document's own TeX cache. A run works in a copy of `out` and replaces it only when it made a PDF, so a failed save leaves the last good PDF, and its aux, as they were.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import re
+import shutil
+import signal
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from loom import fence
+
+#: What kpathsea holds every TeX program loom starts to, whatever the distribution's configuration says: it writes only in or below the folder it runs in, and runs no command but the few TeX Live lists as safe, which is how pdflatex converts an EPS figure.
+LIMITS = {"openout_any": "p", "shell_escape": "p"}
+#: How long a line TeX writes to its log before breaking it, so an error and a file's name read whole.
+LOG_WIDTH = {"max_print_line": "10000"}
+#: Files a compile makes, which a document's folder may hold from the person's own editor and the stage leaves out; a `.bbl` stays where the folder has no `.bib`, as an arXiv source ships only that.
+BUILD_PRODUCTS: tuple[str, ...] = (".aux", ".bbl", ".bcf", ".blg", ".fdb_latexmk", ".fls", ".log", ".out", ".run.xml")
+BUILD_PRODUCTS += (".synctex.gz", ".toc", ".lof", ".lot", ".nav", ".snm", ".idx", ".ilg", ".ind", ".xdv", ".dvi")
+#: Seconds a compile may run before it is stopped.
+TIMEOUT = 300
+#: A line TeX starts an error with, under `-file-line-error`: the file, its line and the message; or `!` and the message where TeX has no file.
+_ERROR = re.compile(r"^(?:(?P<file>[^\s:][^:]*):(?P<line>\d+): |! )(?P<what>.+)$")
+#: The line of context TeX prints after every error: the line it stopped at, or what it was reading instead.
+_CONTEXT = re.compile(
+    r"^(l\.\d+ |<(\*|insert|read [*\d]+|argument|template|recently read|to be read again|inserted text|output|every\w+|mark|write)> )"
+)
+
+
+class NoMainDocument(Exception):
+    """The quilt holds no document to compile, or several; `found` lists the candidates, quilt-relative."""
+
+    def __init__(self, found: list[str]) -> None:
+        super().__init__(found)
+        self.found = found
+
+
+def main_document(quilt: Path) -> str:
+    """The quilt's one `.tex` file that begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments, quilt-relative.
+
+    Hidden folders are not looked in. Raises `NoMainDocument` when there is none, or more than one.
+    """
+    found = []
+    for folder, dirs, files in os.walk(quilt):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(files):
+            if name.endswith(".tex"):
+                text = _uncommented((Path(folder) / name).read_text(encoding="utf-8", errors="replace"))
+                if re.search(r"\\documentclass\b", text) and re.search(r"\\begin\s*\{document\}", text):
+                    found.append((Path(folder) / name).relative_to(quilt).as_posix())
+    if len(found) != 1:
+        raise NoMainDocument(found)
+    return found[0]
+
+
+def _uncommented(text: str) -> str:
+    """`text` with each comment, from an unescaped `%` to the end of its line, removed."""
+    return re.sub(r"(?<!\\)%.*", "", text)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """How a compile ended: `ok` when it made a PDF; otherwise TeX's `message`, with the `file` (quilt-relative where it is the person's, else its name) and `line` it stopped at where TeX says them."""
+
+    ok: bool
+    seconds: float
+    message: str = ""
+    file: str | None = None
+    line: int | None = None
+    new_pdf: bool = False
+
+
+class Build:
+    """One document's build: its stage, its last good output and its TeX cache, in loom's cache.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The main document, quilt-relative.
+    """
+
+    def __init__(self, quilt: Path, document: str) -> None:
+        self.quilt = quilt.resolve()
+        self.document = document
+        self.source = (self.quilt / document).parent
+        key = hashlib.sha256(str(self.quilt / document).encode()).hexdigest()[:12]
+        self.folder = fence.cache_dir() / "builds" / f"{Path(document).stem}-{key}"
+        self.stage, self.out, self.var = self.folder / "stage", self.folder / "out", self.folder / "texmf-var"
+        self._proc: subprocess.Popen[str] | None = None
+        self._stopped = False
+
+    @property
+    def pdf(self) -> Path:
+        """Where the last good PDF is, whether or not one has been made."""
+        return self.out / f"{Path(self.document).stem}.pdf"
+
+    def files(self) -> dict[str, tuple[int, int]]:
+        """Each file of the document's folder the stage mirrors, by its path there: its modification time and size.
+
+        Left out: hidden folders, `BUILD_PRODUCTS`, and a link that reaches outside the quilt or into a hidden folder of it, which the fence would refuse anyway; a link inside the quilt is mirrored as what it reaches.
+        """
+        out: dict[str, tuple[int, int]] = {}
+        has_bib = False
+        for folder, dirs, names in os.walk(self.source):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and self._reachable(Path(folder) / d)]
+            for name in names:
+                path = Path(folder) / name
+                has_bib |= name.endswith(".bib")
+                if name.startswith(".") or not self._reachable(path):
+                    continue
+                with contextlib.suppress(OSError):
+                    st = path.stat()
+                    out[path.relative_to(self.source).as_posix()] = (st.st_mtime_ns, st.st_size)
+        return {f: s for f, s in out.items() if not f.endswith(BUILD_PRODUCTS) or (f.endswith(".bbl") and not has_bib)}
+
+    def _reachable(self, path: Path) -> bool:
+        """Whether `path` is no link, or a link to a place in the quilt under no hidden folder."""
+        if not path.is_symlink():
+            return True
+        real = Path(os.path.realpath(path))
+        return real.is_relative_to(self.quilt) and not any(
+            p.startswith(".") for p in real.relative_to(self.quilt).parts
+        )
+
+    def sync(self) -> None:
+        """Make the stage a copy of the document's folder: copy each file whose time or size differs there, and remove what the folder no longer holds."""
+        want = self.files()
+        self.stage.mkdir(parents=True, exist_ok=True)
+        for rel, (mtime, size) in want.items():
+            dest = self.stage / rel
+            try:
+                st = dest.stat()
+                same = (st.st_mtime_ns, st.st_size) == (mtime, size)
+            except OSError:
+                same = False
+            if not same:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with contextlib.suppress(OSError):  # gone since it was listed: the next save lists it again
+                    shutil.copy2(self.source / rel, dest)
+        for folder, _, names in os.walk(self.stage):
+            for name in names:
+                path = Path(folder) / name
+                if path.relative_to(self.stage).as_posix() not in want:
+                    path.unlink()
+
+    def compile(self) -> Outcome:
+        """Stage the document's folder and run latexmk on it, fenced where the fence is up; the PDF it makes replaces the last good one.
+
+        A run works in `run`, a copy of `out`, so latexmk runs only the passes it needs, and the copy replaces `out` only when latexmk succeeded; a failed run leaves `out` as it was. `new_pdf` says whether the PDF differs from the last good one, which it does not when latexmk found nothing to do.
+        """
+        began = time.monotonic()
+        self.sync()
+        run, tmp = self.folder / "run", self.folder / "run" / ".tmp"
+        shutil.rmtree(run, ignore_errors=True)
+        if self.out.is_dir():
+            shutil.copytree(self.out, run)
+        tmp.mkdir(parents=True, exist_ok=True)
+        self.var.mkdir(parents=True, exist_ok=True)
+        name = Path(self.document).name
+        argv = [shutil.which("latexmk") or "latexmk", "-norc", "-pdf", "-interaction=nonstopmode", "-halt-on-error"]
+        argv += ["-file-line-error", f"-outdir={run}", name]
+        env = {
+            **os.environ,
+            **LIMITS,
+            **LOG_WIDTH,
+            "TEXMFVAR": str(self.var),
+            "TMPDIR": str(tmp),
+            "PWD": str(self.stage),
+        }
+        env["PAR_GLOBAL_TMPDIR"] = str(biber_folder(env) if _uses_biblatex(self.stage) else tmp)
+        argv = fence.fenced(argv, env, stage=self.stage, out=run, var=self.var, biber=Path(env["PAR_GLOBAL_TMPDIR"]))
+        self._stopped = False
+        try:
+            self._proc = subprocess.Popen(
+                argv,
+                cwd=self.stage,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                start_new_session=True,
+            )
+        except OSError as exc:
+            return Outcome(False, time.monotonic() - began, f"latexmk could not start: {exc.strerror or exc}")
+        try:
+            said, _ = self._proc.communicate(timeout=TIMEOUT)
+        except subprocess.TimeoutExpired:
+            self.stop()
+            said, _ = self._proc.communicate()
+            return Outcome(False, time.monotonic() - began, f"the compile ran for {TIMEOUT} s and was stopped")
+        if self._stopped:
+            return Outcome(False, time.monotonic() - began, "the compile was stopped")
+        stem = Path(self.document).stem
+        log = (
+            (run / f"{stem}.log").read_text(encoding="utf-8", errors="replace")
+            if (run / f"{stem}.log").is_file()
+            else ""
+        )
+        if self._proc.returncode == 0 and (run / f"{stem}.pdf").is_file():
+            shutil.rmtree(tmp)
+            new = not self.pdf.is_file() or self.pdf.read_bytes() != (run / f"{stem}.pdf").read_bytes()
+            old = self.folder / "old"
+            shutil.rmtree(old, ignore_errors=True)
+            if self.out.is_dir():
+                self.out.rename(old)
+            run.rename(self.out)
+            shutil.rmtree(old, ignore_errors=True)
+            return Outcome(True, time.monotonic() - began, new_pdf=new)
+        outcome = first_error(log, said, self.stage, self.document)
+        return Outcome(False, time.monotonic() - began, outcome.message, outcome.file, outcome.line)
+
+    def stop(self) -> None:
+        """End the compile under way with every program latexmk ran: TERM to its process group, then KILL after two seconds."""
+        proc = self._proc
+        if proc is None or proc.poll() is not None:
+            return
+        self._stopped = True
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+
+
+def first_error(log: str, said: str, stage: Path, document: str) -> Outcome:
+    """The first error a failed compile reports, as TeX says it: its message and the context line it stopped at, without TeX's help text.
+
+    An error is a line TeX begins with a file and line under `-file-line-error`, or with `!`, that TeX follows with its context; a line a document writes that only looks like one is not. A file in the stage is named quilt-relative, any other by its name. Where the log holds no error, as when biber failed, latexmk's own summary is said, else its last line.
+    """
+    lines = log.splitlines()
+    for i, line in enumerate(lines):
+        m = _ERROR.match(line)
+        if m is None:
+            continue
+        following = range(i + 1, min(i + 16, len(lines)))
+        context = next((j for j in following if _CONTEXT.match(lines[j]) or _ERROR.match(lines[j])), None)
+        if context is None or not _CONTEXT.match(lines[context]):
+            continue
+        shown = [m.group("what"), lines[context]]
+        if context + 1 < len(lines) and lines[context + 1].strip():
+            shown.append(lines[context + 1])
+        file, at = m.group("file"), m.group("line")
+        if file is not None:
+            place, top = Path(os.path.realpath(stage / file)), Path(os.path.realpath(stage))
+            inside = place.is_relative_to(top)
+            file = (Path(document).parent / place.relative_to(top)).as_posix() if inside else place.name
+        return Outcome(False, 0.0, "\n".join(shown), file, int(at) if at else None)
+    out = said.splitlines()
+    for i, line in enumerate(out):
+        if line.startswith("Collected error summary"):
+            summary = [x.strip() for x in out[i + 1 :] if x.startswith(" ") and x.strip()]
+            if summary:
+                return Outcome(False, 0.0, "\n".join(summary))
+    last = [x for x in out if x.strip()]
+    return Outcome(False, 0.0, last[-1].strip() if last else "latexmk failed and said nothing")
+
+
+def _uses_biblatex(folder: Path) -> bool:
+    """Whether a TeX source in `folder` names biblatex, whose biber the run may start."""
+    for f in folder.rglob("*"):
+        if f.suffix in (".tex", ".sty", ".cls") and f.is_file():
+            with contextlib.suppress(OSError):
+                if b"biblatex" in f.read_bytes():
+                    return True
+    return False
+
+
+def biber_folder(env: dict[str, str]) -> Path:
+    """The machine's folder TeX Live's biber unpacks itself into, filled by running `biber --version` outside the fence, which reads no document, once for each biber; a fenced run only reads it, and could not unpack there.
+
+    A marker names the biber that filled it, by path, size and time, so a new TeX's biber fills it again. Where no biber is on PATH, the folder is left as it is.
+    """
+    folder = fence.cache_dir() / "biber"
+    folder.mkdir(parents=True, exist_ok=True)
+    biber = shutil.which("biber", path=env.get("PATH"))
+    if biber is None:
+        return folder
+    st = Path(biber).stat()
+    which = f"{biber} {st.st_size} {st.st_mtime_ns}\n"
+    marker = folder / ".filled"
+    if not marker.is_file() or marker.read_text(encoding="utf-8") != which:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [biber, "--version"],
+                env={**env, "PAR_GLOBAL_TMPDIR": str(folder)},
+                capture_output=True,
+                timeout=300,
+                check=True,
+            )
+            marker.write_text(which, encoding="utf-8")
+    return folder
