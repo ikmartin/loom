@@ -1,0 +1,47 @@
+# Agent cost against plain Claude Code
+
+Plays the value study's scenarios A to D in two arms and prints what the agent spent in each: dollars, tokens, tool calls and seconds, per session and per scenario. It is the measure behind the bar's "Cheap for agents" gate and P16 (`docs/plans/v0.2-principles.md`): an agent in a v0.2 quilt spends no more than plain Claude Code beyond the spread between two runs of plain Claude Code itself. Ported from the value study's rig (the local branch `value-study`, `docs/reports/value-study/rig/`), keeping what measures cost and leaving out judging, scoring, snapshots and the chat arm.
+
+## Arms
+
+| arm | the session's folder |
+|---|---|
+| `plain` | the scenario's paper, nothing else |
+| `v02` | the same, with what v0.2 offers an agent: today only this tree's `loom` first on PATH, with its HOME and XDG folders in the run's scratch `home/`, and allowed as a Bash command; no orientation names it |
+
+Both arms make the same Claude call from the session's folder: `claude -p TEXT --model opus --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none`, a new session id per scripted session and `--resume` within one, file tools, subagents and Bash for git, TeX and read-only shell commands allowed, WebSearch and WebFetch refused (both papers are on arXiv), and a minimal environment (`run.py`, `base_env`). A person's act (Keep, "I checked this") is said to the agent in the script's words where the arm has no surface for it; a hand edit is applied as a patch.
+
+Adding v0.2's agent surface (V013, V019) is a change to `V02` in `arms.py`: write the orientation and the modes as skills into the folder in `setup`, add the MCP server with `flags` (`--mcp-config FILE`) and its tools or commands with `allowed`, and perform an act through loom (Keep, a check) in `act`, returning what it did. A `.claude/settings.json` the arm writes in the folder is passed with `--settings`, since headless Claude Code ignores an untrusted folder's own.
+
+## Running it
+
+You need `claude` signed in on PATH, `uv sync` done in `loom/`, and the study's materials: the `materials/` folder of `runs-shots-materials-2026-11-30.tar.gz`, kept outside the repository in the main checkout's `.claude/value-study-local/`. Its papers are third parties' and its run folders hold their text and transcripts, so unpack it and make runs in a scratch folder; `run.py` refuses a root inside a git work tree or below a `CLAUDE.md` or `AGENTS.md`.
+
+```
+tar -xzf runs-shots-materials-2026-11-30.tar.gz -C SCRATCH materials
+cd loom
+uv run python tests/tools/agentcost/run.py --materials SCRATCH/materials --root SCRATCH/agentcost              # A to D, both arms, runs 1 and 2
+uv run python tests/tools/agentcost/run.py --materials SCRATCH/materials --root SCRATCH/agentcost --scenarios A --reps 1
+uv run python tests/tools/agentcost/run.py ... --sessions A1                                                     # one session, for a smoke test
+uv run python tests/tools/agentcost/table.py --root SCRATCH/agentcost                                            # the table again
+```
+
+Cells are played one at a time, run 1 of every scenario and arm before run 2, and a cell that already has a `result.json` is skipped unless `--force`. Other options: `--arms`, `--model` (default `opus`), `--turn-timeout` (seconds a Claude call may take, default 1500), `--scripts` (another folder of scenario scripts).
+
+**What it costs.** In the value study plain Claude Code spent about $5 on A, $4 on B, $2.70 on C and $1.60 on D, and took about 16, 16, 6 and 6 minutes: about $13.50 and 45 minutes a run of all four, so about $55 and three hours for both arms twice. Every dollar is the author's.
+
+## What a run leaves
+
+`<root>/<scenario>-<arm>-<run>/`: `work/` (the session's folder, as the agent left it), `home/` and `bin/` (the v02 arm's scratch HOME and its `loom`), `log/` (each Claude call's `stream-json` as `s<session>-t<turn>.jsonl`, with its stderr) and `result.json` (every turn, then sums per session and in all). Claude Code also makes a folder for each `work/` under `~/.claude/projects/`, holding its transcripts and any memory it keeps; `result.json` names it (`claude_project_dir`). Memory is left on, as it is out of the box, and a cell whose folder there already holds memory is not played, since its sessions would read it: choose another root.
+
+## Reading the table
+
+Dollars are Claude Code's own figures at list price. A resumed session's result event reports the session's running totals, so each call's own figures are its `model_usage_since_last_result`, or the difference from the previous call's totals on versions without it; the study's runner summed the running totals and overstated every session with more than one call. Tokens are input, output, cache reads and cache writes, every model summed, subagents included; tool calls count subagents' calls too; seconds are the Claude calls' wall time. A call cut off before its result event has its tokens counted from its messages and its dollars shown as `?`.
+
+The last section compares each arm with plain on each scenario, over the runs that ended `ok` and the sessions every one of them played: an arm is **within** when its mean dollars exceed plain's mean by no more than the spread between plain's runs, else **beyond**. With one plain run there is no spread to judge by, and the table says so.
+
+## Known limits
+
+- Claude runs under the real HOME, signed in, so every arm loads the person's `~/.claude/CLAUDE.md` and user settings (an effort level among them); they are the same in both arms.
+- Wall seconds are noisy while the machine is loaded.
+- The arms differ only by what `V02` adds, so until V013 and V019 add something the two arms measure the spread between runs of plain Claude Code.
