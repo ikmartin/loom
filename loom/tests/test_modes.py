@@ -1,9 +1,10 @@
-"""Loom's modes as skills (`loom.modes`): each names only commands an agent may run and only blocks it defines, and placing them again brings up to date only what nobody edited, by `loom add-modes`."""
+"""Loom's modes as skills (`loom.modes`): each names only commands an agent may run and only blocks it defines, and placing them again brings up to date only what nobody edited, by `loom add-modes` and by the server's `/api/modes`."""
 
 from __future__ import annotations
 
 import json
 import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ from click.testing import CliRunner
 
 from loom import modes
 from loom.cli import AGENT_COMMANDS, main
+from loom.serve import Session, listen
+from test_serve import _post
 
 #: What v0.1's modes named that v0.2 has none of: its commands beyond the agent's, sessions, agent documents, annotation types.
 V01 = (
@@ -80,3 +83,20 @@ def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> 
         "  up to date   referee, review, simplify, audit, question, quick, draft, ingest\n"
         "  yours, kept  flow\n"
     )
+
+
+def test_the_viewer_places_the_modes_through_the_server_and_a_command_cannot(tmp_path: Path) -> None:
+    session = Session(None, quilt=tmp_path, look=0.05)
+    session.start()
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert _post(port, "/api/modes", b"{}", f"http://127.0.0.1:{port}", site=None)[0] == 403
+        assert not (tmp_path / ".claude").exists()
+        status, body = _post(port, "/api/modes", b"{}", f"http://127.0.0.1:{port}")
+        assert status == 200 and json.loads(body) == {"modes": dict.fromkeys(modes.NAMES, "placed")}
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()
