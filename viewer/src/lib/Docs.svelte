@@ -321,6 +321,7 @@
 		top: 30%;
 		width: 100%;
 		margin: 0;
+		padding: 0 var(--gap-wide);
 		text-align: center;
 		color: var(--ink-soft);
 	}
