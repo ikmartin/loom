@@ -85,9 +85,15 @@ def _gone(pid: int) -> bool:
     return not _alive(pid)
 
 
+def _given(said: dict[str, Any]) -> int | None:
+    """The pid a server gave at `/_api`, or None where it gave none to signal."""
+    pid = said.get("pid")
+    return pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1 else None
+
+
 @dataclass
 class Child:
-    """A server the home started or adopted: its quilt, its process (None when adopted), when it started, its starts again so far, and when the next is due."""
+    """A server the home started or adopted: its quilt, its process (None when adopted), when it started, its starts again so far, when the next is due, and the pid an adopted one gave."""
 
     entry: Entry
     proc: subprocess.Popen[bytes] | None
@@ -95,6 +101,7 @@ class Child:
     tries: int = 0
     again_at: float | None = None
     asked: float = 0.0
+    pid: int | None = None
 
 
 class Supervisor:
@@ -118,6 +125,8 @@ class Supervisor:
         self.stamp: tuple[int, int] | None = code_stamp()
         self.still_since = time.monotonic()
         self.stamp_asked = 0.0
+        #: Pids of adopted servers that stopped answering, kept until reaped (`_reap`).
+        self.ended: set[int] = set()
 
     def state(self, entry: Entry) -> dict[str, Any]:
         """The quilt's state for the home page.
@@ -148,8 +157,9 @@ class Supervisor:
             if child is not None and child.proc is not None and child.proc.poll() is not None:
                 self.children.pop(entry.id)  # one that ended, waiting to be started again: started now
             if Path(entry.root).is_dir() and entry.id not in self.children:
-                if ask(entry) is not None:
-                    self.children[entry.id] = Child(entry, None, time.monotonic())
+                said = ask(entry)
+                if said is not None:
+                    self.children[entry.id] = Child(entry, None, time.monotonic(), pid=_given(said))
                 elif not free(entry.port):
                     self.failed[entry.id] = ("port-taken", "")
                 else:
@@ -208,8 +218,8 @@ class Supervisor:
                 said = ask(entry)
                 if said is None:
                     return True
-                found = said.get("pid")
-                if not isinstance(found, int) or isinstance(found, bool) or found <= 1:
+                found = _given(said)
+                if found is None:
                     return False
                 pid = found
             with contextlib.suppress(ProcessLookupError):
@@ -250,6 +260,7 @@ class Supervisor:
             if stamp != self.stamp:
                 self.stamp, self.still_since = stamp, now
         with self.lock:
+            self._reap()
             try:
                 listed = registry.entries()
             except registry.Unreadable:
@@ -275,7 +286,10 @@ class Supervisor:
             said = ask(entry)
             if said is None:
                 if child.proc is None:
-                    # an adopted server stopped by something else: started as if it had died
+                    # an adopted server stopped by something else: reaped, then started as if it had died
+                    if child.pid is not None:
+                        self.ended.add(child.pid)
+                        self._reap()
                     self.children.pop(entry.id)
                     self.open(entry)
                 return
@@ -283,6 +297,19 @@ class Supervisor:
                 child.tries = 0
             if said.get("stale") and now - self.still_since >= SETTLE and self.stop(entry):
                 self._start(entry, 0)
+
+    def _reap(self) -> None:
+        """Reap each adopted server in `ended` that has exited.
+
+        One the home started before its own `execv` is still its child, with no process object to reap it, and would stay a zombie whose pid `serve.json` names. One that is not its child is dropped; one still ending is tried again next tick.
+        """
+        for pid in list(self.ended):
+            try:
+                done = os.waitpid(pid, os.WNOHANG)[0] == pid
+            except ChildProcessError:
+                done = True
+            if done:
+                self.ended.discard(pid)
 
     def _died(self, entry: Entry, child: Child, now: float) -> None:
         """A server that exited unasked: a refusal stays failed at once; a crash starts again after its wait, until `RETRIES` run out."""

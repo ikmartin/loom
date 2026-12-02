@@ -415,9 +415,10 @@ def test_a_quilt_committed_or_copied_whole_carries_no_token(tmp_path: Path) -> N
     assert read_token(here) == ""
 
 
-def test_a_link_into_the_running_viewer_is_offered_only_while_one_is_running(tmp_path: Path) -> None:
+def test_a_link_into_the_running_viewer_is_offered_only_while_one_is_running(tmp_path: Path, accepting: int) -> None:
     """`serve.json` outlives the process that wrote it, so a command that printed a link from the file alone would send its reader to a tab that never loads (plan 0.13 §9, the `open:` line)."""
     import json as _json
+    import socket
 
     from loom.render.serve import SERVE_JSON, open_url, write_serve_json
 
@@ -425,10 +426,10 @@ def test_a_link_into_the_running_viewer_is_offered_only_while_one_is_running(tmp
     root.mkdir()
     assert open_url(root) == "", "nothing has ever served this quilt"
 
-    write_serve_json(root, 8791)
-    # this process wrote it and this process is alive, which is the case the check is meant to pass
-    assert open_url(root) == "http://127.0.0.1:8791/"
-    assert open_url(root, "library/Bellamy19?page=2") == "http://127.0.0.1:8791/library/Bellamy19?page=2"
+    write_serve_json(root, accepting)
+    # this process wrote it, this process is alive and its port accepts, which is the case the check is meant to pass
+    assert open_url(root) == f"http://127.0.0.1:{accepting}/"
+    assert open_url(root, "library/Bellamy19?page=2") == f"http://127.0.0.1:{accepting}/library/Bellamy19?page=2"
 
     # a pid nothing holds: the file is stale and the honest answer is no link at all
     p = root / SERVE_JSON
@@ -437,8 +438,15 @@ def test_a_link_into_the_running_viewer_is_offered_only_while_one_is_running(tmp
     p.write_text(_json.dumps(data))
     assert open_url(root) == ""
 
+    # a pid that is held, as a dead server's zombie or a program given its pid after a restart holds it, but a port nothing accepts on
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = s.getsockname()[1]
+    write_serve_json(root, closed)
+    assert open_url(root) == ""
 
-def test_a_link_is_offered_only_into_this_quilts_own_server(tmp_path: Path) -> None:
+
+def test_a_link_is_offered_only_into_this_quilts_own_server(tmp_path: Path, accepting: int) -> None:
     """T7: the re-grade's copied quilt carried the other's `serve.json`, and `library locate` printed an `open:` link into that quilt's live viewer."""
     import shutil
 
@@ -446,18 +454,18 @@ def test_a_link_is_offered_only_into_this_quilts_own_server(tmp_path: Path) -> N
 
     here, copy = tmp_path / "here", tmp_path / "copy"
     here.mkdir()
-    write_serve_json(here, 8791)
+    write_serve_json(here, accepting)
     shutil.copytree(here, copy)
-    assert open_url(here) == "http://127.0.0.1:8791/" and open_url(copy) == ""
+    assert open_url(here) == f"http://127.0.0.1:{accepting}/" and open_url(copy) == ""
 
 
-def test_one_server_runs_per_quilt_and_the_watcher_ignores_its_note(tmp_path: Path) -> None:
+def test_one_server_runs_per_quilt_and_the_watcher_ignores_its_note(tmp_path: Path, accepting: int) -> None:
     """T7: two `serve`s on one quilt retriggered each other, each rebuilding when the other wrote `.loom/local/serve.json`."""
     from loom.render.serve import write_serve_json
     from loom.render.watch import snapshot
 
     q = demo(tmp_path)
-    write_serve_json(q, 8791)  # this process stands in for the server that is running
+    write_serve_json(q, accepting)  # this process stands in for the server that is running
     assert ".loom/local/serve.json" not in {p.relative_to(q).as_posix() for p in snapshot(q)}
     refused(
         "serve",
@@ -465,7 +473,7 @@ def test_one_server_runs_per_quilt_and_the_watcher_ignores_its_note(tmp_path: Pa
         "0",
         cwd=q,
         code=2,
-        match="loom serve is already running for this quilt at http://127.0.0.1:8791/",
+        match=f"loom serve is already running for this quilt at http://127.0.0.1:{accepting}/",
     )
 
 

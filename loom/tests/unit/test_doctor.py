@@ -427,6 +427,7 @@ def test_doctor_says_whether_the_home_page_and_the_quilts_server_run_and_where(b
     """The home page's address, and the quilt's server's, or the port its quilt keeps on the home's list."""
     import json
     import os
+    import socket
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -452,7 +453,8 @@ def test_doctor_says_whether_the_home_page_and_the_quilts_server_run_and_where(b
     assert item(data, "app")["detail"] == "not running" and item(data, "server")["detail"] == "not running"
     kept = registry.remember(q).port
     assert item(doctor(box, cwd=q, code=0), "server")["detail"] == f"not running; it keeps http://127.0.0.1:{kept}/"
-    write_serve_json(q, kept)  # this process stands in for the server, and it is alive
+    write_serve_json(q, kept)  # this process stands in for the server, alive and accepting on its port
+    serving = socket.create_server(("127.0.0.1", kept))
     server = HTTPServer(("127.0.0.1", 0), Home)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
@@ -463,6 +465,7 @@ def test_doctor_says_whether_the_home_page_and_the_quilts_server_run_and_where(b
     finally:
         server.shutdown()
         server.server_close()
+        serving.close()
     assert item(data, "server")["detail"] == f"running at http://127.0.0.1:{kept}/"
     assert item(data, "app")["detail"] == f"the home page at {url}"
 

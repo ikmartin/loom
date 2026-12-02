@@ -262,11 +262,11 @@ def open_url(root: Path, path: str = "") -> str:
     Returns
     -------
     str
-        An absolute `http://127.0.0.1:<port>/...` URL, or '' when no server holds the file's pid or the file names another quilt.
+        An absolute `http://127.0.0.1:<port>/...` URL, or '' when the file's pid is gone, nothing accepts a connection on its port, or the file names another quilt.
 
     Notes
     -----
-    The pid is checked rather than trusted: `serve.json` outlives the process that wrote it, and a command that printed a dead link would send its reader to a browser tab that never loads. `os.kill(pid, 0)` asks the kernel whether the process exists without touching it.
+    `serve.json` outlives the process that wrote it, so both the pid and the port are checked. The pid alone is not enough: a server that died can keep its pid as a zombie its parent has not reaped, and a restart of the machine can give the pid to another program; neither holds the port.
 
     See Also
     --------
@@ -282,7 +282,24 @@ def open_url(root: Path, path: str = "") -> str:
         os.kill(pid, 0)
     except (OSError, ProcessLookupError):
         return ""
+    if not _accepts(port):
+        return ""
     return f"http://127.0.0.1:{port}/{path.lstrip('/')}"
+
+
+def _accepts(port: int) -> bool:
+    """Whether anything accepts a connection on the loopback at `port`.
+
+    Connects and closes without a request, which the server's handler ends on at once; a port out of range accepts nothing.
+    """
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        try:
+            return probe.connect_ex(("127.0.0.1", port)) == 0
+        except (OSError, OverflowError):
+            return False
 
 
 def viewer_version(bundle: Path) -> str:

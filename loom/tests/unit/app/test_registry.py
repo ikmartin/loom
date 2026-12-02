@@ -49,13 +49,13 @@ def test_a_copied_folder_is_another_quilt_with_another_port(tmp_path: Path) -> N
     assert theirs.id != mine.id and theirs.port != mine.port
 
 
-def test_a_quilt_already_served_keeps_the_port_it_is_served_on(tmp_path: Path) -> None:
-    """The author's quilts are served on 8791 and 8792 today, and their tabs keep their layouts there."""
+def test_a_quilt_already_served_keeps_the_port_it_is_served_on(tmp_path: Path, accepting: int) -> None:
+    """A quilt's tabs keep their layouts per port, so one served before it joined the list keeps that port."""
     from loom.render.serve import write_serve_json
 
     q = quilt(tmp_path / "q")
-    write_serve_json(q, 8791)  # this process stands in for the server, and it is alive
-    assert registry.remember(q).port == 8791
+    write_serve_json(q, accepting)  # this process stands in for the server, alive and accepting on its port
+    assert registry.remember(q).port == accepting
 
 
 def test_a_port_something_else_holds_is_passed_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -143,16 +143,18 @@ def test_loom_serve_listens_on_the_port_its_quilt_keeps(tmp_path: Path, monkeypa
 
 
 class Listening:
-    """A stand-in for the server: it records itself as listening on its port, as `ServeSession.listen` does, and stops at once."""
+    """A stand-in for the server: it listens on its port and records itself there, as `ServeSession.listen` does, and stops at once."""
 
     def __init__(self, quilt: object, bundle: object, port: int, **_: object) -> None:
         self.root = quilt.root  # type: ignore[attr-defined]
         self.port, self.url, self.older = port, f"http://127.0.0.1:{port}/", None
+        self.held: socket.socket | None = None
 
     def listen(self) -> None:
         from loom.render.serve import write_serve_json
 
-        write_serve_json(self.root, self.port)  # this process stands in for the server, and it is alive
+        self.held = socket.create_server(("127.0.0.1", self.port))
+        write_serve_json(self.root, self.port)  # this process stands in for the server
 
     def start(self) -> None:
         raise KeyboardInterrupt
@@ -161,6 +163,8 @@ class Listening:
         from loom.paths import SERVE_JSON
 
         (self.root / SERVE_JSON).unlink()
+        if self.held is not None:
+            self.held.close()
 
 
 @pytest.fixture

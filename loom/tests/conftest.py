@@ -189,6 +189,13 @@ def home(isolated_env: Path) -> Path:
 
 
 @pytest.fixture
+def accepting() -> Iterator[int]:
+    """A loopback port that accepts connections, as a running server's does, for a test in which this process stands in for `loom serve`."""
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        yield s.getsockname()[1]
+
+
+@pytest.fixture
 def progress(isolated_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Let loom's progress lines through, for a test of them; every other test runs with them off."""
     monkeypatch.delenv("LOOM_PROGRESS")

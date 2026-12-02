@@ -171,6 +171,36 @@ def test_a_server_started_before_the_homes_own_restart_stops_at_once(tmp_path: P
     assert time.monotonic() - began < supervise.STOP_WAIT / 2 and supervise.ask(entry) is None
 
 
+def test_a_server_started_before_the_homes_own_restart_that_dies_is_reaped_and_started_again(
+    tmp_path: Path, sups: list[Supervisor], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unreaped, it stays a zombie of the home's, and `kill -0` on the pid its `serve.json` names still succeeds."""
+    monkeypatch.setattr(supervise, "ASK_EVERY", 0.0)
+    entry = quilt(tmp_path / "q")
+    registry.set_open(entry.id, True)
+    before = home(sups)
+    before.open(entry)  # keeps its process object and never polls it, as the home's image before `execv` did
+    until(running(before, entry), "the server")
+    pid = pid_of(entry)
+    after = home(sups)
+    after.tick()
+    assert after.children[entry.id].proc is None and after.children[entry.id].pid == pid
+    os.kill(pid, signal.SIGKILL)
+
+    def reaped() -> bool:
+        after.tick()
+        # `ps` looks without reaping, so only the home can have reaped it; a zombie is listed with state Z
+        return not subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+    until(reaped, "the dead server reaped")
+
+    def back() -> bool:
+        after.tick()
+        return after.state(entry)["state"] == "running" and pid_of(entry) != pid
+
+    until(back, "the server started again")
+
+
 def test_a_server_found_running_is_stopped_at_the_pid_it_gives_and_never_at_one_its_quilt_names(
     tmp_path: Path, sups: list[Supervisor]
 ) -> None:

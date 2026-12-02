@@ -1643,14 +1643,14 @@ def test_a_reply_and_an_edit_are_checked_as_a_new_annotation_is(tmp_path: Path) 
     assert (last["type"], last["look"], last["drawn"]["color"]) == (None, {"color": "pink"}, "pink")
 
 
-def test_status_lists_a_document_the_server_last_compiled_into_no_pdf(tmp_path: Path) -> None:
+def test_status_lists_a_document_the_server_last_compiled_into_no_pdf(tmp_path: Path, accepting: int) -> None:
     """While `loom serve` runs, `status` names a document its last compile left without a PDF, with the line TeX stopped at and the command that shows the whole log, and `--json` carries how every compile stands; with no server it says nothing of compiles (plan 0.29.1)."""
     import shutil
 
     from loom.render.serve import write_serve_json
 
     d = demo(tmp_path)
-    write_serve_json(d, 8823)
+    write_serve_json(d, accepting)
     last = {
         "result": "failed",
         "ended": "2026-11-10T12:00:00Z",
