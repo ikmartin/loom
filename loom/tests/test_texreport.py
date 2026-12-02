@@ -34,10 +34,38 @@ PAPERS = {
 }
 
 
+#: What a compile writes beside its main file, left out of a fresh copy.
+BUILT = (
+    ".aux",
+    ".log",
+    ".pdf",
+    ".loom",
+    ".out",
+    ".toc",
+    ".lof",
+    ".lot",
+    ".synctex.gz",
+    ".synctex",
+    ".fls",
+    ".bcf",
+    ".blg",
+)
+
+
+def fresh(source: Path, folder: Path, stem: str) -> Path:
+    """A copy of a document's folder, or of its one file, in `folder`, without what an earlier compile of it left there."""
+    if source.is_file():
+        folder.mkdir(parents=True)
+        shutil.copy(source, folder)
+    else:
+        shutil.copytree(source, folder, ignore=lambda d, names: [n for n in names if n in {stem + s for s in BUILT}])
+    return folder
+
+
 def compile_tex(folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, synctex: bool = False) -> None:
-    """Compile `folder/stem.tex` in place, with an empty HOME and TEXMF trees beside it and no TEXINPUTS."""
+    """Compile `folder/stem.tex` in place, with an empty HOME and TEXMF trees beside the folder, shared by its siblings, and no TEXINPUTS."""
     assert PDFLATEX is not None
-    home = folder.parent / f"{folder.name}.home"
+    home = folder.parent / "texhome"
     trees = {"TEXMFHOME": "texmf", "TEXMFVAR": "texmf-var", "TEXMFCONFIG": "texmf-config", "TEXMFLOCAL": "texmf-local"}
     for sub in trees.values():
         (home / sub).mkdir(parents=True, exist_ok=True)
@@ -56,8 +84,7 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], Path]:
 
     def build(stem: str) -> Path:
         if stem not in done:
-            folder = tmp_path_factory.mktemp(stem)
-            shutil.copy(DOCS / f"{stem}.tex", folder)
+            folder = fresh(DOCS / f"{stem}.tex", tmp_path_factory.mktemp("built") / stem, stem)
             compile_tex(folder, stem, runs=2, synctex=True)
             done[stem] = folder
         return done[stem]
@@ -86,12 +113,15 @@ def against_the_pdf(
     return pdf, rep
 
 
-def unchanged(folder: Path, stem: str) -> list[int]:
-    """The pages whose glyphs move once a copy of the document, with the same auxiliary files, is compiled without the hooks."""
-    plain = folder.with_name(folder.name + "-plain")
-    shutil.copytree(folder, plain, dirs_exist_ok=True)
-    compile_tex(plain, stem, hooks=False)
+def unchanged(source: Path, folder: Path, stem: str, runs: int) -> list[int]:
+    """The pages whose glyphs differ between `folder`, a fresh copy of `source` compiled `runs` times with the hooks, and another fresh copy compiled as often without them.
+
+    Both start with no auxiliary files and read the same ones at every run, which the hooks leave as they would be; a PDF compared with a compile that read a later run's `.aux` differs wherever a reference or the contents changed.
+    """
+    plain = fresh(source, folder.with_name(folder.name + "-plain"), stem)
+    compile_tex(plain, stem, hooks=False, runs=runs)
     with_hooks, without = glyphs(folder / f"{stem}.pdf"), glyphs(plain / f"{stem}.pdf")
+    assert len(with_hooks) == len(without), "as many pages"
     return [i + 1 for i, (a, b) in enumerate(zip(with_hooks, without, strict=True)) if a != b]
 
 
@@ -108,7 +138,7 @@ def test_every_result_the_pdf_prints_is_reported_with_its_name_number_and_page(
 
 @pytest.mark.parametrize("stem", SYNTHETIC)
 def test_the_hooks_change_nothing_on_the_page(built: Callable[[str], Path], stem: str) -> None:
-    assert unchanged(built(stem), stem) == []
+    assert unchanged(DOCS / f"{stem}.tex", built(stem), stem, runs=2) == []
 
 
 def test_a_starred_result_whose_name_writes_out_its_number_is_read_with_it(built: Callable[[str], Path]) -> None:
@@ -257,10 +287,10 @@ def test_on_a_real_paper_every_printed_result_is_reported_and_the_page_is_unchan
     if source is None:
         pytest.skip(f"no copy of {name}")
     main, by_hand = PAPERS[name]
-    folder = tmp_path / name
-    shutil.copytree(source, folder)
     stem = main.removesuffix(".tex")
-    compile_tex(folder, stem)
+    # twice, as a build does: a head that prints a \ref shows ?? on a first run, where the report already has its value
+    folder = fresh(source, tmp_path / name, stem)
+    compile_tex(folder, stem, runs=2)
     pdf, rep = against_the_pdf(folder, stem, by_hand)
     assert pdf and rep == pdf
-    assert unchanged(folder, stem) == []
+    assert unchanged(source, folder, stem, runs=2) == []
