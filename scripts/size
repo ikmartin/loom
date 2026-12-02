@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Lines of source and of tests in each of v0.2's packages, loom and viewer.
+
+Usage:
+    scripts/size                  the working tree
+    scripts/size --since REF      and the change since REF, for a task's hand-over (`--since v0.2`)
+
+A line is a non-blank line of a text file git would commit (tracked, or untracked and not ignored). A package's `src/` is source, except a `*.test.*`, `*.spec.*` or `*.e2e.*` file there, which is tests, as is all of its `tests/`; its configuration and lock files are counted by neither.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGES = ("loom", "viewer")
+KINDS = ("source", "tests")
+TEST = re.compile(r"^tests/|\.(test|spec|e2e)\.\w+$")
+
+
+def counts(ref: str | None = None) -> dict[tuple[str, str], int]:
+    """Non-blank lines per (package, kind), in the working tree or, given `ref`, in that commit."""
+    where = [ref] if ref else ["--untracked"]
+    done = subprocess.run(["git", "grep", "-c", "-I", "-e", "[^[:space:]]", *where, "--", *PACKAGES], cwd=ROOT, capture_output=True)
+    if done.returncode > 1:  # 1 is git grep finding nothing
+        sys.exit(f"size: git grep failed: {done.stderr.decode('utf-8', errors='replace').strip()}")
+    total = dict.fromkeys(((p, k) for p in PACKAGES for k in KINDS), 0)
+    for line in done.stdout.decode("utf-8", errors="replace").splitlines():
+        path, _, n = line.removeprefix(f"{ref}:" if ref else "").rpartition(":")
+        package, _, rest = path.partition("/")
+        if package in PACKAGES and rest.startswith(("src/", "tests/")):
+            total[package, "tests" if TEST.search(rest) else "source"] += int(n)
+    return total
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--since", metavar="REF", help="also print the change since this commit, branch or tag")
+    args = parser.parse_args()
+    then = counts(args.since) if args.since else None
+    now = counts()
+    print(f"{'':8}{'source':>8}{'tests':>8}")
+    for p in PACKAGES:
+        print(f"{p:8}" + "".join(f"{now[p, k]:8d}" for k in KINDS))
+    if then is not None:
+        print(f"since {args.since}:")
+        for p in PACKAGES:
+            print(f"{p:8}" + "".join(f"{now[p, k] - then[p, k]:+8d}" for k in KINDS))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
