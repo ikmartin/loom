@@ -1,0 +1,8 @@
+{
+  "name": "loom-phase0-prototype",
+  "private": true,
+  "description": "Throwaway: the PDF-first reader prototype for task V002",
+  "dependencies": {
+    "pdfjs-dist": "6.3.289"
+  }
+}

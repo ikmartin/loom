@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>loom phase 0: PDF first</title>
+<link rel="stylesheet" href="node_modules/pdfjs-dist/web/pdf_viewer.css">
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #e8e8e8; }
+  #pages { height: 62vh; overflow: auto; }
+  .page { position: relative; margin: 12px auto; background: white; box-shadow: 0 1px 4px #0003; }
+  .page canvas { display: block; }
+  .outline { position: absolute; border: 1.5px solid #3a7bd5; border-radius: 3px; pointer-events: none; z-index: 2; }
+  .outline.cont { border-top-style: dashed; }
+  .outline span { position: absolute; right: -2px; top: -16px; font-size: 10px; background: #3a7bd5; color: white; padding: 0 4px; border-radius: 3px; }
+  #side { height: 38vh; overflow: auto; padding: 8px 12px; box-sizing: border-box; background: #fafafa; border-top: 1px solid #ccc; }
+  pre { white-space: pre-wrap; background: #fff; border: 1px solid #ddd; padding: 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="pages"></div>
+<div id="side">
+  <select id="paper"></select>
+  <p>Select words on the page; the source they came from appears here.</p>
+  <div id="result"></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

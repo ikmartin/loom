@@ -1,0 +1,108 @@
+% loom phase-0 hooks: loaded before \documentclass, never written into the paper.
+% Usage: pdflatex -jobname=main '\makeatletter\input{/abs/loomhooks.tex}\makeatother\input{main}'
+% Writes \jobname.loom, one record a line, fields split by |:
+%   decl|env                                    a theorem-like environment, learnt from its declaration
+%   begin|id|parent|env|file|line               a statement opens (parent 0 at top level)
+%   head|id|name|number|note                    what its head prints, as the theorem package typesets it
+%   end|id|line|currentlabel                    a statement closes
+%   pos|b or e|id|sheet|x|y                     where it starts and ends: the PDF page counted from 1, then sp from its lower left
+%   label|key|id|currenvir|file|line            a \label, with the statement it sits in
+%   ref, cite, uses, todo|keys|id|file|line     the same for each reference
+%   page|paperheight|textleft|textwidth|texttop|textheight   the text block, in sp
+\newwrite\loom@out
+\immediate\openout\loom@out=\jobname.loom
+\newcount\loom@n
+\newcount\loom@wrapn
+\newif\ifloom@pending
+\def\loom@cur{0}
+\def\loom@file{\ifx\CurrentFilePath\@empty\else\CurrentFilePath/\fi\CurrentFile}
+\def\loom@w#1{\immediate\write\loom@out{#1}}
+\def\loom@where{\loom@cur|\loom@file|\the\inputlineno}
+
+% Which environments are theorem-like: hook every declaring command, re-wrapped after each package that redefines one.
+\def\loom@wrapone#1{%
+  \ifcsname #1\endcsname
+    \expandafter\ifx\csname loom@last@#1\expandafter\endcsname\csname #1\endcsname\else\loom@dowrap{#1}\fi
+  \fi}
+\def\loom@dowrap#1{%
+  \global\advance\loom@wrapn\@ne
+  \expandafter\global\expandafter\let\csname loom@o@\the\loom@wrapn\expandafter\endcsname\csname #1\endcsname
+  \expandafter\xdef\csname loom@last@#1\endcsname{\noexpand\loom@decl{\the\loom@wrapn}}%
+  \expandafter\global\expandafter\let\csname #1\expandafter\endcsname\csname loom@last@#1\endcsname}
+\def\loom@decl#1{\@ifstar{\loom@decls{#1}{*}}{\loom@decls{#1}{}}}
+\def\loom@decls#1#2{\@ifnextchar[{\loom@declo{#1}{#2}}{\loom@decln{#1}{#2}}}
+\def\loom@declo#1#2[#3]#4{\loom@declare{#4}\csname loom@o@#1\endcsname#2[#3]{#4}}
+\def\loom@decln#1#2#3{\loom@declare{#3}\csname loom@o@#1\endcsname#2{#3}}
+\def\loom@wrapall{\loom@wrapone{newtheorem}\loom@wrapone{declaretheorem}\loom@wrapone{spnewtheorem}}
+\loom@wrapall
+\AddToHook{package/after}{\loom@wrapall}
+\AddToHook{class/after}{\loom@wrapall}
+\AddToHook{begindocument/before}{\loom@wrapall}
+
+\def\loom@declare#1{%
+  \ifcsname loom@d@#1\endcsname\else
+    \expandafter\gdef\csname loom@d@#1\endcsname{}%
+    \loom@w{decl|\detokenize{#1}}%
+    \AddToHook{env/#1/begin}{\loom@begin{#1}}%
+    \AddToHook{env/#1/end}{\loom@end}%
+  \fi}
+
+% A statement: its id lives in the environment's group, so nesting needs no stack.
+\def\loom@begin#1{%
+  \global\advance\loom@n\@ne
+  \loom@w{begin|\the\loom@n|\loom@cur|\detokenize{#1}|\loom@file|\the\inputlineno}%
+  \edef\loom@cur{\the\loom@n}%
+  \global\let\loom@pendingid\loom@cur
+  \xdef\loom@pendingenv{#1}%
+  \global\loom@pendingtrue}
+\def\loom@end{%
+  \loom@w{end|\loom@cur|\the\inputlineno|\detokenize\expandafter{\@currentlabel}}%
+  \if@inlabel\leavevmode\fi % an empty statement: set its head first, as \endtrivlist would
+  \ifhmode\unskip\ifnum\lastnodetype=\m@ne\par\loom@vmark{e}\else\loom@mark{e}\fi\else\loom@vmark{e}\fi}
+% Position marks are written at shipout, so the page and the position are the final ones.
+\def\loom@mark#1{\pdfsavepos\edef\loom@tmp{\noexpand\write\loom@out{pos|#1|\loom@cur|\noexpand\the\ReadonlyShipoutCounter|\noexpand\the\pdflastxpos|\noexpand\the\pdflastypos}}\loom@tmp}
+\def\loom@vmark#1{\skip@\lastskip\ifdim\skip@=\z@\else\vskip-\skip@\fi\loom@mark{#1}\ifdim\skip@=\z@\else\vskip\skip@\fi}
+% The begin mark goes on the paragraph that carries the statement's head: still in its label, in its own environment (not a run-in section head set off by the list, nor a float inside it).
+\AddToHook{para/begin}{\ifloom@pending\if@inlabel\ifx\@currenvir\loom@pendingenv\global\loom@pendingfalse{\let\loom@cur\loom@pendingid\loom@mark{b}}\fi\fi\fi}
+
+\AddToHook{begindocument/end}{\loom@atbegin}
+\def\loom@atbegin{%
+  \loom@w{page|\number\paperheight|\number\dimexpr1in+\hoffset+\oddsidemargin|\number\textwidth|\number\dimexpr1in+\voffset+\topmargin+\headheight+\headsep|\number\textheight}%
+  % A class that declares its theorems before any hook can wrap its command (llncs): learnt at first \begin from what the environment starts with.
+  \let\loom@ebh\@execute@begin@hook
+  \def\@execute@begin@hook##1{\loom@lazy{##1}\loom@ebh{##1}}%
+  % What each statement's head prints: llncs's, amsthm's and amsart's signature, else the kernel's.
+  \ifdefined\@spbegintheorem
+    \let\loom@bt\@spbegintheorem \let\loom@obt\@spopargbegintheorem
+    \def\@spbegintheorem##1##2##3##4{\loom@head{##1}{##2}{}\loom@bt{##1}{##2}{##3}{##4}}%
+    \def\@spopargbegintheorem##1##2##3##4##5{\loom@head{##1}{##2}{##3}\loom@obt{##1}{##2}{##3}{##4}{##5}}%
+  \else\ifdefined\thm@swap
+    \let\loom@bt\@begintheorem
+    \def\@begintheorem##1##2[##3]{\loom@head{##1}{##2}{##3}\loom@bt{##1}{##2}[##3]}%
+  \else
+    \let\loom@bt\@begintheorem \let\loom@obt\@opargbegintheorem
+    \def\@begintheorem##1##2{\loom@head{##1}{##2}{}\loom@bt{##1}{##2}}%
+    \def\@opargbegintheorem##1##2##3{\loom@head{##1}{##2}{##3}\loom@obt{##1}{##2}{##3}}%
+  \fi\fi
+  \let\loom@label\label
+  \def\label##1{\loom@w{label|\detokenize{##1}|\loom@cur|\@currenvir|\loom@file|\the\inputlineno}\loom@label{##1}}%
+  \let\loom@setref\@setref
+  \def\@setref##1##2##3{\loom@w{ref|\detokenize{##3}|\loom@where}\loom@setref{##1}{##2}{##3}}%
+  \ifdefined\cite
+    \NewCommandCopy\loom@cite\cite
+    \RenewDocumentCommand\cite{s o o m}{\loom@w{cite|\detokenize{##4}|\loom@where}%
+      \IfBooleanTF{##1}{\loom@citeargs{\loom@cite*}{##2}{##3}{##4}}{\loom@citeargs{\loom@cite}{##2}{##3}{##4}}}%
+  \fi
+  \ifdefined\uses
+    \let\loom@uses\uses \def\uses##1{\loom@w{uses|\detokenize{##1}|\loom@where}\loom@uses{##1}}%
+  \fi
+  \ifdefined\todo
+    \NewCommandCopy\loom@todo\todo
+    \RenewDocumentCommand\todo{o +m}{\loom@w{todo|\detokenize{##2}|\loom@where}\IfValueTF{##1}{\loom@todo[##1]{##2}}{\loom@todo{##2}}}%
+  \fi}
+\edef\loom@spthm{\string\@spthm}
+\def\loom@lazy#1{\ifcsname loom@d@#1\endcsname\else
+  \edef\loom@tmp{\noexpand\in@{\loom@spthm}{\expandafter\meaning\csname #1\endcsname}}\loom@tmp
+  \ifin@\loom@declare{#1}\fi\fi}
+\def\loom@head#1#2#3{\begingroup\let\protect\@unexpandable@protect\loom@w{head|\loom@cur|#1|#2|\detokenize{#3}}\endgroup}
+\def\loom@citeargs#1#2#3#4{\IfValueTF{#3}{#1[#2][#3]{#4}}{\IfValueTF{#2}{#1[#2]{#4}}{#1{#4}}}}
