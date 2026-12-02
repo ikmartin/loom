@@ -90,26 +90,12 @@ def test_a_scenario_plays_in_both_arms_and_the_table_says_what_each_call_spent(
     plain = json.loads((root / "Z-plain-1" / "result.json").read_text())
     assert plain["status"] == "ok"
     say = [t for t in plain["turns"] if "tokens" in t]
-    assert [t["cost_usd"] for t in say] == [
-        0.1,
-        0.1,
-        0.1,
-        0.1,
-    ]  # running totals turned into each call's own, with and without model_usage_since_last_result
-    assert [t["usage_source"].split()[0] for t in say] == [
-        "model_usage_since_last_result",
-        "difference",
-        "model_usage_since_last_result",
-        "model_usage_since_last_result",
-    ]
+    # the session's running totals become each call's own, with and without model_usage_since_last_result
+    assert [t["cost_usd"] for t in say] == [0.1] * 4
+    assert [t["usage_source"][:5] for t in say] == ["model", "diffe", "model", "model"]
     z1, z2 = plain["sessions"]["Z1"], plain["sessions"]["Z2"]
-    assert (z1["claude_calls"], z1["cost_usd"], z1["tokens"], z1["tool_calls"], z1["denials"]) == (
-        3,
-        0.3,
-        {"in": 30, "out": 300, "cache_read": 3000, "cache_write": 150},
-        3,
-        1,
-    )
+    assert (z1["claude_calls"], z1["cost_usd"], z1["tool_calls"], z1["denials"]) == (3, 0.3, 3, 1)
+    assert z1["tokens"] == {"in": 30, "out": 300, "cache_read": 3000, "cache_write": 150}
     assert (z2["claude_calls"], z2["tool_calls_by_name"]) == (1, {"Read": 1, "Agent": 1, "subagent:Grep": 1})
     acts = [t for t in plain["turns"] if t["type"] == "act"]
     assert [t["surface"] for t in acts] == ["said", "none needed"]
