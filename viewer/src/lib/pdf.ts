@@ -3,6 +3,7 @@
 import type { PageViewport, PDFDocumentLoadingTask, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Report } from './api';
 import { ABOVE, boxes } from './outline';
+import { MARGIN as PLACE } from './lines';
 import { layout, placeAt, scrollFor, visible } from './place';
 
 type PdfJs = typeof import('pdfjs-dist');
@@ -101,6 +102,24 @@ export class PdfPages {
 		this.scroller.scrollTop = Math.max(0, shown.tops[r.start.page - 1] + y * shown.scale - MARGIN);
 		for (const el of this.scroller.querySelectorAll('.outline.found')) el.classList.remove('found');
 		for (const el of this.scroller.querySelectorAll(`.outline[data-result="${id}"]`)) el.classList.add('found');
+		return true;
+	}
+
+	/** The point at the view's place (`MARGIN` below its top): its page, counted from 1, and its height in PDF points from the page's foot; null with no PDF on screen. */
+	here(): { page: number; y: number } | null {
+		const shown = this.shown;
+		if (!shown) return null;
+		const { page, fraction } = placeAt(this.scroller.scrollTop + PLACE, shown.tops, shown.heights);
+		const size = shown.sizes[page];
+		return size ? { page: page + 1, y: size.convertToPdfPoint(0, Math.max(0, fraction) * size.height)[1] } : null;
+	}
+
+	/** Scroll the point at height `y` of `page` to the view's place; false with no such page on screen. */
+	goTo(page: number, y: number): boolean {
+		const shown = this.shown;
+		const size = shown?.sizes[page - 1];
+		if (!shown || !size) return false;
+		this.scroller.scrollTop = Math.max(0, shown.tops[page - 1] + size.convertToViewportPoint(0, y)[1] * shown.scale - PLACE);
 		return true;
 	}
 

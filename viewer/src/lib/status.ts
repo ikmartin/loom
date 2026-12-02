@@ -8,6 +8,7 @@ export type Tone = 'current' | 'busy' | 'failed';
 /** The head's tone and words for `state`, with `showing` whether a PDF is on screen; no words while the PDF is current. */
 export function statusOf(state: State | null, showing: boolean): { tone: Tone; words: string } {
 	if (state === null) return { tone: 'busy', words: words.compile.connecting };
+	if (state.document === null) return { tone: 'current', words: '' };
 	if (state.compiling) return { tone: 'busy', words: words.compile.compiling };
 	if (state.last && !state.last.ok) return { tone: 'failed', words: showing ? words.compile.failedShowing : words.compile.failed };
 	if (state.pdf === null) return { tone: 'busy', words: words.compile.first };

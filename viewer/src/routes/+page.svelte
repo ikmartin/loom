@@ -10,6 +10,7 @@
 	import WhichKey from '$lib/WhichKey.svelte';
 	import { commandKey, describe, isJump, KEYS, matches, onlyModifier, type Command } from '$lib/leader';
 	import { ui } from '$lib/ui.svelte';
+	import { docs as docsWords } from '$lib/words/docs';
 	import { frame as words, VIEWS } from '$lib/words/frame';
 
 	/** Milliseconds after the leader before its list shows, so a command typed at once never flashes it. */
@@ -49,15 +50,16 @@
 		if (away) ui.jumping = false;
 	});
 
-	/** The commands the leader offers in this view, with the key that runs each; going to a result is Docs' alone. */
+	/** The commands the leader offers in this view, with the key that runs each; going to a result, and switching Rendered and Verbatim where what is open has both, are Docs' alone. */
 	const entries = $derived(
-		(['jump', 'tree', ...VIEWS] as Command[])
-			.filter((c) => c !== 'jump' || !away)
+		(['jump', 'view', 'tree', ...VIEWS] as Command[])
+			.filter((c) => (c !== 'jump' || !away) && (c !== 'view' || (!away && ui.forms)))
 			.map((c) => ({ c, key: KEYS[c], name: nameOf(c), here: c === ui.view }))
 	);
 
 	function nameOf(c: Command): string {
 		if (c === 'jump') return words.leader.jump;
+		if (c === 'view') return !ui.verbatim ? docsWords.view.showSource : ui.forms === 'pdf' ? docsWords.view.showPdf : docsWords.view.showPage;
 		if (c !== 'tree') return words.views[c].name;
 		if (away) return ui.folded ? words.leader.showColumn : words.leader.hideColumn;
 		return ui.folded ? words.leader.showTree : words.leader.hideTree;
@@ -65,6 +67,7 @@
 
 	function run(c: Command): void {
 		if (c === 'jump') ui.jumping = true;
+		else if (c === 'view') ui.toggle();
 		else if (c === 'tree') ui.fold(!ui.folded);
 		else ui.view = c;
 	}
@@ -95,7 +98,7 @@
 </script>
 
 <svelte:head>
-	<title>{now?.document ?? words.column.unnamed}</title>
+	<title>{now?.document ?? listing?.quilt ?? words.column.unnamed}</title>
 </svelte:head>
 
 <svelte:window onkeydown={keydown} onpointerdown={() => leading && lead(false)} />
@@ -104,7 +107,7 @@
 	<Column {listing} {connected} />
 	<main>
 		<div class="docs" class:away inert={!!away}>
-			<Docs {now} {connected} />
+			<Docs {now} {connected} {listing} />
 		</div>
 		{#if away}<Empty view={away} />{/if}
 		{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}

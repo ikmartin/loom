@@ -1,0 +1,106 @@
+<script lang="ts">
+	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked, with the leader's key that switches them. Rendered is greyed, with its reason, where a file has none.
+	import { docs as words } from './words/docs';
+
+	let {
+		verbatim,
+		rendered = '',
+		keys,
+		onchoose
+	}: { verbatim: boolean; rendered?: string; keys: string; onchoose: (verbatim: boolean) => void } = $props();
+	let open = $state(false);
+	let menu = $state<HTMLDivElement>();
+
+	function choose(v: boolean): void {
+		open = false;
+		if (v !== verbatim) onchoose(v);
+	}
+</script>
+
+<svelte:window
+	onpointerdown={(e) => open && !menu?.contains(e.target as Node) && (open = false)}
+	onkeydown={(e) => open && e.key === 'Escape' && (open = false)}
+/>
+
+<div class="view-menu" bind:this={menu}>
+	<button class="toggle" aria-haspopup="menu" aria-expanded={open} onclick={() => (open = !open)}>{words.view.menu} <span aria-hidden="true">▾</span></button>
+	{#if open}
+		<div class="items" role="menu" aria-label={words.view.menu}>
+			<button
+				role="menuitemradio"
+				aria-checked={!verbatim}
+				disabled={!!rendered}
+				title={rendered || words.view.renderedHint}
+				onclick={() => choose(false)}><span class="check">{verbatim ? '' : '✓'}</span>{words.view.rendered}</button
+			>
+			<button role="menuitemradio" aria-checked={verbatim} title={words.view.verbatimHint} onclick={() => choose(true)}
+				><span class="check">{verbatim ? '✓' : ''}</span>{words.view.verbatim}</button
+			>
+			<kbd>{keys}</kbd>
+		</div>
+	{/if}
+</div>
+
+<style>
+	.view-menu {
+		position: relative;
+	}
+	.toggle {
+		padding: 2px 8px;
+		font: inherit;
+		font-size: 12.5px;
+		color: var(--ink-soft);
+		background: none;
+		border: 1px solid transparent;
+		border-radius: var(--rad-pill);
+		cursor: pointer;
+	}
+	.toggle:hover,
+	.toggle[aria-expanded='true'] {
+		color: var(--ink);
+		border-color: var(--rule);
+	}
+	.items {
+		position: absolute;
+		right: 0;
+		top: calc(100% + 4px);
+		z-index: 60;
+		display: flex;
+		flex-direction: column;
+		min-width: 160px;
+		padding: 4px;
+		background: var(--sheet);
+		border: 1px solid var(--rule);
+		border-radius: var(--rad-control);
+		box-shadow: var(--float-shadow);
+	}
+	.items button {
+		display: flex;
+		gap: 6px;
+		padding: 5px 8px;
+		font: inherit;
+		font-size: 13px;
+		text-align: left;
+		color: var(--ink);
+		background: none;
+		border: 0;
+		border-radius: var(--rad-pill);
+		cursor: pointer;
+	}
+	.items button:hover:not(:disabled) {
+		background: var(--neutral-wash);
+	}
+	.items button:disabled {
+		color: var(--ink-faint);
+		cursor: default;
+	}
+	.check {
+		width: 1em;
+	}
+	kbd {
+		align-self: flex-end;
+		margin: 4px 6px 2px;
+		font: 11px var(--mono);
+		color: var(--ink-faint);
+	}
+</style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open.
+	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open.
 	import { openInApp, type Listing } from './api';
 	import { ancestors, tree, type Folder, type Row } from './tree';
 	import { keep, kept, ui } from './ui.svelte';
@@ -8,8 +8,8 @@
 	let { listing }: { listing: Listing } = $props();
 	const KEY = 'loom.tree';
 	const root = $derived(tree(listing.files));
-	const starts = $derived(new Set(ancestors(listing.document)));
-	const current = $derived(ui.opened ?? listing.document);
+	const starts = $derived(new Set(listing.document ? ancestors(listing.document) : []));
+	const current = $derived(ui.opened ?? ui.source ?? listing.document);
 	let toggled = $state<Record<string, boolean>>({});
 	let refused = $state('');
 
@@ -35,8 +35,10 @@
 
 	async function choose(row: Row): Promise<void> {
 		refused = '';
-		if (row.opens === 'document') ui.opened = null;
-		else if (row.opens === 'pdf') ui.opened = row.path;
+		if (row.opens === 'document') {
+			ui.open(null);
+			ui.source = row.path === listing.document ? null : row.path;
+		} else if (row.opens === 'markup' || row.opens === 'source' || row.opens === 'pdf') ui.open(row.path);
 		else if (row.opens === 'app') {
 			const no = await openInApp(row.path);
 			if (no) refused = words.tree.refused(row.name, no);

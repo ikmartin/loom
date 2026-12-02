@@ -18,6 +18,10 @@ describe('the pane head', () => {
 		expect(statusOf({ ...ok, pdf: null, last: null }, false).words).toBe('waiting for the first compile');
 	});
 
+	it('says nothing of a compile in a quilt without a document, which has none', () => {
+		expect(statusOf({ ...ok, document: null, pdf: null, last: null }, false)).toEqual({ tone: 'current', words: '' });
+	});
+
 	it('names where a failed compile stopped in the reader’s words', () => {
 		expect(stoppedAt('draft.tex', 12)).toBe('draft.tex, line 12');
 		expect(stoppedAt('amsmath.sty', null)).toBe('amsmath.sty');

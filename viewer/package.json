@@ -36,6 +36,7 @@
     "vitest": "^4.1.8"
   },
   "dependencies": {
+    "mathjax": "3.2.2",
     "pdfjs-dist": "6.3.289"
   }
 }

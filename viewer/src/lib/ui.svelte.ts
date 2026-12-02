@@ -1,4 +1,4 @@
-// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a PDF of the quilt open in Docs, and whether ⌘K's box is open. The column's fold and the leader are the person's, kept in this browser.
+// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, and whether ⌘K's box is open. The column's fold and the leader are the person's, kept in this browser.
 
 import { readChord, type Chord } from './leader';
 import type { View } from './words/frame';
@@ -28,9 +28,26 @@ class Ui {
 	view = $state<View>('docs');
 	folded = $state(kept(COLUMN) === 'folded');
 	leader = $state<Chord>(readChord(kept(LEADER)));
-	/** A PDF of the quilt open in Docs in place of the document, by its quilt-relative path; null while the document is on screen. */
+	/** A file of the quilt open in Docs in place of the document (a PDF, a Markdown or Org file, a `.tex` file the document does not read), by its quilt-relative path; null while the document is on screen. */
 	opened = $state<string | null>(null);
+	/** Whether Docs shows the source (Verbatim) rather than the rendered page or the PDF (Rendered). */
+	verbatim = $state(false);
+	/** The `.tex` file the document's Verbatim shows; null for the document's own. */
+	source = $state<string | null>(null);
+	/** An anchor of the file opened to scroll to once it is drawn. */
+	anchor = $state<string | null>(null);
+	/** What Docs can switch between Rendered and Verbatim: the PDF and its source, a page and its source, or nothing. */
+	forms = $state<'pdf' | 'page' | null>(null);
+	/** Docs' switch between Rendered and Verbatim at the same place, which the view menu and the leader run. */
+	toggle: (verbatim?: boolean) => void = () => {};
 	jumping = $state(false);
+
+	/** Open the quilt's file `path` in Docs, Rendered, at `anchor` if one is given. */
+	open(path: string | null, anchor: string | null = null): void {
+		if (path !== this.opened) this.verbatim = false;
+		this.opened = path;
+		this.anchor = anchor;
+	}
 
 	fold(folded: boolean): void {
 		this.folded = folded;

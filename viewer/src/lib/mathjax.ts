@@ -1,0 +1,57 @@
+// MathJax 3, TeX in and SVG out, bundled from the mathjax package so nothing loads from a CDN; the quilt's macros (`/api/macros`, read from its `.sty` files) are its configuration, read once when it loads.
+
+type MJ = {
+	typesetPromise: (els: Element[]) => Promise<void>;
+	typesetClear: (els: Element[]) => void;
+	startup: { promise: Promise<void> };
+};
+
+declare global {
+	interface Window {
+		MathJax: unknown;
+	}
+}
+
+let loaded: Promise<MJ> | null = null;
+/** Typesetting one page at a time: MathJax is not safe to enter twice. */
+let queue: Promise<unknown> = Promise.resolve();
+
+function load(): Promise<MJ> {
+	loaded ??= fetch('/api/macros', { cache: 'no-store' })
+		.then((res) => (res.ok ? res.json() : {}))
+		.catch(() => ({}))
+		.then(async (macros: Record<string, string | [string, number]>) => {
+			window.MathJax = {
+				tex: {
+					inlineMath: [['\\(', '\\)']],
+					displayMath: [['\\[', '\\]']],
+					processEscapes: true,
+					processRefs: false,
+					packages: { '[+]': ['ams', 'amscd', 'boldsymbol', 'mathtools', 'newcommand', 'color', 'cancel', 'bbox', 'unicode', 'textmacros'] },
+					macros,
+					tags: 'none'
+				},
+				// one glyph cache for the page: a cache per formula gives every display a scrollbar
+				svg: { fontCache: 'global' },
+				options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] },
+				startup: { typeset: false }
+			};
+			await import('mathjax/es5/tex-svg-full.js');
+			const mj = window.MathJax as MJ;
+			await mj.startup.promise;
+			return mj;
+		});
+	return loaded;
+}
+
+/** Typeset the mathematics written inside `el`, once what was typeset there before is forgotten; a MathJax that does not load leaves the source showing. */
+export async function typeset(el: Element): Promise<void> {
+	const mj = await load().catch(() => null);
+	if (!mj) return;
+	const next = queue.then(() => {
+		mj.typesetClear([el]);
+		return el.isConnected ? mj.typesetPromise([el]) : undefined;
+	});
+	queue = next.catch(() => {});
+	await next.catch(() => {});
+}

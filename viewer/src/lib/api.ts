@@ -3,8 +3,16 @@
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document, whether it compiles now, how the last compile ended, the version of the last good PDF and that of the quilt's list of files. */
-export type State = { version: number; document: string; compiling: boolean; pdf: number | null; files?: number; last: Last | null };
+/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files and that of its markup files. */
+export type State = {
+	version: number;
+	document: string | null;
+	compiling: boolean;
+	pdf: number | null;
+	files?: number;
+	pages?: number;
+	last: Last | null;
+};
 
 /** A point on a PDF page: the page counted from 1, then PDF points from its lower left. */
 export type Point = { page: number; x: number; y: number };
@@ -62,11 +70,40 @@ export async function follow(
 	}
 }
 
-/** How the viewer opens a file of the quilt: as the document's PDF, in loom's reader, in its own application, or not yet. */
-export type Opens = 'document' | 'pdf' | 'app' | null;
+/** How the viewer opens a file of the quilt: as the document's PDF, as its source alone (a `.tex` file the document does not read), as its page (Markdown, Org), in loom's reader, in its own application, or not yet. */
+export type Opens = 'document' | 'source' | 'markup' | 'pdf' | 'app' | null;
 
 /** `/api/files`: the quilt's name, its document, and each file it lists with how it opens. */
-export type Listing = { quilt: string; document: string; files: { path: string; opens: Opens }[] };
+export type Listing = { quilt: string; document: string | null; files: { path: string; opens: Opens }[] };
+
+/** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); and what the render would have read outside the quilt. */
+export type Page = { html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[] };
+
+/** The rendered page of the quilt's markup file `path`. */
+export async function page(path: string, get: typeof fetch = fetch): Promise<Page> {
+	const res = await get(`/api/page?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+	return (await res.json()) as Page;
+}
+
+/** The quilt's markup or `.tex` file `path` as it stands. */
+export async function source(path: string, get: typeof fetch = fetch): Promise<string> {
+	const res = await get(`/api/source?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+	return res.text();
+}
+
+/** The `.tex` file and line SyncTeX gives at height `y` (PDF points from the foot) of `page` of the document's PDF; null where it does not say. */
+export async function sourceAt(page: number, y: number, get: typeof fetch = fetch): Promise<{ file: string; line: number } | null> {
+	const res = await get(`/api/place?page=${page}&y=${y.toFixed(1)}`, { cache: 'no-store' }).catch(() => null);
+	return res?.ok ? ((await res.json()) as { file: string; line: number }) : null;
+}
+
+/** The page and height at which the document's PDF sets line `line` of `file`; null where SyncTeX does not say. */
+export async function pdfAt(file: string, line: number, get: typeof fetch = fetch): Promise<{ page: number; y: number } | null> {
+	const res = await get(`/api/place?file=${encodeURIComponent(file)}&line=${line}`, { cache: 'no-store' }).catch(() => null);
+	return res?.ok ? ((await res.json()) as { page: number; y: number }) : null;
+}
 
 /** The quilt's files as `loom serve` lists them. */
 export async function listing(get: typeof fetch = fetch): Promise<Listing> {

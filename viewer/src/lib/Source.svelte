@@ -1,0 +1,74 @@
+<script lang="ts">
+	// A file of the quilt as it is written (Verbatim): each line numbered and marked with its number, so Rendered and Verbatim scroll to one place. Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place.
+	import { tick } from 'svelte';
+	import { source } from './api';
+	import { lineOf, scrollToLine } from './lines';
+
+	let { path, version = 0 }: { path: string; version?: number } = $props();
+	let lines = $state<string[] | null>(null);
+	let scroller: HTMLDivElement;
+	let wanted: number | null = null;
+
+	$effect(() => {
+		const file = path;
+		void version;
+		let gone = false;
+		source(file)
+			.then(async (text) => {
+				if (gone) return;
+				const at = lines === null ? wanted : lineOf(scroller);
+				lines = text.replace(/\n$/, '').split('\n');
+				await tick();
+				if (at !== null) scrollToLine(scroller, at);
+				wanted = null;
+			})
+			.catch(() => {
+				if (!gone) lines = [];
+			});
+		return () => (gone = true);
+	});
+
+	/** The line at the view's place, with a fraction. */
+	export function top(): number {
+		return lines === null ? (wanted ?? 1) : lineOf(scroller);
+	}
+
+	/** Scroll `line` to the view's place, once the file is read. */
+	export function show(line: number): void {
+		if (lines === null) wanted = line;
+		else scrollToLine(scroller, line);
+	}
+</script>
+
+<div class="source" bind:this={scroller} data-file={path}>
+	{#if lines}
+		<pre>{#each lines as text, i (i)}<div class="line" data-line={i + 1}><span class="n" aria-hidden="true">{i + 1}</span>{text || ' '}</div>{/each}</pre>
+	{/if}
+</div>
+
+<style>
+	.source {
+		position: absolute;
+		inset: 0;
+		overflow: auto;
+		background: var(--paper);
+	}
+	pre {
+		margin: 0;
+		padding: 16px 24px 40vh 0;
+		font: 13px/1.55 var(--mono);
+		color: var(--ink);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.line {
+		display: grid;
+		grid-template-columns: 4.5em 1fr;
+	}
+	.n {
+		padding-right: 1.2em;
+		text-align: right;
+		color: var(--ink-faint);
+		user-select: none;
+	}
+</style>

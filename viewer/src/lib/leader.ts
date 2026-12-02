@@ -9,8 +9,8 @@ export type Pressed = Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'sh
 export const DEFAULT_LEADER: Chord = { ctrl: true, alt: false, meta: false, shift: false, code: 'KeyL' };
 
 /** The commands, each by the key that runs it after the leader; which are offered depends on the view. */
-export type Command = 'jump' | 'tree' | 'docs' | 'library' | 'web' | 'review';
-export const KEYS: Record<Command, string> = { jump: 'k', tree: 't', docs: 'd', library: 'l', web: 'w', review: 'r' };
+export type Command = 'jump' | 'view' | 'tree' | 'docs' | 'library' | 'web' | 'review';
+export const KEYS: Record<Command, string> = { jump: 'k', view: 'v', tree: 't', docs: 'd', library: 'l', web: 'w', review: 'r' };
 
 const NAMED: Record<string, string> = {
 	Semicolon: ';',
