@@ -6,6 +6,36 @@ export type Last = { ok: boolean; seconds: number; message: string; file: string
 /** `/api/state`: the document, whether it compiles now, how the last compile ended, and the version of the last good PDF. */
 export type State = { version: number; document: string; compiling: boolean; pdf: number | null; last: Last | null };
 
+/** A point on a PDF page: the page counted from 1, then PDF points from its lower left. */
+export type Point = { page: number; x: number; y: number };
+
+/** A result as TeX placed it: what its head prints, its labels and source lines, its head's baseline (`start`) and where it ends (`stop`). */
+export type Result = {
+	id: number;
+	env: string;
+	printed: string;
+	number: string;
+	note: string;
+	labels: string[];
+	file: string;
+	lines: [number, number | null];
+	start: Point;
+	stop: Point | null;
+};
+
+/** The text block in PDF points: the paper's height, the block's left edge and width, its top edge measured down from the paper's, and its height. */
+export type Block = { paper: number; left: number; width: number; top: number; height: number };
+
+/** `/api/report`: the results of one PDF as TeX placed them. */
+export type Report = { block: Block | null; results: Result[] };
+
+/** The report of PDF `version`; throws once a newer compile has replaced it, as the server then answers 409. */
+export async function report(version: number, get: typeof fetch = fetch): Promise<Report> {
+	const res = await get(`/api/report?v=${version}`, { cache: 'no-store' });
+	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+	return (await res.json()) as Report;
+}
+
 /**
  * Hand `told` each state of the server as it changes, until `signal` aborts: each request asks for a state newer than the last one, which the server answers as soon as there is one. A request that fails is told as null, and the next waits `retry` ms and asks for the state as it is.
  */
