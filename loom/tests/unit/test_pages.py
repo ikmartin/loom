@@ -49,6 +49,46 @@ def test_the_research_state_is_written_once_without_a_base_and_then_only_over_wh
     )
 
 
+def test_a_base_is_the_hash_orient_prints_with_or_without_its_prefix_in_either_case(tmp_path: Path) -> None:
+    """relloc's agent passed the 64 hex digits alone, which a write takes as the hash it is, in either case; with the prefix it is taken as before."""
+    q = showcase(tmp_path)
+    current = hash_of(q, "research-state.md")
+    digits = current.removeprefix("sha256:")
+    for base in (digits, digits.upper(), current, "SHA256:" + digits.upper()):
+        ok("write", "state", "Goals.", "--base", base, *AGENT, "--dry-run", cwd=q)
+    ok("write", "state", "Goals.", "--base", digits, *AGENT, cwd=q)
+    assert (q / "research-state.md").read_text() == "Goals.\n"
+
+
+def test_a_base_that_is_no_hash_is_refused_as_that_and_never_as_a_change(tmp_path: Path) -> None:
+    """A base of the wrong length or alphabet, or with another prefix, is refused with the form a hash takes; it is not said to be an edit made since, and nothing is written."""
+    q = showcase(tmp_path)
+    before = (q / "research-state.md").read_text()
+    digits = hash_of(q, "research-state.md").removeprefix("sha256:")
+    for base in ("sha256:00", digits[:-1], digits + "0", "md5:" + digits, "g" * 64, f"sha256: {digits}", ""):
+        said = refused("write", "state", "Goals.", "--base", base, *AGENT, cwd=q, code=2, match="is no hash of a page")
+        assert "sha256: and 64 hex digits, or the 64 digits alone" in " ".join(said.output.split())
+        assert "has changed" not in said.output
+    assert (q / "research-state.md").read_text() == before
+
+
+def test_a_stale_base_in_either_form_is_refused_naming_both_hashes_with_the_edit_it_missed(tmp_path: Path) -> None:
+    """A base that names an older version is still refused, bare or prefixed: the refusal names the hash read and the hash now, and shows the edit made since."""
+    q = showcase(tmp_path)
+    ok("write", "state", "Goals: the rank theorem.", "--base", hash_of(q, "research-state.md"), *AGENT, cwd=q)
+    first = hash_of(q, "research-state.md")
+    edit(q / "research-state.md", "the rank theorem.", "the rank theorem, for connected quivers.")
+    now = hash_of(q, "research-state.md")
+    for base in (first, first.removeprefix("sha256:").upper()):
+        stale = refused(
+            "write", "state", "v2.", "--base", base, *AGENT, cwd=q, code=1, match="has changed since you read it"
+        )
+        said = " ".join(stale.output.split())
+        assert f"you read {first}, and it is now {now}" in said, said
+        assert "+Goals: the rank theorem, for connected quivers." in stale.output
+    assert (q / "research-state.md").read_text() == "Goals: the rank theorem, for connected quivers.\n"
+
+
 def test_a_link_that_names_nothing_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
     q = showcase(tmp_path)
     before = (q / "research-state.md").read_text()

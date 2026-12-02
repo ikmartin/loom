@@ -5,6 +5,7 @@ The person edits a page directly; an agent writes one through `loom write`, neve
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,16 @@ def read(root: Path, page: Page) -> str | None:
 def text_hash(text: str) -> str:
     """A page's hash, of its exact text: what a reader is shown and `--base` names."""
     return sha256(text)
+
+
+#: A page's hash as a reader may give it back: `sha256:` and 64 hex digits, or the digits alone, either case.
+_BASE = re.compile(r"(?:sha256:)?([0-9a-f]{64})", re.I)
+
+
+def base_hash(given: str) -> str | None:
+    """`given`, a page's hash as `--base` passed it, in `text_hash`'s form, `sha256:` and 64 lower-case hex digits; None when it is neither that form nor the digits alone, in either case."""
+    m = _BASE.fullmatch(given)
+    return f"sha256:{m.group(1).lower()}" if m else None
 
 
 def writes(root: Path, history_dir: Path, page: Page) -> list[Any]:
@@ -90,10 +101,11 @@ def write(result: Any, page: Page, text: str, *, actor: str, session: str | None
         held = w.read(page.path)
         current = held.decode("utf-8", errors="replace") if held is not None else None
         if seen is not UNSEEN and current != seen:
+            then = f"you read {text_hash(seen)}" if seen is not None else "there was none when you read it"
             now = f"it is now {text_hash(current)}" if current is not None else "it is gone"
             raise door.WriteRefused(
                 "changed",
-                f"{page.name} has changed since you read it; {now}. Read it again, and write over what is there now.",
+                f"{page.name} has changed since you read it: {then}, and {now}. Read it again, and write over what is there now.",
             )
         before = writes(root, history_dir, page)
         last_to = before[-1].get("to") if before else None

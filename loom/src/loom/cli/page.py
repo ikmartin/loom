@@ -16,7 +16,10 @@ from loom.identity import writer
 @click.argument("target")
 @click.argument("text")
 @click.option(
-    "--base", default=None, metavar="HASH", help="The page's hash as you read it; required once the page exists."
+    "--base",
+    default=None,
+    metavar="HASH",
+    help="The page's hash as you read it, with or without its sha256: prefix; required once the page exists.",
 )
 @click.option("--as", "declared", default=None, help="Who is writing. An agent's name ends in Agent.")
 @click.option("--session", "which", default=None, envvar="LOOM_SESSION", help="Log this call to the session.")
@@ -35,10 +38,10 @@ def write(
 ) -> None:
     """Write a page: TARGET `state`, the quilt's research state; `-` reads TEXT from stdin.
 
-    A page is a reading the person edits directly and an agent writes here, never by hand; it says who wrote it, and it is never a source. Once the page exists, --base must be the hash it had when you read it, which `loom ai orient` prints, so an edit you have not seen is never overwritten: a stale base is refused, with that edit shown. A link that names nothing the viewer shows is refused, as in a message. Every write is recorded in the history, with who made it.
+    A page is a reading the person edits directly and an agent writes here, never by hand; it says who wrote it, and it is never a source. Once the page exists, --base must be the hash it had when you read it, which `loom ai orient` prints, its 64 hex digits with or without `sha256:`, so an edit you have not seen is never overwritten: a stale base is refused, naming both hashes and showing that edit, and anything else given as --base is refused as no hash. A link that names nothing the viewer shows is refused, as in a message. Every write is recorded in the history, with who made it.
     """
     from loom.links import refuse_bad_links
-    from loom.pages import STATE, read, state_page, text_hash
+    from loom.pages import STATE, base_hash, read, state_page, text_hash
     from loom.pages import write as write_page
 
     (given,) = from_stdin({"TEXT": text})
@@ -59,14 +62,19 @@ def write(
         raise EnvError(
             f"{page.name} exists; read it first (`loom ai orient` prints it with its hash) and pass that hash as --base"
         )
-    if current is not None and base != text_hash(current):
+    read_as = base_hash(base) if base is not None else None
+    if base is not None and read_as is None:
+        raise EnvError(
+            f"--base {base} is no hash of a page: give the hash `loom ai orient` prints, sha256: and 64 hex digits, or the 64 digits alone"
+        )
+    if current is not None and read_as != text_hash(current):
         from loom.records.snapshots import read_raw
         from loom.reshape.ids import unified_diff
 
-        seen = read_raw(root, base or "", result.quilt.history_dir)
+        seen = read_raw(root, read_as or "", result.quilt.history_dir)
         changed = unified_diff(seen, current, page.path) if seen is not None else ""
         raise ContentError(
-            f"{page.name} has changed since you read it; it is now {text_hash(current)}. Read it again, and write over what is there now"
+            f"{page.name} has changed since you read it: you read {read_as}, and it is now {text_hash(current)}. Read it again, and write over what is there now"
             + (":" if changed else "."),
             verbatim=f"\n{changed}" if changed else "",
         )
