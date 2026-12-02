@@ -31,7 +31,7 @@ jobs:
       - run: uv run mypy
 
   tex:
-    # the tests that compile TeX (the report's synthetic documents), which the job above skips for want of pdflatex; the medium scheme carries amsart, amsthm, natbib, hyperref and pgf, and the next step adds the rest they load
+    # the tests that compile TeX (the report's synthetic documents, and the source reader's edits of one), which the job above skips for want of pdflatex; the medium scheme carries amsart, amsthm, natbib, hyperref and pgf, and the next step adds the rest they load
     runs-on: ubuntu-latest
     container: texlive/texlive:latest-medium
     steps:
@@ -56,7 +56,7 @@ jobs:
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: uv sync --locked
         working-directory: loom
-      - run: uv run pytest tests/test_texreport.py
+      - run: uv run pytest tests/test_texreport.py tests/test_texsource.py
         working-directory: loom
 
   viewer:
