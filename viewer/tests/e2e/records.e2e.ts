@@ -56,6 +56,16 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
 	return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
+/** The first page's note mark, read in one step, since each refresh of the records draws it anew in the same place: its box in the view, and its edges as fractions of its page. */
+function noteMark(page: Page) {
+	return page.evaluate(() => {
+		const el = document.querySelector('.page[data-page="1"] .mark.note')!;
+		const m = el.getBoundingClientRect();
+		const p = el.closest('.page')!.getBoundingClientRect();
+		return { box: { x: m.x, y: m.y, width: m.width, height: m.height }, left: (m.left - p.left) / p.width, top: (m.top - p.top) / p.height, bottom: (m.bottom - p.top) / p.height };
+	});
+}
+
 test('a selection files a note as the LaTeX it came from, drawn on its words and opened beside them', async ({ page }) => {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
@@ -78,18 +88,16 @@ test('a selection files a note as the LaTeX it came from, drawn on its words and
 	expect(overlaps(picked!, (await box.boundingBox())!)).toBe(false);
 
 	await page.keyboard.type('Is X algebraic?');
+	const filedOn = await page.locator('.sheet').elementHandle();
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();
 	expect(sent['/api/notes']).toEqual([{ v: 1, result: 1, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
+	// the first note opens the column its card stands in, so the pages are laid out anew beside it, in a sheet that replaces the one the note was filed on
+	await expect.poll(() => filedOn!.evaluate((sheet) => sheet.isConnected)).toBe(false);
 
 	// drawn on its words, at rest, and nothing else
-	const mark = page.locator('.page[data-page="1"] .mark.note');
-	await expect(mark).toHaveCount(1);
-	const placed = await mark.evaluate((el) => {
-		const m = el.getBoundingClientRect();
-		const p = (el.closest('.page') as HTMLElement).getBoundingClientRect();
-		return { left: (m.left - p.left) / p.width, top: (m.top - p.top) / p.height, bottom: (m.bottom - p.top) / p.height };
-	});
+	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
+	const placed = await noteMark(page);
 	expect(placed.left).toBeCloseTo(71 / 612, 2);
 	expect(placed.top).toBeCloseTo((792 - 641) / 792, 2);
 	expect(placed.bottom).toBeCloseTo((792 - 589) / 792, 2);
@@ -97,11 +105,10 @@ test('a selection files a note as the LaTeX it came from, drawn on its words and
 	await expect(page.locator('.card')).toHaveCount(0);
 
 	// opened by a click on its words, beside them
-	const words = (await mark.boundingBox())!;
-	await page.mouse.click(words.x + 20, words.y + words.height / 2);
+	await page.mouse.click(placed.box.x + 20, placed.box.y + placed.box.height / 2);
 	const opened = page.getByRole('dialog', { name: 'note' });
 	await expect(opened).toContainText('Is X algebraic?');
-	expect(overlaps((await opened.boundingBox())!, (await mark.boundingBox())!)).toBe(false);
+	expect(overlaps((await opened.boundingBox())!, (await noteMark(page)).box)).toBe(false);
 	await page.keyboard.press('Escape');
 	await expect(opened).not.toBeAttached();
 	expect(errors).toEqual([]);
