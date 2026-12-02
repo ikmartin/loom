@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
-#: The commands an agent may run; the modes name no other. Keep and undo are the person's, in the viewer, and no command performs either.
+#: The commands an agent may run; the modes name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
 AGENT_COMMANDS = ("resolve", "note", "suggest")
 #: Who a record filed by a command is by: an agent, whoever runs it; the person files in the viewer.
 AGENT = "agent"
@@ -121,10 +121,10 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     """Show the result of the main document that WHAT names, what it uses and what uses it.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile, the results and works it uses, in its statement or its proof, and the results that use it. Numbers are those of the last good compile, which loom serve makes on every save.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile, how the person's check of it stands (current, stale with what changed, blocked by a \todo, or none), the results and works it uses, in its statement or its proof, and the results that use it. Numbers are those of the last good compile, which loom serve makes on every save. Only the person checks a result, in loom's viewer.
     """
+    from loom import checks, texreport, texsource
     from loom import resolve as resolving
-    from loom import texreport, texsource
     from loom.tex import Build
 
     quilt = quilt.resolve()
@@ -139,7 +139,9 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     if len(named) != 1:
         click.echo(resolving.refusal(query, named, document, folder), err=True)
         sys.exit(2)
-    click.echo(resolving.describe(named[0], results, report, (quilt / document).parent, folder))
+    at = next(i for i, r in enumerate(results) if r is named[0])
+    standing = checks.standings(quilt, document, results, report)[0].get(at, checks.Standing("none"))
+    click.echo(resolving.describe(named[0], results, report, (quilt / document).parent, folder, standing.said()))
 
 
 @main.command()

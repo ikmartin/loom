@@ -78,7 +78,9 @@ def _holders(results: list[Result], report: texreport.Report) -> Callable[[str],
     return holder
 
 
-def describe(result: Result, results: list[Result], report: texreport.Report, root: Path, folder: str = "") -> str:
+def describe(
+    result: Result, results: list[Result], report: texreport.Report, root: Path, folder: str = "", check: str = ""
+) -> str:
     """What the command prints for one result.
 
     Parameters
@@ -93,17 +95,19 @@ def describe(result: Result, results: list[Result], report: texreport.Report, ro
         The document's folder, whose files give the result's source.
     folder : str, default ''
         That folder relative to the quilt, so files are named as the quilt has them.
+    check : str, default ''
+        How the person's check of it stands (`checks.Standing.said`); '' leaves it out.
 
     Returns
     -------
     str
-        Its head, place, labels, proofs and state; its source; then what it uses, what it cites and what uses it.
+        Its head, place, labels, proofs, state and check; its source; then what it uses, what it cites and what uses it.
     """
     holder, order = _holders(results, report), {id(r): i for i, r in enumerate(results)}
     lines = [f"{title(result)}, {shown(result.file, folder)} lines {result.begin}–{result.end}"]
     lines += [f"  label {key}" for key in result.labels]
     lines += [f"  proof {shown(p.file, folder)} lines {p.begin}–{p.end}" for p in result.proofs]
-    lines += [f"  {_STATES[result.state]}", ""]
+    lines += [f"  {_STATES[result.state]}", *([f"  {check}"] if check else []), ""]
     text = (root / result.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines += [*text[result.begin - 1 : result.end], ""]
     uses: dict[int, tuple[Result, set[str]]] = {}

@@ -1,4 +1,4 @@
-"""An agent's commands: `loom note` and `loom suggest` file on the result `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit.
+"""An agent's commands: `loom note` and `loom suggest` file on the result `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit, or checks a result.
 
 The compiles are written by hand where `tex.Build` keeps them, as `test_records.Quilt` writes them, so the commands find them as they find a compile `loom serve` made.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import records, resolve
+from loom import checks, records, resolve
 from loom.cli import AGENT, AGENT_COMMANDS, main
 from loom.serve import Session, listen
 from loom.tex import Build
@@ -221,3 +221,35 @@ def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
     assert q.main.read_bytes() == kept and records.read(q.root).suggestions[sid].kept
     assert _post(port, "/api/undo", json.dumps({"id": sid}).encode(), own)[0] == 200
     assert q.main.read_bytes() == before
+
+
+def test_an_agent_cannot_check_a_result_by_any_route_whatever_name_it_declares_and_reads_the_person_s_check(
+    served: tuple[Quilt, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    q, port = served
+    own = f"http://127.0.0.1:{port}"
+    monkeypatch.setenv("CLAUDECODE", "1")
+    lemma = q.now().results[0].report.id  # type: ignore[union-attr]
+    for verb in ("check", "checked", "confirm"):
+        code, _, err = run(q, verb, "Lemma 1")
+        assert code == 2 and f"No such command '{verb}'" in err
+    assert run(q, "resolve", "Lemma 1", "--check")[0] == 2
+    for command in AGENT_COMMANDS:
+        run(q, command, "Lemma 1", "--says", "checked")
+    for how in FORGED:
+        for name in DECLARED:
+            origin = own if how["origin"] == "own" else how["origin"]
+            body = json.dumps({"v": 1, "result": lemma, **name}).encode()
+            assert _post(port, "/api/checks", body, origin, site=how["site"])[0] == 403, (how, name)
+    assert not (q.root / checks.CHECKS).exists()
+    assert run(q, "resolve", "Lemma 1")[1].split("\n")[4] == "  the person's check: none"
+    assert _post(port, "/api/checks", json.dumps({"v": 1, "result": lemma}).encode(), own)[0] == 201  # the person
+    (made,) = logged(q, checks.CHECKS)
+    said = run(q, "resolve", "Lemma 1")[1].split("\n")[4]
+    assert (
+        made["by"] == "person"
+        and said == f"  the person's check of {str(made['time'])[:10]}: current, nothing it pins has changed"
+    )
+    q.edit("Count the vertices", "Count the edges")
+    assert run(q, "resolve", "cycle")[1].split("\n")[4].endswith(": stale, since its proof changed")
+    assert logged(q, checks.CHECKS) == [made]
