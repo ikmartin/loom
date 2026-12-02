@@ -1,6 +1,6 @@
 """The light source reader (`loom.texsource`): each result of the current source, matched to the last good compile's report.
 
-The reader's own reading is tested on small sources against reports written by hand. The edits are tested on `texreport/amsart.tex` compiled with the hooks in an isolated TeX tree, as V005's tests compile, each compile in a copy of the person's folder that becomes the last good one only when TeX reports no error. Those that compile skip without pdflatex.
+The reader's own reading is tested on small sources against reports written by hand. The edits are tested on `texreport/amsart.tex` compiled with the hooks in an isolated TeX tree, as V005's tests compile, each compile in a copy of the person's folder that becomes the last good one only when TeX reports no error; the real papers, read the same way, where a copy is at hand (`test_texreport.paper`). Those that compile skip without pdflatex.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pytest
 from loom import texreport, texsource
 from loom.texreport import Report
 from loom.texreport import Result as Reported
-from test_texreport import DOCS, PDFLATEX, compile_tex, fresh
+from test_texreport import DOCS, PAPERS, PDFLATEX, compile_tex, fresh, paper
 
 needs_pdflatex = pytest.mark.skipif(PDFLATEX is None, reason="pdflatex is not installed")
 
@@ -223,3 +223,39 @@ def test_after_a_compile_that_fails_the_last_good_report_still_answers_and_block
     assert doc.compile()
     got = numbers(doc.read())
     assert (got["lem:b"], got["lem:broken"]) == (("compiled", "1.2"), ("compiled", "2.2"))
+
+
+@needs_pdflatex
+@pytest.mark.parametrize("name", list(PAPERS))
+def test_on_a_real_paper_every_reported_result_is_read_and_an_edit_moves_only_what_it_touched(
+    name: str, tmp_path: Path
+) -> None:
+    source = paper(name)
+    if source is None:
+        pytest.skip(f"no copy of {name}")
+    stem = PAPERS[name][0].removesuffix(".tex")
+    good = fresh(source, tmp_path / name, stem)
+    compile_tex(good, stem, runs=2)
+    rep = texreport.read(good / f"{stem}.loom")
+    got = texsource.read(good / f"{stem}.tex", rep)
+    assert [r.report for r in got] == rep.results and {r.state for r in got} == {"compiled"}
+    assert [r.labels for r in got] == [tuple(r.labels) for r in rep.results]
+    # a result inserted above the first labelled one in the main file, whose label is renamed; above its first, where none is labelled
+    main = [r for r in rep.results if r.file == f"{stem}.tex"]
+    first = next((r for r in main if r.labels), main[0])
+    edited = tmp_path / "edited"
+    shutil.copytree(good, edited)
+    lines = (edited / f"{stem}.tex").read_text().split("\n")
+    lines.insert(first.begin - 1, f"\\begin{{{first.env}}}\nWritten since.\n\\end{{{first.env}}}")
+    text = "\n".join(lines)
+    if first.labels:
+        text = re.sub(r"\\label\{" + re.escape(first.labels[0]) + r"\}", r"\\label{renamed}", text, count=1)
+    (edited / f"{stem}.tex").write_text(text)
+    after = texsource.read(edited / f"{stem}.tex", rep, good)
+    was = next(r.text for r in got if r.report is first)
+    changed = [("changed", was.replace(first.labels[0], "renamed", 1))] if first.labels else []
+    assert [(r.state, r.text) for r in after if r.state != "compiled"] == [
+        ("unconfirmed", "\nWritten since.\n"),
+        *changed,
+    ]
+    assert len(after) == len(got) + 1 and sum(r.report is first for r in after) == 1
