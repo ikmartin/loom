@@ -173,6 +173,18 @@
               org-html-export-block))
   (advice-add fn :around #'loom--line))
 
+(defun loom--title (orig contents info)
+  "The body with the note's title above it as an h1, where it has one and #+OPTIONS does not turn it off: a page's only heading may be its title."
+  (let ((title (and (plist-get info :with-title) (plist-get info :title)))
+        (line (save-excursion
+                (goto-char (point-min))
+                (and (re-search-forward "^[ \t]*#\\+title:" nil t) (get-text-property (line-beginning-position) 'loom-line)))))
+    (concat (if (org-string-nw-p (org-export-data title info))
+                (format "<h1 class=\"title\"%s>%s</h1>\n" (if line (format " data-line=\"%d\"" line) "") (org-export-data title info))
+              "")
+            (funcall orig contents info))))
+(advice-add 'org-html-inner-template :around #'loom--title)
+
 ;; --- the run -----------------------------------------------------------------
 
 (let* ((args command-line-args-left)

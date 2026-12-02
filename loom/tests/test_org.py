@@ -91,6 +91,17 @@ def test_a_note_renders_with_its_blocks_links_citations_and_transclusions_resolv
     assert "Included words." in html
     assert '<a href="notes/b.org" data-path="notes/b.org">inside</a>' in html
     assert 'data-anchor="results"' in html
+    assert html.startswith('<h1 class="m-title" data-line="4">Note A</h1>')
+
+
+@needs_emacs
+def test_a_note_with_a_title_alone_shows_its_title(quilt: Path) -> None:
+    (quilt / "notes/t.org").write_text(":PROPERTIES:\n:ID: T-1\n:END:\n#+title: Only a title\n", encoding="utf-8")
+    page = render(quilt, "notes/t.org")
+    assert page.html is not None and page.html.strip() == '<h1 class="m-title" data-line="4">Only a title</h1>'
+    (quilt / "notes/u.org").write_text("#+title: Hidden\n#+OPTIONS: title:nil\n\nBody.\n", encoding="utf-8")
+    page = render(quilt, "notes/u.org")
+    assert page.html is not None and "Hidden" not in page.html and "Body." in page.html
 
 
 @needs_emacs
