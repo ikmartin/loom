@@ -934,11 +934,11 @@ People's annotations and replies, whole, with the words they are on; what they r
 
 Write a page: TARGET `state`, the quilt's research state; `-` reads TEXT from stdin.
 
-A page is a reading the person edits directly and an agent writes here, never by hand; it says who wrote it, and it is never a source. Once the page exists, --base must be the hash it had when you read it, which `loom ai orient` prints, so an edit you have not seen is never overwritten: a stale base is refused, with that edit shown. A link that names nothing the viewer shows is refused, as in a message. Every write is recorded in the history, with who made it.
+A page is a reading the person edits directly and an agent writes here, never by hand; it says who wrote it, and it is never a source. Once the page exists, --base must be the hash it had when you read it, which `loom ai orient` prints, its 64 hex digits with or without `sha256:`, so an edit you have not seen is never overwritten: a stale base is refused, naming both hashes and showing that edit, and anything else given as --base is refused as no hash. A link that names nothing the viewer shows is refused, as in a message. Every write is recorded in the history, with who made it.
 
 | option | description |
 |---|---|
-| `--base` `HASH` | The page's hash as you read it; required once the page exists. |
+| `--base` `HASH` | The page's hash as you read it, with or without its sha256: prefix; required once the page exists. |
 | `--as` | Who is writing. An agent's name ends in Agent. |
 | `--session` | Log this call to the session. |
 | `--dry-run` | Check everything and write nothing. |
