@@ -274,24 +274,32 @@ def _head(r: Result, document: str) -> str:
 
 
 def _refused(no: Exception, quilt: Path, document: str, then: Result, r: Result, words: str, kind: str) -> NoReturn:
-    """Say why a note or suggested edit was refused, with what to do instead, and exit 2: words standing in the result's proof, not in its statement as the last good compile read it, or more than once there."""
+    """Say why a note or suggested edit was refused, then what to do instead, and exit 2.
+
+    The words stand in the result's proof, not in its statement as the last good compile read it, or more than once there; any other refusal is the records' own words.
+    """
     code, head = getattr(no, "code", ""), _head(r, document)
     root = (quilt / document).parent
     proofs = [(root / p.file).read_text(encoding="utf-8", errors="replace")[p.span[0] : p.span[1]] for p in r.proofs]
-    n = then.text.count(words)
+    n, instead = then.text.count(words), ""
     if code != "not-there":
         said = str(no)
-    elif n == 0 and any(words in p for p in proofs) and kind == "note":
-        said = f"those words are in the proof of {head}, not its statement: a note on a proof goes on its whole result, so leave out --quote and say where in the proof"
     elif n == 0 and any(words in p for p in proofs):
-        said = f"those words are in the proof of {head}, and a suggested edit stands only in a statement: file a note on {head} instead, saying where in the proof and what to write there"
+        said = f"those words are in the proof of {head}, not its statement"
+        instead = (
+            "A note on a proof goes on its whole result: leave out --quote and say where in the proof"
+            if kind == "note"
+            else "A suggested edit stands only in a statement: file a note on the result instead, saying where in the proof and what to write there"
+        )
     elif n == 0 and r.state == "changed":
-        said = f"{head} has changed since the last good compile, which does not hold those words: file once a compile has read the save"
+        said = f"{head} has changed since the last good compile, which does not hold those words"
+        instead = "File once a compile has read the save"
     elif n == 0:
-        said = f"{head} does not hold those words in its statement: copy them exactly from its source, lines {r.begin}–{r.end}"
+        said = f"{head} does not hold those words in its statement"
+        instead = f"Copy them exactly from its source, lines {r.begin}–{r.end}"
     else:
-        said = f"those words stand {n} times in {head}: give more of them, so that they stand once"
-    click.echo(f"Refused: {said}.", err=True)
+        said, instead = f"those words stand {n} times in {head}", "Give more of them, so that they stand once"
+    click.echo(f"Refused: {said}." + (f"\n  {instead}." if instead else ""), err=True)
     sys.exit(2)
 
 

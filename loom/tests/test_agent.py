@@ -89,19 +89,22 @@ def test_an_agent_suggests_an_edit_that_waits_for_the_person(q: Quilt) -> None:
     [
         (
             ["note", "Lemma 1", "--quote", "an odd cycle"],
-            "Lemma 1 (main.tex:4) does not hold those words in its statement: copy them exactly from its source, lines 4–6.",
+            "Lemma 1 (main.tex:4) does not hold those words in its statement.\n"
+            "  Copy them exactly from its source, lines 4–6.",
         ),
         (
             ["note", "Lemma 1", "--quote", "e"],
-            "those words stand 12 times in Lemma 1 (main.tex:4): give more of them, so that they stand once.",
+            "those words stand 12 times in Lemma 1 (main.tex:4).\n  Give more of them, so that they stand once.",
         ),
         (
             ["note", "Lemma 1", "--quote", "odd degree"],
-            "those words are in the proof of Lemma 1 (main.tex:4), not its statement: a note on a proof goes on its whole result, so leave out --quote and say where in the proof.",
+            "those words are in the proof of Lemma 1 (main.tex:4), not its statement.\n"
+            "  A note on a proof goes on its whole result: leave out --quote and say where in the proof.",
         ),
         (
             ["suggest", "Lemma 1", "--old", "odd degree", "--new", "even degree"],
-            "those words are in the proof of Lemma 1 (main.tex:4), and a suggested edit stands only in a statement: file a note on Lemma 1 (main.tex:4) instead, saying where in the proof and what to write there.",
+            "those words are in the proof of Lemma 1 (main.tex:4), not its statement.\n"
+            "  A suggested edit stands only in a statement: file a note on the result instead, saying where in the proof and what to write there.",
         ),
         (["note", "Lemma 1"], "a note with no words and no quote says nothing."),
         (
