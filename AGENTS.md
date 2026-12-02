@@ -22,6 +22,6 @@ Rules that are not negotiable:
 - Loom changes an author's file only when the author incorporates a change (P7); tests enforce it.
 - Adding a queue item means a row in `docs/work-queue/README.md` and a `WQ-NN-<slug>.md` beside it, with an **observable** trigger — a measurement crossing a threshold, a capability existing, a dependency landing. "Someday" is not a trigger. An item's "why deferred" must be its trigger inverted; if the two do not invert cleanly the item is too vague to add. The cap is 45 active items, so a 46th means promoting, merging or dropping one.
 - Closing a queue item means deleting its file and its row and appending one line to `docs/work-queue/closed.md`: a pointer to the plan or commit that carries it, or one sentence on why it was dropped. Ids are never reused, so references to a closed item still resolve. An item graduates to `docs/plans/` when the author commits to building it.
-- Verification is `scripts/verify`: `fast` (the default) while working, `full` before a commit, `--only loom|viewer|docs` for one lane. It ends by printing the branch's latest CI runs; read them.
+- Verification is the steps of `.github/workflows/v02.yml`, run by hand in a worktree as they are written there, and by CI on every push to `v0.2`. `scripts/size --since v0.2` gives a task's size for its hand-over.
 - Prose in every file is never hard-wrapped (see `CLAUDE.md`).
 - Publishing to PyPI or npm is done by the user, never by an agent.

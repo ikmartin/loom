@@ -177,7 +177,7 @@ def pairs_of(path: str, lines: list[str]) -> list[int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    # CI sets HARDWRAP_BASE to the push's or pull request's base, since a clean checkout has nothing added since HEAD (docs.yml)
+    # CI sets HARDWRAP_BASE to the push's or pull request's base, since a clean checkout has nothing added since HEAD (docs.yml on main, v02.yml on v0.2)
     base = os.environ.get("HARDWRAP_BASE") or "HEAD"
     parser.add_argument("--base", default=base, help="judge lines added since this commit (default $HARDWRAP_BASE, else HEAD)")
     parser.add_argument("--all", action="store_true", help="count wrapped pairs in every file in scope, added or not")

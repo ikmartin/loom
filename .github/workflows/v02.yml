@@ -1,0 +1,68 @@
+name: v0.2
+
+# loom v0.2's checks, on every push to the branch v0.2 and on no other branch, since v0.1's workflows keep to main: the package's tests, ruff and mypy over the Pythons it supports; the viewer's svelte-check, unit tests, build, and the built page in Chromium; and hardwrap.py over what the push added.
+
+on:
+  push:
+    branches: [v0.2]
+
+permissions:
+  contents: read
+
+jobs:
+  loom:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    defaults:
+      run:
+        working-directory: loom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      - run: uv run loom --version
+      - run: uv run pytest
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy
+
+  viewer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json # the lock file is not at the repository root
+      - run: npm ci
+      - run: npm run check
+      - run: npm run test:unit -- --run
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  hardwrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base hardwrap.py diffs against
+      - name: the base hardwrap.py judges from
+        # the commit the push moved v0.2 from; a first push (whose `before` is all zeros) or a force push that dropped `before` falls back to where v0.2 left main
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="$BEFORE"
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base="$(git merge-base HEAD origin/main)"
+          fi
+          echo "HARDWRAP_BASE=$base" >> "$GITHUB_ENV"
+      - run: python3 scripts/checks/hardwrap.py
