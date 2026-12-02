@@ -1,54 +1,7 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { OK, pdf, serve } from './stand-in';
 
-// The viewer against a stand-in for `loom serve`: each request for a newer state is answered when the test says, and each PDF is a small one written here, a few letter pages with a line of text on each.
-
-/** A PDF of letter pages, each with its line of text in Helvetica. */
-function pdf(lines: string[]): Buffer {
-	const objects = ['<< /Type /Catalog /Pages 2 0 R >>'];
-	objects.push(`<< /Type /Pages /Kids [${lines.map((_, i) => `${4 + 2 * i} 0 R`).join(' ')}] /Count ${lines.length} >>`);
-	objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-	lines.forEach((line, i) => {
-		const text = `BT /F1 40 Tf 72 ${600 - 40 * i} Td (${line}) Tj ET`;
-		objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>`);
-		objects.push(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
-	});
-	let out = '%PDF-1.4\n';
-	const at = objects.map((o, i) => {
-		const here = out.length;
-		out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-		return here;
-	});
-	const xref = out.length;
-	out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
-	out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-	return Buffer.from(out, 'latin1');
-}
-
-type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
-const OK: Last = { ok: true, seconds: 2, message: '', file: null, line: null };
-
-/** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it. */
-async function serve(page: Page, pdfs: Record<number, Buffer>) {
-	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, last: OK as Last | null };
-	let waiting: (() => void)[] = [];
-	await page.route('**/api/state*', async (route: Route) => {
-		const since = new URL(route.request().url()).searchParams.get('since');
-		if (since !== null && Number(since) >= state.version) await new Promise<void>((done) => waiting.push(done));
-		await route.fulfill({ json: state });
-	});
-	await page.route('**/api/pdf*', (route: Route) => {
-		const v = Number(new URL(route.request().url()).searchParams.get('v'));
-		return route.fulfill({ body: pdfs[v], contentType: 'application/pdf' });
-	});
-	return {
-		next(change: Partial<typeof state>) {
-			state = { ...state, ...change, version: state.version + 1 };
-			const told = waiting;
-			waiting = [];
-			for (const done of told) done();
-		}
-	};
-}
+// The viewer against a stand-in for `loom serve` (`stand-in.ts`): a new PDF swapped in at the same place, a failed compile, and a server that does not answer.
 
 /** The drawn pixels of the page the view shows at its middle. */
 async function drawn(page: Page): Promise<string> {
