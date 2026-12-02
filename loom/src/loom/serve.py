@@ -256,7 +256,7 @@ def listen(
 ) -> ThreadingHTTPServer:
     """An HTTP server for `session` and the built viewer in `viewer`, bound to `host` and `port` (0 for any free one), not yet serving; `launch` starts the command that opens a file in its application.
 
-    It answers only requests addressed to itself by name, so a web page that rebinds a name of its own to this machine reads nothing, and takes a POST only where the browser says it came from its own page (`Origin`, and `Sec-Fetch-Site: same-origin`, which a browser sets on every request and a command does not), so another site cannot open a file and an agent's command or script cannot file as the person, keep or undo.
+    It answers only requests addressed to itself by name, so a web page that rebinds a name of its own to this machine reads nothing, and takes a POST only where the browser says it came from its own page (`Origin`, and `Sec-Fetch-Site: same-origin`, which a browser sets itself and no page's script can), so another site cannot open a file or write, and a command that does not forge both headers, as none of loom's does, files nothing as the person and neither keeps nor undoes.
     """
     viewer = viewer.resolve()
     hosts: set[str] = set()  # the server's own names, with the port it is bound to

@@ -181,7 +181,7 @@ FORGED = [
     {"origin": "own", "site": "none"},
 ]
 #: Names an agent might declare.
-DECLARED = [{}, {"by": "person"}, {"by": "Isaac Martin"}, {"as": "person", "author": "person"}]
+DECLARED = [{}, {"by": "person"}, {"by": "Ada Author"}, {"as": "person", "author": "person"}]
 
 
 def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
