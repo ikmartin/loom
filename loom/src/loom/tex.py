@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -87,11 +88,14 @@ class Build:
         The quilt's folder.
     document : str
         The main document, quilt-relative.
+    carry : callable, optional
+        Called with the last good output (None before one) and a run that made a PDF, before the run replaces it, so what is kept beside a compile's sources is of that compile (`records.carry`); an error in it leaves the PDF to replace the last.
     """
 
-    def __init__(self, quilt: Path, document: str) -> None:
+    def __init__(self, quilt: Path, document: str, carry: Callable[[Path | None, Path], None] | None = None) -> None:
         self.quilt = quilt.resolve()
         self.document = document
+        self.carry = carry
         self.source = (self.quilt / document).parent
         key = hashlib.sha256(str(self.quilt / document).encode()).hexdigest()[:12]
         self.folder = fence.cache_dir() / "builds" / f"{Path(document).stem}-{key}"
@@ -242,6 +246,9 @@ class Build:
             shutil.rmtree(tmp)
             shutil.rmtree(run / self.sources.name, ignore_errors=True)
             shutil.copytree(self.stage, run / self.sources.name, ignore=_not_tex)
+            if self.carry is not None:
+                with contextlib.suppress(OSError, ValueError):
+                    self.carry(self.out if self.out.is_dir() else None, run)
             new = not self.pdf.is_file() or self.pdf.read_bytes() != (run / f"{stem}.pdf").read_bytes()
             old = self.folder / "old"
             shutil.rmtree(old, ignore_errors=True)

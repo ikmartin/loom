@@ -1,0 +1,314 @@
+"""Notes and suggested edits (`loom.records`): filed on the last good compile, carried from compile to compile, kept into the person's file and undone through the door.
+
+The compiles here are written by hand, as a build leaves them: the sources it read and a report with each result's lines; the real paper is compiled with latexmk as `loom serve` compiles it, in an isolated TeX tree, where a copy is at hand (`test_texreport.paper`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import threading
+from pathlib import Path
+
+import pytest
+
+from conftest import needs_tex
+from loom import door, records
+from loom.records import Refused
+from loom.tex import Build
+from test_texreport import paper
+
+LEMMA = "Every finite graph with minimum degree three contains an even cycle."
+SOURCE = (
+    "\\documentclass{amsart}\n\\newtheorem{lemma}{Lemma}\n\\begin{document}\n"
+    "\\begin{lemma}\\label{cycle}\n" + LEMMA + "\n\\end{lemma}\n"
+    "\\begin{lemma}\nEvery planar graph has a vertex of degree at most five, by counting edges.\n\\end{lemma}\n"
+    "\\begin{lemma}\nA tree on n vertices has n minus one edges and at least two leaves.\n\\end{lemma}\n"
+    "\\end{document}\n"
+)
+
+
+class Quilt:
+    """A quilt with one document and a build output written as a compile leaves it, the records carried on each compile."""
+
+    def __init__(self, tmp: Path, text: str = SOURCE) -> None:
+        self.root, self.out = tmp / "quilt", tmp / "out"
+        self.root.mkdir()
+        self.main = self.root / "main.tex"
+        self.main.write_text(text, encoding="utf-8")
+        self.compile()
+
+    def compile(self) -> None:
+        """What `tex.Build.compile` does once latexmk made a PDF: the sources read and their report in a run, the records carried, the run in place of the output."""
+        run = self.out.parent / "run"
+        shutil.rmtree(run, ignore_errors=True)
+        (run / ".sources").mkdir(parents=True)
+        shutil.copy(self.main, run / ".sources" / "main.tex")
+        lines, out, n = self.main.read_text().splitlines(), ["loom|1", "env|lemma"], 0
+        for i, line in enumerate(lines, 1):
+            if "\\begin{lemma}" in line:
+                n += 1
+                out += [f"begin|{n}|0|./main.tex|{i}|lemma", f"number|{n}|{n}", f"name|{n}|Lemma"]
+            elif "\\end{lemma}" in line:
+                out.append(f"end|{n}|{i}")
+        (run / "main.loom").write_text("\n".join(out) + "\n")
+        records.carry(self.root, "main.tex")(self.out if self.out.is_dir() else None, run)
+        shutil.rmtree(self.out, ignore_errors=True)
+        run.rename(self.out)
+
+    def now(self) -> records.Compiled:
+        got = records.compiled(self.out, "main.tex")
+        assert got is not None
+        return got
+
+    def edit(self, old: str, new: str) -> None:
+        text = self.main.read_text()
+        assert text.count(old) == 1
+        self.main.write_text(text.replace(old, new))
+
+    def spots(self) -> dict[str, records.Spot]:
+        return records.place(self.root, "main.tex", self.out)[1]
+
+    def note(self, statement: int = 0, quote: str = "contains an even cycle", body: str = "Why?") -> str:
+        return records.file_note(self.root, "main.tex", self.now(), statement, body, quote=quote, by="person").id
+
+    def suggest(self, statement: int = 0, old: str = "an even cycle", new: str = "a cycle of even length") -> str:
+        return records.file_suggestion(self.root, "main.tex", self.now(), statement, old, new, by="person").id
+
+
+@pytest.fixture
+def q(tmp_path: Path) -> Quilt:
+    return Quilt(tmp_path)
+
+
+def quoted(q: Quilt, spot: records.Spot) -> str:
+    assert spot.statement is not None and spot.span is not None
+    return q.now().results[spot.statement].text[spot.span[0] : spot.span[1]]
+
+
+# ---------------------------------------------------------------- filing
+
+
+def test_a_note_and_a_suggestion_are_one_line_each_in_their_own_log_and_stand_where_filed(q: Quilt) -> None:
+    n, s = q.note(), q.suggest()
+    assert re.fullmatch(r"n-[a-z2-7]{8}", n) and re.fullmatch(r"s-[a-z2-7]{8}", s)
+    for log, rid in ((records.NOTES, n), (records.SUGGESTIONS, s)):
+        (line,) = (q.root / log).read_text().splitlines()
+        e = json.loads(line)
+        assert e["id"] == rid and tuple(e) == records.EVENTS[log]["filed"] and e["on"]["label"] == "cycle"
+    spots = q.spots()
+    assert spots[n].state == spots[s].state == "placed"
+    assert quoted(q, spots[n]) == "contains an even cycle" and quoted(q, spots[s]) == "an even cycle"
+    assert q.main.read_text() == SOURCE
+
+
+@pytest.mark.parametrize(
+    "kind, args, code",
+    [
+        ("note", {"quote": "", "body": " "}, "says-nothing"),
+        ("note", {"quote": "an odd cycle"}, "not-there"),
+        ("note", {"statement": 1, "quote": "e"}, "not-there"),  # standing many times, with no span
+        ("suggestion", {"old": "an even cycle", "new": "an even cycle"}, "says-nothing"),
+        ("suggestion", {"old": "", "new": "x"}, "says-nothing"),
+        ("suggestion", {"statement": 2, "old": "n", "new": "m"}, "not-there"),
+        ("suggestion", {"statement": 9}, "no-such-result"),
+    ],
+)
+def test_a_record_that_says_nothing_or_names_words_its_result_lacks_is_refused(
+    q: Quilt, kind: str, args: dict[str, object], code: str
+) -> None:
+    with pytest.raises(Refused) as no:
+        q.note(**args) if kind == "note" else q.suggest(**args)  # type: ignore[arg-type]
+    assert no.value.code == code and not (q.root / ".loom").exists()
+
+
+def test_ids_drawn_at_once_from_many_threads_are_all_distinct_and_every_line_reads(q: Quilt) -> None:
+    got: list[str] = []
+    threads = [threading.Thread(target=lambda: got.extend(q.note() for _ in range(10))) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    read = records.read(q.root)
+    assert len(set(got)) == 40 and set(read.notes) == set(got) and read.problems == []
+
+
+def test_a_line_loom_cannot_read_is_reported_and_an_id_filed_twice_is_neither_placed_nor_kept(q: Quilt) -> None:
+    s = q.suggest()
+    log = q.root / records.SUGGESTIONS
+    first = log.read_text()
+    e = json.loads(first)
+    log.write_text(
+        first
+        + first
+        + "not json\n"
+        + json.dumps({**e, "id": "s-aaaaaaaa", "colour": "red"})
+        + "\n"
+        + json.dumps({"id": "s-bbbbbbbb", "event": "kept", "time": "t", "by": "person", "act": "k-x"})
+        + "\n"
+    )
+    read = records.read(q.root)
+    assert s not in read.suggestions and len(read.problems) == 4
+    assert [p.split(":")[0] for p in read.problems] == [f".loom/suggestions.jsonl line {n}" for n in (2, 3, 4, 5)]
+    with pytest.raises(Refused, match=s):
+        records.keep(q.root, "main.tex", q.out, s, by="person")
+
+
+# ---------------------------------------------------------------- carried from compile to compile
+
+
+def test_a_result_inserted_above_moves_nothing_off_its_words(q: Quilt) -> None:
+    n, s = q.note(), q.suggest()
+    q.edit("\\begin{document}\n", "\\begin{document}\n\\begin{lemma}\nA new lemma, put in above.\n\\end{lemma}\n")
+    q.compile()
+    spots = q.spots()
+    assert spots[n].statement == spots[s].statement == 1
+    assert quoted(q, spots[n]) == "contains an even cycle" and quoted(q, spots[s]) == "an even cycle"
+
+
+def test_an_unlabelled_result_edited_twice_between_compiles_keeps_its_note_through_each(q: Quilt) -> None:
+    n = q.note(statement=2, quote="at least two leaves")
+    q.edit("has n minus one edges", "has exactly n minus one edges")
+    q.compile()
+    q.edit("and at least two leaves.", "and at least two leaves, when n is two or more.")
+    q.compile()
+    spot = q.spots()[n]
+    assert spot.statement == 2 and quoted(q, spot) == "at least two leaves"
+
+
+def test_an_unlabelled_result_rewritten_past_likeness_keeps_a_note_by_its_quote_and_its_suggestion_goes_stale(
+    q: Quilt,
+) -> None:
+    n, s = q.note(statement=1, quote="vertex of degree at most five"), q.suggest(1, "at most five", "at most 5")
+    q.edit(
+        "Every planar graph has a vertex of degree at most five, by counting edges.",
+        "Rewritten: Euler's formula gives a vertex of degree at most five in it.",
+    )
+    q.compile()
+    spots = q.spots()
+    assert spots[n].statement == 1 and quoted(q, spots[n]) == "vertex of degree at most five"
+    assert spots[s].state == "removed"
+
+
+def test_a_record_no_compile_carried_is_found_by_its_label_else_its_fingerprint_else_on_a_removed_statement(
+    q: Quilt,
+) -> None:
+    labelled, plain = q.note(), q.note(statement=2, quote="two leaves")
+    q.edit(LEMMA, LEMMA.replace("Every", "Each"))
+    q.edit("\\begin{lemma}\nA tree", "\\begin{lemma}\nIndeed a tree")
+    q.compile()
+    (q.out / records.PLACED).unlink()  # as for records a co-author filed, which no compile here carried
+    spots = q.spots()
+    assert (spots[labelled].state, spots[labelled].statement) == ("placed", 0) and spots[plain].state == "removed"
+
+
+# ---------------------------------------------------------------- Keep and undo
+
+
+def test_keep_writes_only_the_new_text_and_undo_puts_back_the_exact_bytes(q: Quilt) -> None:
+    s = q.suggest()
+    act = records.keep(q.root, "main.tex", q.out, s, by="person")
+    assert q.main.read_text() == SOURCE.replace("an even cycle", "a cycle of even length")
+    assert records.read(q.root).suggestions[s].kept == act and s not in q.spots()
+    with pytest.raises(Refused) as no:
+        records.keep(q.root, "main.tex", q.out, s, by="person")
+    assert no.value.code == "kept"
+    records.undo(q.root, s, by="person")
+    assert q.main.read_bytes() == SOURCE.encode() and records.read(q.root).suggestions[s].kept == ""
+    events = [json.loads(x)["event"] for x in (q.root / records.SUGGESTIONS).read_text().splitlines()]
+    assert events == ["filed", "kept", "undone"]
+    with pytest.raises(Refused) as no:
+        records.undo(q.root, s, by="person")
+    assert no.value.code == "not-kept"
+
+
+def test_keep_finds_its_place_in_the_source_as_it_stands_since_the_last_compile(q: Quilt) -> None:
+    s = q.suggest()
+    q.edit("\\begin{document}\n", "\\begin{document}\nSome words added above, not yet compiled.\n")
+    records.keep(q.root, "main.tex", q.out, s, by="person")
+    assert q.main.read_text() == SOURCE.replace(
+        "\\begin{document}\n", "\\begin{document}\nSome words added above, not yet compiled.\n"
+    ).replace("an even cycle", "a cycle of even length")
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("contains an even cycle.", "contains an odd cycle."),  # its old text gone
+        ("contains an even cycle.", "contains an even cycle, or an even cycle."),  # standing twice
+        ("\\end{document}", "\\begin{lemma}\\label{cycle}\nA copy.\n\\end{lemma}\n\\end{document}"),  # its label twice
+    ],
+)
+def test_keep_refuses_a_suggestion_whose_old_text_no_longer_stands_once_at_its_place(
+    q: Quilt, old: str, new: str
+) -> None:
+    s = q.suggest()
+    q.edit(old, new)
+    changed = q.main.read_bytes()
+    with pytest.raises(Refused) as no:
+        records.keep(q.root, "main.tex", q.out, s, by="person")
+    assert no.value.code in ("stale", "conflicted") and q.main.read_bytes() == changed
+    assert not door.acts(q.root)
+
+
+def test_a_keep_cut_short_before_its_event_is_logged_has_it_logged_by_the_next_act(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s, other = q.suggest(), q.suggest(2, "two leaves", "two ends")
+    journal = door.append
+
+    def cut(path: Path, entry: dict[str, object]) -> None:
+        if path.name == records.SUGGESTIONS.name and entry["event"] == "kept":
+            raise KeyboardInterrupt
+        journal(path, entry)
+
+    monkeypatch.setattr(door, "append", cut)
+    with pytest.raises(KeyboardInterrupt):
+        records.keep(q.root, "main.tex", q.out, s, by="person")
+    monkeypatch.undo()
+    assert records.read(q.root).suggestions[s].kept == ""
+    records.keep(q.root, "main.tex", q.out, other, by="person")
+    kept = records.read(q.root).suggestions
+    assert kept[s].kept and kept[other].kept and q.main.read_text().count("a cycle of even length") == 1
+
+
+# ---------------------------------------------------------------- a real paper, compiled as loom serve compiles it
+
+
+@needs_tex
+def test_on_relloc_records_follow_an_edit_and_keep_and_undo_change_only_what_they_say(tmp_path: Path) -> None:
+    source = paper("relloc")
+    if source is None:
+        pytest.skip("no copy of relloc")
+    quilt = tmp_path / "relloc"
+    shutil.copytree(source, quilt)
+    main = quilt / "draft3.tex"
+    build = Build(quilt, "draft3.tex", carry=records.carry(quilt, "draft3.tex"))
+    assert build.compile().ok
+    now = records.compiled(build.out, "draft3.tex")
+    assert now is not None and len(now.results) > 30
+    i, r = next((i, r) for i, r in enumerate(now.results) if r.label and len(r.text.split()) > 30)
+    words = " ".join(r.text.split()[10:14])
+    if r.text.count(words) != 1:
+        pytest.skip("no run of four words stands once in the chosen result")
+    n = records.file_note(quilt, "draft3.tex", now, i, "Is this sharp?", quote=words, by="person").id
+    s = records.file_suggestion(quilt, "draft3.tex", now, i, words, words.upper(), by="person").id
+    text = main.read_text(encoding="utf-8")
+    body = text.index("\\begin{document}") + len("\\begin{document}")
+    main.write_text(text[:body] + "\n\\begin{remark}\nA remark put in above everything.\n\\end{remark}\n" + text[body:])
+    assert build.compile().ok
+    spots = records.place(quilt, "draft3.tex", build.out)[1]
+    moved = records.compiled(build.out, "draft3.tex")
+    assert moved is not None and spots[n].statement is not None and spots[s].state == "placed"
+    assert moved.results[spots[n].statement].label == r.label
+    before = main.read_bytes()
+    records.keep(quilt, "draft3.tex", build.out, s, by="person")
+    after = main.read_bytes()
+    assert (
+        after == before.replace(words.encode(), words.upper().encode(), 1)
+        and after.count(words.encode()) == before.count(words.encode()) - 1
+    )
+    records.undo(quilt, s, by="person")
+    assert main.read_bytes() == before
+    assert sorted(p.name for p in quilt.iterdir()) == sorted([*(p.name for p in source.iterdir()), ".loom"])
