@@ -27,7 +27,7 @@
 				now = next;
 				if (next.pdf !== null && next.pdf !== asked) {
 					asked = next.pdf;
-					void pages?.show(`/api/pdf?v=${next.pdf}`, next.pdf);
+					pages?.show(`/api/pdf?v=${next.pdf}`, next.pdf).catch(() => (asked = null)); // asked for again with the next state
 				}
 			}, stop.signal);
 		});
