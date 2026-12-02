@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document, whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF and that of the quilt's list of files; given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF it lists, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. Everything else is the built viewer, with its `index.html` for any path it does not hold.
+The viewer reads these. `/api/state` says the document, whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF and that of the quilt's list of files; given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF it lists, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/records` gives the document's notes and suggestions and where each stands on the last good PDF (`shown`); a POST to `/api/notes` or `/api/suggestions` files one on a result of the PDF it names, and to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out (`record`). Everything else is the built viewer, with its `index.html` for any path it does not hold.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from loom import files, texreport
+from loom import files, records, texreport
 from loom.tex import Build, Outcome
 
 #: The port `loom serve` listens on unless told otherwise; apart from v0.1's.
@@ -28,6 +28,10 @@ WAIT = 25.0
 POLL = 0.2
 #: Seconds between two looks at the quilt's files for one added, removed or renamed.
 LOOK = 1.0
+#: The POSTs that file, keep and undo records.
+RECORDS = ("/api/notes", "/api/suggestions", "/api/keep", "/api/undo")
+#: Who files and keeps through the viewer.
+PERSON = "person"
 #: The built viewer in a checkout of loom, where v0.2 runs from.
 VIEWER = Path(__file__).resolve().parents[3] / "viewer" / "build"
 
@@ -221,6 +225,11 @@ def listen(
                 if {"path": rel, "opens": "pdf"} not in session.listing():
                     return self._send(HTTPStatus.NOT_FOUND, b"no such PDF in the quilt", "text/plain")
                 return self._send(HTTPStatus.OK, (session.build.quilt / rel).read_bytes(), "application/pdf")
+            if url.path == "/api/records":
+                pdf, v = session.pdf(), parse_qs(url.query).get("v", [""])[0]
+                if pdf is not None and v and v != str(pdf[1]):
+                    return self._send(HTTPStatus.CONFLICT, b"a newer PDF replaced it", "text/plain")
+                return self._send(HTTPStatus.OK, json.dumps(shown(session)).encode(), "application/json")
             if url.path.startswith("/api/"):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             file = (viewer / unquote(url.path).lstrip("/")).resolve()
@@ -234,16 +243,21 @@ def listen(
                 f"http://{h}" for h in hosts
             }:
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
-            if urlsplit(self.path).path != "/api/open":
+            path = urlsplit(self.path).path
+            if path != "/api/open" and path not in RECORDS:
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             try:
-                rel = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))["path"]
+                asked = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                rel = asked["path"] if path == "/api/open" else None
             except (ValueError, KeyError, TypeError):
-                rel = None
-            if not isinstance(rel, str):
+                asked = rel = None
+            if not isinstance(asked, dict) or (path == "/api/open" and not isinstance(rel, str)):
                 return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
+            if path in RECORDS:
+                status, answer = record(session, path, asked)
+                return self._send(status, json.dumps(answer).encode(), "application/json")
             try:
-                launch(files.open_command(session.build.quilt, rel, [f["path"] for f in session.listing()]))
+                launch(files.open_command(session.build.quilt, str(rel), [f["path"] for f in session.listing()]))
             except files.Refused as no:
                 return self._refuse(HTTPStatus.NOT_FOUND if no.code == "no-such-file" else HTTPStatus.CONFLICT, no.code)
             except OSError:
@@ -267,6 +281,83 @@ def listen(
     server.daemon_threads = True
     hosts.update(f"{name}:{server.server_port}" for name in ("127.0.0.1", "localhost", "[::1]"))
     return server
+
+
+def shown(session: Session) -> dict[str, Any]:
+    """The document's notes and suggestions as `/api/records` gives them: each with its fields, its state, the result it stands on by its id in `/api/report`, and its span in that result's text; and each log line that did not read."""
+    build = session.build
+    now, spots = records.place(build.quilt, build.document, build.out)
+    logs = records.read(build.quilt)
+
+    def where(rid: str) -> dict[str, Any]:
+        spot = spots.get(rid, records.Spot("kept"))
+        r = now.results[spot.statement] if now is not None and spot.statement is not None else None
+        result = r.report.id if r is not None and r.report is not None else None
+        return {"state": spot.state, "result": result, "span": list(spot.span) if spot.span else None}
+
+    notes = [
+        {"id": n.id, "by": n.by, "time": n.time, "quote": n.quote, "body": n.body, **where(n.id)}
+        for n in logs.notes.values()
+        if n.document == build.document
+    ]
+    suggestions = [
+        {"id": s.id, "by": s.by, "time": s.time, "old": s.old, "new": s.new, "body": s.body, **where(s.id)}
+        for s in logs.suggestions.values()
+        if s.document == build.document
+    ]
+    return {"notes": notes, "suggestions": suggestions, "problems": logs.problems}
+
+
+def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
+    """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), or a suggestion `asked["id"]` kept or undone; the status and the answer, `{"error": code, "message": why}` where refused."""
+    build = session.build
+    try:
+        if path in ("/api/keep", "/api/undo"):
+            rid = str(asked["id"])
+            if path == "/api/keep":
+                return HTTPStatus.OK, {"act": records.keep(build.quilt, build.document, build.out, rid, by=PERSON)}
+            return HTTPStatus.OK, {"act": records.undo(build.quilt, rid, by=PERSON)}
+        pdf, now = session.pdf(), records.compiled(build.out, build.document)
+        if pdf is None or now is None or asked.get("v") != pdf[1]:
+            return HTTPStatus.CONFLICT, {
+                "error": "stale-pdf",
+                "message": "a newer PDF replaced the one this was filed on",
+            }
+        i = next((k for k, r in enumerate(now.results) if r.report is not None and r.report.id == asked["result"]), -1)
+        if path == "/api/notes":
+            a, b = asked.get("span") or (0, 0)
+            span = (int(a), int(b)) if asked.get("span") else None
+            got: records.Note | records.Suggestion = records.file_note(
+                build.quilt,
+                build.document,
+                now,
+                i,
+                str(asked.get("body", "")),
+                quote=str(asked.get("quote", "")),
+                span=span,
+                by=PERSON,
+            )
+        else:
+            got = records.file_suggestion(
+                build.quilt,
+                build.document,
+                now,
+                i,
+                str(asked["old"]),
+                str(asked["new"]),
+                offset=asked.get("at"),
+                body=str(asked.get("body", "")),
+                by=PERSON,
+            )
+        return HTTPStatus.CREATED, {"id": got.id}
+    except records.Refused as no:
+        missing = no.code in ("no-such-record", "no-such-result")
+        return HTTPStatus.NOT_FOUND if missing else HTTPStatus.CONFLICT, {"error": no.code, "message": str(no)}
+    except (KeyError, TypeError, ValueError):
+        return HTTPStatus.BAD_REQUEST, {
+            "error": "bad-request",
+            "message": "the request lacks a field or holds one of the wrong kind",
+        }
 
 
 def outlines(path: Path | None) -> dict[str, Any]:

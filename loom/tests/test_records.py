@@ -16,7 +16,9 @@ import pytest
 from conftest import needs_tex
 from loom import door, records
 from loom.records import Refused
-from loom.tex import Build
+from loom.serve import Session, listen
+from loom.tex import Build, Outcome
+from test_serve import _get, _post
 from test_texreport import paper
 
 LEMMA = "Every finite graph with minimum degree three contains an even cycle."
@@ -312,3 +314,71 @@ def test_on_relloc_records_follow_an_edit_and_keep_and_undo_change_only_what_the
     records.undo(quilt, s, by="person")
     assert main.read_bytes() == before
     assert sorted(p.name for p in quilt.iterdir()) == sorted([*(p.name for p in source.iterdir()), ".loom"])
+
+
+# ---------------------------------------------------------------- through the server
+
+
+class Served:
+    """A build whose output is the quilt's hand-written compile: the server reads its PDF and report and finds nothing to compile."""
+
+    def __init__(self, q: Quilt) -> None:
+        self.quilt, self.document, self.out = q.root, "main.tex", q.out
+        self.pdf, self.report = q.out / "main.pdf", q.out / "main.loom"
+        self.pdf.write_bytes(b"%PDF 1")
+
+    def files(self) -> dict[str, tuple[int, int]]:
+        return {}
+
+    def inputs(self) -> set[str]:
+        return set()
+
+    def compile(self) -> Outcome:
+        return Outcome(True, 0.0)
+
+    def stop(self) -> None:
+        pass
+
+
+def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_own_page(q: Quilt) -> None:
+    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session.start()
+    server = listen(session, q.root, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    own = f"http://127.0.0.1:{port}"
+
+    def post(path: str, body: dict[str, object], origin: str | None = own) -> tuple[int, dict[str, str]]:
+        status, answer = _post(port, path, json.dumps(body).encode(), origin)
+        return status, json.loads(answer) if answer else {}
+
+    try:
+        reported = q.now().results[0].report
+        assert reported is not None
+        lemma = reported.id  # its id in /api/report, which outlines only what TeX placed on a page
+        status, note = post("/api/notes", {"v": 1, "result": lemma, "quote": "an even cycle", "body": "Why?"})
+        assert status == 201
+        status, made = post("/api/suggestions", {"v": 1, "result": lemma, "old": "an even cycle", "new": "a cycle"})
+        assert status == 201
+        assert post("/api/suggestions", {"v": 2, "result": lemma, "old": "an", "new": "a"})[1]["error"] == "stale-pdf"
+        assert post("/api/notes", {"v": 1, "result": 99, "body": "x"})[0] == 404
+        assert post("/api/keep", {"id": made["id"]}, origin="http://attacker.example")[0] == 403
+        assert q.main.read_text() == SOURCE
+        listed = json.loads(_get(port, "/api/records?v=1")[2])
+        at = q.now().results[0].text.index("an even cycle")
+        assert [(n["id"], n["state"], n["result"], n["span"]) for n in listed["notes"]] == [
+            (note["id"], "placed", lemma, [at, at + 13])
+        ]
+        assert [(s["old"], s["new"], s["state"]) for s in listed["suggestions"]] == [
+            ("an even cycle", "a cycle", "placed")
+        ]
+        status, kept = post("/api/keep", {"id": made["id"]})
+        assert status == 200 and q.main.read_text() == SOURCE.replace("an even cycle", "a cycle")
+        assert post("/api/keep", {"id": made["id"]})[1]["error"] == "kept"
+        assert json.loads(_get(port, "/api/records")[2])["suggestions"][0]["state"] == "kept"
+        assert post("/api/undo", {"id": made["id"]})[0] == 200 and q.main.read_bytes() == SOURCE.encode()
+        assert post("/api/undo", {"id": "s-aaaaaaaa"})[0] == 404 and post("/api/undo", {})[0] == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()
