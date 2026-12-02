@@ -463,6 +463,9 @@ def digest_command(ref: str, scope: str, items: tuple[str, ...], as_json: bool, 
             f"{ref} holds no TeX source; read its results from its PDF with `loom library fill` and `propose`"
         )
     s = surveyed(root, work)
+    if s is not None and s.state == "reading" and s.why is None:
+        # kept as read, which only the person's compile takes further: a work with no PDF after its first read
+        raise ContentError(f"{ref}'s results wait on a compile of its source, the person's act in the viewer, and an agent's call compiles nothing")  # fmt: skip
     if s is None or s.state != "ready":
         raise ContentError(f"{ref}'s source could not be surveyed: {s.why if s else 'no main file'}")
     if s.why == "no-pdf" and not s.compiled:

@@ -125,6 +125,23 @@ def test_a_source_with_no_pdf_waits_for_the_person_s_compile(tmp_path: Path, pdf
     refused("library", "digest", smith, cwd=root, code=1, match="an agent's call compiles nothing")
 
 
+def test_a_survey_kept_as_read_says_it_waits_on_the_person_s_compile(tmp_path: Path, pdf_text: list[str]) -> None:
+    """With no PDF, the survey kept after the first read is `reading`, its `why` empty; asked again, the refusal names the compile it waits on."""
+    from loom.library.references import attach
+    from loom.library.survey import kept
+
+    result, smith = quilt(tmp_path)
+    root = result.quilt.root
+    attach(root, smith, "pdf", None, by="A. Author", kind="person")
+    refused("library", "digest", smith, cwd=root, code=1, match="holds no PDF to number its results by")
+    work = read(root, smith)
+    assert work is not None and work.tex is not None
+    held = kept(root, work.tex)
+    assert held is not None and (held.state, held.why) == ("reading", None)
+    said = refused("library", "digest", smith, cwd=root, code=1, match="results wait on a compile of its source, the person's act in the viewer, and an agent's call compiles nothing")  # fmt: skip
+    assert "None" not in said.output
+
+
 @pytest.mark.poppler
 def test_a_transcription_not_on_its_pages_is_refused(tmp_path: Path) -> None:
     from loom.library.node import Node
