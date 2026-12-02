@@ -122,39 +122,24 @@ def test_a_scenario_plays_in_both_arms_and_the_table_says_what_each_call_spent(
 
 
 def test_a_call_cut_off_counts_its_tokens_from_its_messages_and_leaves_its_dollars_unknown(
-    run: ModuleType, materials: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    run: ModuleType,
+    materials: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     m, scripts = materials
-    (scripts / "Z.json").write_text(
-        json.dumps({"scenario": "Z", "sessions": [{"id": "Z1", "turns": [{"type": "say", "text": "[hang]"}]}]})
-    )
+    hang = {"scenario": "Z", "sessions": [{"id": "Z1", "turns": [{"type": "say", "text": "[hang]"}]}]}
+    (scripts / "Z.json").write_text(json.dumps(hang))
     root = tmp_path / "root"
-    run.main(
-        [
-            "--materials",
-            str(m),
-            "--root",
-            str(root),
-            "--scenarios",
-            "Z",
-            "--arms",
-            "plain",
-            "--reps",
-            "1",
-            "--scripts",
-            str(scripts),
-            "--turn-timeout",
-            "1",
-        ]
-    )
+    # seconds are timed on the clock that stops while the machine sleeps, as the timeout's is, never the wall clock
+    monkeypatch.setattr(run.time, "time", lambda: 0.0)
+    args = ["--materials", str(m), "--root", str(root), "--scenarios", "Z", "--arms", "plain", "--reps", "1"]
+    run.main([*args, "--scripts", str(scripts), "--turn-timeout", "1"])
     result = json.loads((root / "Z-plain-1" / "result.json").read_text())
     (turn,) = result["turns"]
-    assert (result["status"], turn["outcome"], turn["cost_usd"], turn["tokens"]["out"]) == (
-        "completed-with-errors",
-        "timeout",
-        None,
-        100,
-    )
+    assert (result["status"], turn["outcome"], turn["cost_usd"]) == ("completed-with-errors", "timeout", None)
+    assert turn["tokens"]["out"] == 100 and turn["wall_s"] >= 1
     assert result["totals"]["cost_known"] is False
     assert "| plain | 1 (completed-with-errors) | Z1 | 0.00? |" in capsys.readouterr().out
 

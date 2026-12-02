@@ -36,12 +36,12 @@ Cells are played one at a time, run 1 of every scenario and arm before run 2, an
 
 ## Reading the table
 
-Dollars are Claude Code's own figures at list price. A resumed session's result event reports the session's running totals, so each call's own figures are its `model_usage_since_last_result`, or the difference from the previous call's totals on versions without it; the study's runner summed the running totals and overstated every session with more than one call. Tokens are input, output, cache reads and cache writes, every model summed, subagents included; tool calls count subagents' calls too; seconds are the Claude calls' wall time. A call cut off before its result event has its tokens counted from its messages and its dollars shown as `?`.
+Dollars are Claude Code's own figures at list price. A resumed session's result event reports the session's running totals, so each call's own figures are its `model_usage_since_last_result`, or the difference from the previous call's totals on versions without it; the study's runner summed the running totals and overstated every session with more than one call. Tokens are input, output, cache reads and cache writes, every model summed, subagents included; tool calls count subagents' calls too; seconds are the Claude calls' time on a clock that stops while the machine sleeps, as the turn timeout's does. A call cut off before its result event has its tokens counted from its messages and its dollars shown as `?`.
 
 The last section compares each arm with plain on each scenario, over the runs that ended `ok` and the sessions every one of them played: an arm is **within** when its mean dollars exceed plain's mean by no more than the spread between plain's runs, else **beyond**. With one plain run there is no spread to judge by, and the table says so.
 
 ## Known limits
 
 - Claude runs under the real HOME, signed in, so every arm loads the person's `~/.claude/CLAUDE.md` and user settings (an effort level among them); they are the same in both arms.
-- Wall seconds are noisy while the machine is loaded.
+- Seconds are noisy while the machine is loaded. A laptop must stay awake through a run: with its lid closed it sleeps between brief wakes, and a call that would take a minute then takes an hour, though its seconds count only the time awake.
 - The arms differ only by what `V02` adds, so until V013 and V019 add something the two arms measure the spread between runs of plain Claude Code.

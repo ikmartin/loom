@@ -188,7 +188,7 @@ class Player:
             argv += ["--settings", str(settings)]
         argv += ["--allowedTools", *COMMON_ALLOWED, *self.arm.allowed(self.cell), "--disallowedTools", *DISALLOWED]
         jsonl = self.log / f"{tag}.jsonl"
-        t0, timed_out = time.time(), False
+        t0, timed_out = time.monotonic(), False  # stops while the machine sleeps, as the turn timeout's clock does
         with open(jsonl, "w") as out, open(self.log / f"{tag}.stderr.txt", "w") as err:
             p = subprocess.Popen(
                 argv,
@@ -219,7 +219,7 @@ class Player:
             {
                 "session_id": sess["id"],
                 "resumed": resumed,
-                "wall_s": round(time.time() - t0, 2),
+                "wall_s": round(time.monotonic() - t0, 2),
                 "exit_code": rc,
                 **call,
                 "outcome": "timeout" if timed_out else "ok" if ok else "error",
@@ -253,7 +253,7 @@ class Player:
     def session(self, s: Json, env: dict[str, str]) -> None:
         sess = {"id": str(uuid.uuid4()), "started": False, "running": None}
         for j, turn in enumerate(s["turns"], 1):
-            tag, kind, t0 = f"s{s['id']}-t{j}", turn["type"], time.time()
+            tag, kind, t0 = f"s{s['id']}-t{j}", turn["type"], time.monotonic()
             rec: Json = {"session": s["id"], "turn": j, "type": kind}
             if kind == "say":
                 self.say(sess, turn["text"], tag, rec, env)
@@ -272,7 +272,7 @@ class Player:
             else:
                 rec["outcome"] = "error"
             rec.setdefault("outcome", "ok")
-            rec.setdefault("wall_s", round(time.time() - t0, 2))
+            rec.setdefault("wall_s", round(time.monotonic() - t0, 2))
             self.turns.append(rec)
             (self.cell.rd / "result.json.partial").write_text(json.dumps(self.summary("running"), indent=1))
 
@@ -358,10 +358,10 @@ def main(argv: list[str] | None = None) -> int:
                 rd.mkdir(parents=True)
                 cell = Cell(sc, arm, rep, rd, a.materials / sc)
                 script = json.loads((a.scripts / f"{sc}.json").read_text())
-                t0 = time.time()
+                t0 = time.monotonic()
                 result = {
                     **Player(cell, ARMS[arm](), a, claude).play(script, wanted),
-                    "wall_s_run": round(time.time() - t0, 2),
+                    "wall_s_run": round(time.monotonic() - t0, 2),
                 }
                 (rd / "result.json").write_text(json.dumps(result, indent=1))
                 (rd / "result.json.partial").unlink(missing_ok=True)
