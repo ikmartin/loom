@@ -1,6 +1,6 @@
 """TeX's report of a document's structure (`loom.texreport`), held against what the PDF prints.
 
-Each document is compiled with pdflatex in an isolated TeX tree (an empty HOME and TEXMF trees, no TEXINPUTS) in its own folder. The synthetic documents in `texreport/` cover each case.
+Each document is compiled with pdflatex in an isolated TeX tree (an empty HOME and TEXMF trees, no TEXINPUTS) in its own folder. The synthetic documents in `texreport/` cover each case; the real papers are compiled where a copy is at hand, in the main checkout's `tests/fixtures/` or under `$LOOM_PAPERS/<id>/`, and skipped elsewhere.
 """
 
 from __future__ import annotations
@@ -20,6 +20,18 @@ from pdf_heads import glyphs, printed
 DOCS = Path(__file__).with_name("texreport")
 PDFLATEX = shutil.which("pdflatex")
 pytestmark = pytest.mark.skipif(PDFLATEX is None, reason="pdflatex is not installed")
+
+#: The papers: main file, and the paragraph heads each sets in bold by hand, which its text reads as results.
+PAPERS = {
+    "relloc": ("draft3.tex", {"Convention"}),
+    "0805.2065": ("virtual6.tex", set()),
+    "1709.09864": ("decomposition-formula.tex", set()),
+    "2012.12270": ("slice4D.tex", set()),
+    "2605.29265": ("mZK_paper.tex", {"Acknowledgements"}),
+    "2009.07720": ("puncturedmap.tex", set()),
+    "1401.6695": ("HoMuQi.tex", set()),
+    "1203.1300": ("document.tex", set()),
+}
 
 
 def compile_tex(folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, synctex: bool = False) -> None:
@@ -226,3 +238,29 @@ def test_the_hooks_load_from_a_path_with_spaces(tmp_path: Path, monkeypatch: pyt
     shutil.copy(DOCS / "llncs.tex", folder)
     compile_tex(folder, "llncs")
     assert [r.printed for r in report(folder, "llncs").results][:2] == ["Theorem 1", "Lemma 1"]
+
+
+def paper(name: str) -> Path | None:
+    """A copy of the paper: under `$LOOM_PAPERS`, else in the main checkout's `tests/fixtures/`; None where neither holds one."""
+    roots = [Path(os.environ["LOOM_PAPERS"])] if os.environ.get("LOOM_PAPERS") else []
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=DOCS, capture_output=True, text=True
+    )
+    if common.returncode == 0:
+        roots.append(Path(common.stdout.strip()).parent / "tests" / "fixtures")
+    return next((root / name for root in roots if (root / name / PAPERS[name][0]).exists()), None)
+
+
+@pytest.mark.parametrize("name", list(PAPERS))
+def test_on_a_real_paper_every_printed_result_is_reported_and_the_page_is_unchanged(name: str, tmp_path: Path) -> None:
+    source = paper(name)
+    if source is None:
+        pytest.skip(f"no copy of {name}")
+    main, by_hand = PAPERS[name]
+    folder = tmp_path / name
+    shutil.copytree(source, folder)
+    stem = main.removesuffix(".tex")
+    compile_tex(folder, stem)
+    pdf, rep = against_the_pdf(folder, stem, by_hand)
+    assert pdf and rep == pdf
+    assert unchanged(folder, stem) == []
