@@ -1,6 +1,6 @@
 """Where each note and suggested edit on a document stands once the document has changed: notes forgiving, edits exact.
 
-Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A note stays on its statement, found again by its label or by the most similar text near its old place, and its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggested edit holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken.
+Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A note stays on its statement, found again by its label or by the most similar text near its old place, or, rewritten past likeness, by its quote standing whole in the one new statement left at its old place; its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggested edit holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken.
 """
 
 from __future__ import annotations
@@ -111,6 +111,8 @@ def follow(
     out: dict[str, Placement] = {}
     for note in notes:
         old, new = match.old.at.get(note.statement), match.find(note.statement)
+        if old is not None and new == "removed" and note.quote:
+            new = match.by_quote(old, note.quote) or new
         if old is None or isinstance(new, str):
             out[note.id] = Placement(note.id, new if isinstance(new, str) else "removed")
             continue
@@ -187,6 +189,12 @@ def _tokens(text: str) -> list[Token]:
     Comments, `\\label{…}`, braces and `$` are left out, so a label moved or a formula delimited otherwise changes no token.
     """
     return [(m.group(2), m.start(), m.end()) for m in _TOKEN.finditer(text) if m.group(2)]
+
+
+def _holds(words: Sequence[str], want: Sequence[str]) -> bool:
+    """Whether `want` stands whole, token after token, in `words`."""
+    n = len(want)
+    return any(tuple(words[i : i + n]) == tuple(want) for i in range(len(words) - n + 1))
 
 
 def _opcodes(a: Sequence[Token], b: Sequence[Token]) -> Sequence[tuple[str, int, int, int, int]]:
@@ -316,6 +324,26 @@ class _Matcher:
             if rival == mine.claim():
                 return "ambiguous"
         return "removed"
+
+    def by_quote(self, s: Statement, quote: str) -> Statement | None:
+        """`s`, removed by likeness, found again by a note's quote: the one statement left where `s` stood that holds the quote whole; None where there is none, or two.
+
+        Where `s` stood is between the places its nearest found neighbours have now. The statement must be of `s`'s kind (and section), a text the earlier version did not have, and one no other statement of the earlier version could stand for, so a look-alike or a moved twin is never taken.
+        """
+        want = tuple(t for t, _, _ in _tokens(quote))
+        i = self.old.index[s.key]
+        lo = next((f for o in reversed(self.old.order[:i]) if isinstance(f := self.find(o.key), Statement)), None)
+        hi = next((f for o in self.old.order[i + 1 :] if isinstance(f := self.find(o.key), Statement)), None)
+        gap = self.new.order[self.new.index[lo.key] + 1 if lo else 0 : self.new.index[hi.key] if hi else None]
+        holding = [c for c in gap if want and _holds(self.new.words[c.key], want)]
+        if len(holding) != 1:
+            return None
+        c = holding[0]
+        if c.env != s.env or (s.section and c.section != self._section(s)) or self.new.words[c.key] in self.old.texts:
+            return None
+        if any(self.find(o.key) is c or self._rank(o, c) for o in self.old.by_env[s.env] if o is not s):
+            return None
+        return c
 
     def _rank(self, s: Statement, c: Statement) -> _Claim | None:
         """How well `c` of the later version stands for `s` of the earlier; None when it cannot."""

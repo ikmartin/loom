@@ -249,6 +249,40 @@ def test_a_note_never_moves_to_another_statement_holding_its_quote() -> None:
     assert (got.state, got.statement) == ("removed", None)
 
 
+FIRST = "We fix a field k and work with finite dimensional vector spaces over k throughout this section."
+LAST = "The bound in the lemma above is sharp, as the cycle on four vertices shows."
+REWRITTEN = "Rewritten: the argument now runs otherwise, and contains an even cycle stays, with more words after it."
+
+
+def rewritten(*middle: tuple[str, str]) -> Placement:
+    """A quoted note on the lemma between two remarks, after the lemma's text is rewritten past likeness and `middle` stands between the remarks."""
+    before = doc(("remark", FIRST), ("lemma", LEMMA), ("remark", LAST))
+    after = doc(("remark", FIRST), *middle, ("remark", LAST))
+    at = LEMMA.index("contains an even cycle")
+    return follow(before, after, [Note("n", "lemma:1", "contains an even cycle", (at, at + 22))])["n"]
+
+
+def test_a_statement_rewritten_past_likeness_is_found_again_by_its_quote_where_it_stood() -> None:
+    got = rewritten(("lemma", REWRITTEN))
+    at = REWRITTEN.index("contains an even cycle")
+    assert (got.state, got.statement, got.span) == ("placed", "lemma:1", (at, at + 22))
+
+
+def test_a_rewritten_statement_is_not_found_where_two_statements_hold_its_quote_or_none_of_its_kind() -> None:
+    assert rewritten(("lemma", REWRITTEN), ("lemma", "Also: it contains an even cycle, said again.")).state == "removed"
+    assert rewritten(("remark", REWRITTEN)).state == "removed"
+
+
+def test_a_rewritten_statement_is_never_found_by_its_quote_in_a_text_another_statement_could_stand_for() -> None:
+    injective = "Let f be a linear map of spaces of equal dimension. If f is injective then f is an isomorphism."
+    surjective = injective.replace("injective", "surjective")
+    before = doc(("remark", FIRST), ("lemma", injective), ("lemma", surjective))
+    after = doc(("remark", FIRST), ("lemma", surjective), ("lemma", injective + " Indeed, a co-author added this."))
+    at = injective.index("of equal dimension")
+    got = follow(before, after, [Note("n", "lemma:1", "of equal dimension", (at, at + 18))])["n"]
+    assert (got.state, got.statement) == ("removed", None)
+
+
 def test_a_record_on_no_statement_of_the_earlier_version_is_removed() -> None:
     got = follow(
         doc(("lemma", LEMMA)), doc(("lemma", LEMMA)), [Note("n", "lemma:9")], [Edit("e", "lemma:9", "an", "a", 0)]
