@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import needs_tex
-from loom import tex
+from loom import fence, tex, texreport
 from loom.tex import Build, NoMainDocument, first_error, main_document
 
 DOC = "\\documentclass{article}\n\\begin{document}\n%s\n\\end{document}\n"
@@ -146,6 +146,21 @@ def test_a_broken_save_keeps_the_last_good_pdf_and_says_tex_s_error(tmp_path: Pa
     _write(q, {"main.tex": DOC % "\\section{Two}"})
     mended = b.compile()
     assert mended.ok and mended.new_pdf and b.pdf.read_bytes() != good
+    assert sorted(os.listdir(q)) == ["main.tex"]
+
+
+@needs_tex
+def test_a_compile_reports_the_document_s_results_beside_its_pdf(tmp_path: Path) -> None:
+    """The compile runs with loom's report hooks, fenced where the fence is up, so the last good PDF has TeX's report beside it, its results numbered and placed as printed; the document's folder gains nothing."""
+    body = "\\newtheorem{lemma}{Lemma}\n\\begin{document}\n\\begin{lemma}\\label{one}\nOne.\n\\end{lemma}\n\\end{document}\n"
+    q = _write(tmp_path / "q", {"main.tex": "\\documentclass{article}\n" + body})
+    b = Build(q, "main.tex")
+    done = b.compile()
+    assert done.ok, done.message
+    [lemma] = texreport.read(b.report).results
+    assert (lemma.printed, lemma.labels, lemma.begin, lemma.end) == ("Lemma 1", ["one"], 4, 6)
+    assert lemma.start is not None and lemma.start.page == 1
+    assert fence.state() is not None or "texreport.tex" in (b.out / "main.log").read_text(errors="replace")
     assert sorted(os.listdir(q)) == ["main.tex"]
 
 

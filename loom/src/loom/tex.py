@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from loom import fence
+from loom import fence, texreport
 
 #: What kpathsea holds every TeX program loom starts to, whatever the distribution's configuration says: it writes only in or below the folder it runs in, and runs no command but the few TeX Live lists as safe, which is how pdflatex converts an EPS figure.
 LIMITS = {"openout_any": "p", "shell_escape": "p"}
@@ -104,6 +104,11 @@ class Build:
         """Where the last good PDF is, whether or not one has been made."""
         return self.out / f"{Path(self.document).stem}.pdf"
 
+    @property
+    def report(self) -> Path:
+        """Where TeX's report of the last good PDF is (`loom.texreport`), whether or not one has been made."""
+        return self.out / f"{Path(self.document).stem}.loom"
+
     def files(self) -> dict[str, tuple[int, int]]:
         """Each file of the document's folder the stage mirrors, by its path there: its modification time and size.
 
@@ -154,7 +159,7 @@ class Build:
                     path.unlink()
 
     def compile(self) -> Outcome:
-        """Stage the document's folder and run latexmk on it, fenced where the fence is up; the PDF it makes replaces the last good one.
+        """Stage the document's folder and run latexmk on it with loom's report hooks, fenced where the fence is up; the PDF and the report it makes replace the last good ones.
 
         A run works in `run`, a copy of `out`, so latexmk runs only the passes it needs, and the copy replaces `out` only when latexmk succeeded; a failed run leaves `out` as it was. `new_pdf` says whether the PDF differs from the last good one, which it does not when latexmk found nothing to do.
         """
@@ -168,7 +173,13 @@ class Build:
         self.var.mkdir(parents=True, exist_ok=True)
         name = Path(self.document).name
         argv = [shutil.which("latexmk") or "latexmk", "-norc", "-pdf", "-interaction=nonstopmode", "-halt-on-error"]
-        argv += ["-file-line-error", f"-outdir={run}", name]
+        argv += [
+            "-file-line-error",
+            f"-outdir={run}",
+            f"-jobname={Path(name).stem}",
+            f"-usepretex={texreport.pretex()}",
+        ]
+        argv += [name]
         env = {
             **os.environ,
             **LIMITS,
