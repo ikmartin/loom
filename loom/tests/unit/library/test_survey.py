@@ -296,6 +296,57 @@ def test_ntheorem_s_standard_results_are_read_each_on_its_own_counter(tmp_path: 
     assert s.why is None
 
 
+#: Starred results whose names write out their numbers and titles, as Holowinsky and Munshi's do, and two whose names write none.
+WRITTEN_OUT = r"""\documentclass{amsart}
+\newtheorem*{Integralbounds}{Lemma 1}
+\newtheorem*{secondmoment}{Theorem 1 (Second Moment)}
+\newtheorem*{Petersson}{Lemma 4 \textnormal{(Petersson trace formula)}}
+\newtheorem*{KloostermanLS}{Lemma 5 \textnormal{(\cite{KMV} Prop. 5.1, \cite{DFI2}, \cite{DFI2E}, \cite{DI})}}
+\newtheorem*{remark}{Remark}
+\newtheorem*{main}{Main Theorem}
+\begin{document}
+\begin{secondmoment}For every level the second moment is bounded.\end{secondmoment}
+\begin{Integralbounds}Every oscillatory integral here is small.\end{Integralbounds}
+\begin{Petersson}The trace formula holds for every level.\end{Petersson}
+\begin{KloostermanLS}The large sieve holds for all sequences.\end{KloostermanLS}
+\begin{remark}Nothing more is claimed here.\end{remark}
+\begin{main}Everything above holds together.\end{main}
+\end{document}
+"""
+
+
+def test_a_starred_result_whose_name_writes_out_its_number_is_that_number_with_no_compile(tmp_path: Path) -> None:
+    """`\\newtheorem*{Petersson}{Lemma 4 \\textnormal{(Petersson trace formula)}}` prints Lemma 4 as it stands: its kind, number and title are read from its name as words, a citation as its key, and the number needs nothing to confirm it; a name that writes no number is read as before."""
+    src = _one_file(tmp_path, WRITTEN_OUT)
+    s = survey.read(src, "main.tex", TEX)
+    assert [(i.taxon, i.name, i.number, i.title) for i in s.items] == [
+        ("theorem", "Theorem", "1", "Second Moment"),
+        ("lemma", "Lemma", "1", None),
+        ("lemma", "Lemma", "4", "Petersson trace formula"),
+        ("lemma", "Lemma", "5", "[KMV] Prop. 5.1, [DFI2], [DFI2E], [DI]"),
+        ("remark", "Remark", None, None),
+        ("theorem", "Main Theorem", None, None),
+    ]
+    numbers = ["1", "1", "4", "5", None, None]
+    unasked = survey.confirmed(tmp_path / "quilt", TEX, src, "main.tex")
+    assert [i.number for i in unasked.items] == numbers and unasked.unconfirmed == [], "no PDF, no compile"
+    marks = ["\n".join(rf"\newlabel{{loom-survey-i{k}}}{{{{}}{{1}}}}" for k in range(len(s.items)))]
+    compiled = survey.confirm(s, marks)
+    assert [(i.number, i.found) for i in compiled.items] == [(n, None) for n in numbers], (
+        "nothing the compile agreed to"
+    )
+    printed = (
+        "Theorem 1 (Second Moment). For every level the second moment is bounded.\nLemma 1. Every oscillatory integral here is small.\n"
+        "Lemma 4 (Petersson trace formula). The trace formula holds for every level.\n"
+        "Lemma 5 ([7] Prop. 5.1, [3], [4], [2]). The large sieve holds for all sequences.\n"
+        "Remark. Nothing more is claimed here.\nMain Theorem. Everything above holds together.\n"
+    )
+    placed = survey.confirm(s, marks, survey.Pages([printed]))
+    assert [(i.number, i.page, i.found) for i in placed.items] == [(n, 1, "words") for n in numbers], (
+        "each heading found by its kind, title and words, a citation bracketed alike in both"
+    )
+
+
 def test_a_paper_whose_results_loom_cannot_read_says_so(tmp_path: Path) -> None:
     """The review's D-3: tcolorbox's theorems are not ones the scanner reads, so the survey says it found none rather than showing an empty paper."""
     src = _one_file(

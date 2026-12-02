@@ -1,6 +1,6 @@
 """What a TeX source holds, read once for each source and kept by the source's hash and the work's stored PDF's (`docs/specs/library-views.md` §3.2, "The survey"): its sections, its results with their proofs, every label it defines, and its bibliography's files.
 
-Made in two steps, when something asks for it and never by a build or the list of works. `read` parses the source with the scanner's own parsers and reads each heading's and result's number from its counters as `library.counters` emulates them (`emulated`), which a work's outline shows. `complete` compiles a copy of the source with a mark inside each heading, result and proof, with no command started for it (`tex.runner.FOREIGN`). Nothing that compile says is kept on its own word, since a source nobody at loom wrote can read any file the person can into what it prints: its numbers and pages are hints to look with (`confirm`). Where the work holds a PDF, the stored document governs: a printed number is the one it heads the statement's words with, and a page where it shows them; with no PDF, a number is kept only where it is loom's own reading and the compile agrees, and no page. What nothing confirms is left out, and named. Only regular files inside the source's folder are read, never through a link out of it, and the stored source is never changed.
+Made in two steps, when something asks for it and never by a build or the list of works. `read` parses the source with the scanner's own parsers and reads each heading's and result's number from its counters as `library.counters` emulates them (`emulated`), which a work's outline shows. `complete` compiles a copy of the source with a mark inside each heading, result and proof, with no command started for it (`tex.runner.FOREIGN`). Nothing that compile says is kept on its own word, since a source nobody at loom wrote can read any file the person can into what it prints: its numbers and pages are hints to look with (`confirm`). Where the work holds a PDF, the stored document governs: a printed number is the one it heads the statement's words with, and a page where it shows them; with no PDF, a number is kept only where it is loom's own reading and the compile agrees, and no page. A number an unnumbered result's name writes out (`\\newtheorem*{x}{Lemma 4}`) is what TeX prints, so it needs no confirming and stands where the PDF reads none. What nothing confirms is left out, and named. Only regular files inside the source's folder are read, never through a link out of it, and the stored source is never changed.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from loom.tex.aux import AuxNumber, parse_aux
 from loom.tex.runner import compile_tex, normalise_engine, stage_sources
 
 #: The survey's own format; a kept survey of another is read again.
-VERSION = 19
+VERSION = 20
 #: The longest one pass of a source's compile may run, in seconds.
 TIMEOUT = 300
 #: How long a compile waits for another quilt's survey compile to end before it is refused.
@@ -165,7 +165,7 @@ class Proof:
 class Item:
     """A result of the source, digested or not (`library-views.md` §3.2's `item`).
 
-    `item` is its own label, else `i` and its place among the source's results. `words` are the first words of its statement outside its mathematics, which identify its heading in the stored PDF (`place`); `found` says how its number and page were found (`node.FOUND`): `words`, `place`, or `compile` with no PDF. `name` is the word the source prints for it ("Lemma") and `taxon` the node's (`nodes.md` §5). `emulated` is loom's own reading of its number, from the source's counters; `number` is the number it prints, only once confirmed, and `page` its page in the work's stored PDF, only once found there (`confirm`, `place`). `order` is its place among the source's headings and results. `outside` names the displays outside every result its statement or proofs label or point at, whose numbers only a compile gives, so it is written only after one (`library.digest`). Offsets are in `file`, the source's own text.
+    `item` is its own label, else `i` and its place among the source's results. `words` are the first words of its statement outside its mathematics, which identify its heading in the stored PDF (`place`); `found` says how its number and page were found (`node.FOUND`): `words`, `place`, or `compile` with no PDF. `name` is the word the source prints for it ("Lemma") and `taxon` the node's (`nodes.md` §5). `emulated` is loom's own reading of its number, from the source's counters; `literal` the number an unnumbered result's name writes out (`\\newtheorem*{x}{Lemma 4}`, `_written_out`), which TeX prints as it stands; `number` is the number it prints, only once confirmed or literal, and `page` its page in the work's stored PDF, only once found there (`confirm`, `place`). `order` is its place among the source's headings and results. `outside` names the displays outside every result its statement or proofs label or point at, whose numbers only a compile gives, so it is written only after one (`library.digest`). Offsets are in `file`, the source's own text.
     """
 
     item: str
@@ -191,6 +191,7 @@ class Item:
     words: list[str] = field(default_factory=list)
     found: str | None = None
     outside: list[str] = field(default_factory=list)
+    literal: str | None = None
 
 
 @dataclass
@@ -261,11 +262,6 @@ class Survey:
         return next((i for i in self.items if i.item == item), None)
 
 
-def taxon_of(taxon: Taxon) -> str:
-    """The node's taxon for a result the source declares as `taxon` (`taxon_named`)."""
-    return taxon_named(taxon.name, taxon.env)
-
-
 def taxon_named(name: str, env: str = "") -> str:
     """The node's taxon for a result printed with the name `name`, in the environment `env`: the taxon its name ends in, else the one `env` abbreviates, else `other`; the one function the survey and a citation's located kind both go through, so `Notation 7.1` in either is `other`.
 
@@ -286,6 +282,34 @@ def taxon_named(name: str, env: str = "") -> str:
         return words[-1]
     short = env.lower().rstrip("*")
     return SHORT.get(short, short if short in TAXA else "other")
+
+
+#: A citation in a result's name, natbib's notes before its keys: `\cite[Prop. 5.1]{KMV}`, `\citep[see][]{A,B}`.
+_CITED = re.compile(
+    r"\\(?:cite|citep|citet|Cite|parencite|textcite|autocite)\*?\s*(?:\[([^\]]*)\]\s*)?(?:\[([^\]]*)\]\s*)?\{([^{}]*)\}"
+)
+#: An unnumbered result's name, as words, that writes out its number, perhaps then its title in parentheses (`Lemma 4`, `Theorem 1 (Second Moment)`); its kind is capitalised words, so `Proof of Theorem 1` is no result's number.
+_WRITTEN_OUT = re.compile(
+    rf"(?P<kind>[A-Z][^\W\d_]*(?: [A-Z][^\W\d_]*)*) (?P<number>{_PART}(?:[.\-]{_PART})*)(?: \((?P<title>.+)\))?"
+)
+
+
+def _written_out(name: str) -> tuple[str, str, str | None] | None:
+    """The kind, number and title an unnumbered result's name writes out (`Lemma 4 \\textnormal{(Petersson trace formula)}`); None for a name that writes no number (`Remark`, `Main Theorem`).
+
+    Read as words: fonts and their braces dropped, mathematics kept as written, a citation its keys in brackets with its notes (`[KMV, Prop. 5.1]`), since no bibliography is read for a key's work.
+    """
+    from loom.render.fragments import plain_text
+
+    def cited(m: re.Match[str]) -> str:
+        pre, post = (m.group(1), m.group(2)) if m.group(2) is not None else ("", m.group(1) or "")
+        keys = ", ".join(k.strip() for k in m.group(3).split(",") if k.strip())
+        return "[" + ", ".join(p for p in (f"{pre.strip()} {keys}".strip(), post.strip()) if p) + "]"
+
+    m = _WRITTEN_OUT.fullmatch(plain_text(_CITED.sub(cited, name)))
+    if m is None:
+        return None
+    return m.group("kind"), m.group("number"), (m.group("title") or "").strip() or None
 
 
 def read(src: Path, main: str, tex: str) -> Survey:
@@ -458,14 +482,16 @@ def _walk(
             name = own if own is not None and own not in taken and not re.fullmatch(r"i\d+", own) else place
             taken.add(name)
             within = [p for p in places if p[0] <= at < p[1]]
+            written = None if taxon.numbered else _written_out(taxon.name)
+            kind, literal, titled = written if written is not None else (taxon.name, None, None)
             item = Item(
                 item=name,
                 env=env.name,
-                taxon=taxon_of(taxon),
-                name=taxon.name,
+                taxon=taxon_named(kind, taxon.env),
+                name=kind,
                 numbered=taxon.numbered,
                 emulated=numbering.theorem(taxon),
-                title=env.optarg.strip() if env.optarg and env.optarg.strip() else None,
+                title=env.optarg.strip() if env.optarg and env.optarg.strip() else titled,
                 label=own,
                 labels=labels,
                 section=within[-1][2] if within else None,
@@ -477,6 +503,8 @@ def _walk(
                 opening=_opening(files[rel].clean[env.body_start : env.body_end]),
                 order=len(out.sections) + len(out.items),
                 words=_words(files[rel].clean[env.body_start : env.body_end]),
+                number=literal,
+                literal=literal,
             )
             if item.emulated is not None:
                 numbering.labels.update(dict.fromkeys(labels, item.emulated))
@@ -1229,13 +1257,13 @@ def _sectionish(pages: Pages, k: int) -> bool:
 
 
 def _titled(item: Item) -> str:
-    """The letters of a result's title as its heading prints them: citations and labels, commands and mathematics dropped."""
+    """The letters of a result's title as its heading prints them: citations, as commands or as a name's words bracket them (`_written_out`), labels, commands and mathematics dropped, as `_witness` drops a heading's bracketed citations."""
     from loom.refs.search import normalize
 
     text = re.sub(
         r"\\(?:label|ref|eqref|cref|Cref|autoref|cite\w*)\*?\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}", " ", item.title or ""
     )
-    text = re.sub(r"\\[A-Za-z@]+\*?", " ", _MATH.sub(" ", _accented(text)))
+    text = re.sub(r"\\[A-Za-z@]+\*?|\[[^\]]*\]", " ", _MATH.sub(" ", _accented(text)))
     return _letters(normalize(text))
 
 
@@ -1333,7 +1361,9 @@ def _placed(out: Survey, pages: Pages, near: dict[str, int]) -> tuple[list[str],
         if sec.emulated is not None and sec.number is None:
             left.append(sec.section)
     for item in out.items:
-        item.number, item.page = got.get(item.item, (None, None))
+        number, item.page = got.get(item.item, (None, None))
+        # a number the name writes out is what TeX prints, so it stands where the PDF reads none
+        item.number = number if number is not None else item.literal
         item.found = routed[item.item][3] if item.item in routed else None
         for j, proof in enumerate(item.proofs):
             proof.page = _page_of(proof.opening, near.get(f"{item.item}:proof{j}"), pages)
@@ -1445,7 +1475,7 @@ def _number_at(line: str) -> str | None:
 def confirm(s: Survey, auxes: list[str], pages: Pages | None = None) -> Survey:
     """A copy of `s` judged by `auxes`, the `.aux` files of its marked copy's compile, the person's own act; its numbers and pages kept only as confirmed.
 
-    Nothing a source's compile says is kept on its own word, since a source nobody at loom wrote can read the person's files into what it prints: the compile's numbers and pages are hints to look with. With the work's stored PDF (`pages`), the stored document governs: each heading's and result's number and page are the PDF's own, read from the line its words identify (`place`), a compile's hint never choosing a line. Without one, a number is kept where it is loom's own reading of the source's counters and the compile says the same, and no page. Labels are numbered by `_labels`. What nothing confirms is left without, and each heading and result that prints a number nothing confirmed is named in `unconfirmed`. A mark the compile never reached, a result inside `\\iffalse`, is named in `unseen` and fails only itself: the survey is `ready` unless no mark at all was reached (`failed`, `incomplete`).
+    Nothing a source's compile says is kept on its own word, since a source nobody at loom wrote can read the person's files into what it prints: the compile's numbers and pages are hints to look with. With the work's stored PDF (`pages`), the stored document governs: each heading's and result's number and page are the PDF's own, read from the line its words identify (`place`), a compile's hint never choosing a line. Without one, a number is kept where it is loom's own reading of the source's counters and the compile says the same, or the result's name writes it out (`Item.literal`), and no page. Labels are numbered by `_labels`. What nothing confirms is left without, and each heading and result that prints a number nothing confirmed is named in `unconfirmed`. A mark the compile never reached, a result inside `\\iffalse`, is named in `unseen` and fails only itself: the survey is `ready` unless no mark at all was reached (`failed`, `incomplete`).
     """
     found: dict[str, AuxNumber] = {}
     sheets: dict[str, int] = {}
@@ -1473,8 +1503,10 @@ def confirm(s: Survey, auxes: list[str], pages: Pages | None = None) -> Survey:
             sec.number = sec.emulated if sec.emulated is not None and hints.get(sec.section) == sec.emulated else None
         for item in out.items:
             numbered = item.numbered and item.emulated is not None
-            item.number = item.emulated if numbered and hints.get(item.item) == item.emulated else None
-            item.found = "compile" if item.number is not None else None
+            agreed = item.emulated if numbered and hints.get(item.item) == item.emulated else None
+            # a number the name writes out (`\newtheorem*{x}{Lemma 4}`) is what TeX prints: there is nothing for a compile to confirm
+            item.number = item.literal if item.literal is not None else agreed
+            item.found = "compile" if agreed is not None else None
         out.unconfirmed = [x.section for x in out.sections if x.emulated is not None and x.number is None] + [
             i.item for i in out.items if i.numbered and i.number is None
         ]

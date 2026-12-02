@@ -231,6 +231,34 @@ def test_an_item_waits_while_a_number_it_prints_is_not_confirmed(tmp_path: Path,
     assert not [n for n in of_work(root, smith) if n.number == "2.2"], "an item that waits leaves no node behind"
 
 
+def test_the_outline_pairs_a_result_whose_starred_name_writes_its_number_with_its_node(
+    tmp_path: Path, pdf_text: list[str]
+) -> None:
+    """A source with no PDF that hard-codes its numbers in starred names (`\\newtheorem*{Petersson}{Lemma 4 ...}`): each result is paired with the work's node of its kind and number, never one of another kind."""
+    from loom.library import reads
+    from loom.library.node import Node
+    from loom.library.store import write_node
+
+    source = (
+        "\\documentclass{amsart}\n\\newtheorem*{secondmoment}{Theorem 1 (Second Moment)}\n"
+        "\\newtheorem*{Petersson}{Lemma 4 \\textnormal{(Petersson trace formula)}}\n\\newtheorem*{remark}{Remark}\n"
+        "\\begin{document}\n\\begin{secondmoment}The second moment is bounded.\\end{secondmoment}\n"
+        "\\begin{Petersson}The trace formula holds.\\end{Petersson}\n\\begin{remark}Nothing more.\\end{remark}\n\\end{document}\n"
+    )
+    result, smith = quilt(tmp_path, source=source)
+    root = result.quilt.root
+    attach(root, smith, "pdf", None, by="A. Author", kind="person")
+    write_node(root, Node(id="tq-0Z01", taxon="lemma", number="4", source=smith, body="The trace formula holds.\n"), new=True)  # fmt: skip
+    write_node(root, Node(id="tq-0Z02", taxon="corollary", number="1", source=smith, body="A corollary.\n"), new=True)  # fmt: skip
+    outline = reads.work(result, smith)["outline"]
+    rows = [(i["name"], i["title"], i["taxon"], i["node"], i["confirmed"]) for i in outline["items"] if i["item"]]
+    assert rows == [
+        ("Theorem 1", "Second Moment", "theorem", None, True),
+        ("Lemma 4", "Petersson trace formula", "lemma", "tq-0Z01", True),
+        ("Remark", None, "remark", None, True),
+    ]
+
+
 def test_a_plan_writes_nothing(tmp_path: Path, pdf_text: list[str]) -> None:
     result, smith = quilt(tmp_path)
     root = result.quilt.root
