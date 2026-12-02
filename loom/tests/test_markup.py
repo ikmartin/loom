@@ -1,0 +1,122 @@
+"""A Markdown file rendered for the viewer, every page rebuilt from the allowlist, and the quilt's macros for MathJax."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from loom import allow, markup
+
+LISTED = {"notes/a.md", "notes/b.org", "notes/fig.png", "notes/data.csv", "paper/macros.sty", "top.md"}
+
+
+def clean(html: str, page: str = "notes/a.md") -> str:
+    return allow.clean(html, page, LISTED)
+
+
+def test_what_could_run_or_dress_as_the_viewer_is_written_out_as_text_or_dropped() -> None:
+    out = clean(
+        '<div onclick="go()" style="color:red" class="outline env" id="x1" data-secret="1">a<script>alert(1)</script>'
+        '<style>body{}</style><iframe src="https://example.org"></iframe><svg onload="go()"></svg></div>'
+    )
+    assert out.startswith('<div class="m-outline m-env" data-anchor="x1">a&lt;script&gt;alert(1)&lt;/script&gt;')
+    for gone in ("onclick", "style=", "data-secret", "<script", "<style", "<iframe", "<svg"):
+        assert gone not in out
+    assert (
+        clean('<p data-line="7" data-why="outside" title="t">x</p>')
+        == '<p data-line="7" data-why="outside" title="t">x</p>'
+    )
+    assert clean('<p data-line="seven" data-why="anything">x</p>') == "<p>x</p>"
+
+
+def test_a_link_opens_a_file_of_the_quilt_or_the_web_and_anything_else_keeps_only_its_words() -> None:
+    assert (
+        clean('<a href="b.org#one">b</a>')
+        == '<a href="notes/b.org#one" data-path="notes/b.org" data-fragment="one">b</a>'
+    )
+    assert clean('<a href="../top.md">t</a>') == '<a href="top.md" data-path="top.md">t</a>'
+    assert clean('<a href="#here">h</a>') == '<a href="#here" data-fragment="here">h</a>'
+    assert clean('<a href="https://example.org/x">w</a>') == (
+        '<a href="https://example.org/x" target="_blank" rel="noopener noreferrer">w</a>'
+    )
+    refused = {
+        "../../outside.md": "outside",
+        "/etc/passwd": "outside",
+        "~/notes/x.org": "outside",
+        "gone.md": "missing",
+        "javascript:alert(1)": "scheme",
+        " jav\tascript:alert(1)": "scheme",
+        "file:///Users/someone/x.org": "scheme",
+    }
+    for href, why in refused.items():
+        assert (
+            clean(f'<a href="{href}" class="c">x <em>y</em></a>')
+            == f'<span class="m-refused" data-why="{why}">x <em>y</em></span>'
+        )
+
+
+def test_an_image_of_the_quilt_is_served_by_loom_and_one_on_the_web_or_outside_is_its_words() -> None:
+    assert clean('<img src="fig.png" alt="a figure">') == '<img src="/api/file?path=notes%2Ffig.png" alt="a figure">'
+    assert clean('<img src="data:image/png;base64,AAAA">') == '<img src="data:image/png;base64,AAAA">'
+    assert (
+        clean('<img src="https://example.org/t.png" alt="tracked">')
+        == '<span class="m-refused" data-why="web">tracked</span>'
+    )
+    assert clean('<img src="data.csv" alt="d">') == '<span class="m-refused" data-why="missing">d</span>'
+    assert clean('<img src="../../x.png" alt="o">') == '<span class="m-refused" data-why="outside">o</span>'
+
+
+def test_markdown_keeps_its_mathematics_for_mathjax_and_dollars_that_are_money_as_words() -> None:
+    html = markup.markdown(
+        "It costs $5 and $10, while $a_i b_i$ and \\(x_1 * y_2\\) are maths.\n\n$$\n\\sum_i a_i\n$$\n\n"
+        "\\begin{align}\na &= b \\\\\nc &= d\n\\end{align}\n"
+    )
+    assert "It costs $5 and $10, while" in html
+    assert '<span class="math">\\(a_i b_i\\)</span>' in html and '<span class="math">\\(x_1 * y_2\\)</span>' in html
+    assert '<div class="math" data-line="3">\\[\n\\sum_i a_i\n\\]</div>' in html
+    assert "\\begin{align}\na &amp;= b \\\\\nc &amp;= d\n\\end{align}" in html
+    assert "<em>" not in html
+
+
+def test_each_markdown_block_carries_the_line_it_begins_on_and_a_heading_its_anchor() -> None:
+    html = markup.markdown(
+        "---\ntitle: x\n---\n# One\n\nA paragraph\nof two lines.\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n"
+    )
+    assert '<h1 id="one" data-line="4">One</h1>' in html
+    assert '<p data-line="6">A paragraph' in html and "title: x" not in html
+    assert '<ul data-line="9">' in html and '<li data-line="10">' in html
+    assert '<table data-line="12">' in html
+
+
+def test_a_markdown_file_renders_rebuilt_from_the_allowlist(tmp_path: Path) -> None:
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes/a.md").write_text(
+        '# A\n\nSee [b](b.org) and [away](../../x.md).\n\n<div onclick="x()">raw <b>bold</b></div>\n', encoding="utf-8"
+    )
+    page = markup.render(tmp_path, "notes/a.md", LISTED)
+    assert page.why is None and page.html is not None
+    assert '<h1 data-anchor="a" data-line="1">A</h1>' in page.html
+    assert '<a href="notes/b.org" data-path="notes/b.org">b</a>' in page.html
+    assert '<span class="m-refused" data-why="outside">away</span>' in page.html
+    assert "<div>raw <b>bold</b></div>" in page.html
+
+
+def test_the_quilt_s_macros_come_from_its_style_files_for_mathjax(tmp_path: Path) -> None:
+    (tmp_path / "paper").mkdir()
+    (tmp_path / "paper/macros.sty").write_text(
+        "\\newcommand{\\RR}{\\mathbb{R}} % the reals\n"
+        "\\newcommand{\\norm}[1]{\\lVert #1\\rVert}\n"
+        "\\DeclareMathOperator*{\\argmax}{arg\\,max}\n"
+        "\\DeclareMathOperator{\\Spec}{Spec}\n"
+        "\\def\\eps{\\varepsilon}\n"
+        "% \\newcommand{\\hidden}{x}\n"
+        "\\makeatletter\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "late.sty").write_text("\\renewcommand{\\RR}{\\mathbf{R}}\n", encoding="utf-8")
+    assert markup.macros(tmp_path, ["paper/macros.sty", "late.sty", "notes/a.md"]) == {
+        "RR": "\\mathbb{R}",
+        "norm": ["\\lVert #1\\rVert", 1],
+        "argmax": "\\operatorname*{arg\\,max}",
+        "Spec": "\\operatorname{Spec}",
+        "eps": "\\varepsilon",
+    }  # paper/macros.sty sorts after late.sty, so its \\RR stands
