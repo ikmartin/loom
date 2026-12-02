@@ -200,6 +200,34 @@ def suggest(what: tuple[str, ...], old: str, new: str, why: str, quilt: Path, do
     click.echo(f"Filed a suggested edit on {_head(r, document)}; the person keeps or leaves it in loom's viewer.")
 
 
+@main.command("add-modes")
+@click.argument("quilt", default=".", type=click.Path(exists=True, file_okay=False, path_type=Path))
+def add_modes(quilt: Path) -> None:
+    """Place loom's modes in a quilt as skills its agents read, in .claude/skills, or bring them up to date.
+
+    The modes are referee, review, simplify, flow, audit, question, quick, draft and ingest. An agent works in one when you ask for it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as notes and suggested edits on the page. A mode you have edited is yours: it is kept as you left it, and loom's text is written beside it as SKILL.md.new.
+    """
+    from loom import modes
+
+    done = modes.place(quilt.resolve())
+    said = {"placed": "placed", "updated": "updated", "unchanged": "up to date", "kept": "yours, kept"}
+    groups = {word: [n for n, s in done.items() if s == state] for state, word in said.items()}
+    kept = len(groups["yours, kept"])
+    click.echo(
+        f"loom's {len(done)} modes are skills in {modes.SKILLS.as_posix()}"
+        + (
+            f"; {kept} you edited {'is' if kept == 1 else 'are'} kept, loom's text beside each as SKILL.md.new"
+            if kept
+            else ""
+        )
+        + ":"
+    )
+    wide = max(len(word) for word, names in groups.items() if names)
+    for word, names in groups.items():
+        if names:
+            click.echo(f"  {word:<{wide}}  {', '.join(names)}")
+
+
 def _query(quilt: Path, what: tuple[str, ...]) -> str:
     """WHAT's words as one query; a FILE:LINE with the file's absolute path, as Claude Code's Grep gives it, made quilt-relative."""
     query = " ".join(what)

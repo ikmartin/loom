@@ -1,0 +1,82 @@
+"""Loom's modes as skills (`loom.modes`): each names only commands an agent may run and only blocks it defines, and placing them again brings up to date only what nobody edited, by `loom add-modes`."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from loom import modes
+from loom.cli import AGENT_COMMANDS, main
+
+#: What v0.1's modes named that v0.2 has none of: its commands beyond the agent's, sessions, agent documents, annotation types.
+V01 = (
+    "loom ai",
+    "session",
+    "transcript",
+    "agent document",
+    "{type:",
+    "loom annotate",
+    "loom source",
+    "loom downstream",
+)
+
+
+@pytest.mark.parametrize("name", modes.NAMES)
+def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
+    text = modes.skill(name)
+    front, body = text.split("---\n")[1:3]
+    lines = front.splitlines()
+    assert re.fullmatch(r"# loom wrote this skill \([0-9a-f]{12}\); .*", lines[0])
+    assert lines[1] == f"name: loom-{name}" and lines[2].startswith("description: ") and len(lines) == 3
+    assert len(json.loads(lines[2].removeprefix("description: "))) > 80  # a double-quoted YAML string
+    named = set(re.findall(r"\bloom ([a-z][a-z-]*)", body))
+    assert named and named <= set(AGENT_COMMANDS) <= set(main.commands)
+    assert not [word for word in V01 if word in text.lower()]
+    assert "keep" in text and "no command does either" in text  # a person's act appears only as one the agent cannot do
+
+
+def test_every_block_a_mode_names_is_defined_and_every_block_is_some_mode_s() -> None:
+    catalogue = set(re.findall(r"^- \[([a-z-]+)\]", (modes.ASSETS / "blocks.md").read_text(), re.M))
+    placed = {b for name in modes.NAMES for b in re.findall(r"^- \[([a-z-]+)\]", modes.skill(name), re.M)}
+    assert placed == catalogue
+    assert "formalize" not in modes.NAMES  # it waits for the Lean check
+
+
+def test_placing_again_updates_what_loom_wrote_and_keeps_what_the_person_edited(tmp_path: Path) -> None:
+    assert set(modes.place(tmp_path).values()) == {"placed"}
+    assert set(modes.place(tmp_path).values()) == {"unchanged"}
+    skills = tmp_path / modes.SKILLS
+    edited, old, gone = skills / "loom-flow" / "SKILL.md", skills / "loom-quick" / "SKILL.md", skills / "loom-draft"
+    edited.write_text(edited.read_text().replace("same mathematics", "same mathematics, in my words"))
+    earlier = "---\nname: loom-quick\n---\nAn older text.\n"  # as an earlier loom wrote it, its digest in place
+    digest = modes._digest(earlier)
+    old.write_text(
+        earlier.replace("---\n", f"---\n# loom wrote this skill ({digest}); once you edit it, loom leaves it\n", 1)
+    )
+    for f in gone.iterdir():
+        f.unlink()
+    gone.rmdir()
+    done = modes.place(tmp_path)
+    assert (done["flow"], done["quick"], done["draft"], done["referee"]) == ("kept", "updated", "placed", "unchanged")
+    assert "in my words" in edited.read_text() and edited.with_name("SKILL.md.new").read_text() == modes.skill("flow")
+    assert old.read_text() == modes.skill("quick")
+
+
+def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> None:
+    done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
+    assert done.exit_code == 0 and done.stdout == (
+        "loom's 9 modes are skills in .claude/skills:\n"
+        "  placed  referee, review, simplify, flow, audit, question, quick, draft, ingest\n"
+    )
+    flow = tmp_path / modes.SKILLS / "loom-flow" / "SKILL.md"
+    flow.write_text("Mine.\n")
+    done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
+    assert done.stdout == (
+        "loom's 9 modes are skills in .claude/skills; 1 you edited is kept, loom's text beside each as SKILL.md.new:\n"
+        "  up to date   referee, review, simplify, audit, question, quick, draft, ingest\n"
+        "  yours, kept  flow\n"
+    )
