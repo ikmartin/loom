@@ -50,6 +50,9 @@ class FakeBuild:
     """A build whose folder and compiles the test sets: `saved` changes what `files` lists, and each compile takes the next outcome, writing a PDF and its report for a good one, and waits on `gate` while it is cleared."""
 
     def __init__(self, tmp: Path, outcomes: list[Outcome]) -> None:
+        self.quilt = tmp / "quilt"
+        self.quilt.mkdir()
+        (self.quilt / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
         self.document = "main.tex"
         self.pdf = tmp / "main.pdf"
         self.report = tmp / "main.loom"
@@ -62,6 +65,9 @@ class FakeBuild:
 
     def files(self) -> dict[str, tuple[int, int]]:
         return dict(self._files)
+
+    def inputs(self) -> set[str]:
+        return {"main.tex"}
 
     def saved(self) -> None:
         self._files["main.tex"] = (time.monotonic_ns(), 1)
@@ -102,7 +108,7 @@ def started(tmp_path: Path) -> Iterator[Callable[[list[Outcome]], tuple[Session,
 
     def start(outcomes: list[Outcome]) -> tuple[Session, FakeBuild]:
         build = FakeBuild(tmp_path, outcomes)
-        session = Session(build, poll=0.02)  # type: ignore[arg-type]
+        session = Session(build, poll=0.02, look=0.05)  # type: ignore[arg-type]
         session.start()
         sessions.append(session)
         return session, build
@@ -229,6 +235,66 @@ def test_the_report_is_served_with_its_pdf_and_a_superseded_version_is_refused(t
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _post(port: int, path: str, body: bytes, origin: str | None, host: str | None = None) -> tuple[int, bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    headers = {"Host": host or f"127.0.0.1:{port}", "Content-Type": "application/json"}
+    conn.request("POST", path, body=body, headers=headers | ({"Origin": origin} if origin else {}))
+    res = conn.getresponse()
+    out = res.status, res.read()
+    conn.close()
+    return out
+
+
+def test_the_quilt_s_files_are_listed_a_pdf_served_and_another_file_opened_in_its_application(
+    tmp_path: Path, started: Any
+) -> None:
+    """`/api/files` lists the quilt's files and how each opens; `/api/file` serves a PDF it lists and nothing else; a POST to `/api/open` from the viewer's own page opens a listed file in its application, and one from anywhere else opens nothing."""
+    launched: list[list[str]] = []
+    session, build = started([GOOD])
+    q = build.quilt
+    (q / "figures").mkdir()
+    (q / "figures/plot.pdf").write_bytes(b"%PDF plot")
+    (q / "table.xlsx").write_bytes(b"cells")
+    (q / ".secret.pdf").write_bytes(b"%PDF secret")
+    server = listen(session, tmp_path, 0, launch=launched.append)
+    port = server.server_address[1]
+    own = f"http://127.0.0.1:{port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        status, _, body = _get(port, "/api/files")
+        listed = json.loads(body)
+        assert (status, listed["quilt"], listed["document"]) == (200, "quilt", "main.tex")
+        opens = {f["path"]: f["opens"] for f in listed["files"]}
+        assert opens["main.tex"] == "document" and opens["figures/plot.pdf"] == "pdf"
+        assert opens["table.xlsx"] == "app" and ".secret.pdf" not in opens
+        assert _get(port, "/api/file?path=figures/plot.pdf")[2] == b"%PDF plot"
+        assert _get(port, "/api/file?path=.secret.pdf")[0] == 404
+        assert _get(port, "/api/file?path=table.xlsx")[0] == 404
+        assert _get(port, "/api/file?path=../quilt/figures/plot.pdf")[0] == 404
+
+        assert _post(port, "/api/open", b'{"path": "table.xlsx"}', own) == (204, b"")
+        assert launched and launched[-1][-1] == str((q / "table.xlsx").resolve())
+        launched.clear()
+        assert _post(port, "/api/open", b'{"path": "table.xlsx"}', "http://attacker.example")[0] == 403
+        assert _post(port, "/api/open", b'{"path": "table.xlsx"}', None)[0] == 403
+        assert _post(port, "/api/open", b'{"path": "table.xlsx"}', own, host="attacker.example:80")[0] == 403
+        assert _post(port, "/api/open", b'{"path": "main.tex"}', own) == (409, b'{"error": "not-openable"}')
+        assert _post(port, "/api/open", b'{"path": "gone.xlsx"}', own) == (404, b'{"error": "no-such-file"}')
+        assert _post(port, "/api/open", b"not json", own) == (400, b'{"error": "bad-request"}')
+        assert launched == []
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_file_added_to_the_quilt_raises_the_files_version(tmp_path: Path, started: Any) -> None:
+    session, build = started([GOOD])
+    first = _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
+    (build.quilt / "notes.md").write_text("new", encoding="utf-8")
+    later = _until(session, lambda s: s["files"] > first["files"])
+    assert later["pdf"] == 1 and build.compiles == 1
 
 
 def test_the_outlines_place_each_result_in_pdf_points(tmp_path: Path) -> None:

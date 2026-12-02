@@ -114,6 +114,21 @@ class Build:
         """A copy of the document's folder as the last good compile read it, its `.tex` files alone: what `texsource.read` takes as `compiled`."""
         return self.out / ".sources"
 
+    def inputs(self) -> set[str]:
+        """The quilt's files the last good compile read, quilt-relative, from latexmk's record of it (its `.fls`); none before one."""
+        try:
+            lines = (self.out / f"{Path(self.document).stem}.fls").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return set()
+        stage, base = Path(os.path.realpath(self.stage)), Path(self.document).parent
+        read = set()
+        for line in lines.splitlines():
+            if line.startswith("INPUT "):
+                real = Path(os.path.realpath(stage / line[6:]))
+                if real.is_relative_to(stage):
+                    read.add((base / real.relative_to(stage)).as_posix())
+        return read
+
     def files(self) -> dict[str, tuple[int, int]]:
         """Each file of the document's folder the stage mirrors, by its path there: its modification time and size.
 
