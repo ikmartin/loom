@@ -46,7 +46,7 @@ def main() -> None:
 def serve(quilt: Path, document: str | None, port: int | None, open_browser: bool, viewer: Path | None) -> None:
     """Show a quilt's main document as its PDF, compiled again on every save, until interrupted.
 
-    The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. Each result TeX reports is outlined on its page, and ⌘K (Ctrl-K) goes to one by its printed number, as in "Lemma 3.2", or its label.
+    The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. Each result TeX reports is outlined on its page, and ⌘K (Ctrl-K) goes to one by its printed number, as in "Lemma 3.2", or its label. Beside it are the quilt's files: a PDF opens in the same reader, and a notebook, spreadsheet or office document in its own application when you click it. Ctrl-l, then one key, runs a command; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
     from loom.serve import DEFAULT_PORT, VIEWER, Session, listen, say
     from loom.tex import Build
