@@ -25,7 +25,19 @@ AGENT_COMMANDS = ("resolve", "note", "suggest")
 AGENT = "agent"
 
 
-@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+class _Group(click.Group):
+    """The command group, whose help lists the person's commands first and then those an agent may run (K6)."""
+
+    def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        listed = [(n, c) for n in self.list_commands(ctx) if (c := self.get_command(ctx, n)) and not c.hidden]
+        width = formatter.width - 6 - max(len(n) for n, _ in listed)
+        for title, agents in (("Commands", False), ("An agent's commands", True)):
+            rows = [(n, c.get_short_help_str(width)) for n, c in listed if (n in AGENT_COMMANDS) == agents]
+            with formatter.section(title):
+                formatter.write_dl(rows)
+
+
+@click.group(cls=_Group, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, "--version", "-V", prog_name="loom", message="%(prog)s %(version)s")
 def main() -> None:
     """loom: a research workspace in which papers, notes, references, code and agents meet at the level of individual statements."""

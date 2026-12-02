@@ -148,6 +148,13 @@ def test_only_one_text_is_read_from_stdin(q: Quilt) -> None:
     assert code == 2 and "only one text can be read from stdin, and old and new both ask for it" in err
 
 
+def test_the_help_lists_the_person_s_commands_first_then_the_agent_s() -> None:
+    said = CliRunner().invoke(main, ["--help"]).stdout
+    person, agent = said.split("Commands:\n")[1].split("An agent's commands:\n")
+    assert sorted(line.split()[0] for line in agent.splitlines() if line.strip()) == sorted(AGENT_COMMANDS)
+    assert {"serve", "add-modes"} <= {line.split()[0] for line in person.splitlines() if line.strip()}
+
+
 # ---------------------------------------------------------------- keep and undo are the person's
 
 
