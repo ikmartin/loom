@@ -1,0 +1,141 @@
+"""An agent's commands: `loom note` and `loom suggest` file on the result `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit.
+
+The compiles are written by hand where `tex.Build` keeps them, as `test_records.Quilt` writes them, so the commands find them as they find a compile `loom serve` made.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from loom import records, resolve
+from loom.cli import AGENT, main
+from loom.tex import Build
+from test_records import LEMMA, SOURCE, Quilt
+from test_resolve import document
+
+PROOF = "\\begin{proof}\nCount the vertices of odd degree twice.\n\\end{proof}\n"
+
+
+@pytest.fixture
+def q(tmp_path: Path) -> Quilt:
+    """SOURCE with a proof after its first lemma, compiled where `loom serve` would have compiled it."""
+    text = SOURCE.replace("\\end{lemma}\n", "\\end{lemma}\n" + PROOF, 1)
+    return Quilt(tmp_path, text, out=Build(tmp_path / "quilt", "main.tex").out)
+
+
+def run(q: Quilt, *words: str, stdin: str | None = None) -> tuple[int, str, str]:
+    done = CliRunner().invoke(main, [words[0], "--quilt", str(q.root), *words[1:]], input=stdin)
+    return done.exit_code, done.stdout, done.stderr
+
+
+def logged(q: Quilt, log: Path) -> list[dict[str, object]]:
+    path = q.root / log
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+
+def test_an_agent_notes_words_of_a_result_or_the_whole_result_named_as_resolve_names_it(q: Quilt) -> None:
+    before = q.main.read_bytes()
+    assert run(q, "note", "Lemma", "1", "--quote", "an even cycle", "--says", "Why even?") == (
+        0,
+        "Filed a note on Lemma 1 (main.tex:4), on the words quoted.\n",
+        "",
+    )
+    assert run(q, "note", "cycle", "--says", "State the girth.")[1].endswith("on the whole result.\n")
+    assert run(q, "note", "main.tex:14", "--says", "-", stdin="Which $n$?\n")[1].startswith("Filed a note on Lemma 3 ")
+    filed = logged(q, records.NOTES)
+    assert [(e["by"], e["on"]["statement"], e["quote"], e["body"]) for e in filed] == [  # type: ignore[index]
+        (AGENT, 0, "an even cycle", "Why even?"),
+        (AGENT, 0, "", "State the girth."),
+        (AGENT, 2, "", "Which $n$?"),
+    ]
+    spots = q.spots()
+    assert [spots[str(e["id"])].state for e in filed] == ["placed", "whole", "whole"]
+    assert q.main.read_bytes() == before
+
+
+def test_an_agent_suggests_an_edit_that_waits_for_the_person(q: Quilt) -> None:
+    code, out, _ = run(
+        q,
+        "suggest",
+        "lem",
+        "1",
+        "--old",
+        "an even cycle",
+        "--new",
+        "a cycle of even length",
+        "--why",
+        "-",
+        stdin="Clearer.",
+    )
+    assert (
+        code == 0
+        and out == "Filed a suggested edit on Lemma 1 (main.tex:4); the person keeps or leaves it in loom's viewer.\n"
+    )
+    (e,) = logged(q, records.SUGGESTIONS)
+    assert (e["by"], e["old"], e["new"], e["body"]) == (AGENT, "an even cycle", "a cycle of even length", "Clearer.")
+    assert q.spots()[str(e["id"])].state == "placed" and LEMMA in q.main.read_text()
+
+
+@pytest.mark.parametrize(
+    "words, said",
+    [
+        (
+            ["note", "Lemma 1", "--quote", "an odd cycle"],
+            "Lemma 1 (main.tex:4) does not hold those words in its statement: copy them exactly from its source, lines 4–6.",
+        ),
+        (
+            ["note", "Lemma 1", "--quote", "e"],
+            "those words stand 12 times in Lemma 1 (main.tex:4): give more of them, so that they stand once.",
+        ),
+        (
+            ["note", "Lemma 1", "--quote", "odd degree"],
+            "those words are in the proof of Lemma 1 (main.tex:4), not its statement: a note on a proof goes on its whole result, so leave out --quote and say where in the proof.",
+        ),
+        (
+            ["suggest", "Lemma 1", "--old", "odd degree", "--new", "even degree"],
+            "those words are in the proof of Lemma 1 (main.tex:4), and a suggested edit stands only in a statement: file a note on Lemma 1 (main.tex:4) instead, saying where in the proof and what to write there.",
+        ),
+        (["note", "Lemma 1"], "a note with no words and no quote says nothing."),
+        (
+            ["suggest", "Lemma 1", "--old", "cycle", "--new", "cycle"],
+            "a suggestion whose old text is empty or whose new text is the same says nothing.",
+        ),
+    ],
+)
+def test_words_a_statement_lacks_or_holds_twice_are_refused_with_what_to_do_and_nothing_is_filed(
+    q: Quilt, words: list[str], said: str
+) -> None:
+    assert run(q, *words) == (2, "", f"Refused: {said}\n")
+    assert not (q.root / records.NOTES).exists() and not (q.root / records.SUGGESTIONS).exists()
+
+
+def test_a_result_named_by_none_or_by_several_is_refused_as_resolve_refuses_it(q: Quilt, tmp_path: Path) -> None:
+    code, _, err = run(q, "suggest", "Lemma 9", "--old", "a", "--new", "b")
+    assert code == 2 and err.startswith("'Lemma 9' names no result of main.tex")
+    assert not (q.root / records.NOTES).exists() and not (q.root / records.SUGGESTIONS).exists()
+    (tmp_path / "several").mkdir()
+    results, rep = document(tmp_path / "several")
+    said = resolve.refusal("Remark", resolve.find(results, rep, "Remark"), "main.tex", "", "loom note")
+    assert said.splitlines()[1:] == ["  Remark  loom note main.tex:8", "  Remark  loom note main.tex:9"]
+
+
+def test_a_result_no_compile_has_read_and_a_quilt_never_compiled_are_refused(q: Quilt, tmp_path: Path) -> None:
+    q.edit("\\end{document}", "\\begin{lemma}\nA new lemma.\n\\end{lemma}\n\\end{document}")
+    code, _, err = run(q, "note", "main.tex:16", "--says", "x")
+    assert code == 1 and "the lemma at main.tex:16 was written since the last good compile" in err
+    (tmp_path / "bare").mkdir()
+    bare = Quilt(tmp_path / "bare", SOURCE)  # its compile is not where Build looks
+    code, _, err = run(bare, "note", "Lemma 1", "--says", "x")
+    assert (
+        code == 1
+        and err == f"Error: no compile of main.tex has reported its results yet: run loom serve {bare.root.resolve()}\n"
+    )
+
+
+def test_only_one_text_is_read_from_stdin(q: Quilt) -> None:
+    code, _, err = run(q, "suggest", "Lemma 1", "--old", "-", "--new", "-", stdin="x")
+    assert code == 2 and "only one text can be read from stdin, and old and new both ask for it" in err

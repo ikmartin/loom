@@ -55,7 +55,7 @@ def find(results: list[Result], report: texreport.Report, query: str, folder: st
         short = bool(name and printed and printed[1] == number and printed[0].startswith(name))
         at = (
             place is not None
-            and os.path.normpath(place["file"]) == _shown(r.file, folder)
+            and os.path.normpath(place["file"]) == shown(r.file, folder)
             and r.begin <= int(place["line"]) <= r.end
         )
         if (head and head in printed) or short or labelled is r or query == r.fingerprint or at:
@@ -100,9 +100,9 @@ def describe(result: Result, results: list[Result], report: texreport.Report, ro
         Its head, place, labels, proofs and state; its source; then what it uses, what it cites and what uses it.
     """
     holder, order = _holders(results, report), {id(r): i for i, r in enumerate(results)}
-    lines = [f"{_title(result)}, {_shown(result.file, folder)} lines {result.begin}–{result.end}"]
+    lines = [f"{title(result)}, {shown(result.file, folder)} lines {result.begin}–{result.end}"]
     lines += [f"  label {key}" for key in result.labels]
-    lines += [f"  proof {_shown(p.file, folder)} lines {p.begin}–{p.end}" for p in result.proofs]
+    lines += [f"  proof {shown(p.file, folder)} lines {p.begin}–{p.end}" for p in result.proofs]
     lines += [f"  {_STATES[result.state]}", ""]
     text = (root / result.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines += [*text[result.begin - 1 : result.end], ""]
@@ -121,14 +121,14 @@ def describe(result: Result, results: list[Result], report: texreport.Report, ro
             if other is not result and any(t is result for t in _targets(m, holder)):
                 used.setdefault(id(other), (other, set()))[1].add(where)
     uses = dict(sorted(uses.items(), key=lambda item: order[item[0]]))
-    lines += _group("Uses", "result", "the", [(_title(r), w, r.label) for r, w in uses.values()])
+    lines += _group("Uses", "result", "the", [(title(r), w, r.label) for r, w in uses.values()])
     lines += _group("Cites", "work", "the", [("", w, key) for key, w in cites.items()])
-    lines += _group("Used by", "result", "its", [(_title(r), w, r.label) for r, w in used.values()])
+    lines += _group("Used by", "result", "its", [(title(r), w, r.label) for r, w in used.values()])
     return "\n".join(lines)
 
 
-def refusal(query: str, named: list[Result], document: str, folder: str = "") -> str:
-    """What the command says when a query names no result, or several.
+def refusal(query: str, named: list[Result], document: str, folder: str = "", command: str = "loom resolve") -> str:
+    """What a command that takes a query says when it names no result, or several.
 
     Parameters
     ----------
@@ -140,6 +140,8 @@ def refusal(query: str, named: list[Result], document: str, folder: str = "") ->
         The document's file in the quilt.
     folder : str, default ''
         The document's folder in the quilt.
+    command : str, default 'loom resolve'
+        The command asked, which each line for several names again.
 
     Returns
     -------
@@ -148,16 +150,27 @@ def refusal(query: str, named: list[Result], document: str, folder: str = "") ->
     """
     if not named:
         return f"{query!r} names no result of {document}: ask with a head the PDF prints, a label or FILE:LINE"
-    asks = [(_title(r), r.label or f"{_shown(r.file, folder)}:{r.begin}") for r in named]
+    asks = [(title(r), r.label or f"{shown(r.file, folder)}:{r.begin}") for r in named]
     wide = max(len(head) for head, _ in asks)
     return "\n".join(
         [f"{query!r} names {len(named)} results of {document}; ask again with one of these:"]
-        + [f"  {head:<{wide}}  loom resolve {ask}" for head, ask in asks]
+        + [f"  {head:<{wide}}  {command} {ask}" for head, ask in asks]
     )
 
 
-def _title(r: Result) -> str:
-    """A result as its head prints it, `Lemma 3.5 (Existence of embedding data.)`; its environment for one no compile has reported."""
+def title(r: Result) -> str:
+    """A result as its head prints it.
+
+    Parameters
+    ----------
+    r : Result
+        The result.
+
+    Returns
+    -------
+    str
+        `Lemma 3.5 (Existence of embedding data.)`; its environment for one no compile has reported.
+    """
     if r.report is None or not r.report.printed:
         return r.env
     return r.report.printed + (f" ({r.report.note})" if r.report.note else "")
@@ -191,6 +204,19 @@ def _group(heading: str, noun: str, whose: str, items: list[tuple[str, set[str],
     return [f"{heading} {len(items)} {noun}{'s' if len(items) > 1 else ''}:", *rows]
 
 
-def _shown(file: str, folder: str) -> str:
-    """A file of the document's folder as the quilt names it."""
+def shown(file: str, folder: str) -> str:
+    """A file of the document's folder as the quilt names it.
+
+    Parameters
+    ----------
+    file : str
+        The file, relative to the document's folder.
+    folder : str
+        The document's folder in the quilt, '' for its root.
+
+    Returns
+    -------
+    str
+        The file, quilt-relative.
+    """
     return f"{folder}/{file}" if folder else file

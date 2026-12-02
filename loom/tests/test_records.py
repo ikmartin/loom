@@ -32,10 +32,10 @@ SOURCE = (
 
 
 class Quilt:
-    """A quilt with one document and a build output written as a compile leaves it, the records carried on each compile."""
+    """A quilt with one document and a build output written as a compile leaves it, the records carried on each compile; `out` where `tex.Build` keeps it, for a command to find."""
 
-    def __init__(self, tmp: Path, text: str = SOURCE) -> None:
-        self.root, self.out = tmp / "quilt", tmp / "out"
+    def __init__(self, tmp: Path, text: str = SOURCE, out: Path | None = None) -> None:
+        self.root, self.out = tmp / "quilt", out or tmp / "out"
         self.root.mkdir()
         self.main = self.root / "main.tex"
         self.main.write_text(text, encoding="utf-8")

@@ -7,14 +7,22 @@ import signal
 import sys
 import webbrowser
 from pathlib import Path
-from typing import overload
+from typing import TYPE_CHECKING, NoReturn, overload
 
 import click
 
 from loom import __version__
 
+if TYPE_CHECKING:
+    from loom.records import Compiled
+    from loom.texsource import Result
+
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
+#: The commands an agent may run; the modes name no other. Keep and undo are the person's, in the viewer, and no command performs either.
+AGENT_COMMANDS = ("resolve", "note", "suggest")
+#: Who a record filed by a command is by: an agent, whoever runs it; the person files in the viewer.
+AGENT = "agent"
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -114,15 +122,159 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         raise click.ClickException(f"no compile of {document} has reported its results yet: run loom serve {quilt}")
     report = texreport.read(build.report)
     results = texsource.read(quilt / document, report, build.sources)
-    query, folder = " ".join(what), Path(document).parent.as_posix().removeprefix(".")
-    file, colon, line = query.rpartition(":")
-    if colon and line.isdigit() and Path(file).is_absolute() and Path(file).resolve().is_relative_to(quilt):
-        query = f"{Path(file).resolve().relative_to(quilt).as_posix()}:{line}"  # as Claude Code's Grep gives it
+    query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
     named = resolving.find(results, report, query, folder)
     if len(named) != 1:
         click.echo(resolving.refusal(query, named, document, folder), err=True)
         sys.exit(2)
     click.echo(resolving.describe(named[0], results, report, (quilt / document).parent, folder))
+
+
+@main.command()
+@click.argument("what", nargs=-1, required=True)
+@click.option("--says", default="", metavar="TEXT", help="What the note says. Default: nothing, a highlight.")
+@click.option(
+    "--quote",
+    default="",
+    metavar="TEXT",
+    help="Words of the result's statement, copied exactly from its source and long enough to stand there once. Default: the whole result.",
+)
+@click.option(
+    "--quilt",
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="The quilt's folder. Default: the current one.",
+)
+@click.option("--main", "document", metavar="FILE", help=MAIN)
+def note(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: str | None) -> None:
+    """File an agent's note on the result of the main document that WHAT names, on words of its statement or on the whole result.
+
+    WHAT is what loom resolve takes: the head the PDF prints (Lemma 3.2), a number, a label, a fingerprint or FILE:LINE. The quote is LaTeX source from between the result's \\begin and \\end; a note on its proof goes on the whole result and says where. A text given as - is read from stdin. The note shows on the result in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save.
+    """
+    from loom import records
+
+    says, quote = _stdin(says=says, quote=quote)
+    quilt = quilt.resolve()
+    document = _document(quilt, document)
+    at, i, r = _named(quilt, document, what, "loom note")
+    try:
+        records.file_note(quilt, document, at, i, says, quote=quote, by=AGENT)
+    except records.Refused as no:
+        _refused(no, quilt, document, at.results[i], r, quote, "note")
+    on = "on the words quoted" if quote else "on the whole result"
+    click.echo(f"Filed a note on {_head(r, document)}, {on}.")
+
+
+@main.command()
+@click.argument("what", nargs=-1, required=True)
+@click.option(
+    "--old",
+    required=True,
+    metavar="TEXT",
+    help="The words to replace, copied exactly from the result's statement and standing there once.",
+)
+@click.option("--new", required=True, metavar="TEXT", help="What they become; '' deletes them.")
+@click.option("--why", default="", metavar="TEXT", help="Why, in a sentence or two.")
+@click.option(
+    "--quilt",
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="The quilt's folder. Default: the current one.",
+)
+@click.option("--main", "document", metavar="FILE", help=MAIN)
+def suggest(what: tuple[str, ...], old: str, new: str, why: str, quilt: Path, document: str | None) -> None:
+    """File an agent's suggested edit on the result of the main document that WHAT names: its words OLD to become NEW.
+
+    WHAT is what loom resolve takes: the head the PDF prints (Lemma 3.2), a number, a label, a fingerprint or FILE:LINE. OLD is LaTeX source from between the result's \\begin and \\end, never its proof. A text given as - is read from stdin. The person keeps the edit or leaves it in loom's viewer; keeping and undoing are theirs alone, and no command does either.
+    """
+    from loom import records
+
+    old, new, why = _stdin(old=old, new=new, why=why)
+    quilt = quilt.resolve()
+    document = _document(quilt, document)
+    at, i, r = _named(quilt, document, what, "loom suggest")
+    try:
+        records.file_suggestion(quilt, document, at, i, old, new, body=why, by=AGENT)
+    except records.Refused as no:
+        _refused(no, quilt, document, at.results[i], r, old, "suggestion")
+    click.echo(f"Filed a suggested edit on {_head(r, document)}; the person keeps or leaves it in loom's viewer.")
+
+
+def _query(quilt: Path, what: tuple[str, ...]) -> str:
+    """WHAT's words as one query; a FILE:LINE with the file's absolute path, as Claude Code's Grep gives it, made quilt-relative."""
+    query = " ".join(what)
+    file, colon, line = query.rpartition(":")
+    if colon and line.isdigit() and Path(file).is_absolute() and Path(file).resolve().is_relative_to(quilt):
+        query = f"{Path(file).resolve().relative_to(quilt).as_posix()}:{line}"
+    return query
+
+
+def _named(quilt: Path, document: str, what: tuple[str, ...], command: str) -> tuple[Compiled, int, Result]:
+    """The last good compile, the index there of the result WHAT names as loom resolve finds it, and that result as the source has it now.
+
+    Refused as resolve refuses (none or several named, exit 2; no compile yet), and for a result no compile has numbered.
+    """
+    from loom import records, texsource
+    from loom import resolve as resolving
+    from loom.tex import Build
+
+    build = Build(quilt, document)
+    at = records.compiled(build.out, document)
+    if at is None:
+        raise click.ClickException(f"no compile of {document} has reported its results yet: run loom serve {quilt}")
+    results = texsource.read(quilt / document, at.report, build.sources)
+    query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
+    named = resolving.find(results, at.report, query, folder)
+    if len(named) != 1:
+        click.echo(resolving.refusal(query, named, document, folder, command), err=True)
+        sys.exit(2)
+    r = named[0]
+    i = next((k for k, c in enumerate(at.results) if r.report is not None and c.report is r.report), None)
+    if i is None:
+        raise click.ClickException(
+            f"the {r.env} at {_head(r, document)} was written since the last good compile, which has not numbered it: file on it once a compile has read it"
+        )
+    return at, i, r
+
+
+def _head(r: Result, document: str) -> str:
+    """A result as the agent's commands name it: its printed head and its first line, `Lemma 2.8 (draft.tex:120)`; its file and line alone for one no compile has numbered."""
+    from loom import resolve as resolving
+
+    place = f"{resolving.shown(r.file, Path(document).parent.as_posix().removeprefix('.'))}:{r.begin}"
+    return f"{resolving.title(r)} ({place})" if r.report is not None else place
+
+
+def _refused(no: Exception, quilt: Path, document: str, then: Result, r: Result, words: str, kind: str) -> NoReturn:
+    """Say why a note or suggested edit was refused, with what to do instead, and exit 2: words standing in the result's proof, not in its statement as the last good compile read it, or more than once there."""
+    code, head = getattr(no, "code", ""), _head(r, document)
+    root = (quilt / document).parent
+    proofs = [(root / p.file).read_text(encoding="utf-8", errors="replace")[p.span[0] : p.span[1]] for p in r.proofs]
+    n = then.text.count(words)
+    if code != "not-there":
+        said = str(no)
+    elif n == 0 and any(words in p for p in proofs) and kind == "note":
+        said = f"those words are in the proof of {head}, not its statement: a note on a proof goes on its whole result, so leave out --quote and say where in the proof"
+    elif n == 0 and any(words in p for p in proofs):
+        said = f"those words are in the proof of {head}, and a suggested edit stands only in a statement: file a note on {head} instead, saying where in the proof and what to write there"
+    elif n == 0 and r.state == "changed":
+        said = f"{head} has changed since the last good compile, which does not hold those words: file once a compile has read the save"
+    elif n == 0:
+        said = f"{head} does not hold those words in its statement: copy them exactly from its source, lines {r.begin}–{r.end}"
+    else:
+        said = f"those words stand {n} times in {head}: give more of them, so that they stand once"
+    click.echo(f"Refused: {said}.", err=True)
+    sys.exit(2)
+
+
+def _stdin(**texts: str) -> tuple[str, ...]:
+    """The texts given, one of which may be `-`, read from stdin with its last line break dropped; two `-` are refused."""
+    piped = [name for name, value in texts.items() if value == "-"]
+    if len(piped) > 1:
+        raise click.UsageError(f"only one text can be read from stdin, and {' and '.join(piped)} both ask for it")
+    if piped:
+        texts[piped[0]] = sys.stdin.read().removesuffix("\n")
+    return tuple(texts.values())
 
 
 @overload
