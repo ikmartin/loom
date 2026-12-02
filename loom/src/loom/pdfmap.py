@@ -1,0 +1,395 @@
+"""Between a compiled PDF and its source: a selection on the page mapped to the LaTeX it came from, and a span of a result's LaTeX found again among the page's words.
+
+Each page's words and their boxes are read with pypdfium2 (`pages`). Both directions compare tokens: words, numbers and symbols as a PDF's text carries them, a control sequence as the glyph it prints (`\\to` as →) or as nothing (`\\mathcal`, a brace, the key of a label, reference or citation), so mathematics matches where its glyphs read as its source and is passed over where they do not. A selection is aligned against its result's source by a local alignment, a tie between equal runs broken by SyncTeX's line, and grown to whole formulas and references (`pick`); a span is drawn on the words its tokens align with and every glyph between them (`boxes`). Nothing here reads mathematics from the PDF's text: what is kept is always the source.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import threading
+import unicodedata
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+import pypdfium2 as pdfium
+import pypdfium2.raw as raw
+
+from loom import texreport, texsource
+
+#: A source or page token: a control sequence, a control symbol, a word, a number, or one symbol.
+_TOKEN = re.compile(r"\\[A-Za-z@]+|\\.|[^\W\d_]+|\d+|[^\s\w{}$&^_~\\]")
+#: Control sequences by the glyph a PDF's text carries for them.
+_SYMBOLS = {
+    "to": "→", "rightarrow": "→", "mapsto": "↦", "times": "×", "subseteq": "⊆", "subset": "⊂", "cap": "∩", "cup": "∪",
+    "otimes": "⊗", "oplus": "⊕", "infty": "∞", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "in": "∈", "circ": "◦",
+    "cdot": "·", "cong": "∼", "simeq": "≃", "sim": "∼", "partial": "∂", "neq": "≠", "ne": "≠", "pm": "±", "vee": "∨",
+    "wedge": "∧", "bullet": "•", "ell": "ℓ", "varepsilon": "ε", "epsilon": "ε", "varphi": "ϕ", "phi": "φ",
+}  # fmt: skip
+for _g in "alpha beta gamma delta zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega".split():
+    _SYMBOLS[_g] = unicodedata.lookup(
+        f"GREEK {'CAPITAL' if _g[0].isupper() else 'SMALL'} LETTER {_g.upper()}".replace("LAMBDA", "LAMDA")
+    )
+#: Quotes and dashes, as both sides are compared.
+_PLAIN = str.maketrans({"“": "'", "”": "'", "‘": "'", "’": "'", "`": "'", "′": "'", "–": "-", "—": "-", "∗": "*"})
+#: A word broken at a line's end, its two parts joined: pdfium's mark for the hyphen (\\x02), a soft hyphen, or a hyphen between letters.
+_HYPHEN = re.compile(r"[\x02\xad]\s*|(?<=[^\W\d_])-[ \t]*\r?\n\s*(?=[^\W\d_])")
+#: A displayed formula, whole.
+DISPLAY = re.compile(
+    r"\\\[.*?\\\]|\$\$.*?\$\$|\\begin\{(equation|align|gather|multline|flalign|alignat|eqnarray|displaymath)(\*?)\}.*?\\end\{\1\2\}",
+    re.S,
+)
+#: An inline formula.
+_INLINE = re.compile(r"\\\(.*?\\\)|(?<!\\)\$[^$]+\$", re.S)
+#: A reference or citation, whole, with its options.
+_COMMAND = re.compile(r"\\(?:ref|eqref|cref|Cref|autoref|pageref|cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{[^}]*\}")
+#: The argument of a command that prints none of it: a label's key, a reference's, a citation's, an environment's name.
+_KEYS = re.compile(
+    r"\\(?:label|ref|eqref|cref|Cref|autoref|pageref|cite[a-zA-Z]*|begin|end|uses|lean)\*?(?:\[[^\]]*\])*(\{[^}]*\})"
+)
+#: Points a result reaches above its head's baseline and below where it ends, room for a line's ascent and descent.
+ABOVE, BELOW = 14.0, 6.0
+#: Points beside the text block a word may stand and still be in the block.
+SIDE = 20.0
+
+#: A paper's macros, as `markup.macros` gives them for MathJax: by name, a body, or a body and its number of arguments.
+Macros = Mapping[str, str | list[str | int]]
+
+#: pdfium is not safe to enter from two threads at once.
+_PDFIUM = threading.Lock()
+
+
+@dataclass(frozen=True)
+class Word:
+    """A word on a page: its text, and its box in PDF points from the page's lower left (left, bottom, right, top)."""
+
+    text: str
+    box: tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class Picked:
+    """Where a selection came from: its result's index among the compile's results, the span of the result's text it maps to (None for the result whole), and whether a displayed formula was taken whole."""
+
+    statement: int
+    span: tuple[int, int] | None
+    display: bool = False
+
+
+def pages(pdf: bytes) -> list[list[Word]]:
+    """Each page's words, in the order the PDF draws them.
+
+    Parameters
+    ----------
+    pdf : bytes
+        The PDF.
+
+    Returns
+    -------
+    list of list of Word
+        Page `n` at index `n - 1`; a word is a run of characters between spaces and line breaks, its box the union of theirs; no pages for a PDF pdfium cannot read.
+    """
+    out: list[list[Word]] = []
+    with _PDFIUM:
+        try:
+            doc = pdfium.PdfDocument(pdf)
+        except pdfium.PdfiumError:
+            return []
+        try:
+            for page in doc:
+                text = page.get_textpage()
+                words: list[Word] = []
+                run: list[tuple[str, tuple[float, float, float, float]]] = []
+                n = text.count_chars()
+                for i in range(n + 1):
+                    c = chr(raw.FPDFText_GetUnicode(text.raw, i)) if i < n else " "
+                    if not c.isspace() and c != "\x00":
+                        run.append((c, text.get_charbox(i, loose=True)))
+                        continue
+                    if run:
+                        boxes = [b for _, b in run]
+                        box = (
+                            min(b[0] for b in boxes),
+                            min(b[1] for b in boxes),
+                            max(b[2] for b in boxes),
+                            max(b[3] for b in boxes),
+                        )
+                        words.append(Word("".join(ch for ch, _ in run), box))
+                        run = []
+                out.append(words)
+        finally:
+            doc.close()
+    return out
+
+
+def region(r: texreport.Result, block: tuple[float, ...], words: list[list[Word]]) -> list[tuple[int, int]]:
+    """The words a result's extent holds, as (page, index on that page) in reading order: from just above its head's baseline to just below its end, across the text block, every page between whole."""
+    if r.start is None or len(block) < 5:
+        return []
+    paper, left, width, top_margin = block[:4]
+    out: list[tuple[int, int]] = []
+    for page in range(r.start.page, _last(r) + 1):
+        if not 0 < page <= len(words):
+            continue
+        for i, w in enumerate(words[page - 1]):
+            middle = (w.box[1] + w.box[3]) / 2
+            if (
+                left - SIDE <= w.box[0]
+                and w.box[2] <= left + width + SIDE
+                and _inside(r, page, middle, paper - top_margin)
+            ):
+                out.append((page, i))
+    return out
+
+
+def pick(
+    results: Sequence[texsource.Result],
+    report: texreport.Report,
+    page: int,
+    x: float,
+    y: float,
+    text: str,
+    macros: Macros | None = None,
+) -> Picked | None:
+    """Where a selection on the PDF came from in the source.
+
+    Parameters
+    ----------
+    results : sequence of texsource.Result
+        The results of the compile that made the PDF, read from the sources it read.
+    report : texreport.Report
+        That compile's report.
+    page : int
+        The selection's page, counted from 1.
+    x, y : float
+        A point in the selection, PDF points from the page's lower left: which result holds it, and SyncTeX's line for it.
+    text : str
+        The selected text as the page's text layer gives it.
+    macros : dict, optional
+        The paper's own macros (`markup.macros`), each without arguments read as what it prints.
+
+    Returns
+    -------
+    Picked or None
+        The innermost result holding the point and the span of its text the selection maps to: the best run of its tokens holding at least half of the selection's tokens that its text holds anywhere, nearest SyncTeX's line where several are equal, grown to whole formulas and references, to a whole display it touches and over a citation its brackets show it took; failing a run, the display SyncTeX's line stands in, else the one citation or reference on that line, else the result whole. None where no result holds the point.
+    """
+    paper = report.block[0] if report.block else 0.0
+    top = paper - report.block[3] if len(report.block) >= 5 else paper
+    hits = [
+        (k, r)
+        for k, r in enumerate(results)
+        if r.report is not None and r.report.start is not None and _inside(r.report, page, y, top)
+    ]
+    if not hits:
+        return None
+    k, res = max(hits, key=lambda h: h[1].report.id if h[1].report else 0)  # the innermost begins last
+    clean = re.sub(r"(?<!\\)%[^\n]*", lambda m: " " * len(m[0]), res.text)
+    target = tokens(clean, macros)
+    near = report.line_at(page, x, y)
+    line = near[1] if near is not None and _same(near[0], res.file) else None
+
+    def line_of(offset: int) -> int:
+        return res.begin + res.text.count("\n", 0, offset)
+
+    query = printed(text)
+    head = printed(f"{res.report.name} {res.report.number}.") if res.report else []
+    cut = next((n for n in range(min(len(head), len(query) - 1), 0, -1) if query[:n] == head[-n:]), 0)
+    query = query[cut:]  # the head TeX printed, which the source does not hold
+    known = {t for t, _, _ in target if t} | {
+        "!"
+    }  # a token no run can hold, a citation's label or a macro's glyph, asks nothing
+    runs = align(query, target)
+    if runs:
+        held = {t for t, _, _ in target[runs[0][0] : runs[0][1] + 1]}
+        asked = [q for q in query if q in known]
+        if 2 * sum(q in held or (q == "!" and "→" in held) for q in asked) >= len(asked):
+            first, last = min(runs, key=lambda r: abs(line_of(target[r[0]][1]) - line) if line is not None else 0)
+            a, b = target[first][1], target[last][2]
+            for m in _COMMAND.finditer(clean):  # a citation the selection's brackets show it took, beside the run
+                if m[0].startswith("\\cite") and (
+                    (query[-1:] == ["]"] or query[-2:-1] == ["]"])
+                    and not clean[b : m.start()].strip(" ~\n")
+                    or query[:1] == ["["]
+                    and not clean[m.end() : a].strip(" ~\n")
+                ):
+                    a, b = min(a, m.start()), max(b, m.end())
+            return Picked(k, *_grow(clean, a, b))
+    if line is not None:
+        for m in DISPLAY.finditer(clean):
+            if line_of(m.start()) <= line <= line_of(m.end()):
+                return Picked(k, (m.start(), m.end()), True)
+        there = [m for m in _COMMAND.finditer(clean) if line_of(m.start()) == line]
+        if len(there) == 1:
+            return Picked(k, there[0].span())
+    return Picked(k, None)
+
+
+def boxes(
+    text: str,
+    span: tuple[int, int],
+    words: list[list[Word]],
+    held: Sequence[tuple[int, int]],
+    macros: Macros | None = None,
+) -> list[tuple[int, float, float, float, float]]:
+    """Where a span of a result's text prints, as boxes on its pages: one for each line its words stand on.
+
+    Parameters
+    ----------
+    text : str
+        The result's text, as the compile that made the PDF read it.
+    span : tuple of int
+        The span of `text` to find.
+    words : list of list of Word
+        The PDF's words (`pages`).
+    held : sequence of (int, int)
+        The words the result's extent holds (`region`).
+    macros : dict, optional
+        The paper's own macros (`markup.macros`), each without arguments read as what it prints.
+
+    Returns
+    -------
+    list of (int, float, float, float, float)
+        Page, left, bottom, right and top in PDF points, one box for each line the words stand on, sub- and superscripts with their line: the words from the first the span's tokens align with to the last, or, where none of them align, the words between the aligned tokens either side, those words themselves where nothing stands between; none where no token either side aligns.
+    """
+    source = [t for t in tokens(text, macros) if t[0] is not None]
+    page_tokens = [(tok, n) for n, (p, i) in enumerate(held) for tok in printed(words[p - 1][i].text)]
+    matcher = SequenceMatcher(None, [t for t, _, _ in source], [t for t, _ in page_tokens], autojunk=False)
+    pairs = [(a + d, b + d) for a, b, size in matcher.get_matching_blocks() for d in range(size)]
+    a, b = span
+    inside = [page_tokens[j][1] for i, j in pairs if a <= source[i][1] and source[i][2] <= b]
+    if inside:
+        first, last = min(inside), max(inside)
+    else:
+        before = [page_tokens[j][1] for i, j in pairs if source[i][2] <= a]
+        after = [page_tokens[j][1] for i, j in pairs if source[i][1] >= b]
+        if not before or not after:
+            return []
+        first, last = max(before) + 1, min(after) - 1
+        if last < first:  # the words either side touch, or one word holds both: they are where it prints
+            first, last = max(before), min(after)
+    out: list[tuple[int, float, float, float, float]] = []
+    for p, i in held[first : last + 1]:
+        left, bottom, right, top = words[p - 1][i].box
+        q = out[-1] if out else None
+        # the same line as the box before: a sub- or superscript, or a word after it, whose middle stands within that box's height
+        if q is not None and q[0] == p and left >= q[1] and q[2] <= (bottom + top) / 2 <= q[4]:
+            out[-1] = (p, q[1], min(q[2], bottom), max(q[3], right), max(q[4], top))
+        else:
+            out.append((p, left, bottom, right, top))
+    return out
+
+
+def tokens(text: str, macros: Macros | None = None) -> list[tuple[str | None, int, int]]:
+    """A source's tokens with their offsets, each as a PDF's text would carry it: None for one that prints nothing of its own, as the keys of labels, references and citations and the names of environments; a paper's macro without arguments as the tokens its body prints, each at the macro's place."""
+    quiet = [m.span(1) for m in _KEYS.finditer(text)]
+    out: list[tuple[str | None, int, int]] = []
+    for m in _TOKEN.finditer(text):
+        if any(a <= m.start() < b for a, b in quiet):
+            out.append((None, m.start(), m.end()))
+        elif macros and isinstance(body := macros.get(m[0][1:]), str) and m[0][1:] not in _SYMBOLS:
+            out += [(t, m.start(), m.end()) for t in printed(body)] or [(None, m.start(), m.end())]
+        else:
+            out += [(_norm(m[0][i:j]), m.start() + i, m.start() + j) for i, j in _pieces(m[0])]
+    return out
+
+
+def printed(text: str) -> list[str]:
+    """The tokens of text as a PDF carries it, each as `tokens` gives a source's."""
+    text = _HYPHEN.sub("", text)
+    return [t for m in _TOKEN.finditer(text) for i, j in _pieces(m[0]) if (t := _norm(m[0][i:j]))]
+
+
+def align(query: Sequence[str], target: Sequence[tuple[str | None, int, int]]) -> list[tuple[int, int]]:
+    """Every best-scoring run of `target` for `query`, as the indices of its first and last tokens; several where the words recur.
+
+    A local alignment (Smith-Waterman) in which a token that prints nothing is passed for free, and an arrow a font carries as `!` matches `→`.
+    """
+    m = len(query)
+    if not m or not target:
+        return []
+    prev, prev_start = [0] * (m + 1), [-1] * (m + 1)
+    best, ends = 0, list[tuple[int, int]]()
+    for j, (t, _, _) in enumerate(target):
+        if t is None:
+            continue
+        cur, cur_start = [0] * (m + 1), [-1] * (m + 1)
+        for i in range(1, m + 1):
+            hit = query[i - 1] == t or (query[i - 1] == "!" and t == "→")
+            diag, up, left = prev[i - 1] + (2 if hit else -1), cur[i - 1] - 1, prev[i] - 1
+            v = cur[i] = max(0, diag, up, left)
+            if v == 0:
+                continue
+            if v == diag:
+                cur_start[i] = prev_start[i - 1] if prev_start[i - 1] >= 0 else j
+            elif v == left:
+                cur_start[i] = prev_start[i]
+            else:
+                cur_start[i] = cur_start[i - 1] if cur_start[i - 1] >= 0 else j
+            if hit and v >= best:
+                if v > best:
+                    best, ends = v, []
+                ends.append((cur_start[i], j))
+        prev, prev_start = cur, cur_start
+    return sorted(set(ends))
+
+
+def _pieces(tok: str) -> list[tuple[int, int]]:
+    """A token cut as both sides are compared, since a formula's glyphs run together on the page (`X^T` prints `XT`, `\\alpha_t` prints `αt`): a word of one or two letters into its letters, a longer one before each capital that follows a letter and where Greek meets another script."""
+    if tok.startswith("\\"):
+        return [(0, len(tok))]
+    greek = [unicodedata.name(c, "").startswith("GREEK") for c in tok]
+    cuts = [
+        0,
+        *(i for i in range(1, len(tok)) if (tok[i].isupper() and tok[i - 1].isalpha()) or greek[i] != greek[i - 1]),
+        len(tok),
+    ]
+    out = []
+    for a, b in zip(cuts, cuts[1:], strict=False):
+        out += [(a, b)] if b - a > 2 else [(i, i + 1) for i in range(a, b)]
+    return out
+
+
+def _norm(tok: str) -> str | None:
+    """A token as a PDF's text carries it; None for one that prints nothing of its own."""
+    if tok.startswith("\\"):
+        return _SYMBOLS.get(tok[1:]) if tok[1:2].isalpha() else (tok[1] if tok[1] in "%&$#_{}" else None)
+    bare = "".join(c for c in unicodedata.normalize("NFKD", tok) if not unicodedata.combining(c))
+    return unicodedata.normalize("NFKC", bare).lower().translate(_PLAIN) or None
+
+
+def _grow(text: str, start: int, end: int) -> tuple[tuple[int, int], bool]:
+    """`[start, end)` widened to every display it touches and to each formula and reference it cuts; and whether a display was taken."""
+    took = False
+    for rx, display in ((DISPLAY, True), (_INLINE, False), (_COMMAND, False)):
+        for m in rx.finditer(text):
+            a, b = m.span()
+            if a < end and b > start and (display or not (a >= start and b <= end)):
+                start, end, took = min(start, a), max(end, b), took or display
+    return (start, end), took
+
+
+def _last(r: texreport.Result) -> int:
+    """The page a result ends on: its end's, unless that comes before its head, as a mark in a float can."""
+    s, e = r.start, r.stop
+    assert s is not None
+    return e.page if e is not None and (e.page > s.page or (e.page == s.page and e.y < s.y)) else s.page
+
+
+def _inside(r: texreport.Result, page: int, y: float, block_top: float) -> bool:
+    """Whether a point at height `y` on `page` is in a result's extent."""
+    s, e = r.start, r.stop
+    assert s is not None
+    last = _last(r)
+    if not s.page <= page <= last:
+        return False
+    top = s.y + ABOVE if page == s.page else block_top + ABOVE
+    end = e if e is not None and last == e.page and (e.page > s.page or e.y < s.y) else s
+    bottom = end.y - BELOW if page == last else float("-inf")
+    return bottom <= y <= top
+
+
+def _same(near: str, file: str) -> bool:
+    """Whether SyncTeX's file is the result's: the same path, or a path in the stage ending in it."""
+    near, file = os.path.normpath(near), os.path.normpath(file)
+    return near == file or near.endswith(os.sep + file)

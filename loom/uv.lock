@@ -222,12 +222,12 @@ dependencies = [
     { name = "click" },
     { name = "markdown-it-py" },
     { name = "mdit-py-plugins" },
+    { name = "pypdfium2" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "mypy" },
-    { name = "pypdfium2" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -237,12 +237,12 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "markdown-it-py", specifier = ">=3.0" },
     { name = "mdit-py-plugins", specifier = ">=0.4" },
+    { name = "pypdfium2", specifier = ">=4.30" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy", specifier = ">=1.10" },
-    { name = "pypdfium2", specifier = ">=4.30" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
 ]

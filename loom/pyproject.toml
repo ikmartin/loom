@@ -10,6 +10,8 @@ dependencies = [
   "click>=8.1",
   "markdown-it-py>=3.0",
   "mdit-py-plugins>=0.4",
+  # each page's words and their boxes, which map a selection to its source and draw a note back on the page
+  "pypdfium2>=4.30",
 ]
 
 [project.scripts]
@@ -33,7 +35,6 @@ dev = [
   "pytest>=8",
   "ruff>=0.6",
   "mypy>=1.10",
-  "pypdfium2>=4.30",
 ]
 
 [tool.pytest.ini_options]
@@ -56,3 +57,7 @@ ignore = ["E501"]  # prose is never hard-wrapped (CLAUDE.md); ruff format govern
 python_version = "3.11"
 strict = true
 files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]  # ships no types
+ignore_missing_imports = true
