@@ -307,14 +307,14 @@ def test_a_write_cut_short_is_settled_by_the_next_act_as_done_or_abandoned(
     with pytest.raises(KeyboardInterrupt):
         door.keep(quilt, "main.tex", TEXT.index("Every"), "Every", "Each", "s-1")
     monkeypatch.setattr(os, "replace", real)
-    journal = door._append
+    journal = door.append
 
     def cut_before_done(path: Path, entry: dict[str, object]) -> None:
         if entry.get("step") == "done":
             raise KeyboardInterrupt
         journal(path, entry)
 
-    monkeypatch.setattr(door, "_append", cut_before_done)
+    monkeypatch.setattr(door, "append", cut_before_done)
     with pytest.raises(KeyboardInterrupt):
         door.keep(quilt, "main.tex", TEXT.rindex("Every"), "Every", "Each", "s-2")
     monkeypatch.undo()

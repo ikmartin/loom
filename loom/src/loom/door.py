@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -28,6 +29,9 @@ LOCK = LOCAL / "lock"
 CONTEXT = 2
 #: The suffix of the file an act writes beside the one it replaces.
 TEMP = ".loom-tmp"
+
+#: The quilts whose lock this thread holds.
+_held = threading.local()
 
 
 class Refused(Exception):
@@ -59,16 +63,23 @@ class Act:
 
 @contextlib.contextmanager
 def lock(quilt: Path) -> Iterator[None]:
-    """Hold the quilt's one lock, across processes and threads, until the block ends; not reentrant."""
+    """Hold the quilt's one lock, across processes and threads, until the block ends; a thread holding it already holds it on."""
+    key = str(quilt.resolve())
+    held: set[str] = _held.__dict__.setdefault("quilts", set())
+    if key in held:
+        yield
+        return
     folder = quilt / LOCAL
     folder.mkdir(parents=True, exist_ok=True)
     if not (folder / ".gitignore").exists():
         (folder / ".gitignore").write_text("*\n", encoding="utf-8")
     with open(quilt / LOCK, "a+b") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
+        held.add(key)
         try:
             yield
         finally:
+            held.discard(key)
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
@@ -225,13 +236,13 @@ def _act(quilt: Path, path: Path, data: bytes, after: str, act: Act) -> str:
     """Journal `act` with the digests either side, write the file, and journal how it ended."""
     act = replace(act, before=_digest(data), after=_digest(after.encode("utf-8")))
     entry = {"step": "begin", **{k: v for k, v in vars(act).items() if k not in ("state", "undone")}}
-    _append(quilt / JOURNAL, entry)
+    append(quilt / JOURNAL, entry)
     try:
         _write(path, data, after.encode("utf-8"), act.file)
     except Refused:
-        _append(quilt / JOURNAL, {"act": act.act, "step": "abandoned"})
+        append(quilt / JOURNAL, {"act": act.act, "step": "abandoned"})
         raise
-    _append(quilt / JOURNAL, {"act": act.act, "step": "done"})
+    append(quilt / JOURNAL, {"act": act.act, "step": "done"})
     return act.act
 
 
@@ -245,7 +256,7 @@ def _settle(quilt: Path) -> list[Act]:
         for stray in path.parent.glob(f".{path.name}.*{TEMP}"):
             stray.unlink(missing_ok=True)
         done = path.is_file() and _digest(path.read_bytes()) == act.after
-        _append(quilt / JOURNAL, {"act": act.act, "step": "done" if done else "abandoned"})
+        append(quilt / JOURNAL, {"act": act.act, "step": "done" if done else "abandoned"})
         out.append(replace(act, state="done" if done else "abandoned"))
     return out
 
@@ -273,12 +284,11 @@ def _acts(quilt: Path) -> dict[str, Act]:
     return out
 
 
-def _append(path: Path, entry: dict[str, Any]) -> None:
-    """Append one JSON line to `path` and flush it to the disk, after a line break where an append cut short left none."""
+def append(path: Path, entry: dict[str, Any]) -> None:
+    """Append one JSON line to `path`, the journal or a log, and flush it to the disk, after a line break where an append cut short left none; the caller holds the lock."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+b") as f:
-        f.seek(0, os.SEEK_END)
-        torn = f.tell() > 0 and (f.seek(-1, os.SEEK_END) or f.read(1) != b"\n")
+        torn = f.seek(0, os.SEEK_END) > 0 and f.seek(-1, os.SEEK_END) >= 0 and f.read(1) != b"\n"
         f.write((b"\n" if torn else b"") + json.dumps(entry, ensure_ascii=False).encode("utf-8") + b"\n")
         f.flush()
         os.fsync(f.fileno())
