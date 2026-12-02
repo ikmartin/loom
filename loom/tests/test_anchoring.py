@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import importlib.util
+import sys
 from collections import Counter
+from pathlib import Path
+from types import ModuleType
 
 import pytest
 
 from anchoring_cases import CASES, Case, doc
 from loom.anchoring import Edit, Note, Placement, Statement, follow, place_quote
+
+TOOLS = Path(__file__).resolve().parent / "tools" / "anchoring"
 
 
 def filed(case: Case) -> tuple[list[Statement], list[Statement], dict[str, Placement]]:
@@ -272,3 +278,60 @@ def test_a_paragraph_follows_its_section_when_the_section_moves() -> None:
     before, after = doc(*widgets, *other), doc(*other, *widgets)
     got = follow(before, after, [Note("n", "para:2", "a finite set", (12, 24))])["n"]
     assert (got.statement, got.state) == ("para:3", "placed")
+
+
+# ---------------------------------------------------------------- the harness, as data
+
+
+PAPER = r"""\documentclass{article}
+\usepackage{amsthm}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\begin{document}
+A first paragraph of prose before any section, long enough to be quoted by the harness here.
+
+\section{Widgets}\label{sec:widgets}
+A widget is a finite set with an involution, and every statement below is about one fixed widget, its orbits and its points, so that the reader may keep a single example in mind throughout.
+
+\begin{lemma}\label{lem:orbits}
+Every orbit of the involution on a finite widget has one or two points and no more than that.
+\end{lemma}
+\begin{proof}
+The involution applied twice is the identity, so an orbit holds a point and its image only.
+\end{proof}
+
+\begin{theorem}
+The number of fixed points of a finite widget has the same parity as the number of its points.
+\end{theorem}
+\begin{proof}
+Count the points orbit by orbit and use the lemma above for the size of each orbit in turn.
+\end{proof}
+
+\begin{lemma}
+A widget with no fixed point has an even number of points, since its orbits all have two.
+\end{lemma}
+\end{document}
+"""
+
+
+@pytest.fixture
+def score(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """The scoring tool, loaded from the tools directory as it is run."""
+    monkeypatch.syspath_prepend(str(TOOLS))
+    spec = importlib.util.spec_from_file_location("anchoring_score", TOOLS / "score.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "anchoring_score", module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_harness_replays_v01s_scenarios_on_a_paper_and_places_nothing_wrong(
+    score: ModuleType, tmp_path: Path
+) -> None:
+    (tmp_path / "widgets.tex").write_text(PAPER, encoding="utf-8")
+    tally: dict[tuple[float, str], Counter[str]] = {(0.5, s): Counter() for s in score.SCENARIOS}
+    score.run_paper(str(tmp_path), [0.5], tally)
+    total = sum(tally.values(), Counter())
+    assert total["note right"] > 100 and total["edit right"] > 30
+    assert total["note wrong"] == total["edit wrong"] == 0
