@@ -1,0 +1,198 @@
+"""Org notes rendered through Emacs's own exporter: theorem blocks, ids, citations and transclusions resolved from the quilt, no code block or macro run, nothing outside the quilt read, every page cached by what it is made from, and Verbatim where there is no Emacs."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from loom import files, markup, org
+
+needs_emacs = pytest.mark.skipif(org.emacs() is None, reason="no Emacs on this machine")
+
+NOTE = """\
+:PROPERTIES:
+:ID: AAAA-0001
+:END:
+#+title: Note A
+#+SETUPFILE: ../../outside/setup.org
+#+SETUPFILE: https://example.org/setup.org
+#+OPTIONS: tex:dvipng toc:t
+#+cite_export: csl
+#+MACRO: run (eval (progn (with-temp-file "{ran}/macro" (insert "x")) "ran"))
+
+A link to [[id:bbbb-0002][the other note]], a bare one to [[id:bbbb-0003]], an unknown [[id:dead-beef][ghost]], and [cite:@lab, p. 3] with {{{run}}} and \\(x^2\\).
+
+* Results
+\\begin{theorem}
+Every $a_{i}$ is fine.
+\\end{theorem}
+
+#+transclude: [[id:cccc-0004][the lemma]]
+
+#+begin_src emacs-lisp :exports results :results silent
+(with-temp-file "{ran}/babel" (insert "x"))
+#+end_src
+
+#+INCLUDE: "part.org"
+#+INCLUDE: "../../outside/secret.org"
+
+#+begin_export html
+<script>alert(1)</script><p onclick="go()">raw</p>
+#+end_export
+
+[[file:../../outside/secret.org][outside]] and [[file:b.org][inside]].
+"""
+
+
+@pytest.fixture
+def quilt(tmp_path: Path) -> Path:
+    q = tmp_path / "quilt"
+    (q / "notes").mkdir(parents=True)
+    (q / "refs").mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "ran").mkdir()
+    (tmp_path / "outside/secret.org").write_text("SECRET words\n", encoding="utf-8")
+    (tmp_path / "outside/setup.org").write_text("#+MACRO: leak SECRET macro\n", encoding="utf-8")
+    (q / "notes/a.org").write_text(NOTE.replace("{ran}", str(tmp_path / "ran")), encoding="utf-8")
+    (q / "notes/b.org").write_text(
+        ":PROPERTIES:\n:ID: BBBB-0002\n:END:\n#+title: Note B\n\n* A heading\n:PROPERTIES:\n:ID: bbbb-0003\n:END:\nB's words.\n",
+        encoding="utf-8",
+    )
+    (q / "notes/c.org").write_text(
+        ":PROPERTIES:\n:ID: cccc-0004\n:END:\n#+title: Lemma C\n\nTranscluded words.\n", encoding="utf-8"
+    )
+    (q / "notes/part.org").write_text("Included words.\n", encoding="utf-8")
+    (q / "refs/lab.org").write_text(
+        "#+title: A reference\n#+citekey: lab\n#+citelabel: Lab20\n\nThe work.\n", encoding="utf-8"
+    )
+    return q
+
+
+def render(q: Path, rel: str = "notes/a.org") -> markup.Page:
+    return markup.render(q, rel, files.walk(q))
+
+
+@needs_emacs
+def test_a_note_renders_with_its_blocks_links_citations_and_transclusions_resolved_from_the_quilt(quilt: Path) -> None:
+    page = render(quilt)
+    assert page.why is None and page.html is not None, page.message
+    html = page.html
+    assert '<div class="m-env m-env-theorem">\n<p class="m-env-label">Theorem</p>' in html
+    assert "Every \\(a_{i}\\) is fine." in html and "\\(x^2\\)" in html
+    assert '<a class="m-idlink" href="notes/b.org" data-path="notes/b.org">the other note</a>' in html
+    assert (
+        '<a class="m-idlink" href="notes/b.org#a-heading" data-path="notes/b.org" data-fragment="a-heading">A heading</a>'
+        in html
+    )
+    assert '<span class="m-idlink" data-why="no-id">ghost</span>' in html
+    assert '<a class="m-citeref" href="refs/lab.org" data-path="refs/lab.org">[Lab20, p. 3]</a>' in html
+    assert "Transcluded words." in html and 'data-path="notes/c.org">Lemma C</a>' in html
+    assert "Included words." in html
+    assert '<a href="notes/b.org" data-path="notes/b.org">inside</a>' in html
+    assert 'data-anchor="results"' in html
+
+
+@needs_emacs
+def test_a_note_runs_no_code_and_reads_nothing_outside_the_quilt(quilt: Path) -> None:
+    """Babel is off, an eval macro is a marker, `tex:dvipng` and `#+cite_export:` are overruled, raw HTML is rebuilt, and an #+INCLUDE, a #+SETUPFILE or a file link outside the quilt, or a URL, is refused."""
+    page = render(quilt)
+    assert page.html is not None, page.message
+    assert list((quilt.parent / "ran").iterdir()) == []
+    assert '<span class="m-loom-macro" data-why="macro">…</span>' in page.html
+    assert "SECRET" not in page.html
+    assert set(page.refused) >= {
+        str((quilt.parent / "outside/secret.org").resolve()),
+        str((quilt.parent / "outside/setup.org").resolve()),
+    }
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;<p>raw</p>" in page.html
+    assert '<span class="m-refused" data-why="outside">outside</span>' in page.html
+    assert "table-of-contents" not in page.html and "<img" not in page.html
+
+
+@needs_emacs
+def test_an_include_inside_an_included_note_is_held_to_the_quilt_too(quilt: Path) -> None:
+    (quilt / "notes/part.org").write_text('Included words.\n#+INCLUDE: "../../outside/secret.org"\n', encoding="utf-8")
+    page = render(quilt)
+    assert page.html is not None and "Included words." in page.html and "SECRET" not in page.html
+    assert str((quilt.parent / "outside/secret.org").resolve()) in page.refused
+
+
+@needs_emacs
+def test_a_macro_from_a_refused_setup_file_fails_the_page_which_says_why(quilt: Path) -> None:
+    note = quilt / "notes/a.org"
+    note.write_text(note.read_text(encoding="utf-8") + "\nAnd {{{leak}}}.\n", encoding="utf-8")
+    page = render(quilt)
+    assert (page.html, page.why) == (None, "failed")
+    assert "leak" in page.message and str((quilt.parent / "outside/setup.org").resolve()) in page.refused
+
+
+@needs_emacs
+def test_each_block_carries_its_line_in_the_note_itself_whatever_was_transcluded_above_it(quilt: Path) -> None:
+    page = render(quilt)
+    assert page.html is not None
+    lines = NOTE.splitlines()
+    raw = page.html.split('data-line="')
+    at = {int(part.split('"')[0]) for part in raw[1:]}
+    assert lines.index("#+begin_src emacs-lisp :exports results :results silent") + 1 in at
+    assert lines.index("* Results") + 1 in at
+    assert max(at) <= len(lines)
+
+
+@needs_emacs
+def test_an_export_is_kept_until_anything_it_was_made_from_changes(quilt: Path) -> None:
+    known = org.notes(quilt, files.walk(quilt))
+    program = org.emacs()
+    assert program is not None
+
+    def exported() -> org.Exported:
+        text, _ = org.splice(quilt, "notes/a.org", (quilt / "notes/a.org").read_text(encoding="utf-8"), known)
+        return org.export(quilt.resolve(), "notes/a.org", text, program)
+
+    first = exported()
+    assert first.html is not None and not first.cached
+    again = exported()
+    assert again.cached and again.html == first.html and again.refused == first.refused
+    (quilt / "notes/part.org").write_text("Included words, edited.\n", encoding="utf-8")
+    edited = exported()
+    assert not edited.cached and edited.html is not None and "edited" in edited.html
+    (quilt / "notes/c.org").write_text(":PROPERTIES:\n:ID: cccc-0004\n:END:\nRewritten lemma.\n", encoding="utf-8")
+    page = render(quilt)
+    assert page.html is not None and "Rewritten lemma." in page.html
+
+
+def test_a_note_shows_verbatim_where_there_is_no_emacs(quilt: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(org, "emacs", lambda: None)
+    assert render(quilt) == markup.Page(None, "no-emacs")
+
+
+def test_transclusion_splices_the_note_and_links_back_to_it_and_never_loops(quilt: Path) -> None:
+    (quilt / "notes/c.org").write_text(
+        ":PROPERTIES:\n:ID: cccc-0004\n:END:\n#+title: C\n#+filetags: :x:\n\nC words.\n#+transclude: [[id:AAAA-0001]]\n"
+        "[[file:part.org][part]]\n",
+        encoding="utf-8",
+    )
+    (quilt / "sub").mkdir()
+    (quilt / "sub/host.org").write_text("Host.\n#+transclude: [[id:cccc-0004]]\nAfter.\n", encoding="utf-8")
+    known = org.notes(quilt, files.walk(quilt))
+    text, lines = org.splice(quilt, "sub/host.org", (quilt / "sub/host.org").read_text(encoding="utf-8"), known)
+    assert "C words." in text and "#+filetags" not in text and ":ID:" not in text
+    assert "[[file:../notes/part.org][part]]" in text
+    assert text.count("A link to") == 1  # note A spliced once, then its own transclusion of C is a link alone
+    assert text.count('href="__IDREF__cccc-0004"') == 2
+    assert len(lines) == len(text.splitlines()) and lines[0] == 1 and lines[-1] == 3
+    assert set(lines[1:-1]) == {2}
+
+
+def test_the_quilt_s_notes_are_found_by_id_and_citekey_and_a_heading_by_the_anchor_emacs_gives_it() -> None:
+    ids, cites = org._read(
+        "n/x.org",
+        ":PROPERTIES:\n:ID: Abc\n:END:\n#+title: X\n#+citekey: k1\n* TODO Same :tag:\n:PROPERTIES:\n:ID: h1\n:END:\n* Same\n:PROPERTIES:\n:ID: h2\n:END:\n",
+    )
+    assert ids == [
+        ("abc", org.Note("n/x.org", None, "X")),
+        ("h1", org.Note("n/x.org", "same", "TODO Same :tag:")),
+        ("h2", org.Note("n/x.org", "same-2", "Same")),
+    ]
+    assert cites == [("k1", org.Note("n/x.org", None, "k1"))]
+    assert org.heading_slug("DONE Résumé, part 2 :a:b:") == "r-sum-part-2"

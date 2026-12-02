@@ -1,6 +1,6 @@
 name: v0.2
 
-# loom v0.2's checks, on every push to the branch v0.2 and on no other branch, since v0.1's workflows keep to main: the package's tests, ruff and mypy over the Pythons it supports; the tests that compile TeX in a TeX Live container; the viewer's svelte-check, unit tests, build, and the built page in Chromium; and hardwrap.py over what the push added.
+# loom v0.2's checks, on every push to the branch v0.2 and on no other branch, since v0.1's workflows keep to main: the package's tests, with Emacs for its Org exports, ruff and mypy over the Pythons it supports; the tests that compile TeX in a TeX Live container; the viewer's svelte-check, unit tests, build, and the built page in Chromium; and hardwrap.py over what the push added.
 
 on:
   push:
@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - name: Emacs, for the tests that export Org notes
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emacs-nox
       - run: uv sync --locked
       - run: uv run loom --version
       - run: uv run pytest

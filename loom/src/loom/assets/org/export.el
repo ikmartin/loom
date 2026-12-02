@@ -1,0 +1,200 @@
+;;; export.el --- one Org note as the body of a page, for loom  -*- lexical-binding: t; -*-
+
+;; loom runs this as `emacs -Q --batch -l export.el ROOT INPUT SRCDIR OUTPUT', with HOME and the XDG folders in its own cache, so neither the person's configuration nor an org-id or org-roam database enters a render.
+;; INPUT is the note as loom hands it over, its transclusions spliced in; SRCDIR is the note's own folder, where its links and #+INCLUDE resolve; the body HTML goes to OUTPUT.
+;; No code the note carries runs: Babel is off, a macro that evaluates Lisp is refused, file-local variables and #+BIND are never read, and LaTeX is left to MathJax.
+;; Nothing outside ROOT is read: an #+INCLUDE or #+SETUPFILE outside it, or of a URL, is skipped and said on stderr as "loom-refused: WHAT", and any other read outside it fails; each file read inside it is said as "loom-read: PATH", so loom can key its cache by them.
+;; Cross-note matters are loom's: an id: link becomes an inert marker (__IDREF__), a citation another (__CITEREF__), and loom resolves both from the quilt after export.
+;; Each block's line in INPUT is written on it as data-line, so the page and its source can be scrolled to one place.
+;; After the export.el of the site generator this is ported from: the theorem blocks, the anchors and the markers are its.
+
+(setq enable-local-variables nil
+      enable-local-eval nil
+      backtrace-on-error-noninteractive nil)
+(require 'subr-x)
+(require 'org)
+(require 'ox-html)
+(require 'oc)
+;; loom resolves ids from the quilt; org-id would read its own database of every file it has seen
+(advice-add 'org-id-find :override #'ignore)
+
+(setq org-export-use-babel nil
+      org-export-allow-bind-keywords nil
+      org-resource-download-policy nil
+      org-html-link-org-files-as-html nil
+      org-html-htmlize-output-type nil
+      org-html-validation-link nil
+      org-export-with-smart-quotes t)
+
+(defconst loom-options
+  '(:with-latex mathjax :with-toc nil :section-numbers nil :with-author nil :with-creator nil
+    :with-broken-links mark :with-sub-superscript {} :cite-export "loom-marker")
+  "What the note may not change by #+OPTIONS or its kin: above all `tex:', which would run LaTeX, and `#+cite_export:'.")
+(advice-add 'org-export-get-environment :filter-return (lambda (plist) (org-combine-plists plist loom-options)))
+
+;; --- nothing outside the quilt -----------------------------------------------
+
+(defvar loom-root nil "The quilt's true name, ending in a slash.")
+(defvar loom-guard nil "Non-nil while the note is exported: reads outside `loom-root' are refused.")
+(define-error 'loom-refused "loom refused to read outside the quilt" 'file-error)
+
+(defun loom--inside-p (file)
+  (string-prefix-p loom-root (file-truename (expand-file-name file))))
+
+(defun loom--say (what file)
+  (princ (format "loom-%s: %s\n" what (file-truename (expand-file-name file))) #'external-debugging-output))
+
+(defun loom--guard (orig file &rest args)
+  (when loom-guard
+    (unless (loom--inside-p file)
+      (loom--say "refused" file)
+      (signal 'loom-refused (list file)))
+    (loom--say "read" file))
+  (apply orig file args))
+(advice-add 'insert-file-contents :around #'loom--guard)
+(advice-add 'insert-file-contents-literally :around #'loom--guard)
+(advice-add 'find-file-noselect :around #'loom--guard)
+
+(defun loom--no-url (url &rest _)
+  (princ (format "loom-refused: %s\n" url) #'external-debugging-output)
+  (signal 'loom-refused (list url)))
+(advice-add 'url-retrieve :override #'loom--no-url)
+(advice-add 'url-retrieve-synchronously :override #'loom--no-url)
+
+(defun loom--include (parameters)
+  "An #+INCLUDE, at any depth, of a URL or a file outside the quilt includes nothing, and the export goes on."
+  (let ((file (plist-get parameters :file)))
+    (if (or (not loom-guard) (not file) (and (not (org-url-p file)) (loom--inside-p file)))
+        parameters
+      (princ (format "loom-refused: %s\n" file) #'external-debugging-output)
+      (plist-put parameters :file nil))))
+(advice-add 'org-export-parse-include-value :filter-return #'loom--include)
+
+(defun loom--macros (templates)
+  "Templates as `org-macro--set-templates' takes them, each that would evaluate Lisp replaced by a marker loom words."
+  (list (mapcar (lambda (tm)
+                  (if (and (stringp (cdr tm)) (string-match-p "\\`[ \t]*(eval\\>" (cdr tm)))
+                      (cons (car tm) "@@html:<span class=\"loom-macro\"></span>@@")
+                    tm))
+                (car templates))))
+(advice-add 'org-macro--set-templates :filter-args #'loom--macros)
+
+;; --- theorem-like blocks -----------------------------------------------------
+
+(defvar loom-envs
+  '("theorem" "lemma" "proposition" "corollary" "conjecture" "definition" "math-example"
+    "exercise" "problem" "remark" "construction" "slogan" "proof" "abstract" "claim" "example-math")
+  "Blocks drawn as a result: #+begin_NAME, or \\begin{NAME} alone on its line. `example' stays Org's verbatim block.")
+
+(defun loom--rewrite-envs (&rest _)
+  "\\begin{NAME} and \\end{NAME} alone on a line, NAME in `loom-envs', as Org's own block, one line for one line."
+  (let ((case-fold-search nil)
+        (re (regexp-opt loom-envs t)))
+    (goto-char (point-min))
+    (while (re-search-forward (concat "^[ \t]*\\\\\\(begin\\|end\\){" re "}[ \t]*$") nil t)
+      (replace-match (concat "#+" (match-string 1) "_" (match-string 2)) t t))))
+(add-hook 'org-export-before-parsing-functions #'loom--rewrite-envs)
+
+(defun loom--special-block (orig block contents info)
+  (let ((name (downcase (or (org-element-property :type block) "")))
+        (body (or contents "")))
+    (cond
+     ((string= name "proof")
+      (format "<details class=\"env env-proof\" open>\n<summary class=\"env-label\">Proof</summary>\n%s</details>" body))
+     ((string= name "details") (format "<details class=\"env env-details\">\n%s</details>" body))
+     ((string= name "summary")
+      (format "<summary class=\"env-label\">%s</summary>\n" (string-trim (replace-regexp-in-string "</?p>" "" body))))
+     ((member name loom-envs)
+      (format "<div class=\"env env-%s\">\n<p class=\"env-label\">%s</p>\n%s</div>"
+              name (capitalize (car (last (split-string name "-")))) body))
+     (t (funcall orig block contents info)))))
+(advice-add 'org-html-special-block :around #'loom--special-block)
+
+;; --- anchors a link can name -------------------------------------------------
+
+(defvar loom--anchors nil "(slug . datum) for the note being exported.")
+(defvar loom--refs 0)
+
+(defun loom-slugify (s)
+  "S lower-cased, each run of other than a letter or digit one hyphen; loom's `org.heading_slug' must agree."
+  (let ((s (replace-regexp-in-string "[^a-z0-9]+" "-" (downcase (or s "")))))
+    (replace-regexp-in-string "\\`-+\\|-+\\'" "" s)))
+
+(defun loom--reference (_orig datum _info)
+  "A heading's anchor is its slugged title, a second of one name taking -2; anything else TYPE-N in order, so a render is the same each time."
+  (or (car (rassq datum loom--anchors))
+      (let* ((base (if (eq (org-element-type datum) 'headline)
+                       (let ((s (loom-slugify (org-element-property :raw-value datum)))) (if (string= s "") "section" s))
+                     (format "%s-%d" (org-element-type datum) (setq loom--refs (1+ loom--refs)))))
+             (slug base)
+             (n 1))
+        (while (assoc slug loom--anchors)
+          (setq n (1+ n) slug (format "%s-%d" base n)))
+        (push (cons slug datum) loom--anchors)
+        slug)))
+(advice-add 'org-export-get-reference :around #'loom--reference)
+
+;; --- markers loom resolves ---------------------------------------------------
+
+(defun loom--attr (s)
+  (replace-regexp-in-string "\"" "&quot;" (org-html-encode-plain-text (or s ""))))
+
+(org-link-set-parameters
+ "id"
+ :export (lambda (path desc _backend _info)
+           (let ((id (downcase (string-trim path))))
+             (format "<a class=\"idlink\" data-id=\"%s\" href=\"__IDREF__%s\">%s</a>" (loom--attr id) (loom--attr id) (or desc "__IDDESC__")))))
+
+(defun loom--cite (citation _style _backend _info)
+  (mapconcat
+   (lambda (ref)
+     (format "<span class=\"citeref\" data-key=\"%s\" data-suffix=\"%s\">__CITEREF__</span>"
+             (loom--attr (org-element-property :key ref))
+             (loom--attr (string-trim (replace-regexp-in-string
+                                       "\\`[,;]" "" (string-trim (or (org-element-interpret-data (org-element-property :suffix ref)) "")))))))
+   (org-cite-get-references citation) ""))
+(org-cite-register-processor 'loom-marker :export-citation #'loom--cite :export-bibliography (lambda (&rest _) ""))
+
+;; --- each block's line -------------------------------------------------------
+
+(defun loom--line (orig element &rest args)
+  "ELEMENT's output with data-line, its line in INPUT, on its first tag; a display or raw HTML, which opens with none, wrapped in a div."
+  (let ((out (apply orig element args))
+        (line (get-text-property (or (org-element-property :post-affiliated element) (org-element-property :begin element) 1) 'loom-line)))
+    (cond ((or (not line) (not (stringp out)) (string-empty-p out)) out)
+          ((memq (org-element-type element) '(latex-environment export-block))
+           (format "<div data-line=\"%d\">%s</div>" line out))
+          ((string-match "\\`\\([ \t\n]*<[a-z][a-z0-9]*\\)" out)
+           (replace-match (format "\\1 data-line=\"%d\"" line) t nil out))
+          (t out))))
+(dolist (fn '(org-html-paragraph org-html-headline org-html-src-block org-html-example-block org-html-quote-block
+              org-html-special-block org-html-plain-list org-html-item org-html-table org-html-latex-environment
+              org-html-fixed-width org-html-verse-block org-html-center-block org-html-horizontal-rule
+              org-html-export-block))
+  (advice-add fn :around #'loom--line))
+
+;; --- the run -----------------------------------------------------------------
+
+(let* ((args command-line-args-left)
+       (root (file-name-as-directory (file-truename (nth 0 args))))
+       (input (nth 1 args))
+       (srcdir (file-name-as-directory (nth 2 args)))
+       (output (nth 3 args)))
+  (setq command-line-args-left nil)
+  (with-temp-buffer
+    (insert-file-contents input)
+    (goto-char (point-min))
+    (let ((n 1))
+      (while (not (eobp))
+        (put-text-property (line-beginning-position) (min (point-max) (1+ (line-end-position))) 'loom-line n)
+        (setq n (1+ n))
+        (forward-line 1)))
+    (setq default-directory srcdir
+          loom-root root
+          loom-guard t
+          loom--anchors nil
+          loom--refs 0)
+    (let ((org-inhibit-startup t)) (org-mode))
+    (let ((html (org-export-as 'html nil nil t)))
+      (setq loom-guard nil)
+      (with-temp-file output (insert html)))))
