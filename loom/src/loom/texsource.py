@@ -1,11 +1,12 @@
 """A document's results as its current source has them, read lightly and matched to TeX's last report.
 
-TeX's report (`loom.texreport`) says what the last good compile ran; between compiles the source moves on, and this reader fills the gap. Which environments are results it learns from the report alone, parsing no preamble: their names, and a wrapper's (`named` opening `namedthm`) where the report has a result begin on a line that opens it. It reads the body from the main file, following `\\input` and `\\include` from the document's own folder as TeX does, and gives each result its text, character span, labels and the `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` in it. Each is matched to the report through the source that compile read: by label, else by environment and text (`anchoring.follow`). A matched result carries the report's result, so its number is the last compile's; one written since is `unconfirmed` until a compile reports it; one TeX did not run (in `\\iffalse`, in a definition) is left out while it follows one the report lacks.
+TeX's report (`loom.texreport`) says what the last good compile ran; between compiles the source moves on, and this reader fills the gap. Which environments are results it learns from the report alone, parsing no preamble: their names, and a wrapper's (`named` opening `namedthm`) where the report has a result begin on a line that opens it. It reads the body from the main file, following `\\input` and `\\include` from the document's own folder as TeX does, and gives each result its text, character span, labels, proofs and the `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` in it. Each is matched to the report through the source that compile read: by label, else by environment and text (`anchoring.follow`). A matched result carries the report's result, so its number is the last compile's; one written since is `unconfirmed` until a compile reports it; one TeX did not run (in `\\iffalse`, in a definition) is left out while it follows one the report lacks.
 """
 
 from __future__ import annotations
 
 import bisect
+import hashlib
 import os
 import re
 from collections.abc import Sequence
@@ -29,6 +30,11 @@ _INNER = re.compile(
     r"|(?P<cmd>[A-Za-z]*cite[A-Za-z]*|[cC]?ref|eqref|pageref|[cC]pageref|labelcref|autoref|nameref|uses|lean|todo)"
     r"(?![A-Za-z@])\*?\s*(?:\[[^\]]*\]\s*){0,2}\{(?P<arg>(?:[^{}]|\{[^{}]*\})*)\})"
 )
+#: An environment's `\\end{…}`, where it stops.
+_END = re.compile(r"\\end\s*\{[^{}]*\}")
+#: A proof's optional argument, `[Proof of Lemma~\\ref{a}]`, and each label a reference in it names.
+_OPTION = re.compile(r"\s*\[((?:[^\[\]{}]|\{[^{}]*\})*)\]")
+_NAMED = re.compile(r"\\(?:[cC]?ref|eqref|autoref)\*?\s*\{([^{}]*)\}")
 
 
 @dataclass(frozen=True)
@@ -45,10 +51,24 @@ class Mention:
 
 
 @dataclass(frozen=True)
+class Proof:
+    """A result's proof, attached as v0.1 attached one: to the result a reference in its optional argument names (`[Proof of Lemma~\\ref{a}]`), else to the result, or a proof of it, that it follows with nothing but space and comments between.
+
+    `file`, `span`, `begin` and `end` as a result's; `mentions` are those of its text after the optional argument.
+    """
+
+    file: str
+    span: tuple[int, int]
+    begin: int
+    end: int
+    mentions: tuple[Mention, ...]
+
+
+@dataclass(frozen=True)
 class Result:
     """A result as the current source has it.
 
-    `env` is the environment as the report names it (a wrapper's inner one); `file` is relative to the document's folder; `text` is everything between `\\begin{…}` and `\\end{…}`, at `span`, offsets into the file's text; `begin` and `end` are the lines of those two. `labels` name the result itself, not an equation, item or result inside it. `state` is `compiled` (its text as the last good compile read it), `changed` (since then) or `unconfirmed` (written since, with no `report`); `report` is the result TeX reported for it.
+    `env` is the environment as the report names it (a wrapper's inner one); `file` is relative to the document's folder; `text` is everything between `\\begin{…}` and `\\end{…}`, at `span`, offsets into the file's text; `begin` and `end` are the lines of those two. `labels` name the result itself, not an equation, item or result inside it. `state` is `compiled` (its text as the last good compile read it), `changed` (since then) or `unconfirmed` (written since, with no `report`); `report` is the result TeX reported for it. Its proofs are not in its text but in `proofs`.
     """
 
     env: str
@@ -61,6 +81,7 @@ class Result:
     mentions: tuple[Mention, ...]
     state: str = "unconfirmed"
     report: texreport.Result | None = None
+    proofs: tuple[Proof, ...] = ()
 
     @property
     def label(self) -> str:
@@ -71,6 +92,11 @@ class Result:
     def number(self) -> str:
         """Its number as of the last good compile; '' for one unnumbered or unconfirmed."""
         return self.report.number if self.report else ""
+
+    @property
+    def fingerprint(self) -> str:
+        """Twelve hex digits of the SHA-256 of its text with its spacing collapsed: what names it where no label does."""
+        return hashlib.sha256(" ".join(self.text.split()).encode()).hexdigest()[:12]
 
 
 def read(main: Path, report: texreport.Report | None, compiled: Path | None = None) -> list[Result]:
@@ -229,33 +255,80 @@ def _wrappers(src: _Source, names: dict[str, str], at: dict[tuple[str, int], lis
 
 
 def _results(src: _Source, names: dict[str, str]) -> list[Result]:
-    """The source's results, each with its labels and mentions: those inside an environment it holds name that environment's contents, and a result's mentions are not its parent's."""
-    out = []
-    for e in src.envs:
-        if e.name not in names:
-            continue
-        labels: list[str] = []
-        mentions: list[Mention] = []
-        inside: list[str] = []
-        for m in _INNER.finditer(src.masked[e.file], e.body, e.close):
-            if m["be"]:
-                env = m["env"].strip()
-                if m["be"] == "begin":
-                    inside.append(env)
-                elif env in inside:
-                    del inside[len(inside) - 1 - inside[::-1].index(env) :]
-            elif m["label"] is not None:
-                if not inside:
-                    labels.append(m["label"].strip())
-            elif not any(env in names for env in inside):
-                kind = _kind(m["cmd"])
-                keys = () if kind == "todo" else tuple(k.strip() for k in m["arg"].split(",") if k.strip())
-                mentions.append(Mention(kind, keys, (m.start(), m.end()), m["arg"] if kind == "todo" else ""))
-        text = src.texts[e.file][e.body : e.close]
-        out.append(
-            Result(names[e.name], e.file, (e.body, e.close), e.begin, e.end, text, tuple(labels), tuple(mentions))
+    """The source's results, each with its labels, mentions and proofs: those inside an environment it holds name that environment's contents, and a result's mentions are not its parent's."""
+    found = [(e, *_contents(src, e.file, e.body, e.close, names)) for e in src.envs if e.name in names]
+    proofs = _proofs(
+        src, [e for e, _, _ in found], {k: i for i, (_, labels, _) in enumerate(found) for k in labels}, names
+    )
+    return [
+        Result(
+            names[e.name],
+            e.file,
+            (e.body, e.close),
+            e.begin,
+            e.end,
+            src.texts[e.file][e.body : e.close],
+            tuple(labels),
+            tuple(mentions),
+            proofs=tuple(proofs.get(i, ())),
         )
+        for i, (e, labels, mentions) in enumerate(found)
+    ]
+
+
+def _contents(src: _Source, file: str, start: int, stop: int, names: dict[str, str]) -> tuple[list[str], list[Mention]]:
+    """The labels and mentions between `start` and `stop` of `file` that are its own, not an environment's inside it."""
+    labels: list[str] = []
+    mentions: list[Mention] = []
+    inside: list[str] = []
+    for m in _INNER.finditer(src.masked[file], start, stop):
+        if m["be"]:
+            env = m["env"].strip()
+            if m["be"] == "begin":
+                inside.append(env)
+            elif env in inside:
+                del inside[len(inside) - 1 - inside[::-1].index(env) :]
+        elif m["label"] is not None:
+            if not inside:
+                labels.append(m["label"].strip())
+        elif not any(env in names for env in inside):
+            kind = _kind(m["cmd"])
+            keys = () if kind == "todo" else tuple(k.strip() for k in m["arg"].split(",") if k.strip())
+            mentions.append(Mention(kind, keys, (m.start(), m.end()), m["arg"] if kind == "todo" else ""))
+    return labels, mentions
+
+
+def _proofs(
+    src: _Source, results: list[_Env], labelled: dict[str, int], names: dict[str, str]
+) -> dict[int, list[Proof]]:
+    """Each `proof` outside every result, by the index of the result it proves in `results`; one it neither names nor follows is left out."""
+    out: dict[int, list[Proof]] = {}
+    ends = {(e.file, _match(_END, src.masked[e.file], e.close)): i for i, e in enumerate(results)}
+    for p in src.envs:
+        if (
+            p.name != "proof"
+            or "proof" in names
+            or any(r.file == p.file and r.body <= p.start < r.close for r in results)
+        ):
+            continue
+        masked = src.masked[p.file]
+        option = _OPTION.match(masked, p.body)
+        named = [k.strip() for m in _NAMED.finditer(option[1] if option else "") for k in m[1].split(",")]
+        before = p.start
+        while before and masked[before - 1].isspace():
+            before -= 1
+        i = next((labelled[k] for k in named if k in labelled), ends.get((p.file, before)))
+        if i is not None:
+            ends[(p.file, _match(_END, masked, p.close))] = i
+            mentions = _contents(src, p.file, option.end() if option else p.body, p.close, names)[1]
+            out.setdefault(i, []).append(Proof(p.file, (p.body, p.close), p.begin, p.end, tuple(mentions)))
     return out
+
+
+def _match(pattern: re.Pattern[str], text: str, at: int) -> int:
+    """Where `pattern`, matching at `at`, stops; `at` where it does not match."""
+    m = pattern.match(text, at)
+    return m.end() if m else at
 
 
 def _kind(command: str) -> str:

@@ -115,6 +115,40 @@ def test_an_environment_left_open_mid_edit_is_no_result_and_the_rest_still_read(
     assert [(r.label, r.state) for r in texsource.read(main, rep)] == [("a", "compiled"), ("t", "compiled")]
 
 
+def test_a_proof_belongs_to_the_result_its_option_names_else_to_the_one_it_follows(tmp_path: Path) -> None:
+    main = write(
+        tmp_path,
+        {
+            "main.tex": "\\begin{document}\n\\begin{lemma}\\label{a}A.\\end{lemma}\n% a comment\n"
+            "\\begin{proof}By \\ref{b}.\\end{proof}\n\\begin{proof}Again, \\cite{k}.\\end{proof}\n"
+            "\\begin{theorem}\\label{b}B.\\begin{proof}Inside, \\ref{x}.\\end{proof}\\end{theorem}\nProse.\n"
+            "\\begin{proof}Not after a result.\\end{proof}\n"
+            "\\begin{proof}[Proof of Lemma~\\ref{a}]By \\uses{b}.\\end{proof}\n\\end{document}\n",
+        },
+    )
+    lemma, theorem = texsource.read(main, reported(("lemma", "main.tex", 2, "1"), ("theorem", "main.tex", 6, "2")))
+    assert [(p.begin, [(m.kind, m.keys) for m in p.mentions]) for p in lemma.proofs] == [
+        (4, [("ref", ("b",))]),
+        (5, [("cite", ("k",))]),
+        (9, [("uses", ("b",))]),
+    ]
+    assert theorem.proofs == () and [m.keys for m in theorem.mentions] == [("x",)]
+    text = main.read_text()
+    assert text[slice(*lemma.proofs[0].span)] == "By \\ref{b}." and lemma.proofs[0].file == "main.tex"
+
+
+def test_a_fingerprint_names_a_text_whatever_its_spacing(tmp_path: Path) -> None:
+    main = write(
+        tmp_path,
+        {
+            "main.tex": "\\begin{document}\n\\begin{remark}One  two\n three.\\end{remark}\n\\begin{remark}One two three.\\end{remark}\n\\begin{remark}Four.\\end{remark}\n\\end{document}\n"
+        },
+    )
+    rep = reported(("remark", "main.tex", 2, ""), ("remark", "main.tex", 4, ""), ("remark", "main.tex", 5, ""))
+    a, b, c = texsource.read(main, rep)
+    assert a.fingerprint == b.fingerprint != c.fingerprint and re.fullmatch("[0-9a-f]{12}", c.fingerprint)
+
+
 class Document:
     """A copy of `amsart.tex` being edited in `src`, and `good`, the copy the last good compile ran in, holding its report."""
 
