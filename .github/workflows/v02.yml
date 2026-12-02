@@ -39,6 +39,7 @@ jobs:
         run: apt-get update && apt-get install -y git curl
       - name: what the synthetic documents load that the medium scheme lacks
         # named mirrors rather than mirror.ctan.org's redirect, which can pick one that does not serve texlive.tlpdb; tlmgr refuses a mirror older than the image's TeX Live, so the first that is not behind is used
+        # tlmgr installs no package's requirements: llncs loads aliascnt, a package of its own in collection-latexextra; a "File `x.sty' not found" in the tests names the package to add
         run: |
           ok=""
           for m in \
@@ -49,7 +50,7 @@ jobs:
             if tlmgr option repository "$m" && tlmgr update --self; then ok=1; break; fi
           done
           test -n "$ok"
-          tlmgr install thmtools todonotes cleveref ntheorem llncs biblatex logreq
+          tlmgr install thmtools todonotes cleveref ntheorem llncs aliascnt biblatex logreq
       - uses: actions/checkout@v4
       - run: curl -LsSf https://astral.sh/uv/install.sh | sh
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
