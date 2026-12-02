@@ -42,16 +42,18 @@ def in_scope(path: str) -> bool:
     return path.startswith(SCOPE) and Path(path).suffix in SUFFIXES and not SKIP.search(path)
 
 
+def git(*args: str) -> str:
+    """Run git at ROOT and return what it printed, as text.
+
+    Bytes that are not UTF-8 are replaced rather than fatal: a diff carries the lines of every file it touches, a deleted Latin-1 file's among them.
+    """
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8", errors="replace")
+
+
 def added_lines(base: str) -> dict[str, set[int]]:
     """Line numbers (1-based, in the working tree) added since `base`; an untracked file counts whole."""
     out: dict[str, set[int]] = {}
-    diff = subprocess.run(
-        ["git", "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", *SCOPE],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+    diff = git("diff", "-U0", "--no-color", "--no-ext-diff", base, "--", *SCOPE)
     path = ""
     for line in diff.splitlines():
         if line.startswith("+++ "):
@@ -61,9 +63,7 @@ def added_lines(base: str) -> dict[str, set[int]]:
             if m:
                 start, count = int(m.group(1)), int(m.group(2) or "1")
                 out.setdefault(path, set()).update(range(start, start + count))
-    untracked = subprocess.run(
-        ["git", "ls-files", "--others", "--exclude-standard", "--", *SCOPE], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.split()
+    untracked = git("ls-files", "--others", "--exclude-standard", "--", *SCOPE).split()
     for path in untracked:
         try:
             n = len((ROOT / path).read_text(encoding="utf-8").splitlines())
@@ -183,7 +183,7 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="count wrapped pairs in every file in scope, added or not")
     args = parser.parse_args()
     if args.all:
-        files = subprocess.run(["git", "ls-files", "--", *SCOPE], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        files = git("ls-files", "--", *SCOPE).split()
         total = 0
         for path in filter(in_scope, files):
             try:
