@@ -237,10 +237,14 @@ def test_the_report_is_served_with_its_pdf_and_a_superseded_version_is_refused(t
         server.server_close()
 
 
-def _post(port: int, path: str, body: bytes, origin: str | None, host: str | None = None) -> tuple[int, bytes]:
+def _post(
+    port: int, path: str, body: bytes, origin: str | None, host: str | None = None, site: str | None = "same-origin"
+) -> tuple[int, bytes]:
+    """A POST as a browser sends it, `site` its `Sec-Fetch-Site`; None for none, as a command sends it."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     headers = {"Host": host or f"127.0.0.1:{port}", "Content-Type": "application/json"}
-    conn.request("POST", path, body=body, headers=headers | ({"Origin": origin} if origin else {}))
+    headers |= ({"Origin": origin} if origin else {}) | ({"Sec-Fetch-Site": site} if site else {})
+    conn.request("POST", path, body=body, headers=headers)
     res = conn.getresponse()
     out = res.status, res.read()
     conn.close()

@@ -6,16 +6,20 @@ The compiles are written by hand where `tex.Build` keeps them, as `test_records.
 from __future__ import annotations
 
 import json
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
 from loom import records, resolve
-from loom.cli import AGENT, main
+from loom.cli import AGENT, AGENT_COMMANDS, main
+from loom.serve import Session, listen
 from loom.tex import Build
-from test_records import LEMMA, SOURCE, Quilt
+from test_records import LEMMA, SOURCE, Quilt, Served
 from test_resolve import document
+from test_serve import _post
 
 PROOF = "\\begin{proof}\nCount the vertices of odd degree twice.\n\\end{proof}\n"
 
@@ -139,3 +143,71 @@ def test_a_result_no_compile_has_read_and_a_quilt_never_compiled_are_refused(q: 
 def test_only_one_text_is_read_from_stdin(q: Quilt) -> None:
     code, _, err = run(q, "suggest", "Lemma 1", "--old", "-", "--new", "-", stdin="x")
     assert code == 2 and "only one text can be read from stdin, and old and new both ask for it" in err
+
+
+# ---------------------------------------------------------------- keep and undo are the person's
+
+
+@pytest.fixture
+def served(q: Quilt) -> Iterator[tuple[Quilt, int]]:
+    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session.start()
+    server = listen(session, q.root, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield q, server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()
+
+
+#: Every way a command or a script sends a POST that is not the viewer's page: no Origin, another site's, the server's own written by hand with no browser's word or another site's.
+FORGED = [
+    {"origin": None, "site": None},
+    {"origin": "http://attacker.example", "site": "cross-site"},
+    {"origin": "own", "site": None},
+    {"origin": "own", "site": "cross-site"},
+    {"origin": "own", "site": "none"},
+]
+#: Names an agent might declare.
+DECLARED = [{}, {"by": "person"}, {"by": "Isaac Martin"}, {"as": "person", "author": "person"}]
+
+
+def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
+    served: tuple[Quilt, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    q, port = served
+    own = f"http://127.0.0.1:{port}"
+    monkeypatch.setenv("CLAUDECODE", "1")  # a marker changes nothing: no route takes a name
+    assert run(q, "suggest", "Lemma 1", "--old", "an even cycle", "--new", "a cycle")[0] == 0
+    sid = str(logged(q, records.SUGGESTIONS)[0]["id"])
+    for verb in ("keep", "undo", "accept"):
+        code, _, err = run(q, verb, sid)
+        assert code == 2 and f"No such command '{verb}'" in err
+    assert set(AGENT_COMMANDS) <= set(main.commands) and not {"keep", "undo"} & set(main.commands)
+    for command in ("note", "suggest"):
+        assert run(q, command, "Lemma 1", "--as", "person", "--says", "x")[0] == 2  # no name is taken
+
+    def tried(path: str) -> None:
+        for how in FORGED:
+            for name in DECLARED:
+                origin = own if how["origin"] == "own" else how["origin"]
+                body = json.dumps({"id": sid, **name}).encode()
+                assert _post(port, path, body, origin, site=how["site"])[0] == 403, (path, how, name)
+
+    before, log = q.main.read_bytes(), (q.root / records.SUGGESTIONS).read_bytes()
+    tried("/api/keep")
+    assert q.main.read_bytes() == before and (q.root / records.SUGGESTIONS).read_bytes() == log
+    assert _post(port, "/api/keep", json.dumps({"id": sid}).encode(), own)[0] == 200  # the person, from the page
+    kept, log = q.main.read_bytes(), (q.root / records.SUGGESTIONS).read_bytes()
+    assert kept == before.replace(b"an even cycle", b"a cycle")
+    tried("/api/undo")
+    for words in (
+        ["suggest", "Lemma 1", "--old", "a cycle", "--new", "an even cycle"],
+        ["note", "Lemma 1", "--says", "undo it"],
+    ):
+        run(q, *words)
+    assert q.main.read_bytes() == kept and records.read(q.root).suggestions[sid].kept
+    assert _post(port, "/api/undo", json.dumps({"id": sid}).encode(), own)[0] == 200
+    assert q.main.read_bytes() == before

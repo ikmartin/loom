@@ -256,7 +256,7 @@ def listen(
 ) -> ThreadingHTTPServer:
     """An HTTP server for `session` and the built viewer in `viewer`, bound to `host` and `port` (0 for any free one), not yet serving; `launch` starts the command that opens a file in its application.
 
-    It answers only requests addressed to itself by name, so a web page that rebinds a name of its own to this machine reads nothing, and takes a POST only from its own pages, so another site cannot open a file.
+    It answers only requests addressed to itself by name, so a web page that rebinds a name of its own to this machine reads nothing, and takes a POST only where the browser says it came from its own page (`Origin`, and `Sec-Fetch-Site: same-origin`, which a browser sets on every request and a command does not), so another site cannot open a file and an agent's command or script cannot file as the person, keep or undo.
     """
     viewer = viewer.resolve()
     hosts: set[str] = set()  # the server's own names, with the port it is bound to
@@ -306,9 +306,11 @@ def listen(
             self._send(HTTPStatus.OK, file.read_bytes(), kind)
 
         def do_POST(self) -> None:
-            if self.headers.get("Host") not in hosts or self.headers.get("Origin") not in {
-                f"http://{h}" for h in hosts
-            }:
+            if (
+                self.headers.get("Host") not in hosts
+                or self.headers.get("Origin") not in {f"http://{h}" for h in hosts}
+                or self.headers.get("Sec-Fetch-Site") != "same-origin"
+            ):
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
             path = urlsplit(self.path).path
             if path != "/api/open" and path != SELECTION and path not in RECORDS:
