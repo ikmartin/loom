@@ -1,0 +1,55 @@
+[project]
+# a name of its own, not `loomtex`, so that installing this tree as a tool refuses, unless forced, to overwrite the `loom` of the author's installed v0.1
+name = "loom-v02"
+dynamic = ["version"]
+description = "loom: a research workspace in which papers, notes, references, code and agents meet at the level of individual statements"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+authors = [{ name = "ikmartin" }]
+dependencies = [
+  "click>=8.1",
+]
+
+[project.scripts]
+loom = "loom.cli:main"
+
+[project.urls]
+Repository = "https://github.com/ikmartin/loom"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/loom/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/loom"]
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  "ruff>=0.6",
+  "mypy>=1.10",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# A run's temporary folder is kept only where a test failed, and only the last run's, so that several lanes at once do not fill the disk.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+ignore = ["E501"]  # prose is never hard-wrapped (CLAUDE.md); ruff format governs code width
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
