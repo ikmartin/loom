@@ -47,7 +47,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
         made: dict[str, Any] = {"kind": "note", "quote": r.quote, "body": r.body} if isinstance(r, records.Note) else {}
         if isinstance(r, records.Suggestion):
             made = {"kind": "suggestion", "old": r.old, "new": r.new, "body": r.body, "redoes": bool(r.redoes)}
-            made["made"] = spot.state == "stale" and u is not None and r.made(u.text)
+            made["made"] = r.pending and spot.state == "stale" and u is not None and r.made(u.text)
         place = span[0] if span else r.at if isinstance(r, records.Suggestion) else -1
         made |= {"id": r.id, "by": r.by, "time": r.time, "state": spot.state, "place": place}
         if u is None:

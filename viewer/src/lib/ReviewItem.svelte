@@ -68,6 +68,8 @@
 				<Tex tex={item.body || item.quote || ''} />
 			{:else if item.kind === 'gap'}
 				{(item.gaps ?? []).map(words.gap).join('; ')}
+			{:else if item.state === 'checked'}
+				<Tex tex={item.text} />
 			{:else}
 				{item.state === 'lost' ? words.lost : words.since(item.changed ?? [])}
 			{/if}

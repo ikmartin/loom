@@ -196,10 +196,12 @@ test('each act is a POST from the page, its row holding still with the act that 
 	expect([sent['/api/keep'], sent['/api/undo']]).toEqual([[{ id: 's-aaaaaaaa' }], [{ id: 's-aaaaaaaa' }]]);
 
 	// a stale edit is left for an agent, its row becoming the task in the same place, the words to tell one said
+	const slot = await top(page, 's-bbbbbbbb');
 	await act('s-bbbbbbbb', 'Leave for an agent to redo');
 	expect(sent['/api/redo']).toEqual([{ id: 's-bbbbbbbb' }]);
-	await page.mouse.move(1400, 880);
 	await expect(row(page, 't-aaaaaaaa')).toContainText('Left for an agent to redo');
+	await expect(row(page, 's-bbbbbbbb')).toHaveCount(0);
+	expect(await top(page, 't-aaaaaaaa')).toBe(slot); // the task stands where the edit stood
 	await expect(page.locator('.whole')).toHaveText(/Waiting for an agent: 1 edit to redo\.$/);
 	await expect(page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Everything/ })).toHaveText('Everything6');
 	await row(page, 't-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' }).click();

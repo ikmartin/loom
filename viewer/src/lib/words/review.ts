@@ -57,7 +57,7 @@ export const review = {
 	/** Each row's kind, before what it stands on. */
 	kind: (kind: string, state: string, by: string, more: { redoes?: boolean; made?: boolean; done?: string | null } = {}) =>
 		({
-			suggestion: `Suggested edit · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
+			suggestion: `Suggested edit · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
 			note: `Note · ${who(by)}`,
 			check: more.done === 'checked' || state === 'checked' ? 'Your check' : state === 'lost' ? 'Your check, on what is gone' : 'Your check, gone stale',

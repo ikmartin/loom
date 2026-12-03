@@ -89,6 +89,12 @@
 		busy = null;
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return;
+		if (what === 'redo' || what === 'drop') {
+			// the edit and its task stand in one place under two ids: the list read shows the one now, where the other was
+			await load();
+			list = incoming;
+			return;
+		}
 		const shown = ((deciding ? list?.decided : list?.items) ?? []).map((i) => pins.get(key(i.id))?.item ?? i);
 		const at = shown.findIndex((i) => i.id === id);
 		const was = pins.get(key(id));
