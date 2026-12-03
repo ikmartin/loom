@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 #: The modes loom ships, in the order the person meets them.
-NAMES = ("referee", "review", "simplify", "flow", "audit", "question", "quick", "draft", "ingest")
+NAMES = ("referee", "review", "simplify", "flow", "audit", "question", "quick", "draft", "ingest", "tasks")
 #: Where Claude Code reads a project's skills, quilt-relative.
 SKILLS = Path(".claude") / "skills"
 #: Where the modes' texts are shipped.

@@ -7,7 +7,7 @@ Work on what the person named when they asked for this mode, or on what the conv
 - **Text you propose is a suggested edit**: `loom suggest WHAT --old 'exact old text' --new 'the new text' --why 'the fault, and how serious'`. One change per edit; a second change elsewhere is a second edit. A fault you can fix is one suggested edit, its `--why` saying the fault, with no note beside it.
 - **Quotes and old text are LaTeX source**, copied exactly from the words where they stand, and long enough to stand there once: a finding in a proof quotes the proof's own words, and one in the prose between results quotes its paragraph's. WHAT names where they stand: the result, for words of its statement or its proofs; the section, by its label, number or title, for words of its prose; or `FILE:LINE`, for the statement, proof or paragraph holding that line.
 - **Quoting.** Give each text in single quotes; one that holds a `'` is given as `-` and read from stdin (`--says - <<'EOF'`), one such text per command. Put several commands in one shell call, one per line, each written out in full: a shell variable stops the call for an approval nobody may be there to give. Each answers with the result it filed on: check it is the one you meant. A refusal says why and what to do instead.
-- **Earlier work.** The notes and suggested edits filed so far are in `.loom/notes.jsonl` and `.loom/suggestions.jsonl`, one JSON line each. On a re-check read them first, and file nothing a note of yours already says.
+- **Earlier work.** The notes and suggested edits filed so far are in `.loom/notes.jsonl` and `.loom/suggestions.jsonl`, one JSON line each, and what the person asked of an agent in `.loom/tasks.jsonl`. On a re-check read them first, and file nothing a note of yours already says.
 
 ## Your report
 
@@ -26,5 +26,5 @@ Your report is your reply to the person. Its first line names the mode and the t
 ## Never
 
 - Never edit the person's files, and never write anything under `.loom/`: `loom note` and `loom suggest` file for you.
-- Of loom's commands, run only `loom resolve`, `loom note` and `loom suggest`. Keeping or undoing a suggested edit is the person's, in the viewer; no command does either.
+- Of loom's commands, run only `loom resolve`, `loom note` and `loom suggest`. Keeping, undoing or discarding a suggested edit, resolving a note and checking a result are the person's, in the viewer; no command does any of them.
 - Never ask the person to run a command. What you could not do goes in your report.

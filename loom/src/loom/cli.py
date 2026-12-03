@@ -197,16 +197,24 @@ def note(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: st
 @click.option("--new", required=True, metavar="TEXT", help="What they become; '' deletes them.")
 @click.option("--why", default="", metavar="TEXT", help="Why, in a sentence or two.")
 @click.option(
+    "--redoes",
+    default="",
+    metavar="ID",
+    help="The stale suggested edit this one replaces, which the person asked an agent to redo (a task in .loom/tasks.jsonl). Filing it closes the task.",
+)
+@click.option(
     "--quilt",
     default=".",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="The quilt's folder. Default: the current one.",
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
-def suggest(what: tuple[str, ...], old: str, new: str, why: str, quilt: Path, document: str | None) -> None:
+def suggest(
+    what: tuple[str, ...], old: str, new: str, why: str, redoes: str, quilt: Path, document: str | None
+) -> None:
     """File an agent's suggested edit on words of the main document: its words OLD to become NEW.
 
-    WHAT is what loom resolve takes, as loom note takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the edit or leaves it in loom's viewer; keeping and undoing are theirs alone, and no command does either.
+    WHAT is what loom resolve takes, as loom note takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the edit or leaves it in loom's viewer; keeping, undoing and discarding are theirs alone, and no command does any of them.
     """
     from loom import records
 
@@ -216,7 +224,7 @@ def suggest(what: tuple[str, ...], old: str, new: str, why: str, quilt: Path, do
     words = old if new != old else ""  # an edit that says nothing goes on its unit whole, for the records to refuse
     at, u = _target(quilt, document, what, words, "loom suggest")
     try:
-        records.file_suggestion(quilt, document, at, u.key, old, new, body=why, by=AGENT)
+        records.file_suggestion(quilt, document, at, u.key, old, new, body=why, redoes=redoes, by=AGENT)
     except records.Refused as no:
         _refused(no)
     click.echo(f"Filed a suggested edit on {_head(u, document)}; the person keeps or leaves it in loom's viewer.")
@@ -227,7 +235,7 @@ def suggest(what: tuple[str, ...], old: str, new: str, why: str, quilt: Path, do
 def add_modes(quilt: Path) -> None:
     """Place loom's modes in a quilt as skills its agents read, in .claude/skills, or bring them up to date.
 
-    The modes are referee, review, simplify, flow, audit, question, quick, draft and ingest. An agent works in one when you ask for it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as notes and suggested edits on the page. A mode you have edited is yours: it is kept as you left it, and loom's text is written beside it as SKILL.md.new.
+    The modes are referee, review, simplify, flow, audit, question, quick, draft, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one when you ask for it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as notes and suggested edits on the page. A mode you have edited is yours: it is kept as you left it, and loom's text is written beside it as SKILL.md.new.
     """
     from loom import modes
 

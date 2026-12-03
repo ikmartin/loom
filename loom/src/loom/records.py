@@ -1,6 +1,6 @@
 """Notes and suggested edits on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`NOTES`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place.
+Two logs in the quilt, one for each kind (`NOTES`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place. The person's other acts are events too (`act`): a note resolved or reopened, a suggestion discarded or reopened, a task dropped. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it.
 """
 
 from __future__ import annotations
@@ -20,16 +20,37 @@ from loom import anchoring, door, texreport, texsource
 NOTES = Path(".loom") / "notes.jsonl"
 #: The log of suggested edits, quilt-relative.
 SUGGESTIONS = Path(".loom") / "suggestions.jsonl"
+#: The log of what the person asks of an agent, quilt-relative.
+TASKS = Path(".loom") / "tasks.jsonl"
 #: Where each record stands in a compile, kept beside the sources that compile read.
 PLACED = "placed.json"
-#: Every event each log takes, with the fields it writes; written down here alone.
+#: The fields of an event that changes a record and says nothing more.
+_BARE = ("id", "event", "time", "by")
+#: Every event each log takes, with the fields it writes; written down here alone, with `REDOES`.
 EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
-    NOTES: {"filed": ("id", "event", "time", "by", "document", "on", "quote", "span", "body")},
+    NOTES: {
+        "filed": ("id", "event", "time", "by", "document", "on", "quote", "span", "body"),
+        "resolved": _BARE,
+        "reopened": _BARE,
+    },
     SUGGESTIONS: {
         "filed": ("id", "event", "time", "by", "document", "on", "old", "new", "at", "body"),
         "kept": ("id", "event", "time", "by", "act"),
         "undone": ("id", "event", "time", "by", "act"),
+        "discarded": _BARE,
+        "reopened": _BARE,
     },
+    TASKS: {"asked": ("id", "event", "time", "by", "document", "kind", "record"), "dropped": _BARE},
+}
+#: The one field an event may leave out: a suggestion filed to redo another names that one here.
+REDOES = "redoes"
+#: What each event that changes a record sets on it; `reopened` sets `resolved` on a note.
+_SETS: dict[str, dict[str, Any]] = {
+    "undone": {"kept": ""},
+    "resolved": {"resolved": True},
+    "discarded": {"discarded": True},
+    "dropped": {"dropped": True},
+    "reopened": {"discarded": False},
 }
 #: What a record's `on` holds: these on a result; with `proof`, which of its proofs; with `section` (its name, label and title, '' each before the first) and `paragraph` (its place among that section's paragraphs), a paragraph of prose, whose `statement` is its place among the compile's paragraphs.
 ON = ("version", "statement", "env", "label", "fingerprint", "file")
@@ -71,11 +92,12 @@ class Note:
     quote: str
     span: tuple[int, int] | None
     body: str
+    resolved: bool = False
 
 
 @dataclass(frozen=True)
 class Suggestion:
-    """A suggested edit: `old`, at character `at` of the statement's text, to become `new`; `kept` is the act of the Keep that stands, '' for none."""
+    """A suggested edit: `old`, at character `at` of the statement's text, to become `new`; `kept` is the act of the Keep that stands, '' for none; `redoes` the suggestion it was filed to replace, and `redone` the one filed to replace it, '' for none."""
 
     id: str
     time: str
@@ -87,15 +109,42 @@ class Suggestion:
     at: int
     body: str
     kept: str = ""
+    discarded: bool = False
+    redoes: str = ""
+    redone: str = ""
+
+    @property
+    def pending(self) -> bool:
+        """Whether it waits for the person: neither kept, discarded nor replaced."""
+        return not (self.kept or self.discarded or self.redone)
+
+
+@dataclass(frozen=True)
+class Task:
+    """What the person asked of an agent: `kind` `redo`, to file the stale suggestion `record` again."""
+
+    id: str
+    time: str
+    by: str
+    document: str
+    kind: str
+    record: str
+    dropped: bool = False
 
 
 @dataclass
 class Records:
-    """The logs replayed: notes and suggestions by id, and each line that does not read, or an id filed twice, as a problem."""
+    """The logs replayed: notes, suggestions and tasks by id, and each line that does not read, or an id filed twice, as a problem."""
 
     notes: dict[str, Note]
     suggestions: dict[str, Suggestion]
     problems: list[str]
+    tasks: dict[str, Task] = field(default_factory=dict)
+
+    def asked(self, sid: str) -> Task | None:
+        """The task still open to redo suggestion `sid`: not dropped, its suggestion still pending; None for none."""
+        s, asking = self.suggestions.get(sid), (t for t in self.tasks.values() if t.record == sid and not t.dropped)
+        return next(asking, None) if s and s.pending else None
 
 
 @dataclass(frozen=True)
@@ -163,7 +212,7 @@ class Compiled:
 
 
 def read(quilt: Path) -> Records:
-    """The quilt's notes and suggestions, each the replay of its events.
+    """The quilt's notes, suggestions and tasks, each the replay of its events.
 
     Parameters
     ----------
@@ -177,27 +226,30 @@ def read(quilt: Path) -> Records:
     """
     out = Records({}, {}, [])
     twice: set[str] = set()
-    for log, prefix in ((NOTES, "n"), (SUGGESTIONS, "s")):
+    for log, prefix in ((NOTES, "n"), (SUGGESTIONS, "s"), (TASKS, "t")):
         try:
             lines = (quilt / log).read_text(encoding="utf-8").splitlines()
         except FileNotFoundError:
             continue
+        held: dict[str, Any] = out.notes if prefix == "n" else out.suggestions if prefix == "s" else out.tasks
         for n, line in enumerate(lines, 1):
             where = f"{log.as_posix()} line {n}"
             try:
                 e = json.loads(line)
                 fields = EVENTS[log].get(str(e.get("event"))) if isinstance(e, dict) else None
-                if fields is None or set(e) != set(fields):
+                extra = {REDOES} if log == SUGGESTIONS and e.get("event") == "filed" else set()
+                if fields is None or not set(fields) <= set(e) <= {*fields, *extra}:
                     raise ValueError("an unknown event or field")
                 if not re.fullmatch(prefix + r"-[a-z2-7]{8}", e["id"]):
                     raise ValueError(f"a malformed id {e['id']!r}")
                 rid, event = e["id"], e["event"]
-                if event == "filed" and (rid in out.notes or rid in out.suggestions or rid in twice):
+                if event in ("filed", "asked") and (rid in held or rid in twice):
                     twice.add(rid)
-                    out.notes.pop(rid, None)
-                    out.suggestions.pop(rid, None)
+                    held.pop(rid, None)
                     raise ValueError(f"{rid} filed twice; neither is placed or kept")
-                if event == "filed":
+                if event == "asked":
+                    out.tasks[rid] = Task(rid, e["time"], e["by"], e["document"], e["kind"], e["record"])
+                elif event == "filed":
                     if set(e["on"]) not in ({*ON}, {*ON, *ON_PROOF}, {*ON, *ON_PROSE}):
                         raise ValueError("an unknown field in on")
                     on = On(**{**e["on"], **({"section": tuple(e["on"]["section"])} if "section" in e["on"] else {})})
@@ -208,12 +260,17 @@ def read(quilt: Path) -> Records:
                         out.suggestions[rid] = Suggestion(
                             rid, e["time"], e["by"], e["document"], on, e["old"], e["new"], e["at"], e["body"]
                         )
-                elif rid in out.suggestions:
-                    out.suggestions[rid] = replace(out.suggestions[rid], kept=e["act"] if event == "kept" else "")
+                        out.suggestions[rid] = replace(out.suggestions[rid], redoes=str(e.get(REDOES, "")))
+                elif rid in held:
+                    sets = {"kept": e.get("act")} if event == "kept" else _SETS[event]
+                    held[rid] = replace(held[rid], **({"resolved": False} if prefix + event == "nreopened" else sets))
                 elif rid not in twice:
                     raise ValueError(f"{event} on {rid}, which was never filed")
             except (ValueError, KeyError, TypeError, AttributeError) as why:
                 out.problems.append(f"{where}: {why}")
+    for s in list(out.suggestions.values()):
+        if s.redoes in out.suggestions:
+            out.suggestions[s.redoes] = replace(out.suggestions[s.redoes], redone=s.id)
     return out
 
 
@@ -335,6 +392,7 @@ def file_suggestion(
     *,
     offset: int | None = None,
     body: str = "",
+    redoes: str = "",
     by: str,
 ) -> Suggestion:
     """File a suggested edit on a result, a proof or a paragraph of the last good compile: its exact old text, standing once there, to become `new`.
@@ -357,6 +415,8 @@ def file_suggestion(
         Where `old` stands in the unit's text; default its one place there.
     body : str, default ''
         Why, in words.
+    redoes : str, default ''
+        The stale suggestion it replaces, which an open task asks to redo (`ask`); filing it closes the task.
     by : str
         Who files it.
 
@@ -368,7 +428,7 @@ def file_suggestion(
     Raises
     ------
     Refused
-        Where `old` is empty or `new` the same, or the unit does not hold `old` exactly once, at `offset` where given.
+        Where `old` is empty or `new` the same, the unit does not hold `old` exactly once, at `offset` where given, or no open task asks to redo `redoes`.
     """
     text = _unit(at, unit).text
     if not old or new == old:
@@ -377,8 +437,11 @@ def file_suggestion(
         raise Refused(
             "not-there", f"the old text stands {text.count(old)} times in the statement, not once at its place"
         )
-    entry = {"old": old, "new": new, "at": text.index(old), "body": body}
-    filed = _file(quilt, SUGGESTIONS, "s", document, at, unit, by, entry)
+    entry = {"old": old, "new": new, "at": text.index(old), "body": body, **({REDOES: redoes} if redoes else {})}
+    with door.lock(quilt):
+        if redoes and read(quilt).asked(redoes) is None:
+            raise Refused("no-task", f"the person has not asked for {redoes} to be redone, or has dropped the task")
+        filed = _file(quilt, SUGGESTIONS, "s", document, at, unit, by, entry)
     return read(quilt).suggestions[filed]
 
 
@@ -468,6 +531,8 @@ def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
             raise Refused("no-such-record", f"there is no suggestion {id} on {document}")
         if s.kept:
             raise Refused("kept", f"the suggestion {id} is kept already")
+        if not s.pending:
+            raise Refused("closed", f"the suggestion {id} is discarded or replaced")
         now = compiled(out, document)
         if now is None:
             raise Refused("no-compile", f"no compile of {document} has made a PDF yet")
@@ -524,6 +589,82 @@ def undo(quilt: Path, id: str, *, by: str) -> str:
             raise Refused("refused", str(no)) from None
         door.append(quilt / SUGGESTIONS, _event(id, "undone", by, act))
         return act
+
+
+def act(quilt: Path, id: str, event: str, *, by: str) -> None:
+    """Record one of the person's acts on a record as an event in its log; the person's file is never touched.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    id : str
+        The note, suggestion or task.
+    event : str
+        `resolved` or `reopened` for a note; `discarded` for a pending suggestion, `reopened` for a discarded one; `dropped` for an open task.
+    by : str
+        Who acts.
+
+    Raises
+    ------
+    Refused
+        `no-such-record` where there is none; `not-now` where the record does not stand so that the act applies.
+    """
+    with door.lock(quilt):
+        logs = read(quilt)
+        r: Note | Suggestion | Task | None = logs.notes.get(id) or logs.suggestions.get(id) or logs.tasks.get(id)
+        if r is None:
+            raise Refused("no-such-record", f"there is no note, suggestion or task {id}")
+        applies = {
+            "resolved": isinstance(r, Note) and not r.resolved,
+            "reopened": (isinstance(r, Note) and r.resolved) or (isinstance(r, Suggestion) and r.discarded),
+            "discarded": isinstance(r, Suggestion) and r.pending,
+            "dropped": isinstance(r, Task) and logs.asked(r.record) is r,
+        }
+        if not applies.get(event):
+            raise Refused("not-now", f"{id} is not {event} as it stands")
+        log = NOTES if isinstance(r, Note) else SUGGESTIONS if isinstance(r, Suggestion) else TASKS
+        door.append(quilt / log, _event(id, event, by))
+
+
+def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
+    """Ask an agent to redo a stale suggestion: a task in `TASKS`, closed by the suggestion an agent files to replace it, or dropped by the person.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The main document, quilt-relative.
+    out : Path
+        The build's last good output (`tex.Build.out`).
+    id : str
+        The suggestion, stale in the last good compile.
+    by : str
+        Who asks.
+
+    Returns
+    -------
+    str
+        The task's id.
+
+    Raises
+    ------
+    Refused
+        Where there is no such pending suggestion, an open task asks for it already, or it is not stale.
+    """
+    with door.lock(quilt):
+        logs = read(quilt)
+        s = logs.suggestions.get(id)
+        if s is None or s.document != document or not s.pending:
+            raise Refused("no-such-record", f"there is no pending suggestion {id} on {document}")
+        if logs.asked(id) is not None:
+            raise Refused("asked", f"an agent is asked to redo {id} already")
+        if place(quilt, document, out)[1].get(id, Spot("removed")).state != "stale":
+            raise Refused("not-stale", "only a stale suggestion is redone; this one stands where it can be kept")
+        made = door.draw("t", logs.tasks)
+        door.append(quilt / TASKS, {**_event(made, "asked", by), "document": document, "kind": "redo", "record": id})
+        return made
 
 
 def _file(

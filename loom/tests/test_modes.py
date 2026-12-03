@@ -39,7 +39,7 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
     named = set(re.findall(r"\bloom ([a-z][a-z-]*)", body))
     assert named and named <= set(AGENT_COMMANDS) <= set(main.commands)
     assert not [word for word in V01 if word in text.lower()]
-    assert "keep" in text and "no command does either" in text  # a person's act appears only as one the agent cannot do
+    assert "keep" in text and "no command does any of" in text  # a person's act appears only as one the agent cannot do
 
 
 def test_every_block_a_mode_names_is_defined_and_every_block_is_some_mode_s() -> None:
@@ -72,15 +72,15 @@ def test_placing_again_updates_what_loom_wrote_and_keeps_what_the_person_edited(
 def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> None:
     done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
     assert done.exit_code == 0 and done.stdout == (
-        "loom's 9 modes are skills in .claude/skills:\n"
-        "  placed  referee, review, simplify, flow, audit, question, quick, draft, ingest\n"
+        "loom's 10 modes are skills in .claude/skills:\n"
+        "  placed  referee, review, simplify, flow, audit, question, quick, draft, ingest, tasks\n"
     )
     flow = tmp_path / modes.SKILLS / "loom-flow" / "SKILL.md"
     flow.write_text("Mine.\n")
     done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
     assert done.stdout == (
-        "loom's 9 modes are skills in .claude/skills; 1 you edited is kept, loom's text beside each as SKILL.md.new:\n"
-        "  up to date   referee, review, simplify, audit, question, quick, draft, ingest\n"
+        "loom's 10 modes are skills in .claude/skills; 1 you edited is kept, loom's text beside each as SKILL.md.new:\n"
+        "  up to date   referee, review, simplify, audit, question, quick, draft, ingest, tasks\n"
         "  yours, kept  flow\n"
     )
 

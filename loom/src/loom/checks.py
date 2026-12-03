@@ -1,6 +1,6 @@
 """The person's checks: "I checked this" of a result, pinned by hash to its statement, its proofs and every result it uses, and read as current, stale with what changed, or blocked by a gap.
 
-A check is one line of `CHECKS`, appended under the door's lock and never rewritten; a newer check of a result supersedes the older. It pins each part on its own, as a hash of the part's text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: the statement, the proofs together, and each result the statement and proofs name by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, followed through those results' statements, as v0.1's dependency closure followed them, each keyed by its own label, else the label that reached it. How a check stands is computed whenever it is read and never stored (P3): its result is the one carrying its label, else the one of its environment with its statement's hash, else its proofs', each standing once; a `\\todo` in the result or its proofs blocks it, and a label two results carry pins nothing. The person checks from the viewer's own page; no command records a check.
+A check is one line of `CHECKS`, appended under the door's lock and never rewritten; a newer check of a result supersedes the older, and a check found on no result is gone once the person discards it, a second line. It pins each part on its own, as a hash of the part's text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: the statement, the proofs together, and each result the statement and proofs name by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, followed through those results' statements, as v0.1's dependency closure followed them, each keyed by its own label, else the label that reached it. How a check stands is computed whenever it is read and never stored (P3): its result is the one carrying its label, else the one of its environment with its statement's hash, else its proofs', each standing once; a `\\todo` in the result or its proofs blocks it, and a label two results carry pins nothing. The person checks from the viewer's own page; no command records a check.
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ from loom import door, records, resolve, texreport, texsource
 
 #: The log of checks, quilt-relative.
 CHECKS = Path(".loom") / "checks.jsonl"
-#: The fields of its one event, `checked`; written down here alone.
+#: The fields of its event `checked`, and of each event it takes; written down here alone.
 FIELDS = ("id", "event", "time", "by", "document", "on", "statement", "proof", "uses")
+EVENTS = {"checked": FIELDS, "discarded": ("id", "event", "time", "by")}
 #: The mentions by which a result uses another.
 USES = ("ref", "xref", "pageref", "uses")
 #: What `_Doc.holder` gives for a label two results carry.
@@ -85,7 +86,7 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
     Returns
     -------
     tuple of list of Check and list of str
-        A line with an unknown field or a malformed id, and an id made twice, are problems; neither is read as a check.
+        A line with an unknown field or a malformed id, an id made twice and a discard of no check are problems; none is read as a check. A discarded check is left out.
     """
     out: dict[str, Check] = {}
     problems: list[str] = []
@@ -97,10 +98,14 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
     for n, line in enumerate(lines, 1):
         try:
             e = json.loads(line)
-            if not isinstance(e, dict) or set(e) != set(FIELDS) or e["event"] != "checked":
+            if not isinstance(e, dict) or set(e) != set(EVENTS.get(e["event"], ())):
                 raise ValueError("an unknown event or field")
             if not re.fullmatch(r"c-[a-z2-7]{8}", e["id"]):
                 raise ValueError(f"a malformed id {e['id']!r}")
+            if e["event"] == "discarded":
+                if out.pop(e["id"], None) is None:
+                    raise ValueError(f"a discard of {e['id']}, which is no check")
+                continue
             if e["id"] in out or e["id"] in twice:
                 twice.add(e["id"])
                 out.pop(e["id"], None)
@@ -200,6 +205,38 @@ def standings(
             else:
                 latest[k] = c
     return {i: s for i in range(len(results)) if (s := doc.standing(i, latest.get(i))).state != "none"}, lost
+
+
+def discard(
+    quilt: Path, document: str, results: list[texsource.Result], report: texreport.Report, id: str, *, by: str
+) -> None:
+    """Discard a check found on no result (`standings`' second list), so it is read no more.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The main document, quilt-relative.
+    results : list of texsource.Result
+        The document's results as its source stands now.
+    report : texreport.Report
+        The last good compile's report.
+    id : str
+        The check.
+    by : str
+        Who discards it.
+
+    Raises
+    ------
+    records.Refused
+        `not-lost` where the check stands on a result, or there is none.
+    """
+    with door.lock(quilt):
+        if id not in {c.id for c in standings(quilt, document, results, report)[1]}:
+            raise records.Refused("not-lost", f"{id} is no check found on no result; only such a check is discarded")
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        door.append(quilt / CHECKS, {"id": id, "event": "discarded", "time": stamp, "by": by})
 
 
 class _Doc:

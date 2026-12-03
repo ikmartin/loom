@@ -290,3 +290,41 @@ def test_an_agent_cannot_check_a_result_by_any_route_whatever_name_it_declares_a
     q.edit("Count the vertices", "Count the edges")
     assert run(q, "resolve", "cycle")[1].split("\n")[4].endswith(": stale, since its proof changed")
     assert logged(q, checks.CHECKS) == [made]
+
+
+def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_whatever_name_it_declares(
+    served: tuple[Quilt, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    q, port = served
+    own = f"http://127.0.0.1:{port}"
+    monkeypatch.setenv("CLAUDECODE", "1")
+    run(q, "note", "Lemma 1", "--says", "Why even?")
+    run(q, "suggest", "Lemma 1", "--old", "an even cycle", "--new", "a cycle")
+    nid, sid = str(logged(q, records.NOTES)[0]["id"]), str(logged(q, records.SUGGESTIONS)[0]["id"])
+    logs = [records.NOTES, records.SUGGESTIONS, records.TASKS, checks.CHECKS]
+    before = q.main.read_bytes(), [logged(q, log) for log in logs]
+    for verb in ("discard", "dismiss", "reopen", "drop", "close", "done", "redo", "ask", "accept"):
+        for rid in (nid, sid, "c-aaaaaaaa", "t-aaaaaaaa"):
+            code, _, err = run(q, verb, rid)
+            assert code == 2 and f"No such command '{verb}'" in err
+    assert run(q, "resolve", nid)[0] == 2  # resolve names a result; it resolves no note
+    assert run(q, "note", "Lemma 1", "--says", "x", "--resolve", nid)[0] == 2
+    assert run(q, "suggest", "Lemma 1", "--old", "a", "--new", "b", "--discard", sid)[0] == 2
+    code, _, err = run(q, "suggest", "Lemma 1", "--old", "Every finite", "--new", "Each finite", "--redoes", sid)
+    assert code == 2 and "has not asked for" in err  # replacing closes only what the person asked to redo
+    for path, rid in [
+        ("/api/resolve", nid),
+        ("/api/reopen", nid),
+        ("/api/discard", sid),
+        ("/api/discard", "c-aaaaaaaa"),
+        ("/api/redo", sid),
+        ("/api/drop", "t-aaaaaaaa"),
+    ]:
+        for how in FORGED:
+            for name in DECLARED:
+                origin = own if how["origin"] == "own" else how["origin"]
+                body = json.dumps({"id": rid, **name}).encode()
+                assert _post(port, path, body, origin, site=how["site"])[0] == 403, (path, how, name)
+    assert (q.main.read_bytes(), [logged(q, log) for log in logs]) == before
+    assert _post(port, "/api/resolve", json.dumps({"id": nid}).encode(), own)[0] == 200  # the person, from the page
+    assert logged(q, records.NOTES)[-1] | {"time": ""} == {"id": nid, "event": "resolved", "time": "", "by": "person"}
