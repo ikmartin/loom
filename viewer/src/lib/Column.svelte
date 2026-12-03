@@ -1,11 +1,12 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; Review: its queues, each with how many items it holds, choosing which Review lists); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold above them and the dot at its foot.
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
 	import { hovercard } from './hovercards.svelte';
 	import Settings from './Settings.svelte';
 	import { ui } from './ui.svelte';
 	import { frame as words, VIEWS } from './words/frame';
+	import { QUEUES, review } from './words/review';
 
 	let { listing, connected }: { listing: Listing | null; connected: boolean } = $props();
 	const foot = $derived(connected ? words.foot.connected : words.foot.offline);
@@ -48,6 +49,16 @@
 		{@render names('below')}
 		<div class="part">
 			{#if ui.view === 'docs' && listing}<FileTree {listing} />{/if}
+			{#if ui.view === 'review'}
+				<section class="queues" aria-label={review.queues.head}>
+					<h2>{review.queues.head}</h2>
+					{#each QUEUES as q (q)}
+						<button class:on={ui.queue === q} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)}>
+							<span>{review.queues[q]}</span><span class="n">{ui.counts[q] ?? 0}</span>
+						</button>
+					{/each}
+				</section>
+			{/if}
 		</div>
 	{/if}
 	<footer title={ui.folded ? foot : undefined}>
@@ -140,6 +151,41 @@
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
+	}
+	.queues h2 {
+		margin: 0 0 4px;
+		padding: 3px 2px 2px 4px;
+		font-size: 12px;
+		font-weight: 500;
+		border-bottom: 1px solid var(--rule);
+	}
+	.queues button {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+		width: calc(100% - 9px);
+		padding: 4px 6px 4px 4px;
+		font: inherit;
+		font-size: 12px;
+		text-align: left;
+		color: var(--ink-soft);
+		background: none;
+		border: 0;
+		border-radius: 4px;
+		cursor: pointer;
+	}
+	.queues button:hover {
+		color: var(--ink);
+		background: var(--neutral-wash);
+	}
+	.queues button.on {
+		color: var(--ink);
+		font-weight: 600;
+		background: var(--neutral-wash);
+	}
+	.queues .n {
+		color: var(--ink-faint);
+		font-variant-numeric: tabular-nums;
 	}
 	footer {
 		display: flex;

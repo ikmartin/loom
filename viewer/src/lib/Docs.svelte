@@ -214,9 +214,9 @@
 
 	$effect(() => pages?.setGutter(gutter));
 
-	// a save asks for the records again, so a check reads stale or blocked as the source stands even while the PDF does not change or the save does not compile
+	// a save asks for the records again, so a check reads stale or blocked as the source stands even while the PDF does not change or the save does not compile; so does any change to the logs, an act in Review or an agent's note
 	$effect(() => {
-		void saved;
+		void [saved, now?.records];
 		untrack(() => void refresh());
 	});
 
@@ -337,9 +337,14 @@
 		return null;
 	}
 
-	async function act(s: Suggestion, undo: boolean): Promise<void> {
+	async function act(s: Suggestion, undo: boolean | 'redo'): Promise<void> {
 		busy = s.id;
-		const answer = await send(undo ? '/api/undo' : '/api/keep', { id: s.id });
+		const answer = await send(undo === 'redo' ? '/api/redo' : undo ? '/api/undo' : '/api/keep', { id: s.id });
+		if (undo === 'redo') {
+			busy = null;
+			refusals = { ...refusals, [s.id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
+			return void (answer.ok && (await refresh()));
+		}
 		busy = null;
 		refusals = { ...refusals, [s.id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return;
@@ -431,6 +436,7 @@
 							onheight={(px) => (heights[c.id] = px)}
 							onkeep={() => c.suggestion && act(c.suggestion, false)}
 							onundo={() => c.suggestion && act(c.suggestion, true)}
+							onredo={() => c.suggestion && act(c.suggestion, 'redo')}
 							onclose={() => dismiss(c.id)}
 						/>
 					{/if}

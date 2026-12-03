@@ -3,7 +3,7 @@
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, and that of the source and suggestions a review copy stands for. */
+/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its notes, suggestions, tasks and checks, and that of the source and suggestions a review copy stands for. */
 export type State = {
 	version: number;
 	document: string | null;
@@ -11,6 +11,7 @@ export type State = {
 	pdf: number | null;
 	files?: number;
 	pages?: number;
+	records?: number;
 	review?: number;
 	last: Last | null;
 };
@@ -135,7 +136,8 @@ export type Box = [number, number, number, number, number];
 /** A record as `/api/records` gives it: `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
 type Spot = { id: string; by: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
 export type Note = Spot & { quote: string };
-export type Suggestion = Spot & { old: string; new: string };
+/** A suggestion, with the open task asking an agent to redo it (`task`), where it has one. */
+export type Suggestion = Spot & { old: string; new: string; task?: string | null };
 /** How the person's check of a result stands, by the result's id in `/api/report`: `current`, `stale` with what `changed` since, or `blocked` by each `\todo` in it (`gaps`), checked or not; `id` and `time` are the check's, null where there is none. */
 export type Checked = { result: number; state: 'current' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; gaps: { file: string; line: number; text: string }[] };
 /** `/api/records`: the document's notes and suggestions on one PDF, and each result with a check or a gap. */
@@ -146,6 +148,41 @@ export async function records(version: number, get: typeof fetch = fetch): Promi
 	const res = await get(`/api/records?v=${version}`, { cache: 'no-store' });
 	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
 	return (await res.json()) as Records;
+}
+
+/** A `\todo` that blocks a result: its file, line and words. */
+export type Gap = { file: string; line: number; text: string };
+
+/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A note carries its quote and words, an edit (and a task) its old and new text and why, a check what changed since it was made, a gap or a check its result's id in `/api/report` and its proofs' source. */
+export type Item = {
+	kind: 'suggestion' | 'task' | 'note' | 'check' | 'gap';
+	id: string;
+	state: string;
+	head: string;
+	text: string;
+	span: [number, number] | null;
+	file: string;
+	lines: [number, number] | null;
+	by?: string;
+	time?: string | null;
+	record?: string;
+	gone?: { env: string; label: string };
+	quote?: string;
+	now?: string;
+	body?: string;
+	old?: string;
+	new?: string;
+	result?: number | null;
+	proofs?: string[];
+	changed?: string[];
+	gaps?: Gap[];
+};
+
+/** Everything that waits for the person, and the version of the PDF it was read against. */
+export async function waiting(get: typeof fetch = fetch): Promise<{ pdf: number | null; items: Item[] }> {
+	const res = await get('/api/waiting', { cache: 'no-store' });
+	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+	return (await res.json()) as { pdf: number | null; items: Item[] };
 }
 
 /** `/api/selection`: where a selection came from: a result by its id, with the index of its proof where the words are in one, or a paragraph of prose by its index (all null for words no source holds, as a running head); how the filing box names it (`head`); the span of its source and that source (`quote`, '' for it whole), and whether a display was taken whole. */

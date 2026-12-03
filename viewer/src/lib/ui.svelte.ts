@@ -1,7 +1,8 @@
-// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, and whether ⌘K's box is open. The column's fold and the leader are the person's, kept in this browser.
+// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, whether ⌘K's box is open, and the queue Review shows. The column's fold and the leader are the person's, kept in this browser.
 
 import { readChord, type Chord } from './leader';
 import type { View } from './words/frame';
+import type { Queue } from './words/review';
 
 const LEADER = 'loom.leader';
 const COLUMN = 'loom.column';
@@ -41,6 +42,9 @@ class Ui {
 	/** Docs' switch between Rendered and Verbatim at the same place, which the view menu and the leader run. */
 	toggle: (verbatim?: boolean) => void = () => {};
 	jumping = $state(false);
+	/** The queue Review shows, chosen in its column, and how many items each holds, which Review counts. */
+	queue = $state<Queue>('all');
+	counts = $state<Partial<Record<Queue, number>>>({});
 
 	/** Open the quilt's file `path` in Docs, Rendered, at `anchor` if one is given. */
 	open(path: string | null, anchor: string | null = null): void {

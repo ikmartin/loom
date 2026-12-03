@@ -1,8 +1,8 @@
 <script lang="ts">
-	// A view with nothing in it yet (the Library, the Web, Review): its name, what it will hold, and that this version of loom does not have it.
+	// A view with nothing in it yet (the Library, the Web): its name, what it will hold, and that this version of loom does not have it.
 	import { frame as words, type View } from './words/frame';
 
-	let { view }: { view: Exclude<View, 'docs'> } = $props();
+	let { view }: { view: Exclude<View, 'docs' | 'review'> } = $props();
 </script>
 
 <section class="empty" aria-label={words.views[view].name}>

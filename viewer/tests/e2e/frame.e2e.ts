@@ -32,7 +32,7 @@ async function current(page: Page): Promise<string | null> {
 	return views(page).locator('[aria-current="page"]').textContent();
 }
 
-test('only the views’ names change view; Docs keeps its place under another, and each other view says what it will hold', async ({ page }) => {
+test('only the views’ names change view; Docs keeps its place under another, Review shows its queues, and each other view says what it will hold', async ({ page }) => {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
 	await serve(page, { 1: pages }, {}, new Set(), quilt());
@@ -51,7 +51,8 @@ test('only the views’ names change view; Docs keeps its place under another, a
 	await expect(page.getByRole('region', { name: 'Library' })).toContainText('Not in this version of loom yet.');
 	await expect(reader).toBeHidden();
 	await view(page, 'Review').click();
-	await expect(page.getByRole('region', { name: 'Review' })).toContainText('Everything that waits for your decision');
+	await expect(page.getByRole('region', { name: 'Review' })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Waiting' })).toContainText('Everything to decide');
 	await view(page, 'Web').click();
 	await expect(page.getByRole('region', { name: 'Web' })).toContainText('what it uses and what uses it');
 	await view(page, 'Docs').click();

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A record's card beside the page: an opened note (its words, its author, and the words it was filed on where the page now differs), or a suggested edit, its old and new text typeset from source, with Keep, and Undo once kept; a stale one says it cannot be kept.
+	// A record's card beside the page: an opened note (its words, its author, and the words it was filed on where the page now differs), or a suggested edit, its old and new text typeset from source, with Keep, and Undo once kept; a stale one says it cannot be kept and offers to ask an agent to redo it, or says an agent is asked.
 	import type { Note, Suggestion } from './api';
 	import Tex from './Tex.svelte';
 	import { docs } from './words/docs';
@@ -16,6 +16,7 @@
 		onheight,
 		onkeep,
 		onundo,
+		onredo,
 		onclose
 	}: {
 		note?: Note | null;
@@ -27,6 +28,7 @@
 		onheight: (px: number) => void;
 		onkeep?: () => void;
 		onundo?: () => void;
+		onredo?: () => void;
 		onclose?: () => void;
 	} = $props();
 	let height = $state(0);
@@ -60,7 +62,8 @@
 				<span class="said">{words.kept}</span>
 				<button onclick={onundo} disabled={busy}>{words.undo}</button>
 			{:else if suggestion.state === 'stale'}
-				<span class="said">{words.stale}</span>
+				<span class="said">{suggestion.task ? words.asked : words.stale}</span>
+				{#if !suggestion.task}<button title={words.redoHint} onclick={onredo} disabled={busy}>{words.redo}</button>{/if}
 			{:else}
 				<button class="primary" onclick={onkeep} disabled={busy}>{words.keep}</button>
 			{/if}

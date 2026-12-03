@@ -1,5 +1,5 @@
 <script lang="ts">
-	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the document's reader, kept at its place while another view shows; the Library, the Web and Review say what they will hold. ⌘K goes to a result in Docs; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does.
+	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the document's reader, kept at its place while another view shows; Review lists what waits for the person; the Library and the Web say what they will hold. ⌘K goes to a result in Docs; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does.
 	import '$lib/theme.css';
 	import { onMount } from 'svelte';
 	import { follow, listing as listFiles, type Listing, type State } from '$lib/api';
@@ -7,6 +7,7 @@
 	import Docs from '$lib/Docs.svelte';
 	import Empty from '$lib/Empty.svelte';
 	import HoverCard from '$lib/HoverCard.svelte';
+	import Review from '$lib/Review.svelte';
 	import WhichKey from '$lib/WhichKey.svelte';
 	import { commandKey, describe, isJump, KEYS, matches, onlyModifier, type Command } from '$lib/leader';
 	import { ui } from '$lib/ui.svelte';
@@ -109,7 +110,7 @@
 		<div class="docs" class:away inert={!!away}>
 			<Docs {now} {connected} {listing} />
 		</div>
-		{#if away}<Empty view={away} />{/if}
+		{#if away === 'review'}<Review {now} {connected} />{:else if away}<Empty view={away} />{/if}
 		{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}
 	</main>
 </div>

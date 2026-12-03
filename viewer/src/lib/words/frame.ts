@@ -24,14 +24,13 @@ export const frame = {
 		review: {
 			name: 'Review',
 			/** Hover card on the view name Review. */
-			hover: 'One list of what waits for you: suggested edits, checks gone stale, digests to check and agents’ questions.'
+			hover: 'One list of what waits for your decision: suggested edits to keep or discard, notes to resolve, checks gone stale, gaps, and edits you asked an agent to redo. Each opens in place to show what it stands on, and is decided there.'
 		}
 	},
 	/** A view with nothing in it yet: what it will hold, then that this version of loom does not have it. */
 	empty: {
 		library: 'The works this quilt relies on will be listed here, each opening in loom’s reader in this view, with its results to mark and digest.',
 		web: 'Every result of your documents and your library will be here, to follow by what it uses and what uses it.',
-		review: 'Everything that waits for your decision will be one list here: suggested edits, checks gone stale, digests to check and agents’ questions.',
 		/** Under each empty state. */
 		later: 'Not in this version of loom yet.'
 	},
