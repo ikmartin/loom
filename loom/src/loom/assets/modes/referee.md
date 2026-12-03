@@ -15,7 +15,7 @@ Read each result of the target with its proofs and what it uses (`loom resolve W
 
 ## Where findings go
 
-Every gap, error or unjustified step is a note on the result it is in, quoting the exact words where they stand in its statement; a fix you can write out is a suggested edit. Every doubt is a note that opens **Question.** The [decision] is yours to state in your report and changes nothing on the page.
+Every gap, error or unjustified step is a note quoting the exact words where they stand, in a statement, a proof or the prose between them; a fix you can write out is a suggested edit. Every doubt is a note that opens **Question.** The [decision] is yours to state in your report and changes nothing on the page.
 
 ## Report
 
