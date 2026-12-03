@@ -643,7 +643,7 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
 def outlines(path: Path | None) -> dict[str, Any]:
     """What the viewer draws from TeX's report at `path`: the text block and each result TeX placed on the page, in PDF points from the page's lower left.
 
-    `block` is the text block (`paper` the PDF page's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends; `provided`, each command loom's hooks defined because the paper left it undefined. A missing or unreadable report gives no results.
+    `block` is the text block (`paper` the PDF page's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends; `provided`, each command the paper uses that loom's hooks defined because the paper left it undefined. A missing or unreadable report gives no results.
     """
     try:
         report = texreport.read(path) if path is not None else None
@@ -671,7 +671,7 @@ def outlines(path: Path | None) -> dict[str, Any]:
         "block": dict(zip(("paper", "left", "width", "top", "height"), report.block, strict=False)),
         "results": results,
         "printed": printed(path, report) if path is not None else {},
-        "provided": report.provided,
+        "provided": [c for c in report.provided if any(r.kind == c for r in report.references)],
     }
 
 

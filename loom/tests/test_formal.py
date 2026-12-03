@@ -171,6 +171,7 @@ def test_a_paper_that_defines_them_or_uses_neither_is_offered_nothing(tmp_path: 
         build = Build(quilt, "main.tex")
         assert build.compile().ok
         assert texreport.read(build.report).provided == ([] if name == "defines" else ["lean", "uses"])
+        assert serve.outlines(build.report)["provided"] == []  # Docs says nothing of what the paper does not use
         assert formal.offer(quilt, "main.tex", build.out) is None
 
 
