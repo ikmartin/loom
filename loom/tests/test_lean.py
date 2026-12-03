@@ -28,6 +28,8 @@ TOOLCHAINS = sorted(
     for t in (ELAN / "toolchains").glob("leanprover--lean4---v*")
     if (t / "bin" / "lake").is_file()
 )
+#: The toolchain a test's project names: the newest elan holds, else one that need not be installed.
+TOOLCHAIN = TOOLCHAINS[-1] if TOOLCHAINS else "leanprover/lean4:v4.36.0"
 WHY_NOT = (
     "Lean runs only fenced, and the fence is macOS's sandbox"
     if sys.platform != "darwin"
@@ -70,7 +72,7 @@ def _project(folder: Path, name: str, lib: str, source: str, requires: list[dict
     (folder / "lakefile.toml").write_text(
         f'name = "{name}"\n\n{required}[[lean_lib]]\nname = "{lib}"\n', encoding="utf-8"
     )
-    (folder / "lean-toolchain").write_text(TOOLCHAINS[-1] + "\n", encoding="utf-8")
+    (folder / "lean-toolchain").write_text(TOOLCHAIN + "\n", encoding="utf-8")
     manifest = {"version": "1.3.0", "packagesDir": ".lake/packages", "packages": pins, "name": name, "lakeDir": ".lake"}
     (folder / "lake-manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     (folder / f"{lib}.lean").write_text(source, encoding="utf-8")
@@ -162,7 +164,7 @@ def test_an_agent_cannot_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 def test_loom_lean_reads_the_latest_verdicts_and_says_which_lean_changed_since(tmp_path: Path) -> None:
     _project(tmp_path / "lean", "p", "P", "theorem P.t : True := trivial\n")
     row = {"name": "P.t", "module": "P", "kind": "theorem", "statement": "sha256:x", "axioms": [], "beyond": []}
-    entry = {"id": "l-aaaaaaaa", "event": "ran", "time": "2026-12-02T10:00:00+00:00", "by": "loom", "speed": "record", "toolchain": TOOLCHAINS[-1] if TOOLCHAINS else "leanprover/lean4:v4.36.0", "dependencies": lean.dependencies(tmp_path / "lean"), "sources": lean._sources(tmp_path / "lean"), "build": 0, "replay": {"exit": 0, "output": ""}, "errors": [], "declarations": [{**row, "verdict": "accepted"}]}  # fmt: skip
+    entry = {"id": "l-aaaaaaaa", "event": "ran", "time": "2026-12-02T10:00:00+00:00", "by": "loom", "speed": "record", "toolchain": TOOLCHAIN, "dependencies": lean.dependencies(tmp_path / "lean"), "sources": lean._sources(tmp_path / "lean"), "build": 0, "replay": {"exit": 0, "output": ""}, "errors": [], "declarations": [{**row, "verdict": "accepted"}]}  # fmt: skip
     (tmp_path / ".loom").mkdir()
     (tmp_path / lean.LOG).write_text(json.dumps(entry) + "\n", encoding="utf-8")
     said = CliRunner().invoke(main, ["lean", "--quilt", str(tmp_path)]).output
@@ -206,7 +208,7 @@ def test_a_real_check_records_lean_s_verdict_and_writes_only_lake_s_build_and_lo
     }
     assert rows["Small.gap"]["beyond"] == ["sorryAx"] and rows["Small.wished"]["beyond"] == ["Small.wish"]
     assert sorted(rows["Small.classical"]["axioms"]) == sorted(lean.STANDARD)
-    assert done["speed"] == ("record" if record else "incremental") and done["toolchain"] == TOOLCHAINS[-1]
+    assert done["speed"] == ("record" if record else "incremental") and done["toolchain"] == TOOLCHAIN
     assert (done["replay"] == {"exit": 0, "output": ""}) if record else done["replay"] is None
     assert lean.read(quilt) == ([done], []) and all(r["current"] for r in lean.latest(quilt))
     (quilt / "lean/Small.lean").write_text(SMALL + "theorem Small.more : True := trivial\n", encoding="utf-8")
