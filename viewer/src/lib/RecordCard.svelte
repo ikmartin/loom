@@ -57,12 +57,12 @@
 		<p class="new"><Tex tex={suggestion.new} /></p>
 		{#if suggestion.body}<p class="why">{suggestion.body}</p>{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
+		{#if !kept && suggestion.state === 'stale'}<p class="said">{suggestion.task ? words.asked : words.stale}</p>{/if}
 		<div class="actions">
 			{#if kept}
 				<span class="said">{words.kept}</span>
 				<button onclick={onundo} disabled={busy}>{words.undo}</button>
 			{:else if suggestion.state === 'stale'}
-				<span class="said">{suggestion.task ? words.asked : words.stale}</span>
 				{#if !suggestion.task}<button title={words.redoHint} onclick={onredo} disabled={busy}>{words.redo}</button>{/if}
 			{:else}
 				<button class="primary" onclick={onkeep} disabled={busy}>{words.keep}</button>

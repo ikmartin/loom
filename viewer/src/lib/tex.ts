@@ -58,7 +58,19 @@ export function marked(tex: string, span: [number, number] | null, insert?: stri
 	return insert === undefined ? html.replace(OPEN, '<mark>').replace(CLOSE, '</mark>') : html.replace(OPEN, '<del>').replace(SWAP, '</del><ins>').replace(CLOSE, '</ins>');
 }
 
-/** HTML for a fragment of LaTeX: escaped, comments and labels dropped, `$` delimiters as `\(` and `\[`, a citation as its keys in brackets, a reference as its label. */
+/** A list's items each on a line of its own, an enumerate's numbered in the style its option shows (`(i)`, `(a)`, `1.` by default); an item's own label kept. */
+function lists(html: string): string {
+	return html.replace(/\\begin\{(enumerate|itemize|description)\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{\1\}/g, (_, env: string, style: string | undefined, body: string) => {
+		let n = 0;
+		const numbered = (k: number) => {
+			const shown = /i/.test(style ?? '') ? ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'][k - 1] : /a/.test(style ?? '') ? String.fromCharCode(96 + k) : String(k);
+			return style ? style.replace(/[ia1]/, shown ?? String(k)) : `${k}.`;
+		};
+		return body.replace(/\s*\\item(?:\[([^\]]*)\])?\s*/g, (_m: string, label?: string) => `<br>${label ?? (env === 'enumerate' ? numbered(++n) : '•')} `);
+	});
+}
+
+/** HTML for a fragment of LaTeX: escaped, comments and labels dropped, `$` delimiters as `\(` and `\[`, a citation as its keys in brackets, a reference as its label, a list's items on lines of their own. */
 export function prose(tex: string): string {
 	let out = tex
 		.replace(/(?<!\\)%[^\n]*/g, '')
@@ -69,7 +81,7 @@ export function prose(tex: string): string {
 		.replace(/~/g, ' ')
 		.replace(/[&<>"]/g, (c) => ESCAPE[c]);
 	for (const [re, open, close] of MARKUP) out = out.replace(re, (_, inner: string) => open + inner + close);
-	return out
+	return lists(out)
 		.replace(/(?<!\\)\$\$([\s\S]*?)(?<!\\)\$\$/g, (_, m: string) => `\\[${m}\\]`)
 		.replace(/(?<!\\)\$([^$]+?)(?<!\\)\$/g, (_, m: string) => `\\(${m}\\)`)
 		.replace(/\\(?:begin|end)\{([^{}]*)\}/g, (all: string, env: string) => (MATH.test(env) ? all : `<span class="tex2jax_ignore">${all}</span>`));
