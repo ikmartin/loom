@@ -195,6 +195,27 @@ def test_a_real_check_records_lean_s_verdict_and_writes_only_lake_s_build_and_lo
     assert not any(r["current"] for r in lean.latest(quilt))
 
 
+@pytest.mark.usefixtures("elan")
+@needs_lean
+def test_a_module_that_fails_is_named_and_what_built_is_still_read(tmp_path: Path) -> None:
+    """A library whose root imports a module that fails and one that builds: the check records Lean's error, reads the module that built, and gives the failed module's declaration as not built, before and after a fix; a named declaration is then read from its own module alone."""
+    quilt = tmp_path / "q"
+    _project(quilt / "lean", "small", "Small", "import Small.Good\nimport Small.Bad\n")
+    (quilt / "lean/Small").mkdir()
+    (quilt / "lean/Small/Good.lean").write_text("theorem Small.good : 1 = 1 := rfl\n", encoding="utf-8")
+    (quilt / "lean/Small/Bad.lean").write_text("theorem Small.bad : 1 = 2 := rfl\n", encoding="utf-8")
+    done = lean.check(quilt, ("Small.good", "Small.bad"))
+    assert done["build"] != 0 and done["errors"][0].startswith("Small/Bad.lean:1:")
+    assert [r["verdict"] for r in done["declarations"]] == ["accepted", "failed"]
+    (quilt / "lean/Small/Bad.lean").write_text("theorem Small.bad : 2 = 2 := rfl\n", encoding="utf-8")
+    fixed = lean.check(quilt, ("Small.bad",))
+    assert fixed["build"] == 0 and fixed["declarations"][0]["verdict"] == "accepted"
+    assert fixed["declarations"][0]["module"] == "Small.Bad"
+    steps: list[str] = []
+    again = lean.check(quilt, ("Small.good",), say=steps.append)
+    assert again["declarations"][0]["verdict"] == "accepted" and "building Small.Good, reusing what is built" in steps
+
+
 class _Served(http.server.SimpleHTTPRequestHandler):
     """A folder served as git's dumb HTTP protocol reads it, each request kept."""
 
