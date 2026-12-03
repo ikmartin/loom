@@ -169,7 +169,7 @@ def test_a_line_loom_cannot_read_is_reported_and_an_id_filed_twice_is_neither_pl
     read = records.read(q.root)
     assert s not in read.suggestions and len(read.problems) == 4
     assert [p.split(":")[0] for p in read.problems] == [f".loom/suggestions.jsonl line {n}" for n in (2, 3, 4, 5)]
-    with pytest.raises(Refused, match=s):
+    with pytest.raises(Refused, match="no such suggested edit"):
         records.keep(q.root, "main.tex", q.out, s, by="person")
 
 
@@ -290,6 +290,30 @@ def test_an_edit_stands_alike_from_a_cold_cache_where_its_statement_changed_else
     assert q.spots()[s] == warm
     q.compile()
     assert q.spots()[s] == warm
+
+
+@pytest.mark.parametrize(
+    "text, words",
+    [(SOURCE, "Every planar graph"), (PROSE, "Every graph here")],  # an unlabelled result, and a paragraph
+)
+def test_a_keep_records_its_unit_s_new_fingerprint_so_a_sibling_edit_finds_it_from_a_cold_cache_and_a_hand_edit_does_not(
+    tmp_path: Path, text: str, words: str
+) -> None:
+    q = Quilt(tmp_path, text)
+    n = q.now()
+    unit = str(next(i for i, r in enumerate(n.results) if words in r.text)) if text == SOURCE else ""
+    unit = unit or next(f"p{j}" for j, g in enumerate(n.prose.paragraphs) if words in g.text)
+    first = q.suggest(unit, old="Every", new="Each")
+    second = q.suggest(unit, old=words.split()[-1], new="graph, simple,")
+    records.keep(q.root, "main.tex", q.out, first, by="person")
+    q.compile()
+    (q.out / records.PLACED).unlink()  # a fresh clone, or a cache cleared
+    assert q.spots()[second].state == "placed" and quoted(q, q.spots()[second]) == words.split()[-1]
+    assert len(json.loads((q.root / records.SUGGESTIONS).read_text().splitlines()[-1])[records.UNIT]) == 2
+    q.edit(f"Each {' '.join(words.split()[1:])}", f"Each one {' '.join(words.split()[1:])}")  # by hand
+    q.compile()
+    (q.out / records.PLACED).unlink()
+    assert q.spots()[second].state == "removed"  # loom recorded no hand edit, and searches for nothing
 
 
 @pytest.mark.parametrize("statement, old", [(0, "an even cycle"), (2, "two leaves")])  # labelled, and not

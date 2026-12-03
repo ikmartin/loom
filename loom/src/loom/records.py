@@ -1,6 +1,6 @@
 """Notes and suggested edits on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`NOTES`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place. The person's other acts are events too (`act`): a note resolved or reopened, a suggestion discarded or reopened, a task dropped. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it.
+Two logs in the quilt, one for each kind (`NOTES`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a note resolved or reopened, a suggestion discarded or reopened, a task dropped. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it.
 """
 
 from __future__ import annotations
@@ -44,6 +44,8 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
 }
 #: The one field an event may leave out: a suggestion filed to redo another names that one here.
 REDOES = "redoes"
+#: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
+UNIT = "unit"
 #: What each event that changes a record sets on it; `reopened` sets `resolved` on a note.
 _SETS: dict[str, dict[str, Any]] = {
     "undone": {"kept": ""},
@@ -67,7 +69,7 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class On:
-    """The unit a record was filed on: the compile's `version`, its place among that compile's results or paragraphs, and what finds it again in another (`ON`)."""
+    """The unit a record was filed on: the compile's `version`, its place among that compile's results or paragraphs, and what finds it again in another (`ON`); `since`, the fingerprints loom's own Keeps gave that unit after, read from their events (`UNIT`)."""
 
     version: str
     statement: int
@@ -78,6 +80,7 @@ class On:
     proof: int | None = None
     section: tuple[str, str, str] | None = None
     paragraph: int | None = None
+    since: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -233,6 +236,7 @@ def read(quilt: Path) -> Records:
     """
     out = Records({}, {}, [])
     twice: set[str] = set()
+    became: dict[str, set[str]] = {}
     for log, prefix in ((NOTES, "n"), (SUGGESTIONS, "s"), (TASKS, "t")):
         try:
             lines = (quilt / log).read_text(encoding="utf-8").splitlines()
@@ -245,6 +249,7 @@ def read(quilt: Path) -> Records:
                 e = json.loads(line)
                 fields = EVENTS[log].get(str(e.get("event"))) if isinstance(e, dict) else None
                 extra = {REDOES} if log == SUGGESTIONS and e.get("event") == "filed" else set()
+                extra |= {UNIT} if log == SUGGESTIONS and e.get("event") == "kept" else set()
                 if fields is None or not set(fields) <= set(e) <= {*fields, *extra}:
                     raise ValueError("an unknown event or field")
                 if not re.fullmatch(prefix + r"-[a-z2-7]{8}", e["id"]):
@@ -269,6 +274,8 @@ def read(quilt: Path) -> Records:
                         )
                         out.suggestions[rid] = replace(out.suggestions[rid], redoes=str(e.get(REDOES, "")))
                 elif rid in held:
+                    if UNIT in e:
+                        became.setdefault(str(e[UNIT][0]), set()).add(str(e[UNIT][1]))
                     sets = {"kept": e.get("act")} if event == "kept" else dict(_SETS[event])
                     sets = {"resolved": False} if prefix + event == "nreopened" else sets
                     decided = {"decided": e["time"] if event in ("kept", "resolved", "discarded") else ""}
@@ -280,6 +287,19 @@ def read(quilt: Path) -> Records:
     for s in list(out.suggestions.values()):
         if s.redoes in out.suggestions:
             out.suggestions[s.redoes] = replace(out.suggestions[s.redoes], redone=s.id)
+
+    def since(on: On) -> On:
+        """`on` with each fingerprint loom's Keeps gave its unit after it was filed, Keep after Keep."""
+        found, queue = [on.fingerprint], [on.fingerprint]
+        while queue:
+            for f in sorted(became.get(queue.pop(), ())):
+                if f not in found:
+                    found.append(f)
+                    queue.append(f)
+        return replace(on, since=tuple(found[1:]))
+
+    out.notes = {k: replace(n, on=since(n.on)) for k, n in out.notes.items()}
+    out.suggestions = {k: replace(s, on=since(s.on)) for k, s in out.suggestions.items()}
     return out
 
 
@@ -509,7 +529,7 @@ def carry(quilt: Path, document: str) -> Callable[[Path | None, Path], None]:
 
 
 def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
-    """Keep a suggestion: write its new text into the person's file in place of its old, where the old stands once at its place in the source as it is now.
+    """Keep a suggestion: write its new text into the person's file in place of its old, where the old stands once at its place in the source as it is now; its event names the fingerprint of the result's statement or the paragraph it changed, before and after (`UNIT`).
 
     Parameters
     ----------
@@ -537,11 +557,11 @@ def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
     with door.lock(quilt):
         s = _reconciled(quilt, by).suggestions.get(id)
         if s is None or s.document != document:
-            raise Refused("no-such-record", f"there is no suggestion {id} on {document}")
+            raise Refused("no-such-record", f"loom holds no such suggested edit on {document}")
         if s.kept:
-            raise Refused("kept", f"the suggestion {id} is kept already")
+            raise Refused("kept", "this edit is kept already")
         if not s.pending:
-            raise Refused("closed", f"the suggestion {id} is discarded or replaced")
+            raise Refused("closed", "this edit was discarded, or an agent redid it")
         now = compiled(out, document)
         if now is None:
             raise Refused("no-compile", f"no compile of {document} has made a PDF yet")
@@ -560,7 +580,10 @@ def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
             )
         except door.Refused as no:
             raise Refused("refused", str(no)) from None
-        door.append(quilt / SUGGESTIONS, _event(id, "kept", by, act))
+        a, b = got.span
+        prints = (texsource.fingerprint(u.text), texsource.fingerprint(u.text[:a] + s.new + u.text[b:]))
+        moved = {UNIT: list(prints)} if u.proof is None and prints[0] != prints[1] else {}
+        door.append(quilt / SUGGESTIONS, {**_event(id, "kept", by, act), **moved})
         return act
 
 
@@ -589,9 +612,9 @@ def undo(quilt: Path, id: str, *, by: str) -> str:
     with door.lock(quilt):
         s = _reconciled(quilt, by).suggestions.get(id)
         if s is None:
-            raise Refused("no-such-record", f"there is no suggestion {id}")
+            raise Refused("no-such-record", "loom holds no such suggested edit")
         if not s.kept:
-            raise Refused("not-kept", f"the suggestion {id} is not kept")
+            raise Refused("not-kept", "this edit is not kept, so nothing is left to undo")
         try:
             act = door.undo(quilt, s.kept)
         except door.Refused as no:
@@ -623,7 +646,7 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
         logs = read(quilt)
         r: Note | Suggestion | Task | None = logs.notes.get(id) or logs.suggestions.get(id) or logs.tasks.get(id)
         if r is None:
-            raise Refused("no-such-record", f"there is no note, suggestion or task {id}")
+            raise Refused("no-such-record", "loom holds no such note, edit or task")
         applies = {
             "resolved": isinstance(r, Note) and not r.resolved,
             "reopened": (isinstance(r, Note) and r.resolved) or (isinstance(r, Suggestion) and r.discarded),
@@ -631,9 +654,23 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
             "dropped": isinstance(r, Task) and logs.asked(r.record) is r,
         }
         if not applies.get(event):
-            raise Refused("not-now", f"{id} is not {event} as it stands")
+            raise Refused("not-now", _not_now(r, logs))
         log = NOTES if isinstance(r, Note) else SUGGESTIONS if isinstance(r, Suggestion) else TASKS
         door.append(quilt / log, _event(id, event, by))
+
+
+def _not_now(r: Note | Suggestion | Task, logs: Records) -> str:
+    """Why an act does not apply to `r` as it stands, in the person's words, naming no id."""
+    if isinstance(r, Note):
+        return "this note is resolved already" if r.resolved else "this note is open already"
+    s = logs.suggestions.get(r.record) if isinstance(r, Task) else r
+    if s is not None and s.redone:
+        return "an agent already redid this edit"
+    if isinstance(r, Task) and r.dropped:
+        return "this task was dropped already"
+    if s is not None and (s.kept or s.discarded):
+        return "this edit is kept already" if s.kept else "this edit is discarded already"
+    return "this edit waits for you already" if isinstance(r, Suggestion) else "this task is closed"
 
 
 def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
@@ -666,9 +703,9 @@ def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
         logs = read(quilt)
         s = logs.suggestions.get(id)
         if s is None or s.document != document or not s.pending:
-            raise Refused("no-such-record", f"there is no pending suggestion {id} on {document}")
+            raise Refused("no-such-record", f"loom holds no such edit waiting on {document}")
         if logs.asked(id) is not None:
-            raise Refused("asked", f"an agent is asked to redo {id} already")
+            raise Refused("asked", "an agent is asked to redo this edit already")
         now, spots = place(quilt, document, out)
         spot = spots.get(id, Spot("removed"))
         if spot.state != "stale":
@@ -831,7 +868,7 @@ def _own(r: Note | Suggestion, now: Compiled) -> Spot:
 
 
 def _found(on: On, now: Compiled) -> str:
-    """The key in `now` of the unit `on` names, `removed` or `ambiguous`: by its place where it was filed on `now`; a result by the one bearing its label, else the one of its environment with its fingerprint, and a proof as that result's at its index; a paragraph by its section, found by its label, else its name and title, then the one paragraph there with its fingerprint, its place there choosing between several."""
+    """The key in `now` of the unit `on` names, `removed` or `ambiguous`: by its place where it was filed on `now`; a result by the one bearing its label, else the one of its environment with its fingerprint or one a Keep gave it since, and a proof as that result's at its index; a paragraph by its section, found by its label, else its name and title, then the one paragraph there with such a fingerprint, its place there choosing between several."""
     paragraphs = now.prose.paragraphs
     if on.section is not None:
         if on.version == now.version:
@@ -846,7 +883,7 @@ def _found(on: On, now: Compiled) -> str:
         if len(found) != 1:
             return "ambiguous" if found else "removed"
         there = [j for j, g in enumerate(paragraphs) if g.section == found[0]]
-        same = [j for j in there if paragraphs[j].fingerprint == on.fingerprint]
+        same = [j for j in there if paragraphs[j].fingerprint in (on.fingerprint, *on.since)]
         same = [j for j in same if there.index(j) == on.paragraph] if len(same) > 1 else same
         return f"p{same[0]}" if len(same) == 1 else "ambiguous" if same else "removed"
     results = now.results
@@ -854,7 +891,7 @@ def _found(on: On, now: Compiled) -> str:
         i = on.statement
     else:
         labelled = [k for k, x in enumerate(results) if on.label and on.label in x.labels]
-        printed = [k for k, x in enumerate(results) if x.env == on.env and x.fingerprint == on.fingerprint]
+        printed = [k for k, x in enumerate(results) if x.env == on.env and x.fingerprint in (on.fingerprint, *on.since)]
         found = labelled if labelled else printed
         if len(found) != 1 or results[found[0]].env != on.env:
             return "ambiguous" if found else "removed"

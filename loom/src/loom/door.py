@@ -161,9 +161,9 @@ def undo(quilt: Path, act: str) -> str:
         acts = _acts(quilt)
         kept = acts.get(act)
         if kept is None or kept.kind != "keep" or kept.state != "done":
-            raise Refused(f"there is no Keep {act} to undo")
+            raise Refused("loom's journal holds no such Keep to undo")
         if kept.undone:
-            raise Refused(f"the Keep {act} was already undone")
+            raise Refused("this Keep was already undone")
         path = _inside(quilt, kept.file)
         data = path.read_bytes()
         text = _text(data, kept.file)
