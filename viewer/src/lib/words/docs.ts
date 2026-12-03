@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, checks, and ⌘K's box.
+// Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, the review copy, checks, and ⌘K's box.
 
 export const docs = {
 	tree: {
@@ -109,6 +109,26 @@ export const docs = {
 			})[code ?? ''] ??
 			message ??
 			'loom serve did not answer.'
+	},
+	/** The review copy: the control in the pane's head that asks for it, the band over it saying it is not the paper, and what became of each suggestion. */
+	review: {
+		ask: 'Review copy',
+		askHint: 'Compile a copy of the paper with every pending suggestion applied, its new text in red. Your files are not changed.',
+		building: 'Compiling the review copy…',
+		name: (document: string) => `Review copy of ${document}`,
+		band: 'Review copy, not the paper: the pending suggestions applied, their new text in red. Your files are unchanged.',
+		back: 'Back to the paper',
+		failed: (message: string) => `No review copy: ${message}`,
+		dropped: 'The review copy was closed: the source or the suggestions changed since. Ask for it again to see them as they stand.',
+		/** A suggestion named in the band: its statement, where known, and its words. */
+		named: (printed: string, old: string, now: string) => `${printed ? `${printed}: ` : ''}“${old}” → “${now}”`,
+		unmarked: 'applied, not in red: marking it would change how it reads',
+		left: (why: string, message: string) =>
+			({
+				stale: 'left out: its words have changed since, so it is stale',
+				overlaps: 'left out: its words overlap another suggestion’s, shown instead',
+				breaks: `left out: its new text breaks the compile (${message.split('\n')[0]})`
+			})[why] ?? `left out: ${message}`
 	},
 	/** The person's check of a result: what its name in the margin adds at rest, and its card beside the page. */
 	checks: {

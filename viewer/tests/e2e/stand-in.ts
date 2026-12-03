@@ -32,7 +32,7 @@ export const ONLY_THE_DOCUMENT = { quilt: 'paper', document: 'draft.tex', files:
 
 /** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`. */
 export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>(), files: object = ONLY_THE_DOCUMENT) {
-	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, files: 1, pages: 1, last: OK as Last | null };
+	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, files: 1, pages: 1, review: 1, last: OK as Last | null };
 	let waiting: (() => void)[] = [];
 	await page.route('**/api/state*', async (route: Route) => {
 		const since = new URL(route.request().url()).searchParams.get('since');

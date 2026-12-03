@@ -3,7 +3,7 @@
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files and that of its markup files. */
+/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, and that of the source and suggestions a review copy stands for. */
 export type State = {
 	version: number;
 	document: string | null;
@@ -11,6 +11,7 @@ export type State = {
 	pdf: number | null;
 	files?: number;
 	pages?: number;
+	review?: number;
 	last: Last | null;
 };
 
@@ -160,5 +161,19 @@ export async function send(path: string, body: object, get: typeof fetch = fetch
 		return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
 	} catch {
 		return { ok: false, status: 0, body: {} };
+	}
+}
+
+/** What became of each pending suggestion in a review copy: those in red, those applied without it, and each left out with why (`stale`, `overlaps`, `breaks`, or another of Keep's refusals) and the server's words; `basis` is the state's `review` it stands for. */
+export type Reviewed = { basis: number; red: string[]; unmarked: string[]; left: { id: string; why: string; message: string }[] };
+
+/** Ask `loom serve` to compile the review copy, the pending suggestions applied in red: its PDF and what became of each, or why there is none. */
+export async function review(get: typeof fetch = fetch): Promise<{ pdf: Uint8Array; said: Reviewed } | { error: string }> {
+	try {
+		const res = await get('/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+		if (!res.ok) return { error: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'loom serve did not answer.' };
+		return { pdf: new Uint8Array(await res.arrayBuffer()), said: JSON.parse(res.headers.get('X-Loom-Review') ?? '') as Reviewed };
+	} catch {
+		return { error: 'loom serve did not answer.' };
 	}
 }

@@ -73,12 +73,13 @@ export class PdfPages {
 		this.resized.observe(scroller);
 	}
 
-	/** Show the PDF at `url`, its results outlined from `report`, in place of the one on screen, at the same place; false when a later call overtook it. */
-	async show(url: string, version: number, report: Promise<Report> | Report | null = null): Promise<boolean> {
+	/** Show the PDF at `url`, or these bytes, its results outlined from `report`, in place of the one on screen, at the same place; false when a later call overtook it. */
+	async show(url: string | Uint8Array, version: number, report: Promise<Report> | Report | null = null): Promise<boolean> {
 		const asked = ++this.asked;
 		const { lib, worker } = await pdfjs();
 		this.lib = lib;
-		const task = lib.getDocument({ url, worker });
+		// PDF.js takes the bytes over into its worker, so it is handed a copy
+		const task = lib.getDocument(typeof url === 'string' ? { url, worker } : { data: url.slice(), worker });
 		let pages: PDFPageProxy[];
 		let outlined: Report | null;
 		try {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A result's name in the margin says how the person's check of it stands, where it has one or a gap, and opens its check beside the page, where Check records one. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads.
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A result's name in the margin says how the person's check of it stands, where it has one or a gap, and opens its check beside the page, where Check records one. Where suggestions wait, the pane's head asks for the review copy, the paper compiled with each applied in red, which opens over the document where it stands, framed and banded as not the paper, until the person goes back to the paper or the source or the suggestions change. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads.
 	import { onMount, tick, untrack } from 'svelte';
 	import {
 		fileUrl,
@@ -7,6 +7,7 @@
 		pdfAt,
 		records as recordsOf,
 		report,
+		review,
 		send,
 		sourceAt,
 		type Listing,
@@ -15,6 +16,7 @@
 		type Records,
 		type Report,
 		type Result,
+		type Reviewed,
 		type State,
 		type Suggestion
 	} from './api';
@@ -26,6 +28,7 @@
 	import Page from './Page.svelte';
 	import type { Geometry, PdfPages } from './pdf';
 	import RecordCard from './RecordCard.svelte';
+	import ReviewBand from './ReviewBand.svelte';
 	import Source from './Source.svelte';
 	import { statusOf, stoppedAt } from './status';
 	import { ui } from './ui.svelte';
@@ -61,6 +64,10 @@
 	let reader = $state.raw<typeof PdfPages | null>(null);
 	let unreadable = $state(false);
 	let unrendered = $state<Rendered | null>(null);
+	/** The review copy on screen over the document, asked for by the person and held only here; `reviewing` while it compiles, `reviewSaid` why there is none. */
+	let reviewed = $state.raw<{ pdf: Uint8Array; said: Reviewed } | null>(null);
+	let reviewing = $state(false);
+	let reviewSaid = $state<string | null>(null);
 	let pageView = $state<Page>();
 	let sourceView = $state<Source>();
 	let scroller: HTMLDivElement;
@@ -69,12 +76,14 @@
 	let asked: number | null = null;
 	const status = $derived(statusOf(now, shown !== null));
 	const failed = $derived(now?.last && !now.last.ok ? now.last : null);
-	/** What is on screen: the document, no document at all, or a PDF, a note or a `.tex` file opened over it. */
+	/** What is on screen: the document, its review copy, no document at all, or a PDF, a note or a `.tex` file opened over it. */
 	const kind = $derived(
 		ui.opened === null
-			? now === null || now.document
-				? 'document'
-				: 'none'
+			? reviewed
+				? 'review'
+				: now === null || now.document
+					? 'document'
+					: 'none'
 			: /\.pdf$/i.test(ui.opened)
 				? 'pdf'
 				: /\.tex$/i.test(ui.opened)
@@ -88,11 +97,37 @@
 		ui.forms = kind === 'document' ? 'pdf' : kind === 'markup' && !unrendered ? 'page' : null;
 	});
 
-	// a note that does not render says why; another note is asked afresh
+	// a note that does not render says why; another note is asked afresh; a file opened closes the review copy
 	$effect(() => {
 		void ui.opened;
 		unrendered = null;
+		reviewed = null;
 	});
+
+	// the review copy is dropped once the source or the suggestions it was made from change, or the server is gone
+	$effect(() => {
+		if (!reviewed || (connected && now?.review === reviewed.said.basis)) return;
+		reviewed = null;
+		reviewSaid = connected ? words.review.dropped : null;
+	});
+
+	/** Ask for the review copy and show it over the document, or say why there is none. */
+	async function askReview(): Promise<void> {
+		reviewing = true;
+		reviewSaid = null;
+		const got = await review();
+		reviewing = false;
+		if ('error' in got) reviewSaid = words.review.failed(got.error);
+		else if (got.said.basis === now?.review) reviewed = got;
+		else reviewSaid = words.review.dropped;
+	}
+
+	/** A suggestion as the review's band names it: its statement's printed name and its words. */
+	function named(id: string): string {
+		const s = recs?.suggestions.find((x) => x.id === id);
+		const cut = (t: string) => (t.length > 60 ? `${t.slice(0, 59)}…` : t);
+		return s ? words.review.named(results.find((r) => r.id === s.result)?.printed ?? '', cut(s.old), cut(s.new)) : id;
+	}
 
 	// a .tex file the document reads, chosen in the file tree, is shown where the PDF sets its first line
 	$effect(() => {
@@ -185,15 +220,20 @@
 		untrack(() => void refresh());
 	});
 
-	// a PDF of the quilt over the document, each in a reader of its own, so it opens at its first page
+	// a PDF of the quilt over the document, each in a reader of its own, so it opens at its first page; the review copy opens where the document stands
 	$effect(() => {
 		const path = ui.opened;
+		const copy = kind === 'review' ? reviewed : null;
 		unreadable = false;
-		if (!reader || !path || kind !== 'pdf') return;
+		if (!reader || !(copy || (path && kind === 'pdf'))) return;
 		const file = new reader(layer);
-		file.show(fileUrl(path), 1).catch(() => {
-			if (ui.opened === path) unreadable = true;
-		});
+		const at = copy ? untrack(() => pages?.here()) : null;
+		file.show(copy ? copy.pdf : fileUrl(path ?? ''), 1).then(
+			() => at && file.goTo(at.page, at.y),
+			() => {
+				if (ui.opened === path) unreadable = true;
+			}
+		);
 		return () => {
 			file.destroy();
 			layer.replaceChildren();
@@ -338,8 +378,11 @@
 
 <div class="docs">
 	<header>
-		<span class="name">{(kind === 'document' && verbatim ? sourceFile : (ui.opened ?? now?.document)) ?? ''}</span>
+		<span class="name">{(kind === 'review' ? words.review.name(now?.document ?? '') : kind === 'document' && verbatim ? sourceFile : (ui.opened ?? now?.document)) ?? ''}</span>
 		{#if kind === 'document'}<span class="status" data-tone={status.tone}>{status.words}</span>{/if}
+		{#if kind === 'document' && !verbatim && recs?.suggestions.some((s) => s.state !== 'kept')}
+			<button class="ask" title={words.review.askHint} disabled={reviewing} onclick={() => void askReview()}>{reviewing ? words.review.building : words.review.ask}</button>
+		{/if}
 		{#if kind === 'document' || kind === 'markup' || kind === 'source'}
 			<ViewMenu
 				{verbatim}
@@ -355,7 +398,12 @@
 	{#if kind === 'markup' && unrendered}
 		<p class="unrendered" role="note">{unrendered.why === 'failed' ? words.page.failed(unrendered.message) : words.page.noEmacs}</p>
 	{/if}
-	<div class="view">
+	{#if reviewed && kind === 'review'}
+		<ReviewBand said={reviewed.said} {named} onback={() => (reviewed = null)} />
+	{:else if reviewSaid && kind === 'document'}
+		<p class="unrendered" role="note">{reviewSaid}</p>
+	{/if}
+	<div class="view" class:review={kind === 'review'}>
 		<div class="reader pages" class:under={kind !== 'document' || verbatim} bind:this={scroller} onpointerup={selected} onclick={clicked} role="presentation">
 			<div class="cards" bind:this={overlay}>
 				{#each cards as c (c.id + (c.kept ? ':kept' : ''))}
@@ -402,7 +450,7 @@
 				{/if}
 			</div>
 		</div>
-		<div class="reader file" class:under={kind !== 'pdf'} data-file={kind === 'pdf' ? ui.opened : ''} bind:this={layer}></div>
+		<div class="reader file" class:under={kind !== 'pdf' && kind !== 'review'} data-file={kind === 'pdf' ? ui.opened : ''} bind:this={layer}></div>
 		{#if kind === 'markup' && ui.opened}
 			{#key ui.opened}
 				<div class="text" class:under={verbatim}>
@@ -422,7 +470,7 @@
 				<div class="text"><Source bind:this={sourceView} path={sourceFile} version={now?.pages ?? 0} /></div>
 			{/key}
 		{/if}
-		{#if kind === 'pdf' && unreadable}
+		{#if (kind === 'pdf' || kind === 'review') && unreadable}
 			<p class="waiting">{words.pane.unreadable}</p>
 		{:else if kind === 'none'}
 			<p class="waiting">{words.page.noDocument}</p>
@@ -436,6 +484,7 @@
 					ui.jumping = false;
 					ui.open(null);
 					ui.verbatim = false;
+					reviewed = null;
 					pages?.reveal(r.id);
 				}}
 				onclose={() => (ui.jumping = false)}
@@ -497,11 +546,31 @@
 		font-size: 18px;
 		line-height: 1;
 	}
+	.ask {
+		padding: 3px 10px;
+		font: inherit;
+		font-size: 12.5px;
+		border: 1px solid var(--rule-strong);
+		border-radius: var(--rad-pill);
+		background: var(--sheet);
+		color: var(--ink);
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	.ask:disabled {
+		color: var(--ink-soft);
+		cursor: progress;
+	}
 	.view {
 		flex: 1;
 		position: relative;
 		min-height: 0;
 		background: var(--leaf);
+	}
+	/* the review copy is framed in the colour of its band, so it is never taken for the paper */
+	.view.review {
+		background: var(--state-incomplete-wash);
+		box-shadow: inset 0 0 0 3px var(--state-incomplete);
 	}
 	.reader {
 		position: absolute;
