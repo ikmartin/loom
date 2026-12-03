@@ -269,13 +269,14 @@ def discard(
     Raises
     ------
     records.Refused
-        `not-lost` where the check stands on a result, or there is none.
+        `not-lost` where the check stands on a result, is discarded already, or there is none.
     """
     with door.lock(quilt):
         if id not in {c.id for c in standings(quilt, document, results, report)[1]}:
-            raise records.Refused(
-                "not-lost", "this check stands on a result again; only a check whose result is gone is discarded"
-            )
+            gone = id in {c.id for c, _ in discarded(quilt)}
+            stands = id in {c.id for c in read(quilt)[0]}
+            why = "is discarded already" if gone else "stands on a result again" if stands else "is not one loom holds"
+            raise records.Refused("not-lost", f"this check {why}; only a check whose result is gone is discarded")
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
         door.append(quilt / CHECKS, {"id": id, "event": "discarded", "time": stamp, "by": by})
 

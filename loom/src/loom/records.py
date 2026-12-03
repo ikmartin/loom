@@ -275,7 +275,11 @@ def read(quilt: Path) -> Records:
                         out.suggestions[rid] = replace(out.suggestions[rid], redoes=str(e.get(REDOES, "")))
                 elif rid in held:
                     if UNIT in e:
-                        became.setdefault(str(e[UNIT][0]), set()).add(str(e[UNIT][1]))
+                        if not (
+                            isinstance(e[UNIT], list) and len(e[UNIT]) == 2 and all(isinstance(f, str) for f in e[UNIT])
+                        ):
+                            raise ValueError("a unit that is not two fingerprints")
+                        became.setdefault(e[UNIT][0], set()).add(e[UNIT][1])
                     sets = {"kept": e.get("act")} if event == "kept" else dict(_SETS[event])
                     sets = {"resolved": False} if prefix + event == "nreopened" else sets
                     decided = {"decided": e["time"] if event in ("kept", "resolved", "discarded") else ""}

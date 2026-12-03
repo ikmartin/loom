@@ -173,6 +173,16 @@ def test_a_line_loom_cannot_read_is_reported_and_an_id_filed_twice_is_neither_pl
         records.keep(q.root, "main.tex", q.out, s, by="person")
 
 
+def test_a_keep_whose_unit_is_not_two_fingerprints_is_reported_and_not_read(q: Quilt) -> None:
+    s = q.suggest()
+    log = q.root / records.SUGGESTIONS
+    bad = {"id": s, "event": "kept", "time": "t", "by": "person", "act": "k-x", records.UNIT: []}
+    log.write_text(log.read_text() + json.dumps(bad) + "\n")
+    read = records.read(q.root)
+    assert read.problems == [".loom/suggestions.jsonl line 2: a unit that is not two fingerprints"]
+    assert not read.suggestions[s].kept
+
+
 # ---------------------------------------------------------------- carried from compile to compile
 
 

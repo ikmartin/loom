@@ -225,8 +225,10 @@ def test_a_lost_check_alone_is_discarded_and_then_read_no_more(q: Review) -> Non
     with pytest.raises(Refused) as no:
         held = found[MAIN - 1].check  # the main lemma, now third
         checks.discard(q.root, "main.tex", now, q.now().report, held.id if held else "", by="person")
-    assert no.value.code == "not-lost"
+    assert no.value.code == "not-lost" and "stands on a result again" in str(no.value)
     checks.discard(q.root, "main.tex", now, q.now().report, lost[0].id, by="person")
+    with pytest.raises(Refused, match="^this check is discarded already;"):  # pressed twice
+        checks.discard(q.root, "main.tex", now, q.now().report, lost[0].id, by="person")
     assert checks.standings(q.root, "main.tex", now, q.now().report)[1] == [] and checks.read(q.root)[1] == []
     assert lost[0].id not in {c.id for c in checks.read(q.root)[0]} and q.kinds()[-1] == ("note", "", "removed")
 

@@ -137,5 +137,5 @@ export const review = {
 	/** Why loom refused an act, by its code; the server's own message otherwise, as a sentence. */
 	refused: (code: string | undefined, message: string | undefined) =>
 		({ 'stale-pdf': 'A newer PDF replaced the one this was read against; try again.' })[code ?? ''] ??
-		(message ? message.replace(/^[a-z](?=[a-z]* )/, (c) => c.toUpperCase()).replace(/(?<![.!?])$/, '.') : 'loom serve did not answer.')
+		(message ? message.replace(/^(?!loom )[a-z](?=[a-z]* )/, (c) => c.toUpperCase()).replace(/(?<![.!?])$/, '.') : 'loom serve did not answer.')
 };
