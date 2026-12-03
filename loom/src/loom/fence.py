@@ -1,6 +1,6 @@
-"""The fence around a TeX compile on macOS: Apple's `sandbox-exec` with the profile `assets/fence/tex.sb`, so a document loom compiles, one the person did not write among them, reads only its staged sources, its own output and the TeX in use, writes only its own folders, and reaches no network.
+"""The fence around a TeX compile and an Org export on macOS: Apple's `sandbox-exec` with the profile `assets/fence/tex.sb`, so a document loom compiles, one the person did not write among them, reads only its staged sources, its own output and the TeX in use, writes only its own folders, and reaches no network; and with `assets/fence/emacs.sb`, so Emacs exporting a note reads only the quilt, loom's `export.el`, its own installation and the empty home it is given, and writes only its run's folder.
 
-Where the fence is not up (`state`) a compile runs as it would without it. A fenced run that fails is never tried again unfenced, since a document could fail on purpose to get the unfenced run.
+Where the fence is not up (`state`) a compile or an export runs as it would without it. A fenced run that fails is never tried again unfenced, since a document could fail on purpose to get the unfenced run.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from loom.texreport import HOOKS
 SANDBOX = "/usr/bin/sandbox-exec"
 #: The profile every fenced TeX compile runs under.
 PROFILE = Path(__file__).parent / "assets" / "fence" / "tex.sb"
+#: The profile every Org export's Emacs runs under (`emacs`); Emacs's installation is its `.app` whole, whose folder Emacs lists to find its own lisp, else the prefix above its `bin`.
+EMACS_PROFILE = Path(__file__).parent / "assets" / "fence" / "emacs.sb"
 #: The environment variable that turns the fence off, set to `off`: for a person whose honest paper it breaks.
 OFF = "LOOM_FENCE"
 #: `sandbox-exec`'s exit when it may not apply a profile, as inside another sandbox.
@@ -113,6 +115,36 @@ def fenced(argv: list[str], env: dict[str, str], *, stage: Path, out: Path, var:
         `sandbox-exec` with the profile and its parameters, then `argv`; or `argv` unchanged.
     """
     return argv if state() is not None else _argv(argv, env, stage=stage, out=out, var=var, biber=biber)
+
+
+def emacs(argv: list[str], *, quilt: Path, script: Path, home: Path, run: Path) -> list[str]:
+    """`argv`, an Org export by Emacs, run inside the fence where it is up (`state`), and `argv` itself where it is not.
+
+    Parameters
+    ----------
+    argv : list of str
+        The command, its program the Emacs to run, which the fence runs by its real path.
+    quilt : Path
+        The quilt the note is in, which the run reads.
+    script : Path
+        Loom's `export.el`, the one file of loom's the run reads.
+    home : Path
+        The HOME and XDG folders Emacs is given, which the run only reads.
+    run : Path
+        The run's temporary folder, holding the note handed over and the HTML written back: all the run writes.
+
+    Returns
+    -------
+    list of str
+        `sandbox-exec` with `EMACS_PROFILE` and its parameters, then `argv`; or `argv` unchanged.
+    """
+    if state() is not None:
+        return argv
+    program = Path(os.path.realpath(argv[0]))
+    installed = next((p for p in program.parents if p.suffix == ".app"), program.parent.parent)
+    given = {"QUILT": quilt, "SCRIPT": script, "EMACS": installed, "EMACSHOME": home, "RUN": run}
+    params = (x for name, at in given.items() for x in ("-D", f"{name}={os.path.realpath(at)}"))
+    return [SANDBOX, "-f", str(EMACS_PROFILE), *params, str(program), *argv[1:]]
 
 
 def _argv(argv: list[str], env: dict[str, str], *, stage: Path, out: Path, var: Path, biber: Path) -> list[str]:

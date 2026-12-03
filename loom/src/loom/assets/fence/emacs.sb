@@ -1,0 +1,14 @@
+;; An Org export loom starts, fenced: `emacs -Q --batch -l export.el`, beside the guard export.el keeps inside Emacs.
+;; Parameters, each a resolved absolute path, given with -D and never written into this text:
+;; QUILT (the quilt the note is in), SCRIPT (loom's export.el), EMACS (Emacs's own installation: its .app whole, whose folder Emacs lists to find its lisp, or the prefix above its bin),
+;; EMACSHOME (the empty HOME and XDG folders in loom's cache that Emacs is given), RUN (the run's temporary folder, holding the note as handed over and the HTML written back).
+(version 1)
+(deny default)
+(import "system.sb")
+(allow process-exec process-fork)
+(allow file-read* (subpath (param "QUILT")) (literal (param "SCRIPT")) (subpath (param "EMACS")) (subpath (param "EMACSHOME")) (subpath (param "RUN"))
+                  ;; the programs Emacs.app's launcher asks which binary to run (sh, sw_vers, uname, sysctl), and which shell /bin/sh starts
+                  (subpath "/bin") (subpath "/usr/bin") (literal "/private/var/select/sh"))
+(allow file-read-metadata (path-ancestors (param "QUILT")) (path-ancestors (param "SCRIPT")) (path-ancestors (param "EMACS"))
+                  (path-ancestors (param "EMACSHOME")) (path-ancestors (param "RUN")))
+(allow file-write* (subpath (param "RUN")))

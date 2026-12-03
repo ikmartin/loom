@@ -1,6 +1,6 @@
 """Org notes rendered through Emacs's own exporter (P17), with ids, citations and transclusions resolved from the quilt, as the site generator this is ported from resolves them.
 
-Emacs runs `assets/org/export.el` under `-Q`, its HOME and XDG folders empty ones in loom's cache, and an environment holding nothing of the person's, so no configuration, org-id or org-roam database enters a render; Babel is off and nothing outside the quilt is read (the script says how). A `#+transclude: [[id:…]]` line is replaced by the note it names before Emacs runs, its front matter dropped, its file links rebased, and a link back to it after; an `id:` link and a citation come out of Emacs as markers, which `resolve` turns into links from the quilt's notes. An export is kept in loom's cache under the hash of everything it was made from: the script, the Emacs, the text with its transclusions, and each file Emacs read for it. Where Emacs is absent a note is shown Verbatim (P8).
+Emacs runs `assets/org/export.el` under `-Q`, its HOME and XDG folders empty ones in loom's cache, and an environment holding nothing of the person's, so no configuration, org-id or org-roam database enters a render; Babel is off and nothing outside the quilt is read (the script says how), and on macOS Emacs runs inside the fence besides (`fence.emacs`), its temporary folder the run's own. A `#+transclude: [[id:…]]` line is replaced by the note it names before Emacs runs, its front matter dropped, its file links rebased, and a link back to it after; an `id:` link and a citation come out of Emacs as markers, which `resolve` turns into links from the quilt's notes. An export is kept in loom's cache under the hash of everything it was made from: the script, the Emacs, the text with its transclusions, and each file Emacs read for it. Where Emacs is absent a note is shown Verbatim (P8).
 """
 
 from __future__ import annotations
@@ -220,6 +220,7 @@ def export(quilt: Path, rel: str, text: str, program: str) -> Exported:
     with tempfile.TemporaryDirectory(prefix="loom-org-") as tmp:
         given, made = Path(tmp) / "note.org", Path(tmp) / "note.html"
         given.write_text(text, encoding="utf-8")
+        env["TMPDIR"] = tmp
         argv = [
             program,
             "-Q",
@@ -231,6 +232,7 @@ def export(quilt: Path, rel: str, text: str, program: str) -> Exported:
             str((quilt / rel).parent),
             str(made),
         ]
+        argv = fence.emacs(argv, quilt=quilt, script=SCRIPT, home=home, run=Path(tmp))
         try:
             done = subprocess.run(
                 argv, env=env, cwd=tmp, capture_output=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL

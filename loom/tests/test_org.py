@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import shutil
+import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from loom import files, markup, org
+from loom import fence, files, markup, org
 
 needs_emacs = pytest.mark.skipif(org.emacs() is None, reason="no Emacs on this machine")
+on_macos = pytest.mark.skipif(
+    sys.platform != "darwin", reason="the fence is Apple's sandbox-exec, which only macOS has"
+)
+fence_up = pytest.mark.skipif(fence.state() is not None, reason="the fence is not up here")
 
 NOTE = """\
 :PROPERTIES:
@@ -173,6 +180,19 @@ def test_an_export_is_kept_until_anything_it_was_made_from_changes(quilt: Path) 
     assert page.html is not None and "Rewritten lemma." in page.html
 
 
+def _ran(monkeypatch: pytest.MonkeyPatch, lisp: str = "") -> list[str]:
+    """Each program `subprocess.run` starts from here on, every Emacs evaluating `lisp` before `export.el` loads, and so before its guard."""
+    run, started = subprocess.run, []
+
+    def spy(argv: list[str], **kw: object) -> object:
+        started.append(argv[0])
+        at = argv.index("--batch") + 1
+        return run([*argv[:at], *(["--eval", lisp] if lisp else []), *argv[at:]], **kw)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    return started
+
+
 #: Lisp that takes the Unicode case tables out of Emacs's dump, as Debian's emacs-nox ships them, so `capitalize` loads one from Emacs's own lisp, through `insert-file-contents`, while the note is exported.
 UNDUMPED_CASE = (
     '(dolist (p \'(titlecase special-titlecase)) (setcdr (assq p char-code-property-alist) (format "uni-%s.el" p)))'
@@ -187,12 +207,11 @@ def test_emacs_loads_its_own_lisp_during_an_export_but_a_note_never_reads_it(
     """An Emacs that loads a case table on first use exports the note, and no file of Emacs's is among those read, which key the cache; the note's own #+INCLUDE or #+SETUPFILE of that same file is refused."""
     program = org.emacs()
     assert program is not None
-    run = subprocess.run
     found = '(princ (file-truename (locate-library "international/uni-titlecase.el" t)))'
-    table = run([program, "-Q", "--batch", "--eval", found], capture_output=True, text=True, check=True).stdout
-    monkeypatch.setattr(
-        subprocess, "run", lambda argv, **kw: run([*argv[:3], "--eval", UNDUMPED_CASE, *argv[3:]], **kw)
-    )
+    table = subprocess.run(
+        [program, "-Q", "--batch", "--eval", found], capture_output=True, text=True, check=True
+    ).stdout
+    _ran(monkeypatch, UNDUMPED_CASE)
     note = quilt / "notes/a.org"
     note.write_text(note.read_text(encoding="utf-8") + keyword.format(table) + "\n", encoding="utf-8")
     text, _ = org.splice(quilt, "notes/a.org", note.read_text(encoding="utf-8"), org.notes(quilt, files.walk(quilt)))
@@ -200,6 +219,80 @@ def test_emacs_loads_its_own_lisp_during_an_export_but_a_note_never_reads_it(
     assert done.html is not None, done.message
     assert done.read and all(Path(p).is_relative_to(quilt.resolve()) for p in done.read)
     assert table in (done.refused or []) and "define-char-code-property" not in done.html
+
+
+@needs_emacs
+@on_macos
+@fence_up
+def test_with_its_guard_switched_off_emacs_still_reads_nothing_outside_the_quilt_fenced(
+    quilt: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With `export.el`'s guard switched off, a note's #+INCLUDE of a file outside the quilt gets nothing of it fenced; unfenced the same note prints it, so the fence is what held."""
+    script = tmp_path / "export.el"
+    script.write_text(
+        org.SCRIPT.read_text(encoding="utf-8").replace("loom-guard t", "loom-guard nil"), encoding="utf-8"
+    )
+    monkeypatch.setattr(org, "SCRIPT", script)
+    (quilt / "notes/x.org").write_text('Before.\n#+INCLUDE: "../../outside/secret.org"\n', encoding="utf-8")
+    started = _ran(monkeypatch)
+    fenced = render(quilt, "notes/x.org")
+    assert started == [fence.SANDBOX] and "SECRET" not in (fenced.html or "") + fenced.message
+    shutil.rmtree(fence.cache_dir() / "org", ignore_errors=True)
+    monkeypatch.setenv(fence.OFF, "off")
+    unfenced = render(quilt, "notes/x.org")
+    assert "SECRET" in (unfenced.html or ""), "unfenced and unguarded, Emacs reads it, or the test proves nothing"
+
+
+@needs_emacs
+@on_macos
+@fence_up
+def test_emacs_writes_nothing_outside_its_run_and_reaches_no_network_fenced(
+    quilt: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lisp run before the guard loads, writing a file outside the run and opening a connection to this machine, does neither fenced and both unfenced."""
+    listening = socket.create_server(("127.0.0.1", 0))
+    listening.setblocking(False)
+    written = tmp_path / "outside/written"
+    lisp = (
+        f'(progn (ignore-errors (with-temp-file "{written}" (insert "x")))'
+        f' (ignore-errors (make-network-process :name "x" :host "127.0.0.1" :service {listening.getsockname()[1]})))'
+    )
+
+    def reached() -> bool:
+        try:
+            listening.accept()[0].close()
+        except BlockingIOError:
+            return False
+        return True
+
+    with listening:
+        _ran(monkeypatch, lisp)
+        assert render(quilt).html is not None
+        assert not written.exists() and not reached()
+        shutil.rmtree(fence.cache_dir() / "org", ignore_errors=True)
+        monkeypatch.setenv(fence.OFF, "off")
+        assert render(quilt).html is not None
+        assert written.exists() and reached(), "unfenced, the lisp writes and connects, or the test proves nothing"
+
+
+@needs_emacs
+@on_macos
+@fence_up
+def test_an_ordinary_export_succeeds_fenced_and_is_kept_under_the_key_an_unfenced_one_has(
+    quilt: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A note exports fenced; unfenced the same export is found in the cache, since the fence is not among what keys it, and made afresh it is the same HTML."""
+    started = _ran(monkeypatch)
+    fenced = render(quilt)
+    assert started == [fence.SANDBOX] and fenced.html is not None and "Every \\(a_{i}\\) is fine." in fenced.html
+    monkeypatch.setenv(fence.OFF, "off")
+    known = org.notes(quilt, files.walk(quilt))
+    text, _ = org.splice(quilt, "notes/a.org", (quilt / "notes/a.org").read_text(encoding="utf-8"), known)
+    program = org.emacs()
+    assert program is not None
+    assert org.export(quilt.resolve(), "notes/a.org", text, program).cached and started == [fence.SANDBOX]
+    shutil.rmtree(fence.cache_dir() / "org")
+    assert render(quilt) == fenced and started[1:] == [program]
 
 
 def test_a_note_shows_verbatim_where_there_is_no_emacs(quilt: Path, monkeypatch: pytest.MonkeyPatch) -> None:
