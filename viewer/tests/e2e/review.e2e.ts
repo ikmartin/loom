@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
 // The review copy, against a stand-in for `loom serve` (`stand-in.ts`): the pane's head asks for it by a POST, it opens over the paper banded as not the paper, says which suggestion was left out and why, goes back to the paper in one click, and closes itself once the source or the suggestions change.

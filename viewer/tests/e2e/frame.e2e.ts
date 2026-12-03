@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
 // The frame against a stand-in for `loom serve` (`stand-in.ts`): the four views, changed only by their names or the leader; the leader's list; and Docs' file tree, whose PDFs open in the reader and whose notebooks and spreadsheets open in their own application, on a click.

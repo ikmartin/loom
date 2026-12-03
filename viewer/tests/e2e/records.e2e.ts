@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
 // Notes and suggested edits on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, which is drawn on its words and opens beside them, never on them; a suggestion's card keeps it and undoes it.

@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
 // Markdown and Org files in Docs against a stand-in for `loom serve` (`stand-in.ts`): a note opens as its page, the view menu and the leader's v switch it and the document between Rendered and Verbatim at the same place, a link opens its file, and a note that cannot render shows its source saying why.

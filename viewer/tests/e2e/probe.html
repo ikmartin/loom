@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- A page holding what a rendered note must never run as the viewer: an inline script, an inline event handler and a javascript: link, each of which would add its name to window.ran. `served.py` serves it beside the built viewer, with the viewer's own headers. -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>probe</title>
+	</head>
+	<body>
+		<script>
+			window.ran = [...(window.ran ?? []), 'inline script'];
+		</script>
+		<button id="handler" onclick="window.ran = [...(window.ran ?? []), 'onclick']">onclick</button>
+		<a id="link" href="javascript:void (window.ran = [...(window.ran ?? []), 'javascript: link'])">javascript: link</a>
+	</body>
+</html>

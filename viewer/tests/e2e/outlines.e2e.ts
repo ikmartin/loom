@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
 // Each result TeX reported is outlined on its page, ⌘K goes to one by its printed number or a label, and a new PDF whose result moved moves its outline; against a stand-in for `loom serve` (`stand-in.ts`).

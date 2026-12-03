@@ -215,6 +215,31 @@ def test_the_http_api_serves_the_state_the_pdf_and_the_viewer(tmp_path: Path, st
         server.server_close()
 
 
+def test_every_file_of_the_viewer_is_served_with_the_content_policy_its_build_wrote(tmp_path: Path) -> None:
+    """Each file of the built viewer, and its index.html for a path it does not hold, is headed with the policy SvelteKit wrote into index.html and `frame-ancestors 'none'`; a rebuild's policy is served at once, and a build without one gets `default-src 'none'`. The policy runs no script in a browser: `served.e2e.ts` shows that."""
+    viewer = tmp_path / "viewer"
+    (viewer / "_app").mkdir(parents=True)
+    (viewer / "_app/start.js").write_text("ok", encoding="utf-8")
+    policy = "default-src 'none'; script-src 'self' 'sha256-abc='"
+    (viewer / "index.html").write_text(
+        f'<head><meta http-equiv="content-security-policy" content="{policy}"></head>', encoding="utf-8"
+    )
+    server = listen(Session(None, quilt=tmp_path), viewer, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for path in ("/", "/_app/start.js", "/somewhere/else"):
+            assert _get(port, path)[1]["Content-Security-Policy"] == f"{policy}; frame-ancestors 'none'", path
+        (viewer / "index.html").write_text("<head></head>", encoding="utf-8")
+        assert (
+            _get(port, "/_app/start.js")[1]["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
+        )
+        assert "Content-Security-Policy" not in _get(port, "/api/state")[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_the_report_is_served_with_its_pdf_and_a_superseded_version_is_refused(tmp_path: Path, started: Any) -> None:
     """`/api/report` gives the results of the PDF `/api/pdf` serves; asked with `?v=` of a version a newer compile replaced, both answer 409, so a PDF and a report fetched apart are of one compile."""
     session, build = started([GOOD, GOOD])

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './policed';
 import { OK, pdf, serve } from './stand-in';
 
 // The viewer against a stand-in for `loom serve` (`stand-in.ts`): a new PDF swapped in at the same place, a failed compile, and a server that does not answer.

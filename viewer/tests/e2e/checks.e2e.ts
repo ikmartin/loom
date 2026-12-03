@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
 // The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: a result's name in the margin opens its check beside the page, where Check records one; the name says quietly how it stands, current, stale after an edit, or blocked by a gap, and the card says what changed or where the gap is.
