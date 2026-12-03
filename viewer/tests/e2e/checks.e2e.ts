@@ -81,3 +81,29 @@ test('a result is checked from its name in the margin, and its check reads stale
 	await expect(page.locator('body')).not.toContainText(/verif/i);
 	expect(errors).toEqual([]);
 });
+
+test("a result whose \\lean names its Lean shows how that Lean stands, quietly, under the person's check", async ({ page }) => {
+	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report });
+	const said = ['Lean accepted Small.two, resting on no axiom (incremental check of 2026-12-02, not current: lean/ changed since)', 'no Lean check has read Small.gone; loom lean check Small.gone reads it'];
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], checks: [], lean: [{ result: 1, said }], problems: [] } }));
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+
+	await page.locator('.outline[data-result="1"] .name').click();
+	const card = page.getByRole('group', { name: 'your check' });
+	await expect(card).toContainText('You have not checked this.');
+	const lean = card.getByRole('region', { name: 'Lean' });
+	await expect(lean.locator('li')).toHaveText(said);
+	// under the person's check and its button, measured in one step since the card is placed anew once it has its height
+	const below = () =>
+		page.evaluate(() => {
+			const card = document.querySelector('[aria-label="your check"]')!;
+			return card.querySelector('.lean')!.getBoundingClientRect().top >= card.querySelector('button.primary')!.getBoundingClientRect().bottom;
+		});
+	await expect.poll(below).toBe(true);
+
+	await page.keyboard.press('Escape');
+	await page.locator('.outline[data-result="2"] .name').click();
+	await expect(card).toBeVisible();
+	await expect(card.getByRole('region', { name: 'Lean' })).toHaveCount(0);
+});

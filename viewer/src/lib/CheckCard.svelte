@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A result's check, beside its head: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it.
+	// A result's check, beside its head: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it; under it, quietly, how the Lean its \lean names stands, in the Lean check's words.
 	import type { Checked } from './api';
 	import { docs } from './words/docs';
 
@@ -8,6 +8,7 @@
 	let {
 		printed,
 		checked = null,
+		lean = [],
 		busy = false,
 		refused = null,
 		style,
@@ -17,6 +18,7 @@
 	}: {
 		printed: string;
 		checked?: Checked | null;
+		lean?: string[];
 		busy?: boolean;
 		refused?: string | null;
 		style: string;
@@ -47,6 +49,14 @@
 			<button class:primary={standing !== 'current'} title={words.checkHint} onclick={oncheck} disabled={busy}>{standing === 'none' ? words.check : words.again}</button>
 		</div>
 	{/if}
+	{#if lean.length}
+		<section class="lean" aria-label={words.lean}>
+			<span>{words.lean}</span>
+			<ul>
+				{#each lean as line (line)}<li>{line}</li>{/each}
+			</ul>
+		</section>
+	{/if}
 </div>
 
 <style>
@@ -64,6 +74,13 @@
 	}
 	ul {
 		padding-left: 18px;
+	}
+	.lean {
+		margin-top: 6px;
+		border-top: 1px solid var(--rule);
+		padding-top: 4px;
+		color: var(--ink-faint);
+		font-size: 12px;
 	}
 	.check[data-state='current'] .said {
 		color: var(--state-accepted);

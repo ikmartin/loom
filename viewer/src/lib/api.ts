@@ -142,7 +142,10 @@ export type Suggestion = Spot & { old: string; new: string; task?: string | null
 /** How the person's check of a result stands, by the result's id in `/api/report`: `current`, `stale` with what `changed` since, or `blocked` by each `\todo` in it (`gaps`), checked or not; `id` and `time` are the check's, null where there is none. */
 export type Checked = { result: number; state: 'current' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; gaps: { file: string; line: number; text: string }[] };
 /** `/api/records`: the document's notes and suggestions on one PDF, and each result with a check or a gap. */
-export type Records = { notes: Note[]; suggestions: Suggestion[]; checks?: Checked[]; problems: string[] };
+/** How the Lean a result's `\lean` names stands: a line for each declaration, in the Lean check's words. */
+export type Leaned = { result: number; said: string[] };
+
+export type Records = { notes: Note[]; suggestions: Suggestion[]; checks?: Checked[]; lean?: Leaned[]; problems: string[] };
 
 /** The records of PDF `version`; throws once a newer compile has replaced it. */
 export async function records(version: number, get: typeof fetch = fetch): Promise<Records> {

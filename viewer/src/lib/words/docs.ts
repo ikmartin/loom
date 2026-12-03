@@ -142,6 +142,8 @@ export const docs = {
 		/** Hover text of a result's name in the margin. */
 		hint: (printed: string) => `${printed}: your check`,
 		card: 'your check',
+		/** Over how the Lean its \lean names stands, under the person's check. */
+		lean: 'Lean',
 		said: (state: string, time: string | null) =>
 			({
 				current: `You checked this on ${time?.slice(0, 10)}. Nothing in it, its proof or what it uses has changed since.`,

@@ -420,6 +420,7 @@
 						<CheckCard
 							printed={results.find((r) => r.id === id)?.printed ?? ''}
 							checked={recs?.checks?.find((x) => x.result === id) ?? null}
+							lean={recs?.lean?.find((x) => x.result === id)?.said ?? []}
 							busy={busy === c.id}
 							refused={checkRefused}
 							style={`left:${beside}px; top:${tops.get(c.id) ?? c.anchor}px; width:${CARD}px`}
