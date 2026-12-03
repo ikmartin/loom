@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
 #: The commands an agent may run; the modes name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "note", "suggest")
+AGENT_COMMANDS = ("resolve", "note", "suggest", "lean")
+#: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
+AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI")
 #: Who a record filed by a command is by: an agent, whoever runs it; the person files in the viewer.
 AGENT = "agent"
 
@@ -256,6 +258,115 @@ def add_modes(quilt: Path) -> None:
     for word, names in groups.items():
         if names:
             click.echo(f"  {word:<{wide}}  {', '.join(names)}")
+
+
+_QUILT = click.option(
+    "--quilt",
+    default=None,
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="The quilt's folder. Default: the one given to loom lean, else the current one.",
+)
+
+
+def _lean_quilt(quilt: Path | None) -> Path:
+    """The quilt a `loom lean` command acts on: its own `--quilt`, else the group's, else the current folder."""
+    parent = click.get_current_context().parent
+    return Path(quilt or (parent.params.get("quilt") if parent else None) or ".").resolve()
+
+
+@main.group(invoke_without_command=True)
+@click.option(
+    "--quilt",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="The quilt's folder, for this command and loom lean check or fetch after it. Default: the current one.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Print each declaration's latest row as JSON.")
+@click.pass_context
+def lean(ctx: click.Context, quilt: Path | None, as_json: bool) -> None:
+    """Show Lean's latest verdict on each declaration loom has read in the quilt's Lean project, lean/; check it again, or fetch what it pins.
+
+    Each line gives Lean's verdict, the speed that gave it and when, and whether lean/ or what it pins has changed since. A verdict is Lean's, from a run loom made; whether a Lean statement says what the paper says is the person's to confirm.
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    import json
+
+    from loom import lean as leaning
+
+    rows = leaning.latest(_lean_quilt(quilt))
+    if as_json:
+        return click.echo(json.dumps(rows, indent=1, ensure_ascii=False))
+    if not rows:
+        return click.echo("Lean has not been run on lean/ here; loom lean check runs it.")
+    stale = sum(not r["current"] for r in rows)
+    click.echo(f"Lean's latest verdict on {len(rows)} declarations of lean/" + (f", {stale} of them read before lean/ changed; loom lean check reads them again:" if stale else ":"))  # fmt: skip
+    for r in rows:
+        click.echo(
+            f"  {leaning.said(r, r['speed'])} ({r['speed']}, {r['time'][:10]}{'' if r['current'] else '; lean/ changed since'})"
+        )
+
+
+@lean.command("check")
+@click.argument("names", nargs=-1, metavar="[DECL]...")
+@click.option("--record", is_flag=True, help="Build lean/ from clean and replay every declaration in Lean's kernel, as loom keeps it for the record. Default: build incrementally, reusing what is built.")  # fmt: skip
+@_QUILT
+@click.option("--json", "as_json", is_flag=True, help="Print the record as appended, as JSON.")
+def lean_check(names: tuple[str, ...], record: bool, quilt: Path | None, as_json: bool) -> None:
+    """Build the quilt's Lean project, lean/, inside the sandbox, and record Lean's verdict on each DECL, or on every declaration of the project where none is named.
+
+    By default Lake builds incrementally, as your own lake build would, and loom reads each declaration from the build: the axioms it rests on, naming sorryAx and any axiom beyond Lean's standard three (propext, Classical.choice, Quot.sound). With --record Lake builds lean/ from clean and Lean's kernel replays every declaration. Either way the result is one line of .loom/lean.jsonl, with the toolchain and a hash of what lean/ pins. The run reads lean/ and its toolchain, writes only Lake's own output in lean/.lake, never its packages, and loom's cache, and reaches no network: a dependency not fetched here is refused, and the person fetches it with loom lean fetch. Exit 0 when Lean built lean/ and accepted every declaration read on the standard axioms, 1 when it did not, 2 when loom refused and recorded nothing.
+    """
+    import json
+    import time
+
+    from loom import lean as leaning
+
+    began = time.monotonic()
+
+    def say(step: str) -> None:
+        click.echo(f"loom lean: {step} ({time.monotonic() - began:.0f} s)", err=True)
+
+    try:
+        done = leaning.check(_lean_quilt(quilt), names, record=record, say=say)
+    except leaning.Refused as no:
+        _refused(no)
+    rows = done["declarations"]
+    clean = sum(r["verdict"] == "accepted" for r in rows)
+    if as_json:
+        click.echo(json.dumps(done, indent=1, ensure_ascii=False))
+    else:
+        speed = "from clean, replayed in Lean's kernel" if record else "incrementally"
+        click.echo(f"Lean accepted {clean} of {len(rows)} declarations on the standard axioms, built {speed} in {time.monotonic() - began:.0f} s; recorded as {done['id']}.")  # fmt: skip
+        for r in rows:
+            click.echo(f"  {leaning.said(r, done['speed'])}")
+        if done["errors"]:
+            click.echo(f"Lean's errors ({len(done['errors'])}):")
+            for e in done["errors"][:5]:
+                click.echo("  " + e.replace("\n", "\n  "))
+    sys.exit(0 if clean == len(rows) and done["build"] == 0 else 1)
+
+
+@lean.command("fetch")
+@_QUILT
+def lean_fetch(quilt: Path | None) -> None:
+    """Fetch what the quilt's Lean project pins, using the network: its toolchain through elan, each dependency at the revision lean/lake-manifest.json pins, Mathlib's build from Mathlib's cache, and the build of what lean/ imports from them.
+
+    The person's command: the network is theirs to allow, so an agent asks them to run it, and under an agent's marker it refuses. Lake runs inside the sandbox with the network open for this act alone, writing only lean/.lake and Mathlib's cache folder; the manifest is never rewritten, so no revision it does not pin is fetched. loom lean check never fetches.
+    """
+    import os
+
+    from loom import lean as leaning
+
+    marked = [m for m in AGENT_MARKERS if os.environ.get(m)]
+    if marked:
+        _say(f"fetching uses the network, which is the person's to allow, and {marked[0]} is set, as an agent's client sets it", "Ask the person to run loom lean fetch")  # fmt: skip
+    try:
+        got = leaning.fetch(_lean_quilt(quilt), say=lambda step: click.echo(f"loom lean: {step}", err=True))
+    except leaning.Refused as no:
+        _refused(no)
+    click.echo(f"Fetched what lean/ pins ({len(got)}):")
+    for line in got:
+        click.echo(f"  {line}")
 
 
 def _query(quilt: Path, what: tuple[str, ...]) -> str:
