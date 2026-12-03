@@ -1,6 +1,6 @@
 """Notes and suggested edits on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`NOTES`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a result of the last good compile, named by that compile's version, its place among the results, its environment, label and fingerprint. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.follow` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place.
+Two logs in the quilt, one for each kind (`NOTES`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,8 +31,9 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
         "undone": ("id", "event", "time", "by", "act"),
     },
 }
-#: What a record's `on` holds.
+#: What a record's `on` holds: these on a result; with `proof`, which of its proofs; with `section` (its name, label and title, '' each before the first) and `paragraph` (its place among that section's paragraphs), a paragraph of prose, whose `statement` is its place among the compile's paragraphs.
 ON = ("version", "statement", "env", "label", "fingerprint", "file")
+ON_PROOF, ON_PROSE = ("proof",), ("section", "paragraph")
 
 
 class Refused(Exception):
@@ -45,7 +46,7 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class On:
-    """The result a record was filed on: the compile's `version`, its place among that compile's results, and what finds it again in another."""
+    """The unit a record was filed on: the compile's `version`, its place among that compile's results or paragraphs, and what finds it again in another (`ON`)."""
 
     version: str
     statement: int
@@ -53,6 +54,9 @@ class On:
     label: str
     fingerprint: str
     file: str
+    proof: int | None = None
+    section: tuple[str, str, str] | None = None
+    paragraph: int | None = None
 
 
 @dataclass(frozen=True)
@@ -96,20 +100,66 @@ class Records:
 
 @dataclass(frozen=True)
 class Spot:
-    """Where a record stands in one compile: `state` as `anchoring.Placement` names it, the index of its result, and its span in that result's text."""
+    """Where a record stands in one compile: `state` as `anchoring.Placement` names it, the key of its unit (`Compiled.unit`), and its span in that unit's text."""
 
     state: str
-    statement: int | None = None
+    statement: str | None = None
     span: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
+class Unit:
+    """What a record stands on in one compile: a result (key `3`), one of its proofs (`3/0`) or a paragraph of prose (`p7`); its text, standing at `offset` of `file` (relative to the document's folder) on lines `begin` to `end`; the result, or the result a proof proves, and which proof; a paragraph's heading, None before the first."""
+
+    key: str
+    text: str
+    file: str
+    offset: int
+    begin: int
+    end: int
+    result: texsource.Result | None = None
+    proof: int | None = None
+    heading: texsource.Heading | None = None
+
+
+@dataclass(frozen=True)
 class Compiled:
-    """A compile that made a PDF: its results as the sources it read have them, its report, and a digest of those sources naming the version."""
+    """A compile that made a PDF: its results and prose as the sources it read have them, its report, and a digest of those sources naming the version."""
 
     results: list[texsource.Result]
     report: texreport.Report
     version: str
+    prose: texsource.Prose = field(default_factory=lambda: texsource.Prose([], []))
+
+    def unit(self, key: str | None) -> Unit | None:
+        """The unit `key` names in this compile, None for none.
+
+        Parameters
+        ----------
+        key : str or None
+            `i` the i-th result, `i/k` its k-th proof, `pj` the j-th paragraph of prose.
+
+        Returns
+        -------
+        Unit or None
+        """
+        head, _, k = (key or "").partition("/")
+        if not head.lstrip("p").isdigit() or (k and not k.isdigit()):
+            return None
+        n = int(head.lstrip("p"))
+        if head.startswith("p"):
+            if n >= len(self.prose.paragraphs) or k:
+                return None
+            g = self.prose.paragraphs[n]
+            h = self.prose.headings[g.section] if g.section >= 0 else None
+            return Unit(head, g.text, g.file, g.span[0], g.begin, g.end, heading=h)
+        if n >= len(self.results) or (k and int(k) >= len(self.results[n].proofs)):
+            return None
+        r = self.results[n]
+        if not k:
+            return Unit(head, r.text, r.file, r.span[0], r.begin, r.end, r)
+        q = r.proofs[int(k)]
+        return Unit(f"{n}/{k}", q.text, q.file, q.span[0], q.begin, q.end, r, int(k))
 
 
 def read(quilt: Path) -> Records:
@@ -148,9 +198,9 @@ def read(quilt: Path) -> Records:
                     out.suggestions.pop(rid, None)
                     raise ValueError(f"{rid} filed twice; neither is placed or kept")
                 if event == "filed":
-                    if set(e["on"]) != set(ON):
+                    if set(e["on"]) not in ({*ON}, {*ON, *ON_PROOF}, {*ON, *ON_PROSE}):
                         raise ValueError("an unknown field in on")
-                    on = On(**e["on"])
+                    on = On(**{**e["on"], **({"section": tuple(e["on"]["section"])} if "section" in e["on"] else {})})
                     if log == NOTES:
                         span = tuple(e["span"]) if e["span"] is not None else None
                         out.notes[rid] = Note(rid, e["time"], e["by"], e["document"], on, e["quote"], span, e["body"])
@@ -187,24 +237,49 @@ def compiled(out: Path, document: str) -> Compiled | None:
         digest = hashlib.sha256()
         for f in sorted(p for p in sources.rglob("*") if p.is_file()):
             digest.update(f.relative_to(sources).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-        results = texsource.read(sources / Path(document).name, rep, sources)
+        main = sources / Path(document).name
+        results = texsource.read(main, rep, sources)
+        prose = texsource.prose(main, rep, results)
     except (OSError, ValueError):
         return None
-    return Compiled(results, rep, digest.hexdigest()[:16])
+    return Compiled(results, rep, digest.hexdigest()[:16], prose)
+
+
+def current(quilt: Path, document: str, out: Path, now: Compiled) -> Compiled:
+    """The document as its source stands now, read against the last good compile, its version ''.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The main document, quilt-relative.
+    out : Path
+        The build's last good output (`tex.Build.out`).
+    now : Compiled
+        The compile kept there (`compiled`).
+
+    Returns
+    -------
+    Compiled
+    """
+    main, sources = quilt / document, out / ".sources"
+    results = texsource.read(main, now.report, sources)
+    return Compiled(results, now.report, "", texsource.prose(main, now.report, results, sources))
 
 
 def file_note(
     quilt: Path,
     document: str,
     at: Compiled,
-    statement: int,
+    unit: str,
     body: str,
     *,
     quote: str = "",
     span: tuple[int, int] | None = None,
     by: str,
 ) -> Note:
-    """File a note on a result of the last good compile.
+    """File a note on a result, a proof or a paragraph of the last good compile.
 
     Parameters
     ----------
@@ -214,14 +289,14 @@ def file_note(
         The main document, quilt-relative.
     at : Compiled
         The last good compile.
-    statement : int
-        The result's index among `at.results`.
+    unit : str
+        What it is on, as `Compiled.unit` takes it.
     body : str
         What the note says; '' for a highlight.
     quote : str, default ''
-        The words chosen, as source; '' for the statement whole.
+        The words chosen, as source; '' for the unit whole.
     span : tuple of int, optional
-        Where `quote` stands in the result's text; default its one place there.
+        Where `quote` stands in the unit's text; default its one place there.
     by : str
         Who files it.
 
@@ -233,9 +308,9 @@ def file_note(
     Raises
     ------
     Refused
-        Where it says nothing, or the result does not hold the quote where it says, or holds it more than once and no span says which.
+        Where it says nothing, or the unit does not hold the quote where it says, or holds it more than once and no span says which.
     """
-    text = _result(at, statement).text
+    text = _unit(at, unit).text
     if not body.strip() and not quote.strip():
         raise Refused("says-nothing", "a note with no words and no quote says nothing")
     if quote and span is None and text.count(quote) == 1:
@@ -246,7 +321,7 @@ def file_note(
             f"the statement does not hold the quote once, or where its span says ({text.count(quote)} found)",
         )
     entry = {"quote": quote, "span": list(span) if quote and span else None, "body": body}
-    filed = _file(quilt, NOTES, "n", document, at, statement, by, entry)
+    filed = _file(quilt, NOTES, "n", document, at, unit, by, entry)
     return read(quilt).notes[filed]
 
 
@@ -254,7 +329,7 @@ def file_suggestion(
     quilt: Path,
     document: str,
     at: Compiled,
-    statement: int,
+    unit: str,
     old: str,
     new: str,
     *,
@@ -262,7 +337,7 @@ def file_suggestion(
     body: str = "",
     by: str,
 ) -> Suggestion:
-    """File a suggested edit on a result of the last good compile: its exact old text, standing once in the result, to become `new`.
+    """File a suggested edit on a result, a proof or a paragraph of the last good compile: its exact old text, standing once there, to become `new`.
 
     Parameters
     ----------
@@ -272,14 +347,14 @@ def file_suggestion(
         The main document, quilt-relative.
     at : Compiled
         The last good compile.
-    statement : int
-        The result's index among `at.results`.
+    unit : str
+        What it is on, as `Compiled.unit` takes it.
     old : str
         The text to replace, as source.
     new : str
         Its replacement.
     offset : int, optional
-        Where `old` stands in the result's text; default its one place there.
+        Where `old` stands in the unit's text; default its one place there.
     body : str, default ''
         Why, in words.
     by : str
@@ -293,9 +368,9 @@ def file_suggestion(
     Raises
     ------
     Refused
-        Where `old` is empty or `new` the same, or the result does not hold `old` exactly once, at `offset` where given.
+        Where `old` is empty or `new` the same, or the unit does not hold `old` exactly once, at `offset` where given.
     """
-    text = _result(at, statement).text
+    text = _unit(at, unit).text
     if not old or new == old:
         raise Refused("says-nothing", "a suggestion whose old text is empty or whose new text is the same says nothing")
     if text.count(old) != 1 or (offset is not None and text[offset : offset + len(old)] != old):
@@ -303,7 +378,7 @@ def file_suggestion(
             "not-there", f"the old text stands {text.count(old)} times in the statement, not once at its place"
         )
     entry = {"old": old, "new": new, "at": text.index(old), "body": body}
-    filed = _file(quilt, SUGGESTIONS, "s", document, at, statement, by, entry)
+    filed = _file(quilt, SUGGESTIONS, "s", document, at, unit, by, entry)
     return read(quilt).suggestions[filed]
 
 
@@ -397,19 +472,17 @@ def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
         if now is None:
             raise Refused("no-compile", f"no compile of {document} has made a PDF yet")
         spot = _spot(s, now, _load(out / PLACED, now.version))
-        current = texsource.read(quilt / document, now.report, out / ".sources")
-        got = None
-        if spot.state == "placed" and spot.statement is not None and spot.span is not None:
-            edit = anchoring.Edit(id, str(spot.statement), s.old, s.new, spot.span[0])
-            got = anchoring.follow(texsource.statements(now.results), texsource.statements(current), edits=[edit])[id]
-        if got is None or got.state != "placed" or got.statement is None or got.span is None:
+        later = current(quilt, document, out, now)
+        got = _carry([s], now, {s.id: spot}, later)[s.id] if spot.state == "placed" else spot
+        u = later.unit(got.statement) if got.state == "placed" and got.span is not None else None
+        if u is None or got.span is None:
             raise Refused("stale", "its old text no longer stands once at its place, so it cannot be kept")
-        r = current[int(got.statement)]
-        if r.label and sum(r.label in x.labels for x in current) > 1:
+        r = u.result
+        if r is not None and r.label and sum(r.label in x.labels for x in later.results) > 1:
             raise Refused("conflicted", f"two results carry the label {r.label}; keep it once one of them goes")
         try:
             act = door.keep(
-                quilt, (Path(document).parent / r.file).as_posix(), r.span[0] + got.span[0], s.old, s.new, id
+                quilt, (Path(document).parent / u.file).as_posix(), u.offset + got.span[0], s.old, s.new, id
             )
         except door.Refused as no:
             raise Refused("refused", str(no)) from None
@@ -454,18 +527,20 @@ def undo(quilt: Path, id: str, *, by: str) -> str:
 
 
 def _file(
-    quilt: Path, log: Path, prefix: str, document: str, at: Compiled, i: int, by: str, fields: dict[str, Any]
+    quilt: Path, log: Path, prefix: str, document: str, at: Compiled, unit: str, by: str, fields: dict[str, Any]
 ) -> str:
-    """Append a `filed` event under the lock, its id drawn from what the logs hold."""
-    r = at.results[i]
-    on = {
-        "version": at.version,
-        "statement": i,
-        "env": r.env,
-        "label": r.label,
-        "fingerprint": r.fingerprint,
-        "file": r.file,
-    }
+    """Append a `filed` event under the lock, its id drawn from what the logs hold; `on` names the unit as `ON` says."""
+    u = _unit(at, unit)
+    if u.result is not None:
+        r, i = u.result, int(unit.partition("/")[0])
+        on: dict[str, Any] = {"version": at.version, "statement": i, "env": r.env, "label": r.label}
+        on |= {"fingerprint": r.fingerprint, "file": u.file, **({"proof": u.proof} if u.proof is not None else {})}
+    else:
+        j, h = int(unit[1:]), u.heading
+        g = at.prose.paragraphs[j]
+        on = {"version": at.version, "statement": j, "env": "prose", "label": "", "fingerprint": g.fingerprint}
+        on |= {"file": g.file, "section": [h.name, h.label, h.title] if h else ["", "", ""]}
+        on["paragraph"] = sum(x.section == g.section for x in at.prose.paragraphs[:j])
     with door.lock(quilt):
         records = read(quilt)
         rid = door.draw(prefix, {*records.notes, *records.suggestions})
@@ -478,10 +553,10 @@ def _event(rid: str, event: str, by: str, act: str | None = None) -> dict[str, A
     return {"id": rid, "event": event, "time": stamp, "by": by, **({"act": act} if act is not None else {})}
 
 
-def _result(at: Compiled, i: int) -> texsource.Result:
-    if not 0 <= i < len(at.results):
-        raise Refused("no-such-result", "the last good compile has no such result")
-    return at.results[i]
+def _unit(at: Compiled, key: str) -> Unit:
+    if (u := at.unit(key)) is None:
+        raise Refused("no-such-result", "the last good compile has no such result, proof or paragraph")
+    return u
 
 
 def _open(records: Records, document: str) -> list[Note | Suggestion]:
@@ -513,15 +588,14 @@ def _reconciled(quilt: Path, by: str) -> Records:
 def _carry(
     records: list[Note | Suggestion], before: Compiled | None, carried: dict[str, Spot], after: Compiled
 ) -> dict[str, Spot]:
-    """Each record moved from `before` to `after` through `anchoring.follow`; one placed in no earlier compile is found in `after` on its own (`_spot`)."""
+    """Each record moved from `before` to `after` through `anchoring.place`; one placed in no earlier compile is found in `after` on its own (`_spot`)."""
     moved: dict[str, Spot] = {}
     if before is not None:
         notes, edits, whole = [], [], set()
         for r in records:
             spot = _spot(r, before, carried)
-            if spot.statement is None:
+            if (key := spot.statement) is None:
                 continue
-            key = str(spot.statement)
             if isinstance(r, Note):
                 notes.append(anchoring.Note(r.id, key, r.quote, spot.span))
             elif spot.state == "placed" and spot.span is not None:
@@ -529,11 +603,40 @@ def _carry(
             else:  # a stale suggestion keeps to its statement, beside which it is listed
                 notes.append(anchoring.Note(r.id, key))
                 whole.add(r.id)
-        before_, after_ = texsource.statements(before.results), texsource.statements(after.results)
-        for rid, p in anchoring.follow(before_, after_, notes, edits).items():
-            state = "stale" if rid in whole and p.statement is not None else p.state
-            moved[rid] = Spot(state, int(p.statement) if p.statement is not None else None, p.span)
+        for rid, p in anchoring.place(_layers(before), _layers(after), notes, edits).items():
+            moved[rid] = Spot("stale" if rid in whole and p.statement is not None else p.state, p.statement, p.span)
     return {r.id: _spot(r, after, moved) for r in records}
+
+
+def _layers(c: Compiled) -> anchoring.Version:
+    """A compile as `anchoring.place` follows it, keyed as `Compiled.unit` names its units, in one reading order: its results, each one's proofs, and its prose, a section `s<k>` by its title alone, so that no edit of its paragraphs loses it."""
+    segments, heads, paragraphs = c.prose.segments, c.prose.headings, c.prose.paragraphs
+
+    def where(file: str, at: int) -> tuple[int, int]:
+        return next((k for k, (f, a, b) in enumerate(segments) if f == file and a <= at <= b), len(segments)), at
+
+    made = sorted(
+        [
+            *((where(r.file, r.span[0]), str(i), r.env, r.text, r.label, "") for i, r in enumerate(c.results)),
+            *(
+                (where(q.file, q.span[0]), f"{i}/{k}", "proof", q.text, "", "")
+                for i, r in enumerate(c.results)
+                for k, q in enumerate(r.proofs)
+            ),
+            *((where(h.file, h.span[0]), f"s{k}", h.name, h.title, h.label, "") for k, h in enumerate(heads)),
+            *(
+                (where(g.file, g.span[0]), f"p{j}", "prose", g.text, "", f"s{g.section}" if g.section >= 0 else "")
+                for j, g in enumerate(paragraphs)
+            ),
+        ]
+    )
+    at = {
+        key: anchoring.Statement(key, env, text, n, label, section)
+        for n, (_, key, env, text, label, section) in enumerate(made)
+    }
+    proofs = {str(i): [at[f"{i}/{k}"] for k in range(len(r.proofs))] for i, r in enumerate(c.results)}
+    prose = [s for s in at.values() if s.key[0] in "sp"]
+    return anchoring.Version([at[str(i)] for i in range(len(c.results))], proofs, prose)
 
 
 def _spot(r: Note | Suggestion, now: Compiled, carried: dict[str, Spot]) -> Spot:
@@ -548,31 +651,53 @@ def _spot(r: Note | Suggestion, now: Compiled, carried: dict[str, Spot]) -> Spot
 
 
 def _own(r: Note | Suggestion, now: Compiled) -> Spot:
-    """Where `r` stands in `now` by what it holds alone: its place where it was filed on `now`, else the one result bearing its label, else the one of its environment with its fingerprint."""
-    results = now.results
-    if r.on.version == now.version and 0 <= r.on.statement < len(results):
-        i: int | str = r.on.statement
-    else:
-        labelled = [k for k, x in enumerate(results) if r.on.label and r.on.label in x.labels]
-        printed = [k for k, x in enumerate(results) if x.env == r.on.env and x.fingerprint == r.on.fingerprint]
-        found = labelled if labelled else printed
-        i = found[0] if len(found) == 1 and results[found[0]].env == r.on.env else "ambiguous" if found else "removed"
-    if isinstance(i, str):
-        return Spot(i)
-    text = results[i].text
+    """Where `r` stands in `now` by what it holds alone: its unit where it was filed on `now`, else as `_found` finds it; its words where its unit's text is as filed, else by its quote. A proof's text is not fingerprinted, so a suggestion there needs only its old text once at its offset."""
+    key = _found(r.on, now)
+    u = now.unit(key)
+    if u is None:
+        return Spot(key if key == "ambiguous" else "removed")
+    same = r.on.version == now.version or texsource.fingerprint(u.text) == r.on.fingerprint
     if isinstance(r, Suggestion):
-        same = results[i].fingerprint == r.on.fingerprint and text.count(r.old) == 1
-        return (
-            Spot("placed", i, (r.at, r.at + len(r.old)))
-            if same and text[r.at :].startswith(r.old)
-            else Spot("stale", i)
-        )
+        there = (same or u.proof is not None) and u.text.count(r.old) == 1 and u.text[r.at :].startswith(r.old)
+        return Spot("placed", key, (r.at, r.at + len(r.old))) if there else Spot("stale", key)
     if not r.quote:
-        return Spot("whole", i)
-    if results[i].fingerprint == r.on.fingerprint and r.span is not None:
-        return Spot("placed", i, r.span)
-    span = anchoring.place_quote(r.quote, text, near=r.span[0] if r.span else None)
-    return Spot("placed" if span else "whole", i, span)
+        return Spot("whole", key)
+    if same and r.span is not None:
+        return Spot("placed", key, r.span)
+    span = anchoring.place_quote(r.quote, u.text, near=r.span[0] if r.span else None)
+    return Spot("placed" if span else "whole", key, span)
+
+
+def _found(on: On, now: Compiled) -> str:
+    """The key in `now` of the unit `on` names, `removed` or `ambiguous`: by its place where it was filed on `now`; a result by the one bearing its label, else the one of its environment with its fingerprint, and a proof as that result's at its index; a paragraph by its section, found by its label, else its name and title, then the one paragraph there with its fingerprint, its place there choosing between several."""
+    paragraphs = now.prose.paragraphs
+    if on.section is not None:
+        if on.version == now.version:
+            return f"p{on.statement}"
+        name, label, title = on.section
+        heads = list(enumerate(now.prose.headings))
+        found = (
+            [-1]
+            if not name
+            else [k for k, h in heads if (h.label == label if label else (h.name, h.title) == (name, title))]
+        )
+        if len(found) != 1:
+            return "ambiguous" if found else "removed"
+        there = [j for j, g in enumerate(paragraphs) if g.section == found[0]]
+        same = [j for j in there if paragraphs[j].fingerprint == on.fingerprint]
+        same = [j for j in same if there.index(j) == on.paragraph] if len(same) > 1 else same
+        return f"p{same[0]}" if len(same) == 1 else "ambiguous" if same else "removed"
+    results = now.results
+    if on.version == now.version:
+        i = on.statement
+    else:
+        labelled = [k for k, x in enumerate(results) if on.label and on.label in x.labels]
+        printed = [k for k, x in enumerate(results) if x.env == on.env and x.fingerprint == on.fingerprint]
+        found = labelled if labelled else printed
+        if len(found) != 1 or results[found[0]].env != on.env:
+            return "ambiguous" if found else "removed"
+        i = found[0]
+    return str(i) if on.proof is None else f"{i}/{on.proof}"
 
 
 def _load(path: Path, version: str) -> dict[str, Spot]:

@@ -149,6 +149,36 @@ def test_a_fingerprint_names_a_text_whatever_its_spacing(tmp_path: Path) -> None
     assert a.fingerprint == b.fingerprint != c.fingerprint and re.fullmatch("[0-9a-f]{12}", c.fingerprint)
 
 
+@needs_pdflatex
+def test_prose_is_read_in_paragraphs_outside_every_result_under_the_headings_tex_ran(tmp_path: Path) -> None:
+    folder = fresh(DOCS / "sections.tex", tmp_path / "src", "sections")
+    compile_tex(folder, "sections", runs=2)
+    main, rep = folder / "sections.tex", texreport.read(folder / "sections.loom")
+    prose = texsource.prose(main, rep, texsource.read(main, rep))
+    assert [(h.name, h.number, h.title, h.label, h.line) for h in prose.headings] == [
+        ("section", "1", "First", "sec:first", 6),
+        ("subsection", "1.1", "Inner", "", 8),
+        ("paragraph", "", "Aside", "", 13),
+        ("section", "", "Unnumbered", "", 14),
+        ("section", "2", "Second", "", 20),
+        ("section", "A", "Extra", "", 22),
+    ]
+    assert [(g.text, g.section, g.begin) for g in prose.paragraphs] == [
+        ("Words before any section.", -1, 4),
+        ("Prose of the first section.", 0, 7),
+        ("Prose of the inner subsection.", 1, 9),  # the theorem after it is no prose
+        ("A run-in heading, unnumbered.", 2, 13),
+        ("Prose of an unnumbered section.", 3, 15),  # \iffalse and \appendix print nothing
+        ("Prose of the appendix.", 5, 23),
+    ]
+    # since the last compile, a section written above keeps no number, and the rest keep theirs
+    edited = fresh(main, tmp_path / "now", "sections") / "sections.tex"
+    edited.write_text(main.read_text().replace("Words before", "\\section{New}\nWords before"))
+    now = texsource.prose(edited, rep, texsource.read(edited, rep, folder), folder)
+    assert [(h.title, h.number) for h in now.headings][:3] == [("New", ""), ("First", "1"), ("Inner", "1.1")]
+    assert now.paragraphs[0].section == 0 and now.paragraphs[0].text == "Words before any section."
+
+
 class Document:
     """A copy of `amsart.tex` being edited in `src`, and `good`, the copy the last good compile ran in, holding its report."""
 

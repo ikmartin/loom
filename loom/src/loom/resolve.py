@@ -1,6 +1,6 @@
 """Find a result of a document by what an agent has in hand, and say what it uses and what uses it.
 
-A query is what a result's head prints (`Lemma 3.2`, `Theorem A`, with or without its note and closing period), its number alone (`3.2`) or after the start of its name (`lem 3.2`, as the viewer's `⌘K` takes it), a label, a fingerprint (`texsource.Result.fingerprint`) or a file and a line in it (`draft.tex:120`). Numbers are the last good compile's, and a result written since has none. A result uses what its statement and its proofs mention: the results their `\\ref`, `\\uses`, `\\pageref` and cleveref's references point into, and the works their `\\cite` names.
+A query is what a result's head prints (`Lemma 3.2`, `Theorem A`, with or without its note and closing period), its number alone (`3.2`) or after the start of its name (`lem 3.2`, as the viewer's `⌘K` takes it), a label, a fingerprint (`texsource.Result.fingerprint`) or a file and a line in it (`draft.tex:120`), in the result or its proof. Where it names no result, it may name a section (`find_prose`) by its label, its number (`Section 3.1`) or its title, or a paragraph of prose by a line in it. Numbers are the last good compile's, and a result written since has none. A result uses what its statement and its proofs mention: the results their `\\ref`, `\\uses`, `\\pageref` and cleveref's references point into, and the works their `\\cite` names.
 """
 
 from __future__ import annotations
@@ -9,14 +9,22 @@ import os
 import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from loom import texreport
-from loom.texsource import Mention, Result
+from loom.texsource import Heading, Mention, Paragraph, Prose, Result
+
+if TYPE_CHECKING:
+    from loom.records import Unit
 
 #: What a copied head may carry beyond its name and number: a note in parentheses, a closing period.
 _DECOR = re.compile(r"\s*(\(.*\))?\.?$")
 #: A file and a line in it, as grep gives them; the file relative to the quilt.
 _PLACE = re.compile(r"(?P<file>.+):(?P<line>\d+)")
+#: A section asked for by its number: `Section 3.1`, `subsection 3.1`, `§3.1`, `sec. 3.1`.
+_SECTION = re.compile(r"(?:§|(?:sub)*sec(?:tion)?\.?)\s*(?P<number>\S+?)\.?", re.I)
+#: Sectioning commands, outermost first: a section holds the headings after it down to the next of its rank or an outer one.
+RANKS = ("part", "chapter", "section", "subsection", "subsubsection", "paragraph", "subparagraph")
 #: How each state reads.
 _STATES = {
     "compiled": "compiled: as the last good compile read it",
@@ -53,14 +61,100 @@ def find(results: list[Result], report: texreport.Report, query: str, folder: st
     for r in results:
         printed = (r.report.printed.casefold(), r.number.casefold()) if r.report else ()
         short = bool(name and printed and printed[1] == number and printed[0].startswith(name))
-        at = (
-            place is not None
-            and os.path.normpath(place["file"]) == shown(r.file, folder)
-            and r.begin <= int(place["line"]) <= r.end
+        at = place is not None and any(
+            os.path.normpath(place["file"]) == shown(f, folder) and a <= int(place["line"]) <= b
+            for f, a, b in [(r.file, r.begin, r.end), *((p.file, p.begin, p.end) for p in r.proofs)]
         )
         if (head and head in printed) or short or labelled is r or query == r.fingerprint or at:
             out.append(r)
     return out
+
+
+def find_prose(prose: Prose, query: str, folder: str = "") -> list[Heading | Paragraph]:
+    """The headings, or the paragraph, a query names where it names no result.
+
+    Parameters
+    ----------
+    prose : texsource.Prose
+        The document's prose, from `texsource.prose`.
+    query : str
+        A heading's label, its number after its name or `§` (`Section 3.1`), its number alone or its title; or `FILE:LINE`, a heading's line or a line of a paragraph.
+    folder : str, default ''
+        The document's folder in the quilt, from which a `FILE:LINE` names its file.
+
+    Returns
+    -------
+    list of Heading or Paragraph
+        In reading order; none for a query that names nothing.
+    """
+    query = query.strip()
+    if place := _PLACE.fullmatch(query):
+        file, line = os.path.normpath(place["file"]), int(place["line"])
+        return [
+            *(h for h in prose.headings if shown(h.file, folder) == file and h.line == line),
+            *(g for g in prose.paragraphs if shown(g.file, folder) == file and g.begin <= line <= g.end),
+        ]
+    m = _SECTION.fullmatch(query)
+    number, title = m["number"] if m else query.rstrip("."), " ".join(query.strip("\"'“”").split()).casefold()
+    return [h for h in prose.headings if query == h.label or number == h.number != "" or title == h.title.casefold()]
+
+
+def within(prose: Prose, k: int) -> list[int]:
+    """The paragraphs a heading holds, its own and those under the headings inside it, by their indices in `prose.paragraphs`.
+
+    Parameters
+    ----------
+    prose : texsource.Prose
+        The document's prose.
+    k : int
+        The heading's index in `prose.headings`.
+
+    Returns
+    -------
+    list of int
+    """
+    heads, rank = prose.headings, _rank(prose.headings[k].name)
+    end = next((j for j in range(k + 1, len(heads)) if _rank(heads[j].name) <= rank), len(heads))
+    return [j for j, g in enumerate(prose.paragraphs) if k <= g.section < end]
+
+
+def describe_prose(found: Heading | Paragraph, prose: Prose, root: Path, folder: str = "") -> str:
+    """What `loom resolve` prints for a section or a paragraph of prose.
+
+    Parameters
+    ----------
+    found : Heading or Paragraph
+        What the query named (`find_prose`).
+    prose : texsource.Prose
+        The document's prose.
+    root : Path
+        The document's folder, whose files give a paragraph's source.
+    folder : str, default ''
+        That folder relative to the quilt.
+
+    Returns
+    -------
+    str
+        A heading's name, number, title, place, label and the lines of the prose it holds; a paragraph's section, lines and source.
+    """
+    say = "Quote its words to loom note or loom suggest, naming {}."
+    if isinstance(found, Heading):
+        k = prose.headings.index(found)
+        held = [prose.paragraphs[j] for j in within(prose, k)]
+        lines = [f"{section(found)}, {shown(found.file, folder)} line {found.line}"]
+        lines += [f"  label {found.label}"] if found.label else []
+        lines += [f"  prose: {len(held)} paragraph{'s' if len(held) != 1 else ''} outside its results and proofs"]
+        lines += [f"    {shown(g.file, folder)} lines {g.begin}–{g.end}" for g in held]
+        return "\n".join([*lines, say.format("the section by its label, number or title, or a FILE:LINE in its prose")])
+    h = prose.headings[found.section] if found.section >= 0 else None
+    head = f"A paragraph of {section(h) if h else 'the front matter'}"
+    text = (root / found.file).read_text(encoding="utf-8", errors="replace").split("\n")
+    lines = [
+        f"{head}, {shown(found.file, folder)} lines {found.begin}–{found.end}",
+        "",
+        *text[found.begin - 1 : found.end],
+    ]
+    return "\n".join([*lines, "", say.format("a FILE:LINE in it")])
 
 
 def _holders(results: list[Result], report: texreport.Report) -> Callable[[str], Result | None]:
@@ -153,7 +247,7 @@ def refusal(query: str, named: list[Result], document: str, folder: str = "", co
         For none, what to ask with instead; for several, each with the command that names it alone, by its label or else its file and first line.
     """
     if not named:
-        return f"{query!r} names no result of {document}: ask with a head the PDF prints, a label or FILE:LINE"
+        return f"{query!r} names no result or section of {document}: ask with a head the PDF prints, a label, a section's number or title, or FILE:LINE"
     asks = [(title(r), r.label or f"{shown(r.file, folder)}:{r.begin}") for r in named]
     wide = max(len(head) for head, _ in asks)
     return "\n".join(
@@ -178,6 +272,48 @@ def title(r: Result) -> str:
     if r.report is None or not r.report.printed:
         return r.env
     return r.report.printed + (f" ({r.report.note})" if r.report.note else "")
+
+
+def named(u: Unit) -> str:
+    """What a note or a suggested edit stands on, as the viewer and the agent's commands name it.
+
+    Parameters
+    ----------
+    u : records.Unit
+        A result, one of its proofs or a paragraph of prose.
+
+    Returns
+    -------
+    str
+        `Lemma 3.2`, `the proof of Lemma 3.2` (`proof 2 of Lemma 3.2` where it has several), `Subsection 3.1 (Euler classes)`, `the section "Notation"` for one unnumbered, or `the front matter` for prose before the first heading.
+    """
+    r = u.result
+    if r is not None and u.proof is not None:
+        return f"the proof of {title(r)}" if len(r.proofs) == 1 else f"proof {u.proof + 1} of {title(r)}"
+    if r is not None:
+        return title(r)
+    return section(u.heading) if u.heading is not None else "the front matter"
+
+
+def section(h: Heading) -> str:
+    """A heading as the agent's commands name it.
+
+    Parameters
+    ----------
+    h : texsource.Heading
+        The heading.
+
+    Returns
+    -------
+    str
+        Its name, number and title, `Subsection 3.1 (Euler classes)`; `the section "Notation"` for one unnumbered.
+    """
+    return f"{h.name.capitalize()} {h.number} ({h.title})" if h.number else f'the {h.name} "{h.title}"'
+
+
+def _rank(name: str) -> int:
+    """How deep a sectioning command stands, outermost 0; a class's own heading deepest."""
+    return RANKS.index(name) if name in RANKS else len(RANKS)
 
 
 def _mentions(r: Result) -> Iterator[tuple[str, Mention]]:

@@ -1,14 +1,14 @@
 """Where each note and suggested edit on a document stands once the document has changed: notes forgiving, edits exact.
 
-Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A note stays on its statement, found again by its label or by the most similar text near its old place, or, rewritten past likeness, by its quote standing whole in the one new statement left at its old place; its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggested edit holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken.
+Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A note stays on its statement, found again by its label or by the most similar text near its old place, or, rewritten past likeness, by its quote standing whole in the one new statement left at its old place; its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggested edit holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken. A document's results, their proofs and its prose are followed together (`place`), a proof only among its result's and a paragraph only within its section.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import NamedTuple
 
@@ -27,7 +27,7 @@ Token = tuple[str, int, int]
 class Statement:
     """One statement of a version: a result, a proof, a section, or a paragraph of prose.
 
-    `key` names it within its version only and `position` orders the version for reading. `section` is the key of the section a paragraph of prose sits in; such a paragraph is looked for again only inside that section's match.
+    `key` names it within its version only and `position` orders the version for reading. `section` is the key of the section a paragraph of prose sits in, '' for none; a statement is looked for again only among those in that section's match, or in none.
     """
 
     key: str
@@ -60,6 +60,15 @@ class Edit:
     old: str
     new: str
     at: int
+
+
+@dataclass(frozen=True)
+class Version:
+    """One version of a document as `place` follows it: its results, each result's proofs in order by the result's key, and its prose, sections and paragraphs, each paragraph keyed to its section. Keys are unique across the three, and positions one reading order."""
+
+    results: Sequence[Statement]
+    proofs: Mapping[str, Sequence[Statement]] = field(default_factory=dict)
+    prose: Sequence[Statement] = ()
 
 
 @dataclass(frozen=True)
@@ -109,27 +118,100 @@ def follow(
     """
     match = _Matcher(before, after, threshold)
     out: dict[str, Placement] = {}
-    for note in notes:
-        old, new = match.old.at.get(note.statement), match.find(note.statement)
-        if old is not None and new == "removed" and note.quote:
-            new = match.by_quote(old, note.quote) or new
+    records: list[Note | Edit] = [*notes, *edits]
+    for record in records:
+        old, new = match.old.at.get(record.statement), match.find(record.statement)
+        if old is not None and new == "removed" and isinstance(record, Note) and record.quote:
+            new = match.by_quote(old, record.quote) or new
         if old is None or isinstance(new, str):
-            out[note.id] = Placement(note.id, new if isinstance(new, str) else "removed")
-            continue
-        if note.span and old.text == new.text:
-            span: tuple[int, int] | None = note.span
+            out[record.id] = Placement(record.id, new if isinstance(new, str) else "removed")
         else:
-            near = _carry_offset(old.text, new.text, note.span[0]) if note.span else None
-            span = place_quote(note.quote, new.text, near=near, threshold=threshold) if note.quote else None
-        out[note.id] = Placement(note.id, "placed" if span else "whole", new.key, span)
-    for edit in edits:
-        old, new = match.old.at.get(edit.statement), match.find(edit.statement)
-        if old is None or isinstance(new, str):
-            out[edit.id] = Placement(edit.id, new if isinstance(new, str) else "removed")
-            continue
-        span = _exact(edit, old.text, new.text)
-        out[edit.id] = Placement(edit.id, "placed" if span else "stale", new.key, span)
+            out[record.id] = within(old, new, record, threshold=threshold)
     return out
+
+
+def place(
+    before: Version,
+    after: Version,
+    notes: Iterable[Note] = (),
+    edits: Iterable[Edit] = (),
+    *,
+    threshold: float = THRESHOLD,
+) -> dict[str, Placement]:
+    """Place each record filed on `before` in `after`, its results, proofs and prose followed together in reading order.
+
+    Each is found as `follow` finds a statement, a proof only among the proofs of its result's match and a paragraph only among those of its section's, so a record never moves to a proof of another result or to prose in another section. A record on a proof that is not found stays on the proof at its index of its result's match, while that result has as many proofs as it had.
+
+    Parameters
+    ----------
+    before : Version
+        The version the records were filed on, its statements' positions one reading order across the three layers.
+    after : Version
+        The version to place them in, likewise.
+    notes : iterable of Note, default ()
+        Notes on statements of `before`, of any layer.
+    edits : iterable of Edit, default ()
+        Suggested edits on statements of `before`, of any layer.
+    threshold : float, default 0.5
+        As `follow` takes it.
+
+    Returns
+    -------
+    dict of str to Placement
+        Each record's placement, by its id, on a statement of `after`.
+    """
+    records: list[Note | Edit] = [*notes, *edits]
+    proved = {p.key: (r, k) for r, ps in before.proofs.items() for k, p in enumerate(ps)}
+    probes = [Note("\0" + r, r) for r in {proved[x.statement][0] for x in records if x.statement in proved}]
+    found = follow(
+        _flat(before),
+        _flat(after),
+        [*(x for x in records if isinstance(x, Note)), *probes],
+        [x for x in records if isinstance(x, Edit)],
+        threshold=threshold,
+    )
+    for x in records:
+        if x.statement in proved and found[x.id].statement is None:
+            of, k = proved[x.statement]
+            old, new = before.proofs[of], after.proofs.get(found["\0" + of].statement or "", ())
+            if len(new) == len(old):
+                found[x.id] = within(old[k], new[k], x, threshold=threshold)
+    return {x.id: found[x.id] for x in records}
+
+
+def _flat(v: Version) -> list[Statement]:
+    """A version's three layers as one, each proof in its result's keeping as a paragraph is in its section's."""
+    return [*v.results, *(replace(p, section=r) for r, ps in v.proofs.items() for p in ps), *v.prose]
+
+
+def within(old: Statement, new: Statement, record: Note | Edit, *, threshold: float = THRESHOLD) -> Placement:
+    """A record on `old` placed in `new`, the statement `old` is now: a note on the run of words best matching its quote near its old place, else on the statement whole; an edit where its old text stands once at its own place, else stale.
+
+    Parameters
+    ----------
+    old : Statement
+        The statement it was filed on.
+    new : Statement
+        That statement in the later version.
+    record : Note or Edit
+        The record.
+    threshold : float, default 0.5
+        As `place_quote` takes it.
+
+    Returns
+    -------
+    Placement
+        `placed`, `whole` or `stale`, on `new`.
+    """
+    if isinstance(record, Edit):
+        span = _exact(record, old.text, new.text)
+        return Placement(record.id, "placed" if span else "stale", new.key, span)
+    if record.span and old.text == new.text:
+        span = record.span
+    else:
+        near = _carry_offset(old.text, new.text, record.span[0]) if record.span else None
+        span = place_quote(record.quote, new.text, near=near, threshold=threshold) if record.quote else None
+    return Placement(record.id, "placed" if span else "whole", new.key, span)
 
 
 def place_quote(
@@ -339,7 +421,7 @@ class _Matcher:
         if len(holding) != 1:
             return None
         c = holding[0]
-        if c.env != s.env or (s.section and c.section != self._section(s)) or self.new.words[c.key] in self.old.texts:
+        if c.env != s.env or c.section != self._section(s) or self.new.words[c.key] in self.old.texts:
             return None
         if any(self.find(o.key) is c or self._rank(o, c) for o in self.old.by_env[s.env] if o is not s):
             return None
@@ -347,7 +429,7 @@ class _Matcher:
 
     def _rank(self, s: Statement, c: Statement) -> _Claim | None:
         """How well `c` of the later version stands for `s` of the earlier; None when it cannot."""
-        if s.env != c.env or (s.section and c.section != self._section(s)):
+        if s.env != c.env or c.section != self._section(s):
             return None
         label = bool(s.label) and s.label == c.label and self.old.labels[s.label] == self.new.labels[s.label] == 1
         a, b = self.old.words[s.key], self.new.words[c.key]
@@ -364,7 +446,7 @@ class _Matcher:
         a = self.old.words[s.key]
         if a != self.new.words[c.key] or s.label != c.label or self.old.texts[a] != 1 or self.new.texts[a] != 1:
             return False
-        if s.env != c.env or (s.section and c.section != self._section(s)):
+        if s.env != c.env or c.section != self._section(s):
             return False
         return all(
             (p is None and q is None) or (p is not None and q is not None and self.old.words[p] == self.new.words[q])
@@ -372,7 +454,9 @@ class _Matcher:
         )
 
     def _section(self, s: Statement) -> str | None:
-        """The key in the later version of the section `s` sits in; None when that section was not found."""
+        """The key in the later version of the section `s` sits in, '' for none; None when that section was not found."""
+        if not s.section:
+            return ""
         found = self.find(s.section)
         return found.key if isinstance(found, Statement) else None
 

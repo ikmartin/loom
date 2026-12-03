@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import needs_tex
-from loom import markup, pdfmap, records, texreport
+from loom import markup, pdfmap, records, serve, texreport
 from loom.serve import Session, listen
 from loom.tex import Build, Outcome
 from test_serve import PT, _get, _post
@@ -128,7 +128,9 @@ def selected(out: Path, start: str, end: str, after: str = "") -> tuple[float, f
 
 def quote(now: records.Compiled, got: pdfmap.Picked | None) -> str:
     assert got is not None and got.span is not None
-    return now.results[got.statement].text[got.span[0] : got.span[1]]
+    unit = now.unit(got.statement)
+    assert unit is not None
+    return unit.text[got.span[0] : got.span[1]]
 
 
 def test_source_tokens_read_as_the_page_prints_them() -> None:
@@ -176,7 +178,7 @@ def test_a_selection_maps_to_whole_latex_in_the_result_that_holds_it(out: Path) 
 def test_a_selection_matching_nothing_falls_back_to_its_result_and_one_outside_every_result_to_none(out: Path) -> None:
     now = compiled(out)
     got = pdfmap.pick(now.results, now.report, 1, 300, 662, "Zq Wv")
-    assert got == pdfmap.Picked(1, None)
+    assert got == pdfmap.Picked("1", None)
     assert pdfmap.pick(now.results, now.report, 1, 300, 400, "minimum degree") is None
     assert pdfmap.pick(now.results, now.report, 2, 300, 700, "minimum degree") is None
 
@@ -281,6 +283,58 @@ def test_the_server_maps_a_selection_and_draws_each_record_on_its_words(out: Pat
     finally:
         server.shutdown()
         server.server_close()
+        session.stop()
+
+
+#: A document with prose before and after its sections' heads, and a proof.
+PROSE = r"""\documentclass{amsart}
+\newtheorem{lemma}{Lemma}
+\begin{document}
+Front words of the paper, before any section begins.
+
+\section{Graphs}\label{sec:graphs}
+Every graph here is finite and simple, and we say so once.
+\begin{lemma}\label{cycle}
+Every finite graph with minimum degree three contains an even cycle.
+\end{lemma}
+\begin{proof}
+Take a longest path and look at the neighbours of its last vertex.
+\end{proof}
+\end{document}
+"""
+
+
+@needs_tex
+def test_a_selection_in_a_proof_or_in_prose_maps_to_its_words_and_a_note_there_is_drawn_on_them(
+    tmp_path: Path,
+) -> None:
+    quilt = tmp_path / "quilt"
+    quilt.mkdir()
+    (quilt / "main.tex").write_text(PROSE, encoding="utf-8")
+    build = Build(quilt, "main.tex", carry=records.carry(quilt, "main.tex"))
+    assert build.compile().ok
+    served = Served(build.out)
+    served.quilt = quilt  # the stand-in serves the compile just made, and compiles nothing more
+    session = Session(served)  # type: ignore[arg-type]
+    session.start()
+    try:
+        page = score.read_pages(build.pdf)[0]
+        for start, end, head, paragraph, quote in (
+            ("longest", "neighbours", "the proof of Lemma 1", None, "longest path and look at the neighbours"),
+            ("finite and", "simple", "Section 1 (Graphs)", 1, "finite and simple"),
+            ("Front", "paper", "the front matter", 0, "Front words of the paper"),
+        ):
+            a = page.text.find(start)
+            text, x, y = score.drag(page, a, page.text.find(end, a) + len(end))
+            status, got = serve.selection(session, "/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text})
+            assert status == 200 and (got["head"], got["paragraph"], got["quote"]) == (head, paragraph, quote)
+            asked = {k: got[k] for k in ("result", "proof", "paragraph", "quote", "span")}
+            status, made = serve.record(session, "/api/notes", {"v": 1, **asked, "body": f"On {head}."})
+            assert status == 201, made
+            [note] = [n for n in serve.shown(session)["notes"] if n["id"] == made["id"]]
+            assert (note["state"], note["now"]) == ("placed", quote) and note["at"]["page"] == 1
+            assert any(b[1] - 1 <= x <= b[3] + 1 and b[2] - 1 <= y <= b[4] + 1 for b in note["boxes"]), note["boxes"]
+    finally:
         session.stop()
 
 

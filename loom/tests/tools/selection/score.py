@@ -73,12 +73,9 @@ def chosen(now: records.Compiled, pages: list[Page], known: pdfmap.Macros | None
         a = page.text.find(start, page.text.find(after) + len(after) if after else 0)
         b = page.text.find(end, a) + len(end)
         got = pdfmap.pick(now.results, now.report, n, *_point(page, a, b), known)
-        quote = now.results[got.statement].text[got.span[0] : got.span[1]] if got and got.span else ""
-        at = (
-            now.results[got.statement].begin + now.results[got.statement].text.count("\n", 0, got.span[0])
-            if got and got.span
-            else None
-        )
+        unit = now.unit(got.statement) if got else None
+        quote = unit.text[got.span[0] : got.span[1]] if unit and got and got.span else ""
+        at = unit.begin + unit.text.count("\n", 0, got.span[0]) if unit and got and got.span else None
         out.append((name, flat(quote) == flat(expect) and (line is None or at == line), quote))
     return out
 
@@ -113,8 +110,8 @@ def sweep(
         j = min(len(spans) - 1, i + 2 + rand.randrange(6))
         text, x, y = drag(page, spans[i][0], spans[j][1])
         got = pdfmap.pick(now.results, now.report, rep.start.page, x, y, text, known)
-        quote = now.results[got.statement].text[got.span[0] : got.span[1]] if got and got.span else ""
-        inside = got is not None and got.statement == k
+        quote = now.results[k].text[got.span[0] : got.span[1]] if got and got.span and got.statement == str(k) else ""
+        inside = got is not None and got.statement == str(k)
         held = set(words.findall(r.text.lower()))
         want = words.findall(text.lower())
         fair = inside and _in_order([w for w in want if w in held], quote)

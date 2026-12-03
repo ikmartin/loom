@@ -1,11 +1,10 @@
 """Between a compiled PDF and its source: a selection on the page mapped to the LaTeX it came from, and a span of a result's LaTeX found again among the page's words.
 
-Each page's words and their boxes are read with pypdfium2 (`pages`). Both directions compare tokens: words, numbers and symbols as a PDF's text carries them, a control sequence as the glyph it prints (`\\to` as →) or as nothing (`\\mathcal`, a brace, the key of a label, reference or citation), so mathematics matches where its glyphs read as its source and is passed over where they do not. A selection is aligned against its result's source by a local alignment, a tie between equal runs broken by SyncTeX's line, and grown to whole formulas and references (`pick`); a span is drawn on the words its tokens align with and every glyph between them (`boxes`). Nothing here reads mathematics from the PDF's text: what is kept is always the source.
+Each page's words and their boxes are read with pypdfium2 (`pages`). Both directions compare tokens: words, numbers and symbols as a PDF's text carries them, a control sequence as the glyph it prints (`\\to` as →) or as nothing (`\\mathcal`, a brace, the key of a label, reference or citation), so mathematics matches where its glyphs read as its source and is passed over where they do not. A selection is aligned against the source of the result it stands in, or of the proof or paragraph of prose SyncTeX's line stands in, by a local alignment, a tie between equal runs broken by that line, and grown to whole formulas and references (`pick`); a span is drawn on the words its tokens align with and every glyph between them (`boxes`), within its result's extent or the lines SyncTeX sets its proof's or paragraph's on (`extent`). Nothing here reads mathematics from the PDF's text: what is kept is always the source.
 """
 
 from __future__ import annotations
 
-import os
 import re
 import threading
 import unicodedata
@@ -70,9 +69,9 @@ class Word:
 
 @dataclass(frozen=True)
 class Picked:
-    """Where a selection came from: its result's index among the compile's results, the span of the result's text it maps to (None for the result whole), and whether a displayed formula was taken whole."""
+    """Where a selection came from: its unit, as `records.Compiled.unit` names it (`3` the fourth result, `3/0` its first proof, `p7` the eighth paragraph of prose), the span of the unit's text it maps to (None for the unit whole), and whether a displayed formula was taken whole."""
 
-    statement: int
+    statement: str
     span: tuple[int, int] | None
     display: bool = False
 
@@ -143,6 +142,27 @@ def region(r: texreport.Result, block: tuple[float, ...], words: list[list[Word]
     return out
 
 
+def extent(report: texreport.Report, file: str, begin: int, end: int) -> texreport.Result | None:
+    """Where a proof or a paragraph of prose prints, as `region` takes a result's extent: from the highest baseline SyncTeX sets any of its lines on to the lowest.
+
+    Parameters
+    ----------
+    report : texreport.Report
+        The compile's report.
+    file : str
+        Its file, relative to the document's folder.
+    begin, end : int
+        Its first and last line.
+
+    Returns
+    -------
+    texreport.Result or None
+        Its `start` and `stop`; None where SyncTeX sets none of its lines.
+    """
+    got = report.extent(file, begin, end)
+    return texreport.Result(0, 0, "", file, begin, end, start=got[0], stop=got[1]) if got else None
+
+
 def pick(
     results: Sequence[texsource.Result],
     report: texreport.Report,
@@ -151,6 +171,7 @@ def pick(
     y: float,
     text: str,
     macros: Macros | None = None,
+    prose: Sequence[texsource.Paragraph] = (),
 ) -> Picked | None:
     """Where a selection on the PDF came from in the source.
 
@@ -168,11 +189,13 @@ def pick(
         The selected text as the page's text layer gives it.
     macros : dict, optional
         The paper's own macros (`markup.macros`), each without arguments read as what it prints.
+    prose : sequence of texsource.Paragraph, default ()
+        The paragraphs of the same compile (`texsource.prose`).
 
     Returns
     -------
     Picked or None
-        The innermost result holding the point and the span of its text the selection maps to: the best run of its tokens holding at least half of the selection's tokens that its text holds anywhere, nearest SyncTeX's line where several are equal, grown to whole formulas and references, to a whole display it touches and over a citation its brackets show it took; failing a run, the display SyncTeX's line stands in, else the one citation or reference on that line, else the result whole. None where no result holds the point.
+        The innermost result holding the point, else the proof or paragraph whose lines hold SyncTeX's line for it, and the span of its text the selection maps to: the best run of its tokens holding at least half of the selection's tokens that its text holds anywhere, nearest SyncTeX's line where several are equal, grown to whole formulas and references, to a whole display it touches and over a citation its brackets show it took; failing a run, the display SyncTeX's line stands in, else the one citation or reference on that line, else the unit whole. None where nothing holds the point.
     """
     paper = report.block[0] if report.block else 0.0
     top = paper - report.block[3] if len(report.block) >= 5 else paper
@@ -181,20 +204,25 @@ def pick(
         for k, r in enumerate(results)
         if r.report is not None and r.report.start is not None and _inside(r.report, page, y, top)
     ]
-    if not hits:
-        return None
-    k, res = max(hits, key=lambda h: h[1].report.id if h[1].report else 0)  # the innermost begins last
-    clean = re.sub(r"(?<!\\)%[^\n]*", lambda m: " " * len(m[0]), res.text)
-    target = tokens(clean, macros)
     near = report.line_at(page, x, y)
-    line = near[1] if near is not None and _same(near[0], res.file) else None
+    if hits:
+        k, res = max(hits, key=lambda h: h[1].report.id if h[1].report else 0)  # the innermost begins last
+        named = f"{res.report.name} {res.report.number}." if res.report else ""
+        key, source, file, begin, head = str(k), res.text, res.file, res.begin, named
+    elif near is not None and (found := _beside(results, prose, *near)):
+        key, source, file, begin, head = found
+    else:
+        return None
+    clean = re.sub(r"(?<!\\)%[^\n]*", lambda m: " " * len(m[0]), source)
+    target = tokens(clean, macros)
+    line = near[1] if near is not None and texreport.same_file(near[0], file) else None
 
     def line_of(offset: int) -> int:
-        return res.begin + res.text.count("\n", 0, offset)
+        return begin + source.count("\n", 0, offset)
 
     query = printed(text)
-    head = printed(f"{res.report.name} {res.report.number}.") if res.report else []
-    cut = next((n for n in range(min(len(head), len(query) - 1), 0, -1) if query[:n] == head[-n:]), 0)
+    heads = printed(head)
+    cut = next((n for n in range(min(len(heads), len(query) - 1), 0, -1) if query[:n] == heads[-n:]), 0)
     query = query[cut:]  # the head TeX printed, which the source does not hold
     known = {t for t, _, _ in target if t} | {
         "!"
@@ -214,15 +242,15 @@ def pick(
                     and not clean[m.end() : a].strip(" ~\n")
                 ):
                     a, b = min(a, m.start()), max(b, m.end())
-            return Picked(k, *_grow(clean, a, b))
+            return Picked(key, *_grow(clean, a, b))
     if line is not None:
         for m in DISPLAY.finditer(clean):
             if line_of(m.start()) <= line <= line_of(m.end()):
-                return Picked(k, (m.start(), m.end()), True)
+                return Picked(key, (m.start(), m.end()), True)
         there = [m for m in _COMMAND.finditer(clean) if line_of(m.start()) == line]
         if len(there) == 1:
-            return Picked(k, there[0].span())
-    return Picked(k, None)
+            return Picked(key, there[0].span())
+    return Picked(key, None)
 
 
 def boxes(
@@ -358,6 +386,20 @@ def _norm(tok: str) -> str | None:
     return unicodedata.normalize("NFKC", bare).lower().translate(_PLAIN) or None
 
 
+def _beside(
+    results: Sequence[texsource.Result], prose: Sequence[texsource.Paragraph], file: str, line: int
+) -> tuple[str, str, str, int, str] | None:
+    """The proof, else the paragraph, whose lines hold SyncTeX's `line` of `file`: its key, text, file, first line and the head TeX prints before it."""
+    for i, r in enumerate(results):
+        for j, q in enumerate(r.proofs):
+            if texreport.same_file(file, q.file) and q.begin <= line <= q.end:
+                return f"{i}/{j}", q.text, q.file, q.begin, "Proof."
+    for j, g in enumerate(prose):
+        if texreport.same_file(file, g.file) and g.begin <= line <= g.end:
+            return f"p{j}", g.text, g.file, g.begin, ""
+    return None
+
+
 def _grow(text: str, start: int, end: int) -> tuple[tuple[int, int], bool]:
     """`[start, end)` widened to every display it touches and to each formula and reference it cuts; and whether a display was taken."""
     took = False
@@ -387,9 +429,3 @@ def _inside(r: texreport.Result, page: int, y: float, block_top: float) -> bool:
     end = e if e is not None and last == e.page and (e.page > s.page or e.y < s.y) else s
     bottom = end.y - BELOW if page == last else float("-inf")
     return bottom <= y <= top
-
-
-def _same(near: str, file: str) -> bool:
-    """Whether SyncTeX's file is the result's: the same path, or a path in the stage ending in it."""
-    near, file = os.path.normpath(near), os.path.normpath(file)
-    return near == file or near.endswith(os.sep + file)

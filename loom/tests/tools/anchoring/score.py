@@ -2,7 +2,7 @@
 
 Usage: uv run python tests/tools/anchoring/score.py [PAPER ...] [--thresholds 0.3,0.4,0.5,0.6,0.7] [--v01 RUN_DIR] [--by-scenario]
 
-A PAPER is a directory holding a paper's source; its main file is the one top-level `.tex` with a `\\documentclass`, or name it as `DIR:MAIN.tex`. Papers are read, never written. The statements are found by a light reader here, standing in for TeX's report: theorem-like environments as the preamble declares them, proofs, sections and paragraphs of prose. On each, the harness's targets get a quoted note, a whole note, a two-word note and a suggested edit on the quote; each scenario changes the statements as the harness changed the files, and every record is judged against where its statement and its words really are. A file renamed, split or backed up changes no statement TeX reports, and an `\\input` commented out is a file this reader cannot follow, so those scenarios are left out, here and in v0.1's counts.
+A PAPER is a directory holding a paper's source; its main file is the one top-level `.tex` with a `\\documentclass`, or name it as `DIR:MAIN.tex`. Papers are read, never written. The statements are found by a light reader here, standing in for TeX's report: theorem-like environments as the preamble declares them, proofs, sections and paragraphs of prose. They are laid out as loom lays out a compile for `anchoring.place` (`version`): the results; each result's proofs, those right after it; and the prose, headings and paragraphs, a proof that follows no result read as a paragraph. On each, the harness's targets get a quoted note, a whole note, a two-word note and a suggested edit on the quote; each scenario changes the statements as the harness changed the files, and every record is judged against where its statement and its words really are, its counts given for each layer, results, proofs and prose, and in all. A file renamed, split or backed up changes no statement TeX reports, and an `\\input` commented out is a file this reader cannot follow, so those scenarios are left out, here and in v0.1's counts.
 
 `--v01 RUN_DIR` reads v0.1's harness results for the same papers (`run.py`'s `<paper>.json`, run at the tag `v0.1`) and prints the same counts for them.
 """
@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE.parents[3] / "src"))
 sys.path.insert(0, str(HERE.parents[2]))
 
 from anchoring_cases import CASES, doc  # noqa: E402
-from loom.anchoring import Edit, Note, Placement, Statement, follow  # noqa: E402
+from loom.anchoring import Edit, Note, Placement, Statement, Version, follow, place  # noqa: E402
 
 DECLARED = re.compile(r"\\(?:newtheorem|spnewtheorem|declaretheorem(?:\[[^\]]*\])?)\*?\s*\{([^}]+)\}")
 HEADING = ("section", "subsection", "subsubsection")
@@ -113,24 +113,41 @@ def read_paper(given: str) -> list[Entry]:
     return out
 
 
-def statements(entries: list[Entry]) -> list[Statement]:
-    """The statements a version's entries make: keyed by place, a paragraph in the heading before it, a heading's text its title and its prose."""
+def version(entries: list[Entry]) -> tuple[Version, list[Statement]]:
+    """A version's entries as loom lays out a compile, in one reading order: its results; each result's proofs, those right after it, keyed `RESULT/K`; and its prose, a paragraph (or a proof following no result) in the heading before it, a heading's text its title. Also each entry's statement, in the entries' order."""
     seen: Counter[str] = Counter()
-    keys, section = [], ""
+    keyed: list[tuple[str, str, str]] = []  # key, layer, section
+    owner = section = ""
     for e in entries:
-        seen[str(e["env"])] += 1
-        keys.append(f"{e['env']}:{seen[str(e['env'])]}")
-    sections: dict[str, list[str]] = {}
-    owner = []
-    for k, e in zip(keys, entries, strict=True):
-        section = k if e["env"] in HEADING else section
-        owner.append(section if e["env"] == "para" else "")
-        if e["env"] == "para" and section:
-            sections.setdefault(section, []).append(str(e["text"]))
-    return [
-        Statement(k, str(e["env"]), "\n\n".join([str(e["text"]), *sections.get(k, [])]), i, str(e["label"]), owner[i])
-        for i, (k, e) in enumerate(zip(keys, entries, strict=True))
+        env = str(e["env"])
+        if env == "proof" and owner:
+            keyed.append((f"{owner}/{seen[owner]}", "proof", ""))
+            seen[owner] += 1
+            continue
+        seen[env] += 1
+        key = f"{env}:{seen[env]}"
+        layer = "prose" if env in ("proof", "para", *HEADING) else "result"
+        owner, section = key if layer == "result" else "", key if env in HEADING else section
+        keyed.append((key, layer, section if env in ("proof", "para") else ""))
+    made = [
+        Statement(
+            key,
+            "para" if e["env"] == "proof" and layer == "prose" else str(e["env"]),
+            str(e["text"]),
+            n,
+            str(e["label"]),
+            section,
+        )
+        for n, ((key, layer, section), e) in enumerate(zip(keyed, entries, strict=True))
     ]
+    layers = [layer for _, layer, _ in keyed]
+    proofs: dict[str, list[Statement]] = {s.key: [] for s, layer in zip(made, layers, strict=True) if layer == "result"}
+    for s, layer in zip(made, layers, strict=True):
+        if layer == "proof":
+            proofs[s.key.rpartition("/")[0]].append(s)
+    results = [s for s, layer in zip(made, layers, strict=True) if layer == "result"]
+    prose = [s for s, layer in zip(made, layers, strict=True) if layer == "prose"]
+    return Version(results, proofs, prose), made
 
 
 # ---------------------------------------------------------------- targets and records
@@ -247,7 +264,7 @@ def records(
     entries: list[Entry], picked: list[tuple[str, int, str]]
 ) -> tuple[list[Note], list[Edit], dict[str, tuple[str, int, str]]]:
     """A quoted, a whole and a two-word note and an edit on each target, filed on the first version; and each record's target."""
-    at = {e["uid"]: s for e, s in zip(entries, statements(entries), strict=True)}
+    at = {e["uid"]: s for e, s in zip(entries, version(entries)[1], strict=True)}
     notes, edits, of = [], [], {}
     for t in picked:
         kind, uid, quote = t
@@ -526,19 +543,28 @@ def judge(kind: str, got: Placement, truth: Statement | None, words: int | None)
     return "right" if truth is not None and got.statement == truth.key else "wrong"
 
 
+#: Each target's layer, as loom keys a record on it.
+LAYERS = {
+    "result": ("stmt-label", "stmt-none", "eq", "id-lookalike"),
+    "proof": ("proof-of-label", "proof-of-none", "id-proof", "id-empty"),
+    "prose": ("sec-label", "sec-none", "master", "proof-alone", "proof-empty"),
+}
+
+
 def run_paper(given: str, thresholds: list[float], tally: dict[tuple[float, str], Counter[str]]) -> None:
     base = read_paper(given)
     picked = targets(base)
     notes, edits, of = records(base, picked)
-    before = statements(base)
+    before = version(base)[0]
+    layer = {kind: name for name, kinds in LAYERS.items() for kind in kinds}
     for name, steps in SCENARIOS.items():
         es = [dict(e) for e in base]
         for step in steps:
             es = STEPS[step](es, picked)
-        after = statements(es)
-        where = {e["uid"]: s for e, s in zip(es, after, strict=True)}
+        after, made = version(es)
+        where = {e["uid"]: s for e, s in zip(es, made, strict=True)}
         for t in thresholds:
-            got = follow(before, after, notes, edits, threshold=t)
+            got = place(before, after, notes, edits, threshold=t)
             for rid, placed in got.items():
                 kind, uid, quote = of[rid]
                 truth = where.get(uid)
@@ -546,18 +572,19 @@ def run_paper(given: str, thresholds: list[float], tally: dict[tuple[float, str]
                 words = truth.text.find(quote) if stands and truth is not None else None
                 outcome = judge(rid.rsplit(":", 1)[1], placed, truth, words)
                 record = "edit" if rid.endswith(":e") else "note"
-                tally[t, name][f"{record} {outcome}"] += 1
+                said = [f"{record} {outcome}"]
                 if record == "note" and outcome == "right" and quote:
-                    tally[t, name][
-                        "words "
-                        + (
-                            "right"
-                            if placed.span and placed.span[0] == words
-                            else "whole"
-                            if placed.state == "whole"
-                            else "near"
-                        )
-                    ] += 1
+                    near = (
+                        "right"
+                        if placed.span and placed.span[0] == words
+                        else "whole"
+                        if placed.state == "whole"
+                        else "near"
+                    )
+                    said.append(f"words {near}")
+                for k in said:
+                    tally[t, name][k] += 1
+                    tally[t, layer[kind]][k] += 1
 
 
 def run_cases(thresholds: list[float]) -> dict[float, Counter[str]]:
@@ -635,7 +662,9 @@ def main(argv: list[str]) -> None:
         print(f"  {t:>6}  " + "  ".join(f"{k} {cases[t][k]}" for k in ("right", "wrong", "lost", "honest")))
     if not papers:
         return
-    tally: dict[tuple[float, str], Counter[str]] = {(t, s): Counter() for t in thresholds for s in SCENARIOS}
+    tally: dict[tuple[float, str], Counter[str]] = {
+        (t, s): Counter() for t in thresholds for s in [*SCENARIOS, *LAYERS]
+    }
     for given in papers:
         run_paper(given, thresholds, tally)
     print("\nharness scenarios on", ", ".join(Path(p.partition(":")[0]).name for p in papers))
@@ -646,6 +675,8 @@ def main(argv: list[str]) -> None:
     for t in thresholds:
         total = sum((tally[t, s] for s in SCENARIOS), Counter())
         print(f"{t:<10}" + "".join(f"{total[c]:>13}" for c in COLUMNS))
+        for name in LAYERS:
+            print(f"  {name:<8}" + "".join(f"{tally[t, name][c]:>13}" for c in COLUMNS))
     if by_scenario:
         t = 0.5 if 0.5 in thresholds else thresholds[0]
         print(f"\nby scenario at {t}")

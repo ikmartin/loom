@@ -11,7 +11,7 @@ from types import ModuleType
 import pytest
 
 from anchoring_cases import CASES, Case, doc
-from loom.anchoring import Edit, Note, Placement, Statement, follow, place_quote
+from loom.anchoring import Edit, Note, Placement, Statement, Version, follow, place, place_quote
 
 TOOLS = Path(__file__).resolve().parent / "tools" / "anchoring"
 
@@ -314,6 +314,45 @@ def test_a_paragraph_follows_its_section_when_the_section_moves() -> None:
     assert (got.statement, got.state) == ("para:3", "placed")
 
 
+def test_prose_before_every_section_is_looked_for_only_there() -> None:
+    before = doc(("para", SAME), ("section", "Widgets"), ("para", "Widgets are finite."))
+    after = doc(("section", "Widgets"), ("para", "Widgets are finite."), ("para", SAME))
+    assert follow(before, after, [Note("n", "para:1")])["n"].state == "removed"
+
+
+# ---------------------------------------------------------------- a document's layers: results, their proofs, its prose
+
+
+GRAPH = "Every finite graph with minimum degree three contains an even cycle."
+PATH = "Take a longest path and look at the neighbours of its last vertex."
+
+
+def test_a_record_on_a_proof_stands_on_the_same_proof_of_the_result_found_for_its_own() -> None:
+    before = Version(doc(("lemma", GRAPH, "cycle")), {"lemma:1": [Statement("lemma:1/0", "proof", PATH, 0)]})
+    rewritten = "An argument of another kind: count the edges, then the vertices of degree two, along a longest path."
+    after = Version(
+        doc(("lemma", "A lemma put in above, about trees and their leaves."), ("lemma", GRAPH, "cycle")),
+        {"lemma:2": [Statement("lemma:2/0", "proof", rewritten, 0)]},
+    )
+    at, end = PATH.index("a longest path"), PATH.index("its last vertex")
+    notes = [Note("q", "lemma:1/0", "a longest path", (at, at + 14)), Note("w", "lemma:1/0")]
+    got = place(before, after, notes, [Edit("e", "lemma:1/0", "its last vertex", "its end", end)])
+    assert (got["q"].state, got["q"].statement, got["w"].state) == ("placed", "lemma:2/0", "whole")
+    assert got["q"].span is not None and rewritten[slice(*got["q"].span)] == "a longest path"
+    assert (got["e"].state, got["e"].statement) == ("stale", "lemma:2/0")
+
+
+def test_a_proof_that_goes_or_whose_result_goes_takes_its_records_to_the_removed_list() -> None:
+    second = "A second proof, by induction on the number of vertices of the graph and its edges."
+    proofs = [Statement("lemma:1/0", "proof", PATH, 0), Statement("lemma:1/1", "proof", second, 1)]
+    before = Version(doc(("lemma", GRAPH, "cycle")), {"lemma:1": proofs})
+    one = Version(doc(("lemma", GRAPH, "cycle")), {"lemma:1": [Statement("lemma:1/0", "proof", second, 0)]})
+    got = place(before, one, [Note("a", "lemma:1/0"), Note("b", "lemma:1/1")])
+    assert (got["a"].state, got["b"].state, got["b"].statement) == ("removed", "whole", "lemma:1/0")
+    gone = Version(doc(("lemma", "A tree on two or more vertices has a leaf.")))
+    assert place(before, gone, [Note("a", "lemma:1/0")])["a"].state == "removed"
+
+
 # ---------------------------------------------------------------- the harness, as data
 
 
@@ -364,8 +403,10 @@ def test_the_harness_replays_v01s_scenarios_on_a_paper_and_places_nothing_wrong(
     score: ModuleType, tmp_path: Path
 ) -> None:
     (tmp_path / "widgets.tex").write_text(PAPER, encoding="utf-8")
-    tally: dict[tuple[float, str], Counter[str]] = {(0.5, s): Counter() for s in score.SCENARIOS}
+    tally: dict[tuple[float, str], Counter[str]] = {(0.5, s): Counter() for s in [*score.SCENARIOS, *score.LAYERS]}
     score.run_paper(str(tmp_path), [0.5], tally)
-    total = sum(tally.values(), Counter())
+    total = sum((tally[0.5, s] for s in score.SCENARIOS), Counter())
     assert total["note right"] > 100 and total["edit right"] > 30
     assert total["note wrong"] == total["edit wrong"] == 0
+    for layer in score.LAYERS:  # results, proofs and prose, each scored
+        assert tally[0.5, layer]["note right"] > 0 and tally[0.5, layer]["note wrong"] == 0, layer

@@ -54,7 +54,18 @@ def document(tmp_path: Path) -> tuple[list[texsource.Result], Report]:
 def test_a_result_is_found_by_its_head_its_number_a_label_its_fingerprint_or_a_line_in_it(tmp_path: Path) -> None:
     results, rep = document(tmp_path)
     lemma, theorem, first, second = results
-    for query in ["Lemma 1", "lemma~1", "Lemma 1 (Key).", " Lemma 1. ", "lem 1", "a", lemma.fingerprint, "main.tex:2"]:
+    for query in [
+        "Lemma 1",
+        "lemma~1",
+        "Lemma 1 (Key).",
+        " Lemma 1. ",
+        "lem 1",
+        "a",
+        lemma.fingerprint,
+        "main.tex:2",
+        "main.tex:3",
+        "main.tex:10",
+    ]:
         assert resolve.find(results, rep, query) == [lemma], query
     for query in ["Theorem 1", "t", "eq:t", "main.tex:6"]:
         assert resolve.find(results, rep, query) == [theorem], query
@@ -67,7 +78,7 @@ def test_a_query_naming_several_results_finds_each_and_one_naming_none_finds_non
     lemma, theorem, first, second = results
     assert resolve.find(results, rep, "1") == [lemma, theorem]
     assert resolve.find(results, rep, "Remark") == [first, second]
-    for query in ["Lemma 2", "lem 2", "thm 1", "b", "main.tex:1", "main.tex:3", "other.tex:2", ""]:
+    for query in ["Lemma 2", "lem 2", "thm 1", "b", "main.tex:1", "main.tex:11", "other.tex:2", ""]:
         assert resolve.find(results, rep, query) == [], query
 
 
@@ -140,7 +151,7 @@ def test_loom_resolve_refuses_a_query_naming_several_results_or_none_and_names_w
     ]
     assert run(quilt, f"{quilt}/amsart.tex:51")[1] == run(quilt, "amsart.tex:51")[1] != ""
     code, out, err = run(quilt, "Lemma", "9.9")
-    assert (code, out) == (2, "") and err.startswith("'Lemma 9.9' names no result of amsart.tex")
+    assert (code, out) == (2, "") and err.startswith("'Lemma 9.9' names no result or section of amsart.tex")
 
 
 def test_loom_resolve_without_a_compile_says_to_serve_the_quilt_and_writes_nothing(

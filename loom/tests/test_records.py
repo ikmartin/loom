@@ -29,6 +29,18 @@ SOURCE = (
     "\\begin{lemma}\nA tree on n vertices has n minus one edges and at least two leaves.\n\\end{lemma}\n"
     "\\end{document}\n"
 )
+#: Prose before and between results, in two sections, and a proof.
+PROSE = (
+    "\\documentclass{amsart}\n\\newtheorem{lemma}{Lemma}\n\\begin{document}\n"
+    "Front words of the paper, before any section begins.\n\n"
+    "\\section{Graphs}\\label{sec:graphs}\n"
+    "Every graph here is finite and simple, and we say so once.\n\n"
+    "A second paragraph about cycles and their lengths in graphs.\n"
+    "\\begin{lemma}\\label{cycle}\n" + LEMMA + "\n\\end{lemma}\n"
+    "\\begin{proof}\nTake a longest path and look at the neighbours of its last vertex.\n\\end{proof}\n\n"
+    "\\section{Trees}\nA tree is a connected graph with no cycle at all, and it has leaves.\n"
+    "\\end{document}\n"
+)
 
 
 class Quilt:
@@ -47,8 +59,11 @@ class Quilt:
         shutil.rmtree(run, ignore_errors=True)
         (run / ".sources").mkdir(parents=True)
         shutil.copy(self.main, run / ".sources" / "main.tex")
-        lines, out, n = self.main.read_text().splitlines(), ["loom|1", "env|lemma"], 0
+        lines, out, n, s = self.main.read_text().splitlines(), ["loom|1", "env|lemma"], 0, 0
         for i, line in enumerate(lines, 1):
+            if "\\section{" in line:
+                s += 1
+                out += [f"section|{s}|./main.tex|{i}|section", f"secnum|{s}|{s}"]
             if "\\begin{lemma}" in line:
                 n += 1
                 out += [f"begin|{n}|0|./main.tex|{i}|lemma", f"number|{n}|{n}", f"name|{n}|Lemma"]
@@ -72,11 +87,11 @@ class Quilt:
     def spots(self) -> dict[str, records.Spot]:
         return records.place(self.root, "main.tex", self.out)[1]
 
-    def note(self, statement: int = 0, quote: str = "contains an even cycle", body: str = "Why?") -> str:
-        return records.file_note(self.root, "main.tex", self.now(), statement, body, quote=quote, by="person").id
+    def note(self, statement: int | str = 0, quote: str = "contains an even cycle", body: str = "Why?") -> str:
+        return records.file_note(self.root, "main.tex", self.now(), str(statement), body, quote=quote, by="person").id
 
-    def suggest(self, statement: int = 0, old: str = "an even cycle", new: str = "a cycle of even length") -> str:
-        return records.file_suggestion(self.root, "main.tex", self.now(), statement, old, new, by="person").id
+    def suggest(self, statement: int | str = 0, old: str = "an even cycle", new: str = "a cycle of even length") -> str:
+        return records.file_suggestion(self.root, "main.tex", self.now(), str(statement), old, new, by="person").id
 
 
 @pytest.fixture
@@ -85,8 +100,9 @@ def q(tmp_path: Path) -> Quilt:
 
 
 def quoted(q: Quilt, spot: records.Spot) -> str:
-    assert spot.statement is not None and spot.span is not None
-    return q.now().results[spot.statement].text[spot.span[0] : spot.span[1]]
+    unit = q.now().unit(spot.statement)
+    assert unit is not None and spot.span is not None
+    return unit.text[spot.span[0] : spot.span[1]]
 
 
 # ---------------------------------------------------------------- filing
@@ -165,7 +181,7 @@ def test_a_result_inserted_above_moves_nothing_off_its_words(q: Quilt) -> None:
     q.edit("\\begin{document}\n", "\\begin{document}\n\\begin{lemma}\nA new lemma, put in above.\n\\end{lemma}\n")
     q.compile()
     spots = q.spots()
-    assert spots[n].statement == spots[s].statement == 1
+    assert spots[n].statement == spots[s].statement == "1"
     assert quoted(q, spots[n]) == "contains an even cycle" and quoted(q, spots[s]) == "an even cycle"
 
 
@@ -176,7 +192,7 @@ def test_an_unlabelled_result_edited_twice_between_compiles_keeps_its_note_throu
     q.edit("and at least two leaves.", "and at least two leaves, when n is two or more.")
     q.compile()
     spot = q.spots()[n]
-    assert spot.statement == 2 and quoted(q, spot) == "at least two leaves"
+    assert spot.statement == "2" and quoted(q, spot) == "at least two leaves"
 
 
 def test_an_unlabelled_result_rewritten_past_likeness_keeps_a_note_by_its_quote_and_its_suggestion_goes_stale(
@@ -189,7 +205,7 @@ def test_an_unlabelled_result_rewritten_past_likeness_keeps_a_note_by_its_quote_
     )
     q.compile()
     spots = q.spots()
-    assert spots[n].statement == 1 and quoted(q, spots[n]) == "vertex of degree at most five"
+    assert spots[n].statement == "1" and quoted(q, spots[n]) == "vertex of degree at most five"
     assert spots[s].state == "removed"
 
 
@@ -202,7 +218,56 @@ def test_a_record_no_compile_carried_is_found_by_its_label_else_its_fingerprint_
     q.compile()
     (q.out / records.PLACED).unlink()  # as for records a co-author filed, which no compile here carried
     spots = q.spots()
-    assert (spots[labelled].state, spots[labelled].statement) == ("placed", 0) and spots[plain].state == "removed"
+    assert (spots[labelled].state, spots[labelled].statement) == ("placed", "0") and spots[plain].state == "removed"
+
+
+def test_records_on_a_proof_and_on_prose_stand_on_their_words_through_edits_above_and_beside_them(
+    tmp_path: Path,
+) -> None:
+    q = Quilt(tmp_path, PROSE)
+    words = {
+        "0/0": "its last vertex",  # the lemma's proof
+        "p0": "before any section begins",  # the front matter
+        "p1": "finite and simple",  # Section 1's first paragraph
+        "p2": "their lengths",  # its second
+    }
+    notes = {k: q.note(k, quote=w) for k, w in words.items()}
+    s = q.suggest("0/0", "a longest path", "a maximal path"), q.suggest("p2", "their lengths", "their parities")
+    on = json.loads((q.root / records.NOTES).read_text().splitlines()[2])["on"]
+    assert (on["env"], on["section"], on["paragraph"]) == ("prose", ["section", "sec:graphs", "Graphs"], 0)
+    q.edit("\\label{sec:graphs}\n", "\\label{sec:graphs}\nA paragraph put in above.\n\n")
+    q.edit("\\begin{proof}\n", "\\begin{proof}\nA first step put in above.\n\n")
+    q.edit("\\begin{document}\n", "\\begin{document}\nA line put in above.\n\n")
+    q.edit("Front words of the paper,", "These are the front words of the paper,")
+    q.edit("A second paragraph about cycles", "Here is another paragraph, about cycles")
+    q.edit("Take a longest path and look", "Take a longest path, then look")
+    q.compile()
+    spots = q.spots()
+    assert {k: (spots[n].state, quoted(q, spots[n])) for k, n in notes.items()} == {
+        k: ("placed", w) for k, w in words.items()
+    }
+    assert [spots[x].state for x in s] == ["placed", "placed"]
+    assert [q.now().unit(spots[n].statement).key for n in notes.values()] == ["0/0", "p1", "p3", "p4"]  # type: ignore[union-attr]
+
+    text = q.main.read_text()
+    q.edit("Every graph here is finite and simple, and we say so once.\n\n", "")
+    q.edit(text[text.index("\\begin{proof}") : text.index("\\end{proof}\n") + 12], "")
+    q.compile()
+    spots = q.spots()
+    assert [spots[notes[k]].state for k in ("0/0", "p1")] == ["removed", "removed"] and spots[s[0]].state == "removed"
+    assert [spots[notes[k]].state for k in ("p0", "p2")] == ["placed", "placed"]
+
+
+def test_a_record_on_a_proof_or_prose_no_compile_carried_is_found_by_its_result_or_its_section(tmp_path: Path) -> None:
+    q = Quilt(tmp_path, PROSE)
+    proof, prose = q.note("0/0", quote="its last vertex"), q.note("p1", quote="finite and simple")
+    q.edit("\\label{sec:graphs}\n", "\\label{sec:graphs}\nA paragraph put in above.\n\n")
+    q.edit(LEMMA, LEMMA.replace("Every", "Each"))
+    q.compile()
+    (q.out / records.PLACED).unlink()  # as for records a co-author filed, which no compile here carried
+    spots = q.spots()
+    assert (spots[proof].statement, quoted(q, spots[proof])) == ("0/0", "its last vertex")
+    assert (spots[prose].statement, quoted(q, spots[prose])) == ("p2", "finite and simple")
 
 
 # ---------------------------------------------------------------- Keep and undo
@@ -223,6 +288,18 @@ def test_keep_writes_only_the_new_text_and_undo_puts_back_the_exact_bytes(q: Qui
     with pytest.raises(Refused) as no:
         records.undo(q.root, s, by="person")
     assert no.value.code == "not-kept"
+
+
+def test_keep_and_undo_in_a_proof_and_in_prose_change_only_their_words_byte_for_byte(tmp_path: Path) -> None:
+    q = Quilt(tmp_path, PROSE)
+    for unit, old, new in (("0/0", "a longest path", "a maximal path"), ("p1", "finite and simple", "finite")):
+        s = q.suggest(unit, old, new)
+        q.edit("\\begin{document}\n", "\\begin{document}\n%% a comment put in since the last compile\n")
+        before = q.main.read_bytes()
+        records.keep(q.root, "main.tex", q.out, s, by="person")
+        assert q.main.read_bytes() == before.replace(old.encode(), new.encode(), 1) != before
+        records.undo(q.root, s, by="person")
+        assert q.main.read_bytes() == before
 
 
 def test_keep_finds_its_place_in_the_source_as_it_stands_since_the_last_compile(q: Quilt) -> None:
@@ -294,8 +371,8 @@ def test_on_relloc_records_follow_an_edit_and_keep_and_undo_change_only_what_the
     words = " ".join(r.text.split()[10:14])
     if r.text.count(words) != 1:
         pytest.skip("no run of four words stands once in the chosen result")
-    n = records.file_note(quilt, "draft3.tex", now, i, "Is this sharp?", quote=words, by="person").id
-    s = records.file_suggestion(quilt, "draft3.tex", now, i, words, words.upper(), by="person").id
+    n = records.file_note(quilt, "draft3.tex", now, str(i), "Is this sharp?", quote=words, by="person").id
+    s = records.file_suggestion(quilt, "draft3.tex", now, str(i), words, words.upper(), by="person").id
     text = main.read_text(encoding="utf-8")
     body = text.index("\\begin{document}") + len("\\begin{document}")
     main.write_text(text[:body] + "\n\\begin{remark}\nA remark put in above everything.\n\\end{remark}\n" + text[body:])
@@ -303,7 +380,7 @@ def test_on_relloc_records_follow_an_edit_and_keep_and_undo_change_only_what_the
     spots = records.place(quilt, "draft3.tex", build.out)[1]
     moved = records.compiled(build.out, "draft3.tex")
     assert moved is not None and spots[n].statement is not None and spots[s].state == "placed"
-    assert moved.results[spots[n].statement].label == r.label
+    assert moved.results[int(spots[n].statement)].label == r.label
     before = main.read_bytes()
     records.keep(quilt, "draft3.tex", build.out, s, by="person")
     after = main.read_bytes()

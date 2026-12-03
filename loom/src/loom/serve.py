@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, and how each result's check stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, and to `/api/checks` records the person's check of a result (`record`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, and how each result's check stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, and to `/api/checks` records the person's check of a result (`record`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from loom import allow, checks, files, markup, modes, pdfmap, records, review, texreport, texsource
+from loom import resolve as resolving
 from loom.tex import Build, Outcome
 
 #: The port `loom serve` listens on unless told otherwise; apart from v0.1's.
@@ -440,7 +441,7 @@ def _policy(viewer: Path) -> str:
 
 
 def shown(session: Session) -> dict[str, Any]:
-    """The document's notes and suggestions as `/api/records` gives them: each with its fields, its state, the result it stands on by its id in `/api/report`, its span in that result's text and the words standing there now (`now`), and where those words print on the PDF (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its result whole, or one whose words were not found on the page); each result with a check or a gap, by its id, as `checks.standings` finds it against the source as it stands; and each log line that did not read."""
+    """The document's notes and suggestions as `/api/records` gives them: each with its fields, its state, the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result with a check or a gap, by its id, as `checks.standings` finds it against the source as it stands; and each log line that did not read."""
     build = session.build
     if build is None:
         return {"notes": [], "suggestions": [], "checks": [], "problems": []}
@@ -450,17 +451,22 @@ def shown(session: Session) -> dict[str, Any]:
 
     def where(rid: str) -> dict[str, Any]:
         spot = spots.get(rid, records.Spot("kept"))
-        r = now.results[spot.statement] if now is not None and spot.statement is not None else None
+        u = now.unit(spot.statement) if now is not None else None
+        r = u.result if u is not None else None
         result = r.report.id if r is not None and r.report is not None else None
+        extent = r.report if r is not None and u is not None and u.proof is None else None
+        if u is not None and now is not None and extent is None:
+            extent = pdfmap.extent(now.report, u.file, u.begin, u.end)
         boxes: list[list[float]] = []
-        if r is not None and r.report is not None and now is not None and spot.span and spot.state == "placed" and page:
-            held = pdfmap.region(r.report, now.report.block, page[1])
+        if u is not None and now is not None and extent is not None and spot.span and spot.state == "placed" and page:
+            held = pdfmap.region(extent, now.report.block, page[1])
             boxes = [
-                [p, *(round(v, 2) for v in box)] for p, *box in pdfmap.boxes(r.text, spot.span, page[1], held, page[2])
+                [p, *(round(v, 2) for v in box)] for p, *box in pdfmap.boxes(u.text, spot.span, page[1], held, page[2])
             ]
         span = list(spot.span) if spot.span else None
-        said = r.text[spot.span[0] : spot.span[1]] if r is not None and spot.span else ""
-        return {"state": spot.state, "result": result, "span": span, "now": said, "boxes": boxes}
+        said = u.text[spot.span[0] : spot.span[1]] if u is not None and spot.span else ""
+        at = {"page": extent.start.page, "y": round(extent.start.y, 2)} if extent and extent.start else None
+        return {"state": spot.state, "result": result, "span": span, "now": said, "at": at, "boxes": boxes}
 
     notes = [
         {"id": n.id, "by": n.by, "time": n.time, "quote": n.quote, "body": n.body, **where(n.id)}
@@ -484,7 +490,7 @@ def shown(session: Session) -> dict[str, Any]:
 
 
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), or that result checked as its source stands, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone; the status and the answer, `{"error": code, "message": why}` where refused."""
+    """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result checked as its source stands, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone; the status and the answer, `{"error": code, "message": why}` where refused."""
     build = session.build
     if build is None:
         return HTTPStatus.CONFLICT, {"error": "no-document", "message": "this quilt has no document to file on"}
@@ -511,6 +517,9 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
                 )
             return HTTPStatus.CREATED, {"id": checks.check(build.quilt, build.document, now, current, i, by=PERSON).id}
         i = next((k for k, r in enumerate(now.results) if r.report is not None and r.report.id == asked["result"]), -1)
+        unit = f"{i}" if asked.get("proof") is None else f"{i}/{int(asked['proof'])}"
+        if asked.get("paragraph") is not None:
+            unit = f"p{int(asked['paragraph'])}"
         if path == "/api/notes":
             a, b = asked.get("span") or (0, 0)
             span = (int(a), int(b)) if asked.get("span") else None
@@ -518,7 +527,7 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
                 build.quilt,
                 build.document,
                 now,
-                i,
+                unit,
                 str(asked.get("body", "")),
                 quote=str(asked.get("quote", "")),
                 span=span,
@@ -529,7 +538,7 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
                 build.quilt,
                 build.document,
                 now,
-                i,
+                unit,
                 str(asked["old"]),
                 str(asked["new"]),
                 offset=asked.get("at"),
@@ -548,7 +557,7 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
 
 
 def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to `SELECTION`: where a selection on PDF version `asked["v"]` came from (`pdfmap.pick`), given its page, a point in it (`x`, `y`, PDF points) and its text; the result's id in `/api/report` (None where the point is in no result), the span of its text and the source there (`quote`, '' for the result whole), and whether a display was taken whole."""
+    """A POST to `SELECTION`: where a selection on PDF version `asked["v"]` came from (`pdfmap.pick`), given its page, a point in it (`x`, `y`, PDF points) and its text; the result's id in `/api/report`, with the index of its proof where the words are in one (`proof`), or the paragraph of prose (`paragraph`), all None where the words are in none of them; what the words stand in as the filing box heads it (`head`); the span of its text and the source there (`quote`, '' for the unit whole), and whether a display was taken whole."""
     build = session.build
     try:
         page, x, y, text = int(asked["page"]), float(asked["x"]), float(asked["y"]), str(asked["text"])
@@ -563,16 +572,19 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
             "error": "stale-pdf",
             "message": "a newer PDF replaced the one this was selected on",
         }
-    got = pdfmap.pick(now.results, now.report, page, x, y, text, read[2])
-    if got is None:
-        return HTTPStatus.OK, {"result": None, "span": None, "quote": "", "display": False}
-    r = now.results[got.statement]
-    quote = r.text[got.span[0] : got.span[1]] if got.span else ""
-    result = r.report.id if r.report else None
+    got = pdfmap.pick(now.results, now.report, page, x, y, text, read[2], now.prose.paragraphs)
+    u = now.unit(got.statement) if got is not None else None
+    if got is None or u is None:
+        nothing = {"result": None, "proof": None, "paragraph": None, "head": ""}
+        return HTTPStatus.OK, {**nothing, "span": None, "quote": "", "display": False}
+    r = u.result
     return HTTPStatus.OK, {
-        "result": result,
+        "result": r.report.id if r is not None and r.report is not None else None,
+        "proof": u.proof,
+        "paragraph": int(u.key[1:]) if u.key.startswith("p") else None,
+        "head": resolving.named(u),
         "span": list(got.span) if got.span else None,
-        "quote": quote,
+        "quote": u.text[got.span[0] : got.span[1]] if got.span else "",
         "display": got.display,
     }
 
@@ -580,7 +592,7 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
 def outlines(path: Path | None) -> dict[str, Any]:
     """What the viewer draws from TeX's report at `path`: the text block and each result TeX placed on the page, in PDF points from the page's lower left.
 
-    `block` is the text block (`paper` the paper's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends. A missing or unreadable report gives no results.
+    `block` is the text block (`paper` the PDF page's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends. A missing or unreadable report gives no results.
     """
     try:
         report = texreport.read(path) if path is not None else None

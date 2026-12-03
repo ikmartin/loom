@@ -1,4 +1,4 @@
-"""An agent's commands: `loom note` and `loom suggest` file on the result `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit, or checks a result.
+"""An agent's commands: `loom note` and `loom suggest` file on the words of a result, a proof or the prose that `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit, or checks a result.
 
 The compiles are written by hand where `tex.Build` keeps them, as `test_records.Quilt` writes them, so the commands find them as they find a compile `loom serve` made.
 """
@@ -17,7 +17,7 @@ from loom import checks, records, resolve
 from loom.cli import AGENT, AGENT_COMMANDS, main
 from loom.serve import Session, listen
 from loom.tex import Build
-from test_records import LEMMA, SOURCE, Quilt, Served
+from test_records import LEMMA, PROSE, SOURCE, Quilt, Served
 from test_resolve import document
 from test_serve import _post
 
@@ -84,27 +84,64 @@ def test_an_agent_suggests_an_edit_that_waits_for_the_person(q: Quilt) -> None:
     assert q.spots()[str(e["id"])].state == "placed" and LEMMA in q.main.read_text()
 
 
+def test_an_agent_files_on_a_proof_s_words_and_on_prose_named_by_its_section_or_a_line(tmp_path: Path) -> None:
+    q = Quilt(tmp_path, PROSE, out=Build(tmp_path / "quilt", "main.tex").out)
+    asked = [
+        (
+            ["note", "cycle", "--quote", "its last vertex", "--says", "Why?"],
+            "the proof of Lemma 1 (main.tex:13), on the words quoted",
+        ),
+        (
+            ["suggest", "Lemma 1", "--old", "a longest path", "--new", "a maximal path"],
+            "the proof of Lemma 1 (main.tex:13)",
+        ),
+        (
+            ["note", "sec:graphs", "--quote", "finite and simple", "--says", "x"],
+            "Section 1 (Graphs) (main.tex:7), on the words quoted",
+        ),
+        (
+            ["note", "Section 2", "--quote", "no cycle at all", "--says", "x"],
+            "Section 2 (Trees) (main.tex:18), on the words quoted",
+        ),
+        (["suggest", "graphs", "--old", "their lengths", "--new", "their parities"], "Section 1 (Graphs) (main.tex:9)"),
+        (["note", "main.tex:4", "--says", "x"], "the front matter (main.tex:4), on the whole paragraph"),
+        (["note", "main.tex:14", "--says", "x"], "the proof of Lemma 1 (main.tex:13), on the whole proof"),
+    ]
+    for words, on in asked:
+        code, out, err = run(q, *words)
+        assert code == 0 and on in out, (words, out, err)
+    spots = q.spots()
+    filed = [*logged(q, records.NOTES), *logged(q, records.SUGGESTIONS)]
+    assert all(spots[str(e["id"])].state in ("placed", "whole") for e in filed)
+    assert [spots[str(e["id"])].statement for e in filed] == ["0/0", "p1", "p3", "p0", "0/0", "0/0", "p2"]
+    code, _, err = run(q, "note", "sec:graphs", "--says", "x")
+    assert code == 2 and "a note on Section 1 (Graphs) quotes its words" in err
+    code, out, _ = run(q, "resolve", "Section", "1")
+    assert code == 0 and out.startswith("Section 1 (Graphs), main.tex line 6\n  label sec:graphs\n")
+    code, out, _ = run(q, "resolve", "main.tex:7")
+    assert code == 0 and out.startswith("A paragraph of Section 1 (Graphs), main.tex lines 7–7")
+
+
 @pytest.mark.parametrize(
     "words, said",
     [
         (
             ["note", "Lemma 1", "--quote", "an odd cycle"],
-            "Lemma 1 (main.tex:4) does not hold those words in its statement.\n"
-            "  Copy them exactly from its source, lines 4–6.",
+            "Lemma 1 (main.tex:4) does not hold those words.\n"
+            "  Copy them exactly from its source, main.tex lines 4–6, main.tex lines 7–9.",
         ),
         (
             ["note", "Lemma 1", "--quote", "e"],
-            "those words stand 12 times in Lemma 1 (main.tex:4).\n  Give more of them, so that they stand once.",
+            "those words stand 19 times in Lemma 1 (main.tex:4).\n  Give more of them, so that they stand once.",
         ),
         (
-            ["note", "Lemma 1", "--quote", "odd degree"],
-            "those words are in the proof of Lemma 1 (main.tex:4), not its statement.\n"
-            "  A note on a proof goes on its whole result: leave out --quote and say where in the proof.",
+            ["note", "Lemma 1", "--quote", "degree"],
+            "those words stand 2 times in Lemma 1 (main.tex:4).\n  Give more of them, so that they stand once.",
         ),
         (
-            ["suggest", "Lemma 1", "--old", "odd degree", "--new", "even degree"],
-            "those words are in the proof of Lemma 1 (main.tex:4), not its statement.\n"
-            "  A suggested edit stands only in a statement: file a note on the result instead, saying where in the proof and what to write there.",
+            ["note", "main.tex:8", "--quote", "an even cycle"],
+            "the proof of Lemma 1 (main.tex:7) does not hold those words.\n"
+            "  Copy them exactly from its source, main.tex lines 7–9.",
         ),
         (["note", "Lemma 1"], "a note with no words and no quote says nothing."),
         (
@@ -122,7 +159,7 @@ def test_words_a_statement_lacks_or_holds_twice_are_refused_with_what_to_do_and_
 
 def test_a_result_named_by_none_or_by_several_is_refused_as_resolve_refuses_it(q: Quilt, tmp_path: Path) -> None:
     code, _, err = run(q, "suggest", "Lemma 9", "--old", "a", "--new", "b")
-    assert code == 2 and err.startswith("'Lemma 9' names no result of main.tex")
+    assert code == 2 and err.startswith("'Lemma 9' names no result or section of main.tex")
     assert not (q.root / records.NOTES).exists() and not (q.root / records.SUGGESTIONS).exists()
     (tmp_path / "several").mkdir()
     results, rep = document(tmp_path / "several")

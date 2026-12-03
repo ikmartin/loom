@@ -1,6 +1,6 @@
 """A document's results as its current source has them, read lightly and matched to TeX's last report.
 
-TeX's report (`loom.texreport`) says what the last good compile ran; between compiles the source moves on, and this reader fills the gap. Which environments are results it learns from the report alone, parsing no preamble: their names, and a wrapper's (`named` opening `namedthm`) where the report has a result begin on a line that opens it. It reads the body from the main file, following `\\input` and `\\include` from the document's own folder as TeX does, and gives each result its text, character span, labels, proofs and the `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` in it. Each is matched to the report through the source that compile read: by label, else by environment and text (`anchoring.follow`). A matched result carries the report's result, so its number is the last compile's; one written since is `unconfirmed` until a compile reports it; one TeX did not run (in `\\iffalse`, in a definition) is left out while it follows one the report lacks.
+TeX's report (`loom.texreport`) says what the last good compile ran; between compiles the source moves on, and this reader fills the gap. Which environments are results it learns from the report alone, parsing no preamble: their names, and a wrapper's (`named` opening `namedthm`) where the report has a result begin on a line that opens it. It reads the body from the main file, following `\\input` and `\\include` from the document's own folder as TeX does, and gives each result its text, character span, labels, proofs and the `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` in it; and the prose outside every result and proof (`prose`), in paragraphs under the sectioning commands TeX reported running. Each is matched to the report through the source that compile read: by label, else by environment and text (`anchoring.follow`). A matched result carries the report's result, so its number is the last compile's; one written since is `unconfirmed` until a compile reports it; one TeX did not run (in `\\iffalse`, in a definition) is left out while it follows one the report lacks.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import hashlib
 import os
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -32,6 +32,18 @@ _INNER = re.compile(
 )
 #: An environment's `\\end{…}`, where it stops.
 _END = re.compile(r"\\end\s*\{[^{}]*\}")
+#: A sectioning command, its title and a label right after it: `\\section*[short]{Title}\\label{sec:x}`.
+_HEADING = re.compile(
+    r"\\(?P<name>part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(?![A-Za-z@])\s*\*?\s*"
+    r"(?:\[(?:[^\[\]{}]|\{[^{}]*\})*\]\s*)?\{(?P<title>(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}"
+    r"(?:\s*\\label\s*\{(?P<label>[^{}]*)\})?"
+)
+#: Lines that end a paragraph: one blank line or more.
+_BLANK = re.compile(r"\n[ \t]*\n\s*")
+#: What prints nothing of its own in a paragraph: a control word, an environment's name, a label's, reference's or citation's key.
+_SILENT = re.compile(
+    r"\\(?:begin|end|label|[a-zA-Z]*ref|[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\[A-Za-z@]+|[{}]"
+)
 #: A proof's optional argument, `[Proof of Lemma~\\ref{a}]`, and each label a reference in it names.
 _OPTION = re.compile(r"\s*\[((?:[^\[\]{}]|\{[^{}]*\})*)\]")
 _NAMED = re.compile(r"\\(?:[cC]?ref|eqref|autoref)\*?\s*\{([^{}]*)\}")
@@ -54,7 +66,7 @@ class Mention:
 class Proof:
     """A result's proof, attached as v0.1 attached one: to the result a reference in its optional argument names (`[Proof of Lemma~\\ref{a}]`), else to the result, or a proof of it, that it follows with nothing but space and comments between.
 
-    `file`, `span`, `begin` and `end` as a result's; `mentions` are those of its text after the optional argument.
+    `file`, `span`, `begin`, `end` and `text` as a result's; `mentions` are those of its text after the optional argument.
     """
 
     file: str
@@ -62,6 +74,7 @@ class Proof:
     begin: int
     end: int
     mentions: tuple[Mention, ...]
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -96,7 +109,46 @@ class Result:
     @property
     def fingerprint(self) -> str:
         """Twelve hex digits of the SHA-256 of its text with its spacing collapsed: what names it where no label does."""
-        return hashlib.sha256(" ".join(self.text.split()).encode()).hexdigest()[:12]
+        return fingerprint(self.text)
+
+
+@dataclass(frozen=True)
+class Heading:
+    """A sectioning command of the body that TeX reported running: its name (`section`, `subsection`, …), file, span and line, its title and label as written, and the number the last good compile printed, '' for one unnumbered or written since."""
+
+    name: str
+    file: str
+    span: tuple[int, int]
+    line: int
+    title: str
+    label: str
+    number: str = ""
+
+
+@dataclass(frozen=True)
+class Paragraph:
+    """A paragraph of prose outside every result and proof: lines between blank ones, cut where a result, a proof or a heading stands. `file`, `span`, `begin`, `end` and `text` as a result's; `section` is the index of the heading it stands under among `Prose.headings`, -1 before the first."""
+
+    file: str
+    span: tuple[int, int]
+    begin: int
+    end: int
+    text: str
+    section: int
+
+    @property
+    def fingerprint(self) -> str:
+        """Twelve hex digits of the SHA-256 of its text with its spacing collapsed, as a result's."""
+        return fingerprint(self.text)
+
+
+@dataclass(frozen=True)
+class Prose:
+    """A document's prose: its headings in reading order, and its paragraphs, each under one of them or before the first; and its body's text in reading order, as (file, start, end), which orders anything in it."""
+
+    headings: list[Heading]
+    paragraphs: list[Paragraph]
+    segments: list[tuple[str, int, int]] = field(default_factory=list)
 
 
 def read(main: Path, report: texreport.Report | None, compiled: Path | None = None) -> list[Result]:
@@ -155,6 +207,60 @@ def read(main: Path, report: texreport.Report | None, compiled: Path | None = No
     return out
 
 
+def prose(
+    main: Path, report: texreport.Report | None, results: Sequence[Result], compiled: Path | None = None
+) -> Prose:
+    """The prose of a document's current source: its headings, and its paragraphs outside `results` and their proofs.
+
+    Parameters
+    ----------
+    main : Path
+        The document's main file, as it stands now.
+    report : texreport.Report or None
+        The last good compile's report, whose sections say which headings TeX ran and their numbers; None, and the document has no prose loom reads.
+    results : sequence of Result
+        The results of the same source (`read`), which no paragraph overlaps.
+    compiled : Path, optional
+        The folder holding the document's files as that compile read them, as `read` takes it.
+
+    Returns
+    -------
+    Prose
+        A heading TeX did not report running is left out, its lines read as no paragraph; one written since the last good compile has no number.
+    """
+    if report is None:
+        return Prose([], [])
+    now = then = _Source(main)
+    if compiled is not None and (compiled / main.name).resolve() != main.resolve():
+        then = _Source(compiled / main.name)
+    told = {(os.path.normpath(s.file), s.line, s.name): s.number for s in report.sections}
+    old = _headings(then)
+    ran = [told.get((h.file, h.line, h.name)) for h in old]
+    new = old if then is now else _headings(now)
+    pairs = SequenceMatcher(None, [(h.name, h.title) for h in old], [(h.name, h.title) for h in new], autojunk=False)
+    paired = {b + k: a + k for a, b, n in pairs.get_matching_blocks() for k in range(n)}
+    kept: list[Heading] = []
+    for j, h in enumerate(new):
+        if (i := paired.get(j)) is None or ran[i] is not None:
+            kept.append(h if i is None else replace(h, number=ran[i] or ""))
+    cuts = [(h.file, *h.span) for h in new]
+    for r in results:
+        for file, (body, close) in [(r.file, r.span), *((p.file, p.span) for p in r.proofs)]:
+            masked = now.masked[file]
+            cuts.append((file, masked.rfind("\\begin", 0, body), _match(_END, masked, close)))
+    under = {(h.file, h.span[0]): k for k, h in enumerate(kept)}
+    paragraphs: list[Paragraph] = []
+    section = -1
+    for file, a, b in now.segments:
+        at = a
+        for _, lo, hi in sorted(c for c in cuts if c[0] == file and a <= c[1] < b):
+            paragraphs += _paragraphs(now, file, at, lo, section)
+            section = under.get((file, lo), section)
+            at = max(at, hi)
+        paragraphs += _paragraphs(now, file, at, b, section)
+    return Prose(kept, paragraphs, now.segments)
+
+
 def statements(results: Sequence[Result]) -> list[anchoring.Statement]:
     """The results as `anchoring.follow` takes them, keyed and ordered by their place in `results`.
 
@@ -192,7 +298,9 @@ class _Source:
         self.folder = main.parent
         self.texts: dict[str, str] = {}
         self.masked: dict[str, str] = {}
+        self.breaks: dict[str, list[int]] = {}
         self.envs: list[_Env] = []
+        self.segments: list[tuple[str, int, int]] = []  # the body's text, (file, start, end) in reading order
         self._body = self._done = False
         self._order = 0
         self._read(main.name, frozenset({main.name}))
@@ -204,8 +312,9 @@ class _Source:
             text = f.read()
         masked = _COMMENT.sub(lambda m: m[0] if m[0][0] == "\\" else " " * len(m[0]), text)
         self.texts[rel], self.masked[rel] = text, masked
-        breaks = [m.start() for m in re.finditer("\n", text)]
+        self.breaks[rel] = breaks = [m.start() for m in re.finditer("\n", text)]
         stack: list[tuple[str, int, int, int]] = []
+        cut = 0 if self._body else None  # where the body's text in this file resumes
         for m in _EVENT.finditer(masked):
             if self._done:
                 return
@@ -214,9 +323,15 @@ class _Source:
                     (m["file"] if m["file"] is not None else m["bare"]).strip(), m["inc"] == "include"
                 )
                 if target is not None and target not in reading:
+                    if cut is not None:
+                        self.segments.append((rel, cut, m.start()))
                     self._read(target, reading | {target})
+                    cut = m.end() if self._body and not self._done else None
             elif (name := m["env"].strip()) == "document":
                 self._body, self._done = m["be"] == "begin", m["be"] == "end"
+                if self._done and cut is not None:
+                    self.segments.append((rel, cut, m.start()))
+                cut = m.end() if self._body else None
             elif self._body and m["be"] == "begin":
                 self._order += 1
                 stack.append((name, self._order, m.start(), m.end()))
@@ -227,6 +342,12 @@ class _Source:
                     del stack[k:]
                     lines = bisect.bisect_left(breaks, start) + 1, bisect.bisect_left(breaks, m.start()) + 1
                     self.envs.append(_Env(name, rel, order, start, body, m.start(), *lines))
+        if cut is not None and not self._done:
+            self.segments.append((rel, cut, len(text)))
+
+    def line(self, rel: str, at: int) -> int:
+        """The line of `rel` that offset `at` stands on, counted from 1."""
+        return bisect.bisect_left(self.breaks[rel], at) + 1
 
     def _resolve(self, name: str, include: bool) -> str | None:
         """The file `\\input{name}` or `\\include{name}` reads, relative to the document's folder: `name.tex`, else, for `\\input`, `name` as it stands; None for one not there."""
@@ -321,8 +442,39 @@ def _proofs(
         if i is not None:
             ends[(p.file, _match(_END, masked, p.close))] = i
             mentions = _contents(src, p.file, option.end() if option else p.body, p.close, names)[1]
-            out.setdefault(i, []).append(Proof(p.file, (p.body, p.close), p.begin, p.end, tuple(mentions)))
+            text = src.texts[p.file][p.body : p.close]
+            out.setdefault(i, []).append(Proof(p.file, (p.body, p.close), p.begin, p.end, tuple(mentions), text))
     return out
+
+
+def _headings(src: _Source) -> list[Heading]:
+    """The sectioning commands of the body, each with its title and label as written, in reading order."""
+    out = []
+    for file, a, b in src.segments:
+        for m in _HEADING.finditer(src.masked[file], a, b):
+            title = " ".join(src.texts[file][m.start("title") : m.end("title")].split())
+            out.append(Heading(m["name"], file, m.span(), src.line(file, m.start()), title, (m["label"] or "").strip()))
+    return out
+
+
+def _paragraphs(src: _Source, file: str, a: int, b: int, section: int) -> list[Paragraph]:
+    """The paragraphs between `a` and `b` of `file`: runs of lines between blank ones, trimmed, each holding something printed, two letters or digits at least."""
+    text, out, at = src.texts[file], [], a
+    for m in [*_BLANK.finditer(text, a, b), None]:
+        end = m.start() if m else b
+        lead = len(text[at:end]) - len(text[at:end].lstrip())
+        start, stop = at + lead, at + len(text[at:end].rstrip())
+        if len(re.findall(r"[^\W_]", _SILENT.sub(" ", src.masked[file][start:stop]))) >= 2:
+            out.append(
+                Paragraph(file, (start, stop), src.line(file, start), src.line(file, stop), text[start:stop], section)
+            )
+        at = m.end() if m else b
+    return out
+
+
+def fingerprint(text: str) -> str:
+    """Twelve hex digits of the SHA-256 of a text with its spacing collapsed."""
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:12]
 
 
 def _match(pattern: re.Pattern[str], text: str, at: int) -> int:

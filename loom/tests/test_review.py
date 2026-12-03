@@ -127,7 +127,7 @@ def quilt_with(tmp_path: Path, source: Path | None = None, main: str = "main.tex
 def suggest(q: Path, build: Build, statement: int, old: str, new: str) -> str:
     now = records.compiled(build.out, build.document)
     assert now is not None
-    return records.file_suggestion(q, build.document, now, statement, old, new, by="agent").id
+    return records.file_suggestion(q, build.document, now, str(statement), old, new, by="agent").id
 
 
 @needs_tex
