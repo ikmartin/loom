@@ -159,6 +159,24 @@ def test_an_agent_cannot_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert done.exit_code == 2 and "the person's to allow" in done.output and "loom lean fetch" in done.output
 
 
+def test_loom_lean_reads_the_latest_verdicts_and_says_which_lean_changed_since(tmp_path: Path) -> None:
+    _project(tmp_path / "lean", "p", "P", "theorem P.t : True := trivial\n")
+    row = {"name": "P.t", "module": "P", "kind": "theorem", "statement": "sha256:x", "axioms": [], "beyond": []}
+    entry = {"id": "l-aaaaaaaa", "event": "ran", "time": "2026-12-02T10:00:00+00:00", "by": "loom", "speed": "record", "toolchain": TOOLCHAINS[-1] if TOOLCHAINS else "leanprover/lean4:v4.36.0", "dependencies": lean.dependencies(tmp_path / "lean"), "sources": lean._sources(tmp_path / "lean"), "build": 0, "replay": {"exit": 0, "output": ""}, "errors": [], "declarations": [{**row, "verdict": "accepted"}]}  # fmt: skip
+    (tmp_path / ".loom").mkdir()
+    (tmp_path / lean.LOG).write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    said = CliRunner().invoke(main, ["lean", "--quilt", str(tmp_path)]).output
+    assert (
+        said.splitlines()[1] == "  Lean accepted P.t on its kernel's replay, resting on no axiom (record, 2026-12-02)"
+    )
+    (tmp_path / "lean/P.lean").write_text("theorem P.t : 1 = 1 := rfl\n", encoding="utf-8")
+    said = CliRunner().invoke(main, ["lean", "--quilt", str(tmp_path)]).output
+    assert "1 of them read before lean/ changed" in said and said.splitlines()[1].endswith("; lean/ changed since)")
+    assert (
+        json.loads(CliRunner().invoke(main, ["lean", "--quilt", str(tmp_path), "--json"]).output)[0]["current"] is False
+    )
+
+
 def test_a_log_line_that_does_not_read_is_a_problem(tmp_path: Path) -> None:
     (tmp_path / ".loom").mkdir()
     (tmp_path / lean.LOG).write_text('{"id": "l-aaaaaaaa", "event": "ran"}\nnot json\n', encoding="utf-8")
