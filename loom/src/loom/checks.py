@@ -1,6 +1,6 @@
 """The person's checks: "I checked this" of a result, pinned by hash to its statement, its proofs and every result it uses, and read as current, stale with what changed, or blocked by a gap.
 
-A check is one line of `CHECKS`, appended under the door's lock and never rewritten; a newer check of a result supersedes the older, and a check found on no result is gone once the person discards it, a second line. It pins each part on its own, as a hash of the part's text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: the statement, the proofs together, and each result the statement and proofs name by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, followed through those results' statements, as v0.1's dependency closure followed them, each keyed by its own label, else the label that reached it. How a check stands is computed whenever it is read and never stored (P3): its result is the one carrying its label, else the one of its environment with its statement's hash, else its proofs', each standing once; a `\\todo` in the result or its proofs blocks it, and a label two results carry pins nothing. The person checks from the viewer's own page; no command records a check.
+A check is one line of `CHECKS`, appended under the door's lock and never rewritten; a newer check of a result supersedes the older, a check withdrawn is read no more (the one before it standing again), and so is a check found on no result once the person discards it. It keeps the text of each part it pins (`texts`), so what changed since can be shown word by word and a check whose result is gone still says what it was. It pins each part on its own, as a hash of the part's text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: the statement, the proofs together, and each result the statement and proofs name by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, followed through those results' statements, as v0.1's dependency closure followed them, each keyed by its own label, else the label that reached it. How a check stands is computed whenever it is read and never stored (P3): its result is the one carrying its label, else the one of its environment with its statement's hash, else its proofs', each standing once; a `\\todo` in the result or its proofs blocks it, and a label two results carry pins nothing. The person checks from the viewer's own page; no command records a check.
 """
 
 from __future__ import annotations
@@ -8,17 +8,18 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from loom import door, records, resolve, texreport, texsource
 
 #: The log of checks, quilt-relative.
 CHECKS = Path(".loom") / "checks.jsonl"
-#: The fields of its event `checked`, and of each event it takes; written down here alone.
-FIELDS = ("id", "event", "time", "by", "document", "on", "statement", "proof", "uses")
-EVENTS = {"checked": FIELDS, "discarded": ("id", "event", "time", "by")}
+#: The fields of its event `checked`, and of each event it takes; written down here alone. A check made before `texts` was kept lacks it.
+FIELDS = ("id", "event", "time", "by", "document", "on", "statement", "proof", "uses", "texts")
+EVENTS = {"checked": FIELDS, "discarded": ("id", "event", "time", "by"), "withdrawn": ("id", "event", "time", "by")}
 #: The mentions by which a result uses another.
 USES = ("ref", "xref", "pageref", "uses")
 #: What `_Doc.holder` gives for a label two results carry.
@@ -31,7 +32,7 @@ _ASIDE = re.compile(r"\\(?:label|todo)(?![A-Za-z@])\*?\s*(?:\[[^\]]*\]\s*)*\{(?:
 
 @dataclass(frozen=True)
 class Check:
-    """A check of a result: `on` it as a record names its result, and the hashes it pins, `statement`, `proof` ('' where it had none) and `uses`, each used result by its key with the head it printed then and its statement's hash."""
+    """A check of a result: `on` it as a record names its result, and the hashes it pins, `statement`, `proof` ('' where it had none) and `uses`, each used result by its key with the head it printed then and its statement's hash; `texts` the head it printed and the text of each part (`statement`, `proof`, `uses` by key), empty for a check made before they were kept."""
 
     id: str
     time: str
@@ -41,6 +42,7 @@ class Check:
     statement: str
     proof: str
     uses: dict[str, tuple[str, str]]
+    texts: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
     Returns
     -------
     tuple of list of Check and list of str
-        A line with an unknown field or a malformed id, an id made twice and a discard of no check are problems; none is read as a check. A discarded check is left out.
+        A line with an unknown field or a malformed id, an id made twice and a discard or withdrawal of no check are problems; none is read as a check. A check discarded or withdrawn is left out.
     """
     out: dict[str, Check] = {}
     problems: list[str] = []
@@ -98,13 +100,15 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
     for n, line in enumerate(lines, 1):
         try:
             e = json.loads(line)
-            if not isinstance(e, dict) or set(e) != set(EVENTS.get(e["event"], ())):
+            if not isinstance(e, dict) or set(e) | ({"texts"} if e["event"] == "checked" else set()) != set(
+                EVENTS.get(e["event"], ())
+            ):
                 raise ValueError("an unknown event or field")
             if not re.fullmatch(r"c-[a-z2-7]{8}", e["id"]):
                 raise ValueError(f"a malformed id {e['id']!r}")
-            if e["event"] == "discarded":
+            if e["event"] != "checked":
                 if out.pop(e["id"], None) is None:
-                    raise ValueError(f"a discard of {e['id']}, which is no check")
+                    raise ValueError(f"{e['event']} {e['id']}, which is no check")
                 continue
             if e["id"] in out or e["id"] in twice:
                 twice.add(e["id"])
@@ -114,7 +118,9 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
                 raise ValueError("an unknown field in on")
             uses = {str(k): (str(v["head"]), str(v["hash"])) for k, v in e["uses"].items()}
             on = records.On(**e["on"])
-            out[e["id"]] = Check(e["id"], e["time"], e["by"], e["document"], on, e["statement"], e["proof"], uses)
+            out[e["id"]] = Check(
+                e["id"], e["time"], e["by"], e["document"], on, e["statement"], e["proof"], uses, e.get("texts") or {}
+            )
         except (ValueError, KeyError, TypeError, AttributeError) as why:
             problems.append(f"{CHECKS.as_posix()} line {n}: {why}")
     return list(out.values()), problems
@@ -165,11 +171,13 @@ def check(
     on = {"version": at.version, "statement": compiled, "env": r.env, "label": r.label}
     on |= {"fingerprint": r.fingerprint, "file": r.file}
     pinned = {key: {"head": head, "hash": h} for key, (head, h) in uses.items()}
+    texts: dict[str, Any] = {"head": _head(r), "statement": r.text, "proof": doc.proof_text(i)}
+    texts["uses"] = {key: results[k].text for key, k in doc.closure(i)[0].items()}
     with door.lock(quilt):
         made = door.draw("c", {c.id for c in read(quilt)[0]})
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
         entry = {"id": made, "event": "checked", "time": stamp, "by": by, "document": document, "on": on}
-        door.append(quilt / CHECKS, {**entry, "statement": statement, "proof": proof, "uses": pinned})
+        door.append(quilt / CHECKS, {**entry, "statement": statement, "proof": proof, "uses": pinned, "texts": texts})
     return next(c for c in read(quilt)[0] if c.id == made)
 
 
@@ -239,6 +247,58 @@ def discard(
         door.append(quilt / CHECKS, {"id": id, "event": "discarded", "time": stamp, "by": by})
 
 
+def withdraw(quilt: Path, id: str, *, by: str) -> None:
+    """Withdraw a check made by mistake: it is read no more, and the check of its result made before it, if any, stands again.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    id : str
+        The check.
+    by : str
+        Who withdraws it.
+
+    Raises
+    ------
+    records.Refused
+        `no-such-record` where no check of that id is read.
+    """
+    with door.lock(quilt):
+        if id not in {c.id for c in read(quilt)[0]}:
+            raise records.Refused("no-such-record", f"there is no check {id} to withdraw")
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        door.append(quilt / CHECKS, {"id": id, "event": "withdrawn", "time": stamp, "by": by})
+
+
+def changes(
+    quilt: Path, document: str, results: list[texsource.Result], report: texreport.Report, i: int, c: Check
+) -> list[dict[str, str | None]]:
+    """Each part a check pinned that changed since it was made, with its text then and now.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The main document, quilt-relative.
+    results : list of texsource.Result
+        The document's results as its source stands now.
+    report : texreport.Report
+        The last good compile's report.
+    i : int
+        The checked result's index among `results`.
+    c : Check
+        Its check.
+
+    Returns
+    -------
+    list of dict
+        `part` (`statement`, `proof`, or the head of a result it uses), `was` (None where the check kept no text) and `now` ('' where it is gone or no longer used).
+    """
+    return _Doc(quilt, document, results, report).changes(i, c)
+
+
 class _Doc:
     """A document's current results, each label's carriers, and the files they stand in, read once for what a check asks of them."""
 
@@ -258,10 +318,13 @@ class _Doc:
                 self.texts[file] = f.read()  # as `texsource` read it, so its offsets hold
         return self.texts[file]
 
+    def proof_text(self, i: int) -> str:
+        """Result `i`'s proofs together, as they stand in its files; '' for a result with none."""
+        return "\n".join(self.text(p.file)[p.span[0] : p.span[1]] for p in self.results[i].proofs)
+
     def proof(self, i: int) -> str:
         """The hash of result `i`'s proofs together; '' for a result with none."""
-        proofs = self.results[i].proofs
-        return _hash("\n".join(self.text(p.file)[p.span[0] : p.span[1]] for p in proofs)) if proofs else ""
+        return _hash(self.proof_text(i)) if self.results[i].proofs else ""
 
     def holder(self, key: str) -> int | None:
         """The result a label names, or that holds the equation or item it names; CONFLICTED where two results carry it, None for none."""
@@ -272,9 +335,15 @@ class _Doc:
         return self.paired.get(id(target)) if target is not None else None
 
     def pins(self, i: int) -> tuple[str, str, dict[str, tuple[str, str]], list[str]]:
-        """What a check of result `i` pins now, and each label two results carry that it reaches.
+        """What a check of result `i` pins now, its uses by key with the head each prints and its hash, and each label two results carry that it reaches."""
+        used, conflicted = self.closure(i)
+        uses = {key: (_head(self.results[k]), _hash(self.results[k].text)) for key, k in used.items()}
+        return _hash(self.results[i].text), self.proof(i), uses, conflicted
 
-        What it uses: the results its statement and proofs name, then those their statements name, and so on, each by its own label, else the label that reached it.
+    def closure(self, i: int) -> tuple[dict[str, int], list[str]]:
+        """The results result `i` uses, by key, and each label two results carry that it reaches.
+
+        The results its statement and proofs name, then those their statements name, and so on, each by its own label, else the label that reached it.
         """
         used: dict[str, int] = {}
         conflicted: list[str] = []
@@ -291,8 +360,24 @@ class _Doc:
                         seen.add(k)
                         queue.append(k)
                         used[self.results[k].label or key] = k
-        uses = {key: (_head(self.results[k]), _hash(self.results[k].text)) for key, k in used.items()}
-        return _hash(self.results[i].text), self.proof(i), uses, list(dict.fromkeys(conflicted))
+        return used, list(dict.fromkeys(conflicted))
+
+    def changes(self, i: int, c: Check) -> list[dict[str, str | None]]:
+        """Each part check `c` of result `i` pinned that changed since, as Review shows it: its name, its text as checked (None where the check kept none) and as it stands now ('' for gone)."""
+        statement, proof, uses, _ = self.pins(i)
+        used, kept = self.closure(i)[0], c.texts.get("uses", {})
+        out: list[dict[str, str | None]] = []
+        if statement != c.statement:
+            out.append({"part": "statement", "was": c.texts.get("statement"), "now": self.results[i].text})
+        if proof != c.proof:
+            out.append({"part": "proof", "was": c.texts.get("proof"), "now": self.proof_text(i)})
+        for key in [*c.uses, *(k for k in uses if k not in c.uses)]:
+            if key in c.uses and key in uses and uses[key][1] == c.uses[key][1]:
+                continue
+            now = self.results[used[key]].text if key in used else ""
+            head = uses[key][0] if key in uses else c.uses[key][0]
+            out.append({"part": head, "was": kept.get(key, None if key in c.uses else ""), "now": now})
+        return out
 
     def gaps(self, i: int) -> list[Gap]:
         """Each `\\todo` in result `i`'s statement and proofs, where it stands."""

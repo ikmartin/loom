@@ -82,7 +82,7 @@ class On:
 
 @dataclass(frozen=True)
 class Note:
-    """A note: `quote` the words chosen, as source, at `span` of the statement's text; '' and None for the statement whole."""
+    """A note: `quote` the words chosen, as source, at `span` of the statement's text; '' and None for the statement whole. `decided` is when the person resolved it, '' while open."""
 
     id: str
     time: str
@@ -93,11 +93,12 @@ class Note:
     span: tuple[int, int] | None
     body: str
     resolved: bool = False
+    decided: str = ""
 
 
 @dataclass(frozen=True)
 class Suggestion:
-    """A suggested edit: `old`, at character `at` of the statement's text, to become `new`; `kept` is the act of the Keep that stands, '' for none; `redoes` the suggestion it was filed to replace, and `redone` the one filed to replace it, '' for none."""
+    """A suggested edit: `old`, at character `at` of the statement's text, to become `new`; `kept` is the act of the Keep that stands, '' for none; `redoes` the suggestion it was filed to replace, and `redone` the one filed to replace it, '' for none; `decided` when the Keep or discard that stands was made, ''."""
 
     id: str
     time: str
@@ -112,11 +113,17 @@ class Suggestion:
     discarded: bool = False
     redoes: str = ""
     redone: str = ""
+    decided: str = ""
 
     @property
     def pending(self) -> bool:
         """Whether it waits for the person: neither kept, discarded nor replaced."""
         return not (self.kept or self.discarded or self.redone)
+
+    def made(self, text: str) -> bool:
+        """Whether, stale, its new text already stands once in `text`, what it was filed on, near where its old text stood: the edit was made by hand, and nothing is left to redo."""
+        at = text.find(self.new) if self.new.strip() and text.count(self.new) == 1 else -1
+        return self.old not in text and at >= 0 and abs(at - self.at) <= 500
 
 
 @dataclass(frozen=True)
@@ -262,8 +269,10 @@ def read(quilt: Path) -> Records:
                         )
                         out.suggestions[rid] = replace(out.suggestions[rid], redoes=str(e.get(REDOES, "")))
                 elif rid in held:
-                    sets = {"kept": e.get("act")} if event == "kept" else _SETS[event]
-                    held[rid] = replace(held[rid], **({"resolved": False} if prefix + event == "nreopened" else sets))
+                    sets = {"kept": e.get("act")} if event == "kept" else dict(_SETS[event])
+                    sets = {"resolved": False} if prefix + event == "nreopened" else sets
+                    decided = {"decided": e["time"] if event in ("kept", "resolved", "discarded") else ""}
+                    held[rid] = replace(held[rid], **sets, **(decided if prefix != "t" else {}))
                 elif rid not in twice:
                     raise ValueError(f"{event} on {rid}, which was never filed")
             except (ValueError, KeyError, TypeError, AttributeError) as why:
@@ -651,7 +660,7 @@ def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
     Raises
     ------
     Refused
-        Where there is no such pending suggestion, an open task asks for it already, or it is not stale.
+        Where there is no such pending suggestion, an open task asks for it already, it is not stale, or its new text already stands (`made`).
     """
     with door.lock(quilt):
         logs = read(quilt)
@@ -660,8 +669,12 @@ def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
             raise Refused("no-such-record", f"there is no pending suggestion {id} on {document}")
         if logs.asked(id) is not None:
             raise Refused("asked", f"an agent is asked to redo {id} already")
-        if place(quilt, document, out)[1].get(id, Spot("removed")).state != "stale":
+        now, spots = place(quilt, document, out)
+        spot = spots.get(id, Spot("removed"))
+        if spot.state != "stale":
             raise Refused("not-stale", "only a stale suggestion is redone; this one stands where it can be kept")
+        if now is not None and (u := now.unit(spot.statement)) is not None and s.made(u.text):
+            raise Refused("made", "its new text already stands in the source, so nothing is left to redo")
         made = door.draw("t", logs.tasks)
         door.append(quilt / TASKS, {**_event(made, "asked", by), "document": document, "kind": "redo", "record": id})
         return made

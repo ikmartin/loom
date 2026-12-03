@@ -34,7 +34,13 @@ POLL = 0.2
 #: Seconds between two looks at the quilt's files for one added, removed or renamed.
 LOOK = 1.0
 #: The POSTs of the person's acts on a record, a check or a task, each with the event it appends (`records.act`); `/api/discard` takes a suggestion or a lost check, `/api/redo` asks an agent to redo a stale suggestion.
-ACTS = {"/api/resolve": "resolved", "/api/reopen": "reopened", "/api/discard": "discarded", "/api/drop": "dropped"}
+ACTS = {
+    "/api/resolve": "resolved",
+    "/api/reopen": "reopened",
+    "/api/discard": "discarded",
+    "/api/drop": "dropped",
+    "/api/withdraw": "withdrawn",
+}
 #: The POSTs that file, keep and undo records, check a result, and act on what waits.
 RECORDS = ("/api/notes", "/api/suggestions", "/api/keep", "/api/undo", "/api/checks", "/api/redo", *ACTS)
 #: The logs whose change the viewer hears of as a new version of the records.
@@ -334,8 +340,8 @@ def listen(
                 return self._send(HTTPStatus.OK, json.dumps(shown(session)).encode(), "application/json")
             if url.path == "/api/waiting":
                 pdf, build = session.pdf(), session.build
-                items = waiting.listed(build.quilt, build.document, build.out) if build else []
-                body = {"pdf": pdf[1] if pdf else None, "items": items}
+                items, decided = waiting.listed(build.quilt, build.document, build.out) if build else ([], [])
+                body = {"pdf": pdf[1] if pdf else None, "items": items, "decided": decided}
                 return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path in ("/api/files", "/api/file", "/api/page", "/api/source", "/api/macros"):
@@ -457,7 +463,7 @@ def _policy(viewer: Path) -> str:
 
 
 def shown(session: Session) -> dict[str, Any]:
-    """The document's open notes and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result with a check or a gap, by its id, as `checks.standings` finds it against the source as it stands; and each log line that did not read."""
+    """The document's open notes and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result with a check or a gap, by its id, as `checks.standings` finds it against the source as it stands; and each log line that did not read."""
     build = session.build
     if build is None:
         return {"notes": [], "suggestions": [], "checks": [], "problems": []}
@@ -489,20 +495,22 @@ def shown(session: Session) -> dict[str, Any]:
         for n in logs.notes.values()
         if n.document == build.document and not n.resolved
     ]
-    suggestions = [
-        {"id": s.id, "by": s.by, "time": s.time, "old": s.old, "new": s.new, "body": s.body, **where(s.id, bool(s.kept))}
-        | {"task": t.id if (t := logs.asked(s.id)) else None}
-        for s in logs.suggestions.values()
-        if s.document == build.document and not (s.discarded or s.redone)
-    ]
+    suggestions = []
+    for s in logs.suggestions.values():
+        if s.document == build.document and not (s.discarded or s.redone):
+            said = {"id": s.id, "by": s.by, "time": s.time, "old": s.old, "new": s.new, "body": s.body}
+            u = now.unit(spots[s.id].statement) if now is not None and s.id in spots and not s.kept else None
+            made = u is not None and spots[s.id].state == "stale" and s.made(u.text)
+            task = t.id if (t := logs.asked(s.id)) else None
+            suggestions.append({**said, **where(s.id, bool(s.kept)), "task": task, "made": made})
     checked: list[dict[str, Any]] = []
     if now is not None:
         current = texsource.read(build.quilt / build.document, now.report, build.out / ".sources")
-        for i, s in checks.standings(build.quilt, build.document, current, now.report)[0].items():
+        for i, st in checks.standings(build.quilt, build.document, current, now.report)[0].items():
             if (reported := current[i].report) is not None:
-                c, gaps = s.check, [vars(g) for g in s.gaps]
-                made = {"id": c.id if c else None, "time": c.time if c else None, "changed": list(s.changed)}
-                checked.append({"result": reported.id, "state": s.state, **made, "gaps": gaps})
+                c, gaps = st.check, [vars(g) for g in st.gaps]
+                pins = {"id": c.id if c else None, "time": c.time if c else None, "changed": list(st.changed)}
+                checked.append({"result": reported.id, "state": st.state, **pins, "gaps": gaps})
     return {"notes": notes, "suggestions": suggestions, "checks": checked, "problems": logs.problems}
 
 
@@ -526,6 +534,9 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
                 raise records.Refused("no-compile", f"no compile of {build.document} has made a PDF yet")
             current = texsource.read(build.quilt / build.document, now.report, build.out / ".sources")
             checks.discard(build.quilt, build.document, current, now.report, str(asked["id"]), by=PERSON)
+            return HTTPStatus.OK, {}
+        if path == "/api/withdraw":
+            checks.withdraw(build.quilt, str(asked["id"]), by=PERSON)
             return HTTPStatus.OK, {}
         if path in ACTS:
             records.act(build.quilt, str(asked["id"]), ACTS[path], by=PERSON)
@@ -649,7 +660,25 @@ def outlines(path: Path | None) -> dict[str, Any]:
     return {
         "block": dict(zip(("paper", "left", "width", "top", "height"), report.block, strict=False)),
         "results": results,
+        "printed": printed(path, report) if path is not None else {},
     }
+
+
+def printed(path: Path, report: texreport.Report) -> dict[str, dict[str, str]]:
+    """What the PDF prints for a reference and a citation, so a statement shown from source reads as it prints: each label's number (`refs`, the `.aux` beside the report at `path`), each result's label by the head it prints (`heads`, for cleveref), and each citation key's label (`cites`, from the `.aux`'s `\\bibcite` or biblatex's `.bbl`, its alphabetic label or number)."""
+    read = {
+        s: path.with_suffix(s).read_text("utf-8", "replace") if path.with_suffix(s).is_file() else ""
+        for s in (".aux", ".bbl")
+    }
+    refs = {m[1]: m[2] for m in re.finditer(r"\\newlabel\{([^{}@]+)\}\{\{([^{}]*)\}", read[".aux"])}
+    cites = {m[1]: m[2] or m[3] for m in re.finditer(r"\\bibcite\{([^{}]+)\}\{(?:\{([^{}]*)\}|([^{}]*))", read[".aux"])}
+    for m in re.finditer(r"\\entry\{([^{}]+)\}(.*?)\\endentry", read[".bbl"], re.S):
+        alpha, number = (re.search(rf"\\field\{{{f}\}}\{{([^{{}}]*)\}}", m[2]) for f in ("labelalpha", "labelnumber"))
+        extra = re.search(r"\\field\{extraalpha\}\{(\d+)\}", m[2])
+        if alpha or number:
+            cites[m[1]] = alpha[1] + (chr(96 + int(extra[1])) if extra else "") if alpha else number[1]  # type: ignore[index]
+    heads = {key: r.printed for r in report.results for key in r.labels if r.printed}
+    return {"refs": refs, "heads": heads, "cites": cites}
 
 
 def say(outcome: Outcome) -> None:

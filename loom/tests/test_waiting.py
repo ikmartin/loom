@@ -31,7 +31,10 @@ class Review(Quilt):
         return checks.check(self.root, "main.tex", self.now(), now, i, by="person")
 
     def listed(self) -> list[dict[str, object]]:
-        return waiting.listed(self.root, "main.tex", self.out)
+        return waiting.listed(self.root, "main.tex", self.out)[0]
+
+    def decided(self) -> list[tuple[object, ...]]:
+        return [(d["kind"], d["id"], d["done"]) for d in waiting.listed(self.root, "main.tex", self.out)[1]]
 
     def kinds(self) -> list[tuple[object, ...]]:
         return [(i["kind"], i["head"], i["state"]) for i in self.listed()]
@@ -76,7 +79,7 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
         ("note", "the proof of Lemma 3", "placed"),
         ("gap", "Lemma 4", "blocked"),
         ("note", "", "removed"),
-        ("check", "", "lost"),
+        ("check", "Lemma 5", "lost"),
     ]
     items = q.listed()
     note, edit, check, gap, gone = items[1], items[2], items[3], items[5], items[6]
@@ -93,7 +96,40 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
     ] == ["\nIts minimum degree is three, so Lemma~\\ref{base} applies.\n"]
     assert gap["gaps"] == [{"file": "main.tex", "line": 20, "text": "base"}] and gap["id"] == "main.tex:16"
     assert gone["gone"] == {"env": "lemma", "label": "other"} and gone["quote"] == "at most five"
+    # a stale check says what changed, each part as checked and as it stands; a lost one what it was
+    assert [(p["part"], p["was"], p["now"]) for p in check["parts"]] == [  # type: ignore[attr-defined]
+        (
+            "Lemma 2",
+            "\\label{base}\nEvery finite graph of minimum degree three has a cycle, which is no forest by Lemma~\\ref{girth}.\n",
+            "\\label{base}\nEvery graph of minimum degree three has a cycle, which is no forest by Lemma~\\ref{girth}.\n",
+        ),
+        (
+            "Lemma 1",
+            "\\label{girth}\nA graph with no cycle is a forest.\n",
+            "\\label{girth}\nA graph without cycles is a forest.\n",
+        ),
+    ]
+    lost = items[7]
+    assert (lost["head"], lost["text"], lost["proofs"]) == (
+        "Lemma 5",
+        "\nA tree on n vertices has n minus one edges.\n",
+        ["\nInduct on n.\n"],
+    )
+    assert items[0]["made"] is False and items[0]["place"] == 27  # where its old words stood
     assert q.main.read_bytes() == before
+
+
+def test_a_stale_edit_whose_new_text_was_made_by_hand_is_said_so_and_left_to_no_agent(q: Review) -> None:
+    edit = records.file_suggestion(q.root, "main.tex", q.now(), "2", "a cycle.", "an even cycle.", by="agent").id
+    q.edit("A cubic graph has a cycle.", "A cubic graph has an even cycle.")
+    q.compile()
+    (item,) = [i for i in q.listed() if i["id"] == edit]
+    assert (item["state"], item["made"]) == ("stale", True)
+    with pytest.raises(Refused) as no:
+        records.ask(q.root, "main.tex", q.out, edit, by="person")
+    assert no.value.code == "made"
+    (shown,) = [s for s in serve.shown(Session(Served(q)))["suggestions"] if s["id"] == edit]  # type: ignore[arg-type]
+    assert shown["made"] is True
 
 
 def test_each_act_is_an_event_appended_to_its_log_and_a_closed_record_is_listed_and_drawn_nowhere(q: Review) -> None:
@@ -126,6 +162,10 @@ def test_each_act_is_an_event_appended_to_its_log_and_a_closed_record_is_listed_
         with pytest.raises(Refused) as no:
             records.act(q.root, rid, event, by="person")
         assert no.value.code == ("no-such-record" if rid == "n-aaaaaaaa" else "not-now")
+    # what was decided lately is listed, newest first, the checks made with it, until taken back
+    decided = [d for d in q.decided() if d[0] != "check"]
+    assert set(decided) == {("suggestion", ids["edit"], "discarded"), ("note", ids["agent"], "resolved")}  # one second
+    assert {d[2] for d in q.decided() if d[0] == "check"} == {"checked"}
     records.act(q.root, ids["agent"], "reopened", by="person")
     records.act(q.root, ids["edit"], "reopened", by="person")
     assert [i["kind"] for i in q.listed() if i["head"] == "Lemma 2"] == ["note", "suggestion"]
@@ -185,6 +225,19 @@ def test_a_lost_check_alone_is_discarded_and_then_read_no_more(q: Review) -> Non
     checks.discard(q.root, "main.tex", now, q.now().report, lost[0].id, by="person")
     assert checks.standings(q.root, "main.tex", now, q.now().report)[1] == [] and checks.read(q.root)[1] == []
     assert lost[0].id not in {c.id for c in checks.read(q.root)[0]} and q.kinds()[-1] == ("note", "", "removed")
+
+
+def test_a_check_made_by_mistake_is_withdrawn_and_the_one_before_it_stands_again(q: Review) -> None:
+    stale = next(i for i in q.listed() if i["kind"] == "check")
+    again = q.check(MAIN - 1)
+    assert [i for i in q.listed() if i["kind"] == "check" and i["state"] == "stale"] == []
+    assert again.texts["head"] == "Lemma 3" and "Its minimum degree" in again.texts["proof"]
+    checks.withdraw(q.root, again.id, by="person")
+    assert next(i for i in q.listed() if i["kind"] == "check")["id"] == stale["id"]
+    assert json.loads((q.root / checks.CHECKS).read_text().splitlines()[-1])["event"] == "withdrawn"
+    with pytest.raises(Refused) as no:
+        checks.withdraw(q.root, again.id, by="person")
+    assert no.value.code == "no-such-record"
 
 
 def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_version_rises(q: Review) -> None:

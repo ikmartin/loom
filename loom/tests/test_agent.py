@@ -303,7 +303,7 @@ def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_
     nid, sid = str(logged(q, records.NOTES)[0]["id"]), str(logged(q, records.SUGGESTIONS)[0]["id"])
     logs = [records.NOTES, records.SUGGESTIONS, records.TASKS, checks.CHECKS]
     before = q.main.read_bytes(), [logged(q, log) for log in logs]
-    for verb in ("discard", "dismiss", "reopen", "drop", "close", "done", "redo", "ask", "accept"):
+    for verb in ("discard", "dismiss", "reopen", "drop", "close", "done", "redo", "ask", "accept", "withdraw"):
         for rid in (nid, sid, "c-aaaaaaaa", "t-aaaaaaaa"):
             code, _, err = run(q, verb, rid)
             assert code == 2 and f"No such command '{verb}'" in err
@@ -319,6 +319,7 @@ def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_
         ("/api/discard", "c-aaaaaaaa"),
         ("/api/redo", sid),
         ("/api/drop", "t-aaaaaaaa"),
+        ("/api/withdraw", "c-aaaaaaaa"),
     ]:
         for how in FORGED:
             for name in DECLARED:
