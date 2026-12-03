@@ -224,6 +224,17 @@ def test_references_citations_uses_lean_and_todos_are_reported_where_they_stand(
     kinds = [(ref.kind, ref.keys) for ref in rep.references if ref.result == lemma.id]
     assert kinds == [("ref", ("thm:a",)), ("xref", ("thm:a",)), ("cite", ("knuth", "lamport")), ("ref", ("eq:ab",))]
     assert [rep.target(key) for _, (key, *_) in kinds[:2]] == [theorem, theorem]
+    assert rep.provided == []  # amsart.tex defines \uses and \lean
+
+
+def test_lean_and_uses_a_paper_leaves_undefined_are_defined_by_the_hooks_and_reported(tmp_path: Path) -> None:
+    text = "\\documentclass{article}\n\\newtheorem{lemma}{Lemma}\n\\begin{document}\n\\begin{lemma}\\label{a}\nA. \\lean{A.a, A.b}\n\\end{lemma}\n\\begin{lemma}\nB, by \\uses{a}.\n\\end{lemma}\n\\end{document}\n"  # fmt: skip
+    (tmp_path / "doc").mkdir()
+    (tmp_path / "doc" / "lean.tex").write_text(text)
+    compile_tex(tmp_path / "doc", "lean")
+    rep = report(tmp_path / "doc", "lean")
+    assert rep.provided == ["lean", "uses"] and [r.printed for r in rep.results] == ["Lemma 1", "Lemma 2"]
+    assert [(r.kind, r.keys, r.result) for r in rep.references] == [("lean", ("A.a", "A.b"), 1), ("uses", ("a",), 2)]
 
 
 @pytest.mark.parametrize(

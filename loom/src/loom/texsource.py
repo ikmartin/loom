@@ -1,6 +1,6 @@
 """A document's results as its current source has them, read lightly and matched to TeX's last report.
 
-TeX's report (`loom.texreport`) says what the last good compile ran; between compiles the source moves on, and this reader fills the gap. Which environments are results it learns from the report alone, parsing no preamble: their names, and a wrapper's (`named` opening `namedthm`) where the report has a result begin on a line that opens it. It reads the body from the main file, following `\\input` and `\\include` from the document's own folder as TeX does, and gives each result its text, character span, labels, proofs and the `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` in it; and the prose outside every result and proof (`prose`), in paragraphs under the sectioning commands TeX reported running. Each is matched to the report through the source that compile read: by label, else by environment and text (`anchoring.follow`). A matched result carries the report's result, so its number is the last compile's; one written since is `unconfirmed` until a compile reports it; one TeX did not run (in `\\iffalse`, in a definition) is left out while it follows one the report lacks.
+TeX's report (`loom.texreport`) says what the last good compile ran; between compiles the source moves on, and this reader fills the gap. Which environments are results it learns from the report alone, parsing no preamble: their names, and a wrapper's (`named` opening `namedthm`) where the report has a result begin on a line that opens it. It reads the body from the main file, following `\\input` and `\\include` from the document's own folder as TeX does, and gives each result its text, character span, labels, proofs and the `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` in it; and the prose outside every result and proof (`prose`), in paragraphs under the sectioning commands TeX reported running, the main file's preamble last. Each is matched to the report through the source that compile read: by label, else by environment and text (`anchoring.follow`). A matched result carries the report's result, so its number is the last compile's; one written since is `unconfirmed` until a compile reports it; one TeX did not run (in `\\iffalse`, in a definition) is left out while it follows one the report lacks.
 """
 
 from __future__ import annotations
@@ -40,6 +40,8 @@ _HEADING = re.compile(
 )
 #: Lines that end a paragraph: one blank line or more.
 _BLANK = re.compile(r"\n[ \t]*\n\s*")
+#: The end of a preamble, as a unit of prose holds it.
+_OPENED = re.compile(r"\\begin\s*\{document\}\Z")
 #: What prints nothing of its own in a paragraph: a control word, an environment's name, a label's, reference's or citation's key.
 _SILENT = re.compile(
     r"\\(?:begin|end|label|[a-zA-Z]*ref|[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\[A-Za-z@]+|[{}]"
@@ -144,7 +146,7 @@ class Paragraph:
 
 @dataclass(frozen=True)
 class Prose:
-    """A document's prose: its headings in reading order, and its paragraphs, each under one of them or before the first; and its body's text in reading order, as (file, start, end), which orders anything in it."""
+    """A document's prose: its headings in reading order, and its paragraphs, each under one of them or before the first, then the main file's preamble through `\\begin{document}` as one more before the first (`preamble`), where the main file opens the document; and its body's text in reading order, as (file, start, end), which orders anything in it."""
 
     headings: list[Heading]
     paragraphs: list[Paragraph]
@@ -258,7 +260,25 @@ def prose(
             section = under.get((file, lo), section)
             at = max(at, hi)
         paragraphs += _paragraphs(now, file, at, b, section)
+    if now.opened is not None and now.opened[0] == main.name:
+        end = now.opened[1]
+        paragraphs.append(Paragraph(main.name, (0, end), 1, now.line(main.name, end), now.texts[main.name][:end], -1))
     return Prose(kept, paragraphs, now.segments)
+
+
+def preamble(text: str) -> bool:
+    """Whether a unit's text is a document's preamble, which `prose` gives as its last paragraph, ending at `\\begin{document}`.
+
+    Parameters
+    ----------
+    text : str
+        A result's, proof's or paragraph's text.
+
+    Returns
+    -------
+    bool
+    """
+    return _OPENED.search(text) is not None
 
 
 def statements(results: Sequence[Result]) -> list[anchoring.Statement]:
@@ -301,6 +321,7 @@ class _Source:
         self.breaks: dict[str, list[int]] = {}
         self.envs: list[_Env] = []
         self.segments: list[tuple[str, int, int]] = []  # the body's text, (file, start, end) in reading order
+        self.opened: tuple[str, int] | None = None  # the file and offset where `\\begin{document}` ends
         self._body = self._done = False
         self._order = 0
         self._read(main.name, frozenset({main.name}))
@@ -329,6 +350,7 @@ class _Source:
                     cut = m.end() if self._body and not self._done else None
             elif (name := m["env"].strip()) == "document":
                 self._body, self._done = m["be"] == "begin", m["be"] == "end"
+                self.opened = (rel, m.end()) if self._body and self.opened is None else self.opened
                 if self._done and cut is not None:
                     self.segments.append((rel, cut, m.start()))
                 cut = m.end() if self._body else None

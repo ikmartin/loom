@@ -118,7 +118,7 @@ class Section:
 
 @dataclass
 class Report:
-    """One compile's report. Positions are PDF points; `block` is the PDF page's height and the text block, as (page height, left, width, top, height)."""
+    """One compile's report. Positions are PDF points; `block` is the PDF page's height and the text block, as (page height, left, width, top, height). `provided` names `lean` and `uses` where the paper left them undefined and the hooks defined them as no-ops."""
 
     environments: list[str]
     results: list[Result]
@@ -127,6 +127,7 @@ class Report:
     block: tuple[float, ...] = ()
     synctex: Path | None = None
     sections: list[Section] = field(default_factory=list)
+    provided: list[str] = field(default_factory=list)
 
     def target(self, key: str) -> Result | None:
         """The result a label points into.
@@ -278,10 +279,13 @@ def read(path: Path) -> Report:
     labels: dict[str, Label] = {}
     sections: dict[str, Section] = {}
     block: tuple[float, ...] = ()
+    provided: list[str] = []
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         kind, _, rest = raw.partition("|")
         if kind == "env":
             envs.append(rest)
+        elif kind == "provided":
+            provided.append(rest)
         elif kind == "page":
             block = tuple(int(v) * SP for v in rest.split("|")[:5])
         elif kind == "section":
@@ -331,7 +335,7 @@ def read(path: Path) -> Report:
             r.name, r.number = written["name"], written["number"]
             r.note = r.note or (written["note"] or "")
     synctex = next((p for p in (path.with_suffix(".synctex.gz"), path.with_suffix(".synctex")) if p.exists()), None)
-    return Report(envs, list(results.values()), refs, labels, block, synctex, list(sections.values()))
+    return Report(envs, list(results.values()), refs, labels, block, synctex, list(sections.values()), provided)
 
 
 def same_file(near: str, file: str) -> bool:

@@ -163,7 +163,11 @@ def test_prose_is_read_in_paragraphs_outside_every_result_under_the_headings_tex
         ("section", "2", "Second", "", 20),
         ("section", "A", "Extra", "", 22),
     ]
-    assert [(g.text, g.section, g.begin) for g in prose.paragraphs] == [
+    *paragraphs, preamble = prose.paragraphs
+    assert texsource.preamble(preamble.text) and (preamble.section, preamble.begin) == (-1, 1)
+    assert preamble.text == main.read_text()[: preamble.span[1]] and preamble.text.endswith("\\begin{document}")
+    assert not any(texsource.preamble(g.text) for g in paragraphs)
+    assert [(g.text, g.section, g.begin) for g in paragraphs] == [
         ("Words before any section.", -1, 4),
         ("Prose of the first section.", 0, 7),
         ("Prose of the inner subsection.", 1, 9),  # the theorem after it is no prose

@@ -15,6 +15,7 @@
 %   todo|id|file|line|text                  a \todo and its text
 %   section|n|file|line|name                the n-th sectioning command, as \@startsection is called
 %   secnum|n|text                           the number the n-th one printed, once its counter stepped
+%   provided|cs                             \lean or \uses, undefined once the preamble is read, defined here as the no-op the preamble would hold
 \catcode`\@=11
 \newwrite\loom@out
 \immediate\openout\loom@out=\jobname.loom
@@ -156,7 +157,10 @@
   \let\loom@o@label\label\let\label\loom@label
   \ifdefined\label@in@display\let\loom@o@ld\label@in@display\let\label@in@display\loom@ld\fi
   \let\loom@o@setref\@setref\let\@setref\loom@setref
+  \loom@provide{lean}\loom@provide{uses}%
   \AddToHookNext{para/begin}{\loom@late}}
+% \loom@provide{cs}: a paper that uses \lean or \uses without defining it compiles, and the report says loom defined it, so loom can offer the paper the definition.
+\def\loom@provide#1{\ifcsname #1\endcsname\else\loom@w{provided|#1}\expandafter\long\expandafter\gdef\csname #1\endcsname##1{}\fi}
 % Citations and the rest are wrapped at the first paragraph, globally, once every package has set them (biblatex sets its own at the very end of \begin{document}).
 \def\loom@late{%
   \expandafter\ifx\csname ver@apacite.\@pkgextension\endcsname\relax\loom@cites{cite}{cite,citep,citet,citealp,citealt,citeauthor,citeyear,citeyearpar,citenum,Citep,Citet,Citealp,Citealt,Citeauthor,parencite,Parencite,textcite,Textcite,autocite,Autocite,footcite,footcitetext,smartcite,Smartcite,supercite,citetitle,fullcite,footfullcite,nocite}\fi % apacite's \cite<...> is not read this way

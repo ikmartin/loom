@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from loom import texreport
+from loom import texreport, texsource
 from loom.texsource import Heading, Mention, Paragraph, Prose, Result
 
 if TYPE_CHECKING:
@@ -56,7 +56,7 @@ def find(results: list[Result], report: texreport.Report, query: str, folder: st
     head = _DECOR.sub("", " ".join(query.replace("~", " ").split())).casefold()
     name, _, number = head.rpartition(" ")
     place = _PLACE.fullmatch(query)
-    labelled = _holders(results, report)(query)
+    labelled = holders(results, report)(query)
     out = []
     for r in results:
         printed = (r.report.printed.casefold(), r.number.casefold()) if r.report else ()
@@ -147,7 +147,11 @@ def describe_prose(found: Heading | Paragraph, prose: Prose, root: Path, folder:
         lines += [f"    {shown(g.file, folder)} lines {g.begin}–{g.end}" for g in held]
         return "\n".join([*lines, say.format("the section by its label, number or title, or a FILE:LINE in its prose")])
     h = prose.headings[found.section] if found.section >= 0 else None
-    head = f"A paragraph of {section(h) if h else 'the front matter'}"
+    head = (
+        "The preamble"
+        if texsource.preamble(found.text)
+        else f"A paragraph of {section(h) if h else 'the front matter'}"
+    )
     text = (root / found.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines = [
         f"{head}, {shown(found.file, folder)} lines {found.begin}–{found.end}",
@@ -157,8 +161,21 @@ def describe_prose(found: Heading | Paragraph, prose: Prose, root: Path, folder:
     return "\n".join([*lines, "", say.format("a FILE:LINE in it")])
 
 
-def _holders(results: list[Result], report: texreport.Report) -> Callable[[str], Result | None]:
-    """A function from a label to the result it names, or the result holding the equation or item it names as of the last good compile; None for neither."""
+def holders(results: list[Result], report: texreport.Report) -> Callable[[str], Result | None]:
+    """A function from a label to the result it names, or the result holding the equation or item it names as of the last good compile.
+
+    Parameters
+    ----------
+    results : list of Result
+        The document's results.
+    report : texreport.Report
+        The last good compile's report.
+
+    Returns
+    -------
+    callable
+        From a label to its result; None for neither.
+    """
     own: dict[str, Result] = {}
     for r in results:
         for key in r.labels:
@@ -173,7 +190,13 @@ def _holders(results: list[Result], report: texreport.Report) -> Callable[[str],
 
 
 def describe(
-    result: Result, results: list[Result], report: texreport.Report, root: Path, folder: str = "", check: str = ""
+    result: Result,
+    results: list[Result],
+    report: texreport.Report,
+    root: Path,
+    folder: str = "",
+    check: str = "",
+    lean: Sequence[str] = (),
 ) -> str:
     """What the command prints for one result.
 
@@ -191,17 +214,19 @@ def describe(
         That folder relative to the quilt, so files are named as the quilt has them.
     check : str, default ''
         How the person's check of it stands (`checks.Standing.said`); '' leaves it out.
+    lean : sequence of str, default ()
+        How the Lean its `\\lean` names stands, a line each, under the check.
 
     Returns
     -------
     str
-        Its head, place, labels, proofs, state and check; its source; then what it uses, what it cites and what uses it.
+        Its head, place, labels, proofs, state, check and Lean; its source; then what it uses, what it cites and what uses it.
     """
-    holder, order = _holders(results, report), {id(r): i for i, r in enumerate(results)}
+    holder, order = holders(results, report), {id(r): i for i, r in enumerate(results)}
     lines = [f"{title(result)}, {shown(result.file, folder)} lines {result.begin}–{result.end}"]
     lines += [f"  label {key}" for key in result.labels]
     lines += [f"  proof {shown(p.file, folder)} lines {p.begin}–{p.end}" for p in result.proofs]
-    lines += [f"  {_STATES[result.state]}", *([f"  {check}"] if check else []), ""]
+    lines += [f"  {_STATES[result.state]}", *([f"  {check}"] if check else []), *(f"  {x}" for x in lean), ""]
     text = (root / result.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines += [*text[result.begin - 1 : result.end], ""]
     uses: dict[int, tuple[Result, set[str]]] = {}
@@ -285,14 +310,16 @@ def named(u: Unit) -> str:
     Returns
     -------
     str
-        `Lemma 3.2`, `the proof of Lemma 3.2` (`proof 2 of Lemma 3.2` where it has several), `Subsection 3.1 (Euler classes)`, `the section "Notation"` for one unnumbered, or `the front matter` for prose before the first heading.
+        `Lemma 3.2`, `the proof of Lemma 3.2` (`proof 2 of Lemma 3.2` where it has several), `Subsection 3.1 (Euler classes)`, `the section "Notation"` for one unnumbered, `the front matter` for prose before the first heading, or `the preamble`.
     """
     r = u.result
     if r is not None and u.proof is not None:
         return f"the proof of {title(r)}" if len(r.proofs) == 1 else f"proof {u.proof + 1} of {title(r)}"
     if r is not None:
         return title(r)
-    return section(u.heading) if u.heading is not None else "the front matter"
+    if u.heading is None:
+        return "the preamble" if texsource.preamble(u.text) else "the front matter"
+    return section(u.heading)
 
 
 def section(h: Heading) -> str:

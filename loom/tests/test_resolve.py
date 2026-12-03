@@ -18,6 +18,7 @@ from loom.tex import Build
 from loom.texreport import Label, Report
 from loom.texreport import Result as Reported
 from pdf_heads import printed
+from test_records import Quilt
 from test_texreport import DOCS, PAPERS, PDFLATEX, compile_tex, fresh, paper
 
 needs_pdflatex = pytest.mark.skipif(PDFLATEX is None, reason="pdflatex is not installed")
@@ -183,3 +184,14 @@ def test_on_a_real_paper_every_result_the_pdf_prints_resolves(name: str, tmp_pat
             assert r.report is not None and r.report.printed == head
             ask = r.label if heads[head] > 1 and r.label else f"{r.file}:{r.begin}" if heads[head] > 1 else head
             assert resolve.find(results, rep, ask) == [r], ask
+
+
+def test_the_preamble_is_a_unit_of_prose_after_the_body_s_named_the_preamble(tmp_path: Path) -> None:
+    q = Quilt(tmp_path, "\\documentclass{article}\n% \\begin{document}\n\\begin{document}\nWords before any section.\n\\end{document}\n")  # fmt: skip
+    prose = q.now().prose
+    assert [g.text for g in prose.paragraphs][0] == "Words before any section."
+    *_, last = prose.paragraphs
+    assert texsource.preamble(last.text) and (last.begin, last.end, last.section) == (1, 3, -1)
+    assert last.text.endswith("% \\begin{document}\n\\begin{document}")
+    assert resolve.named(q.now().unit(f"p{len(prose.paragraphs) - 1}")) == "the preamble"  # type: ignore[arg-type]
+    assert resolve.named(q.now().unit("p0")) == "the front matter"  # type: ignore[arg-type]
