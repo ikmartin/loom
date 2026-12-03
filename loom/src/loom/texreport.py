@@ -1,6 +1,6 @@
 """What TeX reports about a document's structure, from a compile run with loom's hooks.
 
-The hooks (`HOOKS`, TeX shipped beside this module) are loaded before `\\documentclass` and never written into the paper; they change nothing on the page. Each compile then writes `<jobname>.loom`, which `read` turns into a `Report`: every result as TeX sees it (environment, the name and number its head prints, labels, file, lines, page and position), and every `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` with its place and target. Which environments are results is learnt from their declaration or their first use, never by parsing the preamble.
+The hooks (`HOOKS`, TeX shipped beside this module) are loaded before `\\documentclass` and never written into the paper; they change nothing on the page. Each compile then writes `<jobname>.loom`, which `read` turns into a `Report`: every result as TeX sees it (environment, the name and number its head prints, labels, file, lines, page and position), every sectioning command TeX ran with the number it printed, and every `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` with its place and target. Which environments are results is learnt from their declaration or their first use, never by parsing the preamble.
 """
 
 from __future__ import annotations
@@ -107,8 +107,18 @@ class Reference:
 
 
 @dataclass
+class Section:
+    """A sectioning command as TeX ran it, `\\@startsection` called: its name (`section`, `subsection`, '' for a class's own heading such as a contents list), file and the line it stands on, and the number it printed, '' for one unnumbered."""
+
+    name: str
+    file: str
+    line: int
+    number: str = ""
+
+
+@dataclass
 class Report:
-    """One compile's report. Positions are PDF points; `block` is the text block as (paper height, left, width, top, height)."""
+    """One compile's report. Positions are PDF points; `block` is the PDF page's height and the text block, as (page height, left, width, top, height)."""
 
     environments: list[str]
     results: list[Result]
@@ -116,6 +126,7 @@ class Report:
     labels: dict[str, Label]
     block: tuple[float, ...] = ()
     synctex: Path | None = None
+    sections: list[Section] = field(default_factory=list)
 
     def target(self, key: str) -> Result | None:
         """The result a label points into.
@@ -190,6 +201,34 @@ class Report:
                     best = (number, page, base)
         return (best[1], self.block[0] - best[2]) if best and self.block else None
 
+    def extent(self, file: str, begin: int, end: int) -> tuple[Place, Place] | None:
+        """Where SyncTeX sets lines `begin` to `end` of `file`, which finds a proof or a paragraph of prose on the page.
+
+        Parameters
+        ----------
+        file : str
+            The file, relative to the document's folder, as `line_at` names it.
+        begin, end : int
+            Its first and last line.
+
+        Returns
+        -------
+        tuple of Place, or None
+            The highest baseline any of those lines is set on and the lowest, in reading order; None without the compile's `.synctex(.gz)` or where none of them is set.
+        """
+        inputs, pages = self._synctex
+        tags = {t for t, f in inputs.items() if same_file(f, file)}
+        set_at = [
+            (page, base)
+            for page, nodes in pages.items()
+            for base, _, tag, line in nodes
+            if tag in tags and begin <= line <= end
+        ]
+        if not set_at or not self.block:
+            return None
+        (p, a), (q, b) = min(set_at), max(set_at)
+        return Place(p, 0.0, self.block[0] - a), Place(q, 0.0, self.block[0] - b)
+
     @cached_property
     def _synctex(self) -> tuple[dict[int, str], dict[int, list[tuple[float, float, int, int]]]]:
         """SyncTeX's inputs by tag, and each page's words, glue, kerns and formulas as (baseline from the top, left, tag, line)."""
@@ -237,6 +276,7 @@ def read(path: Path) -> Report:
     refs: list[Reference] = []
     seen: set[tuple[object, ...]] = set()
     labels: dict[str, Label] = {}
+    sections: dict[str, Section] = {}
     block: tuple[float, ...] = ()
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         kind, _, rest = raw.partition("|")
@@ -244,6 +284,11 @@ def read(path: Path) -> Report:
             envs.append(rest)
         elif kind == "page":
             block = tuple(int(v) * SP for v in rest.split("|")[:5])
+        elif kind == "section":
+            n, file, line, name = rest.split("|", 3)
+            sections[n] = Section(name, file, int(line))
+        elif kind == "secnum" and (s := sections.get(rest.partition("|")[0])) is not None:
+            s.number = _plain(rest.partition("|")[2], {})
         elif kind == "begin":
             id_, parent, file, line, env = rest.split("|", 4)
             results[id_] = Result(int(id_), int(parent), env, file, int(line))
@@ -286,7 +331,25 @@ def read(path: Path) -> Report:
             r.name, r.number = written["name"], written["number"]
             r.note = r.note or (written["note"] or "")
     synctex = next((p for p in (path.with_suffix(".synctex.gz"), path.with_suffix(".synctex")) if p.exists()), None)
-    return Report(envs, list(results.values()), refs, labels, block, synctex)
+    return Report(envs, list(results.values()), refs, labels, block, synctex, list(sections.values()))
+
+
+def same_file(near: str, file: str) -> bool:
+    """Whether a file SyncTeX or TeX names is `file`, relative to the document's folder: the same path, or a path in the stage ending in it.
+
+    Parameters
+    ----------
+    near : str
+        The file as SyncTeX or the report names it.
+    file : str
+        The file, relative to the document's folder.
+
+    Returns
+    -------
+    bool
+    """
+    near, file = os.path.normpath(near), os.path.normpath(file)
+    return near == file or near.endswith(os.sep + file)
 
 
 def _plain(tex: str, labels: dict[str, Label]) -> str:

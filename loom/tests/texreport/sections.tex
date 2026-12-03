@@ -1,0 +1,24 @@
+\documentclass{article}
+\newtheorem{theorem}{Theorem}[section]
+\begin{document}
+Words before any section.
+
+\section{First}\label{sec:first}
+Prose of the first section.
+\subsection{Inner}
+Prose of the inner subsection.
+\begin{theorem}\label{thm:x}
+A theorem in it.
+\end{theorem}
+\paragraph{Aside} A run-in heading, unnumbered.
+\section*{Unnumbered}
+Prose of an unnumbered section.
+
+\iffalse
+\section{Hidden}
+\fi
+\section{Second}
+\appendix
+\section{Extra}
+Prose of the appendix.
+\end{document}

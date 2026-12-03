@@ -1,7 +1,7 @@
 % loom's report hooks: loaded before \documentclass, never written into the paper; they change nothing on the page.
 % pdflatex -jobname=MAIN '\input{texreport.tex}\input{MAIN}' writes MAIN.loom, read by loom.texreport. One record a line, fields split by |, the last field free text:
 %   loom|1                                  the format
-%   page|paperheight|left|width|top|height  the text block, in sp
+%   page|pageheight|left|width|top|height   the PDF page's height (\pdfpageheight where set, which pdfTeX's page takes, else \paperheight) and the text block, in sp
 %   env|name                                a theorem-like environment, from its declaration or its first use
 %   begin|id|parent|file|line|env           a statement opens; parent 0 at top level
 %   head|id|shown|currentlabel              its head is set: shown 0 where the head never prints the number, then the \@currentlabel its labels take
@@ -13,6 +13,8 @@
 %   ref|id|file|line|key|printed            a \ref, \eqref or \pageref (kind pageref), and what it printed in this run
 %   cite, xref, uses, lean|id|file|line|keys   a citation, a cleveref or hyperref reference, a \uses, a \lean
 %   todo|id|file|line|text                  a \todo and its text
+%   section|n|file|line|name                the n-th sectioning command, as \@startsection is called
+%   secnum|n|text                           the number the n-th one printed, once its counter stepped
 \catcode`\@=11
 \newwrite\loom@out
 \immediate\openout\loom@out=\jobname.loom
@@ -138,9 +140,19 @@
     \expandafter\global\expandafter\let\csname loom@o@#2\expandafter\endcsname\csname #2\endcsname
     \expandafter\protected\expandafter\gdef\csname #2\endcsname{\loom@w{#1|\loom@where|}\csname loom@o@#2\endcsname}\fi\fi\fi}
 
+% Sections: \@startsection's six arguments are passed on with its star, read ahead and put back. A run-in heading still waiting is set first, as \@startsection would set it, so the paragraph that writes a number is the new heading's own, after \@sect has stepped its counter.
+\newcount\loom@s
+\def\loom@depth{\ifdefined\c@secnumdepth\number\c@secnumdepth\else-1\fi}
+\def\loom@sec#1#2#3#4#5#6#7{\@ifstar{\loom@secw{#2}{#3}{0}\csname loom@o@#1\endcsname{#2}{#3}{#4}{#5}{#6}{#7}*}{\loom@secw{#2}{#3}{1}\csname loom@o@#1\endcsname{#2}{#3}{#4}{#5}{#6}{#7}}}
+\def\loom@secw#1#2#3{\if@noskipsec\leavevmode\fi
+  \global\advance\loom@s\@ne\loom@w{section|\the\loom@s|\loom@file|\the\inputlineno|#1}%
+  \ifnum#3=1 \ifnum#2>\loom@depth\relax\else
+    \edef\loom@tmp{\noexpand\AddToHookNext{para/begin}{\noexpand\loom@w{secnum|\the\loom@s|\noexpand\csname the#1\noexpand\endcsname}}}\loom@tmp\fi\fi}
+
 \AddToHook{begindocument/end}{%
-  \loom@w{page|\number\paperheight|\number\dimexpr1in+\hoffset+\oddsidemargin|\number\textwidth|\number\dimexpr1in+\voffset+\topmargin+\headheight+\headsep|\number\textheight}%
-  \loom@wrap{@thm}\loom@starter\loom@wrap{@spthm}\loom@starter\loom@wrap{@Thm}\loom@starter\loom@wrap{@dfn}\loom@starter
+  \dimen@\paperheight\ifdefined\pdfpageheight\ifdim\pdfpageheight>\z@\dimen@\pdfpageheight\fi\fi
+  \loom@w{page|\number\dimen@|\number\dimexpr1in+\hoffset+\oddsidemargin|\number\textwidth|\number\dimexpr1in+\voffset+\topmargin+\headheight+\headsep|\number\textheight}%
+  \loom@wrap{@thm}\loom@starter\loom@wrap{@spthm}\loom@starter\loom@wrap{@Thm}\loom@starter\loom@wrap{@dfn}\loom@starter\loom@wrap{@startsection}\loom@sec
   \let\loom@o@label\label\let\label\loom@label
   \ifdefined\label@in@display\let\loom@o@ld\label@in@display\let\label@in@display\loom@ld\fi
   \let\loom@o@setref\@setref\let\@setref\loom@setref

@@ -136,7 +136,7 @@ def unchanged(source: Path, folder: Path, stem: str, runs: int) -> list[int]:
     return [i + 1 for i, (a, b) in enumerate(zip(with_hooks, without, strict=True)) if a != b]
 
 
-SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged"]
+SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged", "sections"]
 
 
 @pytest.mark.parametrize("stem", SYNTHETIC)
@@ -159,6 +159,34 @@ def test_a_starred_result_whose_name_writes_out_its_number_is_read_with_it(built
     assert results["Petersson"].note == "Petersson trace formula, [knuth]"
     assert (results["namedthm"].name, results["namedthm"].number) == ("Theorem", "A")  # a wrapper's inner environment
     assert (results["remark"].name, results["remark"].number) == ("Remark", "")
+
+
+def test_every_sectioning_command_tex_ran_is_reported_with_the_number_it_printed(
+    built: Callable[[str], Path],
+) -> None:
+    rep = report(built("sections"), "sections")
+    assert [(s.name, s.line, s.number) for s in rep.sections] == [
+        ("section", 6, "1"),
+        ("subsection", 8, "1.1"),
+        ("paragraph", 13, ""),  # below the depth that numbers
+        ("section", 14, ""),  # starred
+        ("section", 20, "2"),  # the one in \iffalse is not reported
+        ("section", 22, "A"),  # in the appendix
+    ]
+
+
+@pytest.mark.parametrize("stem", ["amsart", "sections"])
+def test_the_page_s_height_is_the_pdf_page_s_whatever_paper_the_class_sets(
+    built: Callable[[str], Path], stem: str
+) -> None:
+    import pypdfium2 as pdfium
+
+    folder = built(stem)
+    doc = pdfium.PdfDocument(folder / f"{stem}.pdf")
+    try:
+        assert abs(report(folder, stem).block[0] - doc[0].get_height()) < 0.01  # SyncTeX's heights are taken from it
+    finally:
+        doc.close()
 
 
 def test_a_label_names_its_result_and_not_an_equation_or_item_inside_it(built: Callable[[str], Path]) -> None:
