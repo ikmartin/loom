@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, how each result's check stands, and how the Lean its `\\lean` names stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/checks` records the person's check of a result, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, discards a check found on no result or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, how each result's check stands, and how the Lean its `\\lean` names stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/checks` records the person's check of a result, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, discards a check found on no result or reopens one discarded, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ WAIT = 25.0
 POLL = 0.2
 #: Seconds between two looks at the quilt's files for one added, removed or renamed.
 LOOK = 1.0
-#: The POSTs of the person's acts on a record, a check or a task, each with the event it appends (`records.act`); `/api/discard` takes a suggestion or a lost check, `/api/redo` asks an agent to redo a stale suggestion.
+#: The POSTs of the person's acts on a record, a check or a task, each with the event it appends (`records.act`); `/api/discard` takes a suggestion or a lost check, `/api/reopen` a discarded check too, `/api/redo` asks an agent to redo a stale suggestion.
 ACTS = {
     "/api/resolve": "resolved",
     "/api/reopen": "reopened",
@@ -522,7 +522,7 @@ def shown(session: Session) -> dict[str, Any]:
 
 
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result checked as its source stands, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`); or one of `ACTS` on the record, task or lost check `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
+    """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result checked as its source stands, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`); or one of `ACTS` on the record, task, or lost or discarded check `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
     build = session.build
     if build is None:
         return HTTPStatus.CONFLICT, {"error": "no-document", "message": "this quilt has no document to file on"}
@@ -544,6 +544,9 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
             return HTTPStatus.OK, {}
         if path == "/api/withdraw":
             checks.withdraw(build.quilt, str(asked["id"]), by=PERSON)
+            return HTTPStatus.OK, {}
+        if path == "/api/reopen" and str(asked["id"]).startswith("c-"):
+            checks.reopen(build.quilt, str(asked["id"]), by=PERSON)
             return HTTPStatus.OK, {}
         if path in ACTS:
             records.act(build.quilt, str(asked["id"]), ACTS[path], by=PERSON)
@@ -640,7 +643,7 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
 def outlines(path: Path | None) -> dict[str, Any]:
     """What the viewer draws from TeX's report at `path`: the text block and each result TeX placed on the page, in PDF points from the page's lower left.
 
-    `block` is the text block (`paper` the PDF page's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends. A missing or unreadable report gives no results.
+    `block` is the text block (`paper` the PDF page's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends; `provided`, each command loom's hooks defined because the paper left it undefined. A missing or unreadable report gives no results.
     """
     try:
         report = texreport.read(path) if path is not None else None
@@ -668,6 +671,7 @@ def outlines(path: Path | None) -> dict[str, Any]:
         "block": dict(zip(("paper", "left", "width", "top", "height"), report.block, strict=False)),
         "results": results,
         "printed": printed(path, report) if path is not None else {},
+        "provided": report.provided,
     }
 
 

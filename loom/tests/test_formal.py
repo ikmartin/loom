@@ -124,7 +124,7 @@ def test_a_paper_using_lean_undefined_compiles_in_loom_and_is_offered_their_defi
 ) -> None:
     quilt, build = paper
     rep = texreport.read(build.report)
-    assert rep.provided == ["lean", "uses"]
+    assert rep.provided == ["lean", "uses"] == serve.outlines(build.report)["provided"]  # Docs says loom supplies them
     assert [(r.kind, r.keys) for r in rep.references if r.kind in ("lean", "uses")] == [
         ("lean", ("Small.two",)),
         ("lean", ("Small.four", "Small.gone")),

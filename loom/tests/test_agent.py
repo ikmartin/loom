@@ -285,7 +285,7 @@ def test_an_agent_cannot_check_a_result_by_any_route_whatever_name_it_declares_a
     said = run(q, "resolve", "Lemma 1")[1].split("\n")[4]
     assert (
         made["by"] == "person"
-        and said == f"  the person's check of {str(made['time'])[:10]}: current, nothing it pins has changed"
+        and said == f"  the person's check of {checks.day(str(made['time']))}: current, nothing it pins has changed"
     )
     q.edit("Count the vertices", "Count the edges")
     assert run(q, "resolve", "cycle")[1].split("\n")[4].endswith(": stale, since its proof changed")

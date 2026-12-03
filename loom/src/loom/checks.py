@@ -1,6 +1,6 @@
 """The person's checks: "I checked this" of a result, pinned by hash to its statement, its proofs and every result it uses, and read as current, stale with what changed, or blocked by a gap.
 
-A check is one line of `CHECKS`, appended under the door's lock and never rewritten; a newer check of a result supersedes the older, a check withdrawn is read no more (the one before it standing again), and so is a check found on no result once the person discards it. It keeps the text of each part it pins (`texts`), so what changed since can be shown word by word and a check whose result is gone still says what it was. It pins each part on its own, as a hash of the part's text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: the statement, the proofs together, and each result the statement and proofs name by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, followed through those results' statements, as v0.1's dependency closure followed them, each keyed by its own label, else the label that reached it. How a check stands is computed whenever it is read and never stored (P3): its result is the one carrying its label, else the one of its environment with its statement's hash, else its proofs', each standing once; a `\\todo` in the result or its proofs blocks it, and a label two results carry pins nothing. The person checks from the viewer's own page; no command records a check.
+A check is one line of `CHECKS`, appended under the door's lock and never rewritten; a newer check of a result supersedes the older, a check withdrawn is read no more (the one before it standing again), and so is a check found on no result once the person discards it, until they reopen it. It keeps the text of each part it pins (`texts`), so what changed since can be shown word by word and a check whose result is gone still says what it was. It pins each part on its own, as a hash of the part's text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: the statement, the proofs together, and each result the statement and proofs name by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, followed through those results' statements, as v0.1's dependency closure followed them, each keyed by its own label, else the label that reached it. How a check stands is computed whenever it is read and never stored (P3): its result is the one carrying its label, else the one of its environment with its statement's hash, else its proofs', each standing once; a `\\todo` in the result or its proofs blocks it, and a label two results carry pins nothing. The person checks from the viewer's own page; no command records a check.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from loom import door, records, resolve, texreport, texsource
 CHECKS = Path(".loom") / "checks.jsonl"
 #: The fields of its event `checked`, and of each event it takes; written down here alone. A check made before `texts` was kept lacks it.
 FIELDS = ("id", "event", "time", "by", "document", "on", "statement", "proof", "uses", "texts")
-EVENTS = {"checked": FIELDS, "discarded": ("id", "event", "time", "by"), "withdrawn": ("id", "event", "time", "by")}
+EVENTS = {"checked": FIELDS, **{e: ("id", "event", "time", "by") for e in ("discarded", "reopened", "withdrawn")}}
 #: The mentions by which a result uses another.
 USES = ("ref", "xref", "pageref", "uses")
 #: What `_Doc.holder` gives for a label two results carry.
@@ -68,7 +68,7 @@ class Standing:
 
     def said(self) -> str:
         """The standing in words, as `loom resolve` prints it and an agent repeats it: always the person's check, never anything verified."""
-        made = f"the person's check of {self.check.time[:10]}" if self.check else "the person's check"
+        made = f"the person's check of {day(self.check.time)}" if self.check else "the person's check"
         if self.gaps:
             blocked = "blocked by a gap, " if self.check else "none, and a gap blocks one, "
             return f"{made}: {blocked}" + "; ".join(map(str, self.gaps))
@@ -88,9 +88,32 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
     Returns
     -------
     tuple of list of Check and list of str
-        A line with an unknown field or a malformed id, an id made twice and a discard or withdrawal of no check are problems; none is read as a check. A check discarded or withdrawn is left out.
+        A line with an unknown field or a malformed id, an id made twice, a discard or withdrawal of no check and a reopening of no discarded one are problems; none is read as a check. A check discarded or withdrawn is left out.
     """
+    out, _, problems = _replay(quilt)
+    return out, problems
+
+
+def discarded(quilt: Path) -> list[tuple[Check, str]]:
+    """Each check discarded and not reopened, with when it was discarded.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+
+    Returns
+    -------
+    list of tuple of Check and str
+    """
+    return [(c, time) for c, event, time in _replay(quilt)[1].values() if event == "discarded"]
+
+
+def _replay(quilt: Path) -> tuple[list[Check], dict[str, tuple[Check, str, str]], list[str]]:
+    """The log replayed: the checks that stand, in the order they were made; each one discarded or withdrawn, with that event and its time, by id; and the problems."""
     out: dict[str, Check] = {}
+    gone: dict[str, tuple[Check, str, str]] = {}
+    made: dict[str, int] = {}
     problems: list[str] = []
     twice: set[str] = set()
     try:
@@ -106,9 +129,16 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
                 raise ValueError("an unknown event or field")
             if not re.fullmatch(r"c-[a-z2-7]{8}", e["id"]):
                 raise ValueError(f"a malformed id {e['id']!r}")
+            if e["event"] == "reopened":
+                if e["id"] not in gone or gone[e["id"]][1] != "discarded":
+                    raise ValueError(f"reopened {e['id']}, which is no discarded check")
+                out[e["id"]] = gone.pop(e["id"])[0]
+                continue
             if e["event"] != "checked":
-                if out.pop(e["id"], None) is None:
+                c = out.pop(e["id"], None)
+                if c is None:
                     raise ValueError(f"{e['event']} {e['id']}, which is no check")
+                gone[e["id"]] = (c, e["event"], e["time"])
                 continue
             if e["id"] in out or e["id"] in twice:
                 twice.add(e["id"])
@@ -118,12 +148,13 @@ def read(quilt: Path) -> tuple[list[Check], list[str]]:
                 raise ValueError("an unknown field in on")
             uses = {str(k): (str(v["head"]), str(v["hash"])) for k, v in e["uses"].items()}
             on = records.On(**e["on"])
+            made[e["id"]] = n
             out[e["id"]] = Check(
                 e["id"], e["time"], e["by"], e["document"], on, e["statement"], e["proof"], uses, e.get("texts") or {}
             )
         except (ValueError, KeyError, TypeError, AttributeError) as why:
             problems.append(f"{CHECKS.as_posix()} line {n}: {why}")
-    return list(out.values()), problems
+    return sorted(out.values(), key=lambda c: made[c.id]), gone, problems
 
 
 def check(
@@ -242,7 +273,9 @@ def discard(
     """
     with door.lock(quilt):
         if id not in {c.id for c in standings(quilt, document, results, report)[1]}:
-            raise records.Refused("not-lost", f"{id} is no check found on no result; only such a check is discarded")
+            raise records.Refused(
+                "not-lost", "this check stands on a result again; only a check whose result is gone is discarded"
+            )
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
         door.append(quilt / CHECKS, {"id": id, "event": "discarded", "time": stamp, "by": by})
 
@@ -266,9 +299,64 @@ def withdraw(quilt: Path, id: str, *, by: str) -> None:
     """
     with door.lock(quilt):
         if id not in {c.id for c in read(quilt)[0]}:
-            raise records.Refused("no-such-record", f"there is no check {id} to withdraw")
+            raise records.Refused("no-such-record", "loom holds no such check to withdraw")
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
         door.append(quilt / CHECKS, {"id": id, "event": "withdrawn", "time": stamp, "by": by})
+
+
+def reopen(quilt: Path, id: str, *, by: str) -> None:
+    """Reopen a check the person discarded, so it is read again, found on its result or lost as before.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    id : str
+        The check.
+    by : str
+        Who reopens it.
+
+    Raises
+    ------
+    records.Refused
+        `not-now` where no discarded check has that id.
+    """
+    with door.lock(quilt):
+        if id not in {c.id for c, _ in discarded(quilt)}:
+            raise records.Refused("not-now", "this check is not discarded, so there is nothing to reopen")
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        door.append(quilt / CHECKS, {"id": id, "event": "reopened", "time": stamp, "by": by})
+
+
+def found(quilt: Path, document: str, results: list[texsource.Result], report: texreport.Report) -> dict[str, int]:
+    """The result each check of the document stands on, by its index among `results`, as `standings` finds it; a check on none is left out.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The main document, quilt-relative.
+    results : list of texsource.Result
+        The document's results as its source stands now.
+    report : texreport.Report
+        The last good compile's report.
+
+    Returns
+    -------
+    dict of str to int
+    """
+    doc = _Doc(quilt, document, results, report)
+    where = {c.id: doc.find(c) for c in read(quilt)[0] if c.document == document}
+    return {cid: k for cid, k in where.items() if k is not None}
+
+
+def day(time: str) -> str:
+    """The person's own calendar day of a stored time, as YYYY-MM-DD; the time's first ten characters where it does not read as one."""
+    try:
+        return datetime.fromisoformat(time).astimezone().date().isoformat()
+    except ValueError:
+        return time[:10]
 
 
 def changes(

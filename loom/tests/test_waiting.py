@@ -212,7 +212,11 @@ def test_an_agent_asked_to_redo_a_stale_suggestion_closes_the_task_with_its_repl
     new = next(s for s in read.suggestions.values() if s.redoes == ids["stale"])
     assert read.suggestions[ids["stale"]].redone == new.id and read.asked(ids["stale"]) is None and again in read.tasks
     assert q.kinds()[:2] == [("suggestion", "Lemma 1", "placed"), ("note", "Lemma 2", "placed")]
-    assert q.listed()[0]["id"] == new.id and new.by == "agent"
+    assert q.listed()[0]["id"] == new.id and new.by == "agent" and q.listed()[0]["redoes"] == ids["stale"]
+    for rid, event in ((again, "dropped"), (ids["stale"], "discarded")):  # acts on what the agent's redo closed
+        with pytest.raises(Refused, match="^an agent already redid this edit$") as no:
+            records.act(q.root, rid, event, by="person")
+        assert no.value.code == "not-now"
 
 
 def test_a_lost_check_alone_is_discarded_and_then_read_no_more(q: Review) -> None:
@@ -225,6 +229,26 @@ def test_a_lost_check_alone_is_discarded_and_then_read_no_more(q: Review) -> Non
     checks.discard(q.root, "main.tex", now, q.now().report, lost[0].id, by="person")
     assert checks.standings(q.root, "main.tex", now, q.now().report)[1] == [] and checks.read(q.root)[1] == []
     assert lost[0].id not in {c.id for c in checks.read(q.root)[0]} and q.kinds()[-1] == ("note", "", "removed")
+
+
+def test_a_discarded_check_is_decided_and_reopened_and_a_decided_check_is_named_as_its_result_prints_now(
+    q: Review,
+) -> None:
+    now = texsource.read(q.main, q.now().report, q.out / ".sources")
+    lost = checks.standings(q.root, "main.tex", now, q.now().report)[1][0]
+    checks.discard(q.root, "main.tex", now, q.now().report, lost.id, by="person")
+    assert ("check", lost.id, "discarded") in q.decided()
+    checks.reopen(q.root, lost.id, by="person")
+    assert ("check", lost.id, "discarded") not in q.decided()
+    assert [(i["id"], i["state"]) for i in q.listed() if i["kind"] == "check"][-1] == (lost.id, "lost")
+    with pytest.raises(Refused) as no:
+        checks.reopen(q.root, lost.id, by="person")
+    assert no.value.code == "not-now" and lost.id not in str(no.value)
+    stale = next(i for i in q.listed() if i["kind"] == "check" and i["state"] == "stale")
+    decided = next(d for d in waiting.listed(q.root, "main.tex", q.out)[1] if d["id"] == stale["id"])
+    assert (
+        decided["head"] == stale["head"] != next(c for c in checks.read(q.root)[0] if c.id == stale["id"]).texts["head"]
+    )
 
 
 def test_a_check_made_by_mistake_is_withdrawn_and_the_one_before_it_stands_again(q: Review) -> None:

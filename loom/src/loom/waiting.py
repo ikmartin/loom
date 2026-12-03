@@ -32,7 +32,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `note`, `check`, `gap`, `task`), its `id` (a task's, else the record's or check's; a gap's is its file and line), `state` (a record's spot, or `stale`, `lost`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit whether it `redoes` another, a stale check the `parts` that changed. Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `checked`) and `decided`, when. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `note`, `check`, `gap`, `task`), its `id` (a task's, else the record's or check's; a gap's is its file and line), `state` (a record's spot, or `stale`, `lost`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a stale check the `parts` that changed. Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `checked`) and `decided`, when, a check named by its result's number now where it stands on one, and a lost check discarded as it was. Both empty before the first good compile.
     """
     now, spots = records.place(quilt, document, out)
     if now is None:
@@ -46,7 +46,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
         u, span = now.unit(spot.statement), spot.span
         made: dict[str, Any] = {"kind": "note", "quote": r.quote, "body": r.body} if isinstance(r, records.Note) else {}
         if isinstance(r, records.Suggestion):
-            made = {"kind": "suggestion", "old": r.old, "new": r.new, "body": r.body, "redoes": bool(r.redoes)}
+            made = {"kind": "suggestion", "old": r.old, "new": r.new, "body": r.body, "redoes": r.redoes}
             made["made"] = r.pending and spot.state == "stale" and u is not None and r.made(u.text)
         place = span[0] if span else r.at if isinstance(r, records.Suggestion) else -1
         made |= {"id": r.id, "by": r.by, "time": r.time, "state": spot.state, "place": place}
@@ -113,9 +113,15 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
         items.append(
             {"kind": "check", "id": c.id, "state": "lost", "time": c.time, **_NOWHERE, **kept, **gone, "place": -1}
         )
+    found = checks.found(quilt, document, current, now.report)
     for c in checks.read(quilt)[0]:
         if c.document == document and c.by == "person" and c.time >= since:
+            head = resolve.title(current[found[c.id]]) if c.id in found else c.texts.get("head", c.on.env)
             done = {"kind": "check", "id": c.id, "state": "checked", "done": "checked", "decided": c.time, "place": -1}
+            decided.append({**done, **_NOWHERE, "head": head, "text": c.texts.get("statement", "")})
+    for c, time in checks.discarded(quilt):
+        if c.document == document and time >= since:
+            done = {"kind": "check", "id": c.id, "state": "lost", "done": "discarded", "decided": time, "place": -1}
             decided.append(
                 {**done, **_NOWHERE, "head": c.texts.get("head", c.on.env), "text": c.texts.get("statement", "")}
             )
