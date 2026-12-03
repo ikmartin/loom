@@ -1,14 +1,14 @@
 <script lang="ts">
-	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, and a row acted on stays between the neighbours it had, saying what was done, with the act that takes it back, until Review is left; an undone Keep stays so until the compile that places it again. j and k move between rows.
+	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it is one line, so no count it gives moves the rows. j and k move between rows.
 	import { tick, untrack } from 'svelte';
 	import { send, waiting, type Item, type State, type Waiting } from './api';
 	import Glance from './Glance.svelte';
-	import ReviewItem from './ReviewItem.svelte';
+	import ReviewItem, { offered } from './ReviewItem.svelte';
 	import { ui } from './ui.svelte';
 	import { review as words, type Queue } from './words/review';
 
-	/** A row acted on: the item as it stood, the ids of its neighbours then, what was done (null once taken back, until the list holds it again), and what the act made (a check's id). */
-	type Pin = { item: Item; before: string | null; after: string | null; done: string | null; made?: string };
+	/** A row acted on, by the id of the row of the list it covers: the item it shows (an edit left for an agent shows its task), the ids of its neighbours on screen then, what was done (null once taken back, until the list holds it again), the act pressed and those after it, whose places the act taking it back holds, and what the act made (a check's id). */
+	type Pin = { item: Item; before: string | null; after: string | null; done: string | null; pressed: string; trail: string[]; made?: string };
 
 	let { now, connected }: { now: State | null; connected: boolean } = $props();
 	let incoming = $state.raw<Waiting | null>(null);
@@ -39,15 +39,18 @@
 		ui.counts = { ...n, all: got.items.length - (n.tasks ?? 0) };
 	}
 
-	// the list read is shown once the pointer is off the rows, and a pin whose row has come back as it was is let go
+	/** Whether a pin shows a row waiting, its own acts live: one taken back, an edit left for an agent, a task dropped. */
+	const live = (pin: Pin) => pin.done === null || pin.done === 'asked' || pin.done === 'dropped';
+
+	// the list read is shown once the pointer is off the rows; a pin showing a row waiting is let go, the list saying how it stands, and an undone Keep once the list places it
 	$effect(() => {
 		const got = incoming;
 		if (!got || untrack(() => over)) return;
 		list = got;
 		const next = new Map(untrack(() => pins));
 		for (const [k, pin] of next) {
-			const back = k.startsWith('all:') && got.items.find((i) => i.id === pin.item.id);
-			if (back && (pin.done === null || (pin.done === 'undone' && back.state === 'placed'))) next.delete(k);
+			const placed = got.items.some((i) => i.id === pin.item.id && i.state === 'placed');
+			if (k.startsWith('all:') && (live(pin) || (pin.done === 'undone' && placed))) next.delete(k);
 		}
 		pins = next;
 	});
@@ -55,24 +58,50 @@
 	/** A row's pin, by the list it stands in: what waits, or what was decided. */
 	const key = (id: string) => `${deciding ? 'decided' : 'all'}:${id}`;
 
-	/** The rows on screen: the list read, each pinned row between the neighbours it had. */
-	const rows = $derived.by(() => {
+	/** Every row of the list on screen, whatever the queue: the list read, each pinned row between the neighbours it had, a pin whose neighbours are pinned placed once they are. */
+	const all = $derived.by(() => {
 		const out = ((deciding ? list?.decided : list?.items) ?? []).filter((i) => !pins.has(key(i.id)));
-		for (const [k, pin] of pins) {
-			if (!k.startsWith(key(''))) continue;
-			const after = out.findIndex((i) => i.id === pin.before);
-			const before = out.findIndex((i) => i.id === pin.after);
-			out.splice(after >= 0 ? after + 1 : before >= 0 ? before : out.length, 0, pin.item);
+		let left = [...pins].filter(([k]) => k.startsWith(key('')));
+		while (left.length) {
+			const placed = left.filter(([, pin]) => {
+				const after = out.findIndex((i) => i.id === pin.before);
+				const before = out.findIndex((i) => i.id === pin.after);
+				if (after < 0 && before < 0) return false;
+				out.splice(after >= 0 ? after + 1 : before, 0, pin.item);
+				return true;
+			});
+			if (!placed.length) out.push(...left.map(([, pin]) => pin.item));
+			left = placed.length ? left.filter((x) => !placed.includes(x)) : [];
 		}
-		return out.filter((i) => deciding || ui.queue === 'all' || queueOf(i) === ui.queue);
+		return out;
 	});
-	const doneOf = (i: Item) => (pins.has(key(i.id)) ? (pins.get(key(i.id))?.done ?? null) : deciding ? (i.done ?? null) : null);
+	const rows = $derived(all.filter((i) => deciding || ui.queue === 'all' || queueOf(i) === ui.queue));
+	/** The key of the pin showing a row, by the row's id; its own key where none does. */
+	const keyOf = (id: string) => (pins.has(key(id)) ? key(id) : ([...pins].find(([k, p]) => k.startsWith(key('')) && p.item.id === id)?.[0] ?? key(id)));
+	const pinOf = (id: string) => pins.get(keyOf(id));
+	const doneOf = (i: Item) => (pinOf(i.id) ? (pinOf(i.id)?.done ?? null) : deciding ? (i.done ?? null) : null);
+
+	/** Each row on screen the logs have moved on from since the list was read, while the pointer rested on it: why it offers nothing now. */
+	const moved = $derived.by(() => {
+		const out: Record<string, string> = {};
+		if (!incoming || !list || incoming === list || deciding) return out;
+		for (const i of all) {
+			const pin = pinOf(i.id);
+			const j = incoming.items.find((x) => x.id === i.id);
+			if ((pin && !live(pin)) || (j && j.kind === i.kind && j.state === i.state && !!j.made === !!i.made)) continue;
+			out[i.id] = words.moved(incoming.items.some((x) => x.redoes && x.redoes === (i.record ?? i.id)));
+		}
+		return out;
+	});
 
 	/** Do `what` to `item` as its POST asks, then pin its row where it stood, saying what was done. */
 	async function act(item: Item, what: string): Promise<void> {
 		const { id } = item;
 		const record = item.record ?? id;
 		const done = doneOf(item);
+		const k = keyOf(id);
+		const was = pins.get(k);
+		const shown = offered(item, opened === id);
 		const [path, body]: [string, object] = {
 			keep: ['/api/keep', { id: record }],
 			undo: [done === 'kept' ? '/api/undo' : '/api/reopen', { id: record }],
@@ -81,7 +110,7 @@
 			resolve: ['/api/resolve', { id }],
 			redo: ['/api/redo', { id: record }],
 			drop: ['/api/drop', { id }],
-			withdraw: ['/api/withdraw', { id: pins.get(key(id))?.made ?? id }],
+			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
 			check: ['/api/checks', { v: list?.pdf, result: item.result }]
 		}[what] as [string, object];
 		busy = id;
@@ -89,18 +118,14 @@
 		busy = null;
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return;
-		if (what === 'redo' || what === 'drop') {
-			// the edit and its task stand in one place under two ids: the list read shows the one now, where the other was
-			await load();
-			list = incoming;
-			return;
-		}
-		const shown = ((deciding ? list?.decided : list?.items) ?? []).map((i) => pins.get(key(i.id))?.item ?? i);
-		const at = shown.findIndex((i) => i.id === id);
-		const was = pins.get(key(id));
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', check: 'checked', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const at = all.findIndex((i) => i.id === id);
+		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', check: 'checked', redo: 'asked', drop: 'dropped', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
-		pins = new Map(pins).set(key(id), { item, before: was?.before ?? shown[at - 1]?.id ?? null, after: was?.after ?? shown[at + 1]?.id ?? null, done: now, made });
+		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
+		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' ? { ...item, kind: 'suggestion', id: record } : item;
+		const held = was?.done ? was : { pressed: what, trail: shown.includes(what) ? shown.slice(shown.indexOf(what) + 1) : [] };
+		const near = { before: was?.before ?? all[at - 1]?.id ?? null, after: was?.after ?? all[at + 1]?.id ?? null };
+		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made });
 		await load();
 	}
 
@@ -125,7 +150,10 @@
 
 <section class="review" aria-label={words.name} bind:this={section}>
 	<header>
-		<p class="whole">{!list ? words.loading : deciding ? words.decided(list.decided.length) : words.whole(ui.counts)}</p>
+		<p class="whole" title={deciding || !list ? undefined : `${words.whole(ui.counts)} ${words.agents(ui.counts)}`.trim()}>
+			<span class="yours">{!list ? words.loading : deciding ? words.decided(list.decided.length) : words.whole(ui.counts)}</span>
+			{#if list && !deciding && words.agents(ui.counts)}{' '}<span class="agents">{words.agents(ui.counts)}</span>{/if}
+		</p>
 		{#if ui.queue !== 'all' && !deciding}<p class="only">{words.only(words.queues[ui.queue])}</p>{/if}
 	</header>
 	<div class="list" role="presentation" onpointerenter={() => (over = true)} onpointerleave={() => ((over = false), incoming && (incoming = { ...incoming }))}>
@@ -134,6 +162,9 @@
 				{item}
 				open={opened === item.id}
 				done={doneOf(item)}
+				pressed={pinOf(item.id)?.pressed}
+				trail={pinOf(item.id)?.trail}
+				moved={moved[item.id] ?? null}
 				busy={busy === item.id}
 				refused={refused[item.id] || null}
 				document={now?.document ?? ''}
@@ -168,9 +199,24 @@
 		background: var(--paper);
 		border-bottom: 1px solid var(--rule);
 	}
+	/* one line whatever it counts, so no change of count moves the rows under the pointer */
 	.whole {
+		display: flex;
+		gap: 12px;
+		align-items: baseline;
 		margin: 0;
 		font-size: 14px;
+		white-space: nowrap;
+	}
+	.yours {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.agents {
+		flex: none;
+		color: var(--ink-soft);
+		font-size: 12.5px;
 	}
 	.only,
 	.none {

@@ -6,8 +6,11 @@ const ok: State = { version: 3, document: 'draft.tex', compiling: false, pdf: 1,
 const broken: State = { ...ok, last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'draft.tex', line: 12 } };
 
 describe('the pane head', () => {
-	it('says nothing of a PDF that is the document as last saved', () => {
+	it('says nothing of a PDF that is the document as last saved, but quietly what loom supplies that the paper does not define', () => {
 		expect(statusOf(ok, true)).toEqual({ tone: 'current', words: '' });
+		expect(statusOf(ok, true, ['lean'])).toEqual({ tone: 'current', words: 'loom supplies \\lean, which this paper does not define; elsewhere it will not compile' });
+		expect(statusOf(ok, true, ['lean', 'uses']).words).toMatch(/^loom supplies \\lean and \\uses, which/);
+		expect(statusOf(broken, true, ['lean']).words).toBe('did not compile; showing the last good PDF');
 	});
 
 	it('says a compile is running, or one failed', () => {

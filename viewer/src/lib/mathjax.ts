@@ -45,13 +45,14 @@ function load(): Promise<MJ> {
 	return loaded;
 }
 
-/** Typeset the mathematics written inside `el`, once what was typeset there before is forgotten; a MathJax that does not load leaves the source showing. */
+/** Typeset the mathematics written inside `el`, once what was typeset there before is forgotten; a MathJax that does not load leaves the source showing. No formula is a Tab stop, though a display that scrolls would be one by itself. */
 export async function typeset(el: Element): Promise<void> {
 	const mj = await load().catch(() => null);
 	if (!mj) return;
-	const next = queue.then(() => {
+	const next = queue.then(async () => {
 		mj.typesetClear([el]);
-		return el.isConnected ? mj.typesetPromise([el]) : undefined;
+		if (el.isConnected) await mj.typesetPromise([el]);
+		for (const f of el.querySelectorAll('mjx-container')) f.setAttribute('tabindex', '-1');
 	});
 	queue = next.catch(() => {});
 	await next.catch(() => {});

@@ -1,5 +1,12 @@
 // Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, the review copy, checks, and ⌘K's box.
 
+/** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
+export function day(time: string): string {
+	const d = new Date(time);
+	const two = (n: number) => String(n).padStart(2, '0');
+	return isNaN(d.getTime()) ? time.slice(0, 10) : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 export const docs = {
 	tree: {
 		/** The head above the quilt's files in Docs' column, and the tree's accessible name. */
@@ -67,7 +74,9 @@ export const docs = {
 		compiling: 'compiling',
 		failedShowing: 'did not compile; showing the last good PDF',
 		failed: 'did not compile',
-		first: 'waiting for the first compile'
+		first: 'waiting for the first compile',
+		/** While loom defines commands the paper uses and leaves undefined, such as `\lean`. */
+		supplies: (names: string[]) => `loom supplies ${names.map((n) => `\\${n}`).join(' and ')}, which this paper does not define; elsewhere it will not compile`
 	},
 	/** Notes and suggested edits on the page: the box that files one on a selection, an opened note, a suggestion's card. */
 	records: {
@@ -90,7 +99,7 @@ export const docs = {
 		save: 'File',
 		/** An opened note: its accessible name, its author and time, the words it was filed on where the page now differs, and its close button. */
 		opened: 'note',
-		by: (who: string, when: string) => `${who} · ${when.slice(0, 10)}`,
+		by: (who: string, when: string) => `${who} · ${day(when)}`,
 		originally: 'Filed on',
 		close: 'Close',
 		/** A suggestion's card. */
@@ -146,9 +155,9 @@ export const docs = {
 		lean: 'Lean',
 		said: (state: string, time: string | null) =>
 			({
-				current: `You checked this on ${time?.slice(0, 10)}. Nothing in it, its proof or what it uses has changed since.`,
-				stale: `You checked this on ${time?.slice(0, 10)}. Since then:`,
-				blocked: time ? `You checked this on ${time.slice(0, 10)}. A gap stands in it now:` : 'A gap stands in it, so it cannot be checked:'
+				current: `You checked this on ${day(time ?? '')}. Nothing in it, its proof or what it uses has changed since.`,
+				stale: `You checked this on ${day(time ?? '')}. Since then:`,
+				blocked: time ? `You checked this on ${day(time)}. A gap stands in it now:` : 'A gap stands in it, so it cannot be checked:'
 			})[state] ?? 'You have not checked this.',
 		gap: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
 		check: 'Check',

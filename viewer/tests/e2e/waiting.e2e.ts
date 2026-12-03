@@ -62,24 +62,37 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 		const made = path === '/api/redo' ? 't-aaaaaaaa' : path === '/api/checks' ? 'c-cccccccc' : undefined;
 		return route.fulfill({ status: made ? 201 : 200, json: made ? { id: made } : {} });
 	});
-	return { sent, state, list: () => list };
+	/** What an agent does meanwhile: the list changed, and the records' version moved on. */
+	const change = (how: (now: Item[]) => Item[]) => ((list = how(list)), server.next({ records: ++state.records }));
+	return { sent, state, list: () => list, change };
 }
 
 const row = (page: Page, id: string) => page.locator(`.item[data-id="${id}"]`);
 const top = async (page: Page, id: string) => (await row(page, id).boundingBox())!.y;
+/** Press act `name` on row `id` as a hand does, the pointer left on it; where the pointer rests. */
+async function press(page: Page, id: string, name: string) {
+	const box = (await row(page, id).getByRole('button', { name, exact: true }).boundingBox())!;
+	const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	await page.mouse.click(at.x, at.y);
+	return at;
+}
+/** The button the pointer rests on. */
+const beneath = (page: Page, at: { x: number; y: number }) => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.querySelector('span:last-child')?.textContent ?? '', at);
 
 async function open(page: Page) {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
-	const failed: string[] = [];
-	page.on('console', (m) => /409/.test(m.text()) && failed.push(m.text()));
+	// the records of a PDF asked for once the page has drawn a newer one; one asked for while the newer was on its way is refused and dropped, as loom serve does
+	const drawn = { pdf: 1 };
+	const late: string[] = [];
+	page.on('request', (r) => Number(/\/api\/records\?v=(\d+)/.exec(r.url())?.[1] ?? drawn.pdf) < drawn.pdf && late.push(r.url()));
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'three']) }, { 1: report, 2: report });
 	const stand = await waiting(page, server);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/');
 	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
 	const views = page.getByRole('navigation', { name: 'Views' });
-	return { errors, failed, server, stand, views };
+	return { errors, late, drawn, server, stand, views };
 }
 
 test('Review is one list stated whole first, filtered from a column laid out as mark 7, each item opened in place', async ({ page }) => {
@@ -98,7 +111,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await expect(row(page, 's-bbbbbbbb').locator('.acts button')).toHaveText(['Leave for an agent to redo', 'Discard']);
 	await expect(row(page, 'draft.tex:20')).toContainText('To-do');
 	await expect(row(page, 'c-bbbbbbbb')).toContainText('Remark 2.7, no longer in the document');
-	await expect(review.locator('mjx-container[tabindex]')).toHaveCount(0); // a formula is no Tab stop
+	await expect(review.locator('mjx-container:not([tabindex="-1"])')).toHaveCount(0); // a formula is no Tab stop, nor a display that scrolls
 
 	// the column: its label, Everything, the kinds by name, a rule, what waits for an agent, and Decided at its foot, each with a hover card
 	const queues = page.getByRole('region', { name: 'Waiting for you' });
@@ -167,7 +180,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 });
 
 test('each act is a POST from the page, its row holding still with the act that takes it back, the Decided queue takes any back later, and Docs draws what was decided', async ({ page }) => {
-	const { errors, failed, server, stand, views } = await open(page);
+	const { errors, late, drawn, server, stand, views } = await open(page);
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 	const act = (id: string, name: string) => row(page, id).getByRole('button', { name, exact: true }).click();
 	const { sent } = stand;
@@ -188,6 +201,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	stand.state.pdf = 2;
 	server.next({ pdf: 2, pages: 2 });
 	await expect(page.locator('.sheet[data-pdf="2"]')).toBeAttached();
+	drawn.pdf = 2;
 	await act('s-aaaaaaaa', 'Undo');
 	await expect(row(page, 's-aaaaaaaa')).toContainText('Undone. It stands here again once the source compiles.');
 	await expect(row(page, 's-aaaaaaaa').locator('.acts button')).toHaveCount(0);
@@ -195,14 +209,15 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await expect(row(page, 's-aaaaaaaa').getByRole('button', { name: 'Keep' })).toBeVisible();
 	expect([sent['/api/keep'], sent['/api/undo']]).toEqual([[{ id: 's-aaaaaaaa' }], [{ id: 's-aaaaaaaa' }]]);
 
-	// a stale edit is left for an agent, its row becoming the task in the same place, the words to tell one said
+	// a stale edit is left for an agent, its row becoming the task in the same place, the words to tell one said, the sentence atop the list still one line
 	const slot = await top(page, 's-bbbbbbbb');
+	const header = (await page.locator('.review header').boundingBox())!.height;
 	await act('s-bbbbbbbb', 'Leave for an agent to redo');
 	expect(sent['/api/redo']).toEqual([{ id: 's-bbbbbbbb' }]);
 	await expect(row(page, 't-aaaaaaaa')).toContainText('Left for an agent to redo');
 	await expect(row(page, 's-bbbbbbbb')).toHaveCount(0);
-	expect(await top(page, 't-aaaaaaaa')).toBe(slot); // the task stands where the edit stood
 	await expect(page.locator('.whole')).toHaveText(/Waiting for an agent: 1 edit to redo\.$/);
+	expect([await top(page, 't-aaaaaaaa'), (await page.locator('.review header').boundingBox())!.height]).toEqual([slot, header]); // the task stands where the edit stood
 	await expect(page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Everything/ })).toHaveText('Everything6');
 	await row(page, 't-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' }).click();
 	await expect(row(page, 't-aaaaaaaa')).toContainText('Tell one “do the tasks I left you in loom”');
@@ -219,7 +234,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	expect(sent['/api/withdraw']).toEqual([{ id: 'c-cccccccc' }]);
 	await act('c-bbbbbbbb', 'Discard');
 	await expect(row(page, 'c-bbbbbbbb')).toContainText('Discarded.');
-	await expect(row(page, 'c-bbbbbbbb').locator('.acts button')).toHaveCount(0);
+	await expect(row(page, 'c-bbbbbbbb').getByRole('button', { name: 'Undo', exact: true })).toBeVisible(); // a discarded check is reopened too
 
 	// what was decided, taken back from the column's foot after leaving Review
 	await act('n-aaaaaaaa', 'Resolve');
@@ -236,6 +251,40 @@ test('each act is a POST from the page, its row holding still with the act that 
 	// Docs: the stale card leaves the edit for an agent; the one already made offers Discard alone
 	await views.getByRole('button', { name: 'Docs', exact: true }).click();
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button')).toHaveText(['Leave for an agent to redo', 'Discard']);
-	expect(failed).toEqual([]); // no request for the records of a PDF the server had replaced
+	expect(late).toEqual([]); // no request for the records of a PDF once a newer one is drawn
+	expect(errors).toEqual([]);
+});
+
+test('a row decided beside one decided before the list was read again holds its place with the act taking it back under the pointer, a row the logs moved on from offers nothing, and an opened check is checked again from within', async ({ page }) => {
+	const { errors, stand, views } = await open(page);
+	await views.getByRole('button', { name: 'Review', exact: true }).click();
+	const order = () => page.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id));
+
+	// Keep, then the pointer leaves the list and comes back: the edit below is discarded where it stood, Undo under the pointer
+	const y = [await top(page, 's-aaaaaaaa'), await top(page, 's-bbbbbbbb')];
+	const kept = await press(page, 's-aaaaaaaa', 'Keep');
+	await expect(row(page, 's-aaaaaaaa')).toContainText('Kept in the source.');
+	expect(await beneath(page, kept)).toBe('Undo');
+	await page.mouse.move(1400, 880);
+	await expect.poll(() => stand.list().some((i) => i.id === 's-aaaaaaaa')).toBe(false);
+	const discarded = await press(page, 's-bbbbbbbb', 'Discard');
+	await expect(row(page, 's-bbbbbbbb')).toContainText('Discarded.');
+	expect(await beneath(page, discarded)).toBe('Undo');
+	expect([await top(page, 's-aaaaaaaa'), await top(page, 's-bbbbbbbb')]).toEqual(y);
+	expect((await order()).slice(0, 3)).toEqual(['n-aaaaaaaa', 's-aaaaaaaa', 's-bbbbbbbb']);
+
+	// an agent redoes an edit while the pointer rests on the list: its row says so and offers nothing, until the pointer leaves
+	const slot = await top(page, 's-cccccccc');
+	stand.change((now) => now.map((i) => (i.id === 's-cccccccc' ? { ...i, id: 's-dddddddd', record: 's-dddddddd', redoes: 's-cccccccc', state: 'placed', made: false } : i)));
+	await expect(row(page, 's-cccccccc')).toContainText('An agent redid this edit; move off the list to see it');
+	await expect(row(page, 's-cccccccc').locator('.acts button')).toHaveCount(0);
+	await page.mouse.move(1400, 880);
+	await expect(row(page, 's-dddddddd')).toContainText('redone by an agent');
+	expect(await top(page, 's-dddddddd')).toBe(slot);
+
+	// an opened stale check offers Check again within it alone
+	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Check again…' }).click();
+	await expect(row(page, 'c-aaaaaaaa').locator('.row .acts button')).toHaveCount(0);
+	await expect(row(page, 'c-aaaaaaaa').locator('.body').getByRole('button', { name: 'Check again', exact: true })).toBeVisible();
 	expect(errors).toEqual([]);
 });

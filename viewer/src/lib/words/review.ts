@@ -1,4 +1,5 @@
 // Review's words: its column's queues and their hover cards, the sentence that states the whole list, each item's row and what it opens to, a stale check's narrative, and the acts on each.
+import { day } from './docs';
 
 /** The person's queues in Review's column: Everything first, then the rest by name. Below a rule come what waits for an agent (`tasks`) and, at the column's foot, what was decided lately (`decided`). */
 export const QUEUES = ['all', 'checks', 'notes', 'suggestions', 'todos'] as const;
@@ -34,7 +35,7 @@ export const review = {
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
 		decided: 'What you decided in the last seven days, newest first. Any of it can be taken back here.'
 	} as Record<Queue, string>,
-	/** The sentence atop the list, stating the whole before the list breaks it down. */
+	/** The sentence atop the list, stating the whole before the list breaks it down; then, beside it, what waits for an agent, '' for nothing. */
 	whole: (n: Partial<Record<Queue, number>>) => {
 		const mine = [
 			n.suggestions && count(n.suggestions, 'suggested edit', 'suggested edits'),
@@ -42,9 +43,9 @@ export const review = {
 			n.checks && count(n.checks, 'check', 'checks'),
 			n.todos && count(n.todos, 'to-do', 'to-dos')
 		].filter((x): x is string => !!x);
-		const yours = mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
-		return n.tasks ? `${yours} Waiting for an agent: ${count(n.tasks, 'edit to redo', 'edits to redo')}.` : yours;
+		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
+	agents: (n: Partial<Record<Queue, number>>) => (n.tasks ? `Waiting for an agent: ${count(n.tasks, 'edit to redo', 'edits to redo')}.` : ''),
 	/** Atop the decided queue. */
 	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
 	/** Under the sentence, while a queue other than Everything is chosen. */
@@ -55,7 +56,7 @@ export const review = {
 	name: 'Review',
 	loading: 'reading what waits',
 	/** Each row's kind, before what it stands on. */
-	kind: (kind: string, state: string, by: string, more: { redoes?: boolean; made?: boolean; done?: string | null } = {}) =>
+	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null } = {}) =>
 		({
 			suggestion: `Suggested edit · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
@@ -73,7 +74,7 @@ export const review = {
 	/** What a check gone stale or lost, and a to-do, say at rest. */
 	since: (changed: string[]) => `Since you checked it: ${changed.join('; ')}.`,
 	lost: 'Its result is no longer found: its statement and its proof both changed, or it was removed. This is its text as you checked it.',
-	gap: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
+	todo: (g: { line: number; text: string }) => g.text || `a to-do with no words, at line ${g.line}`,
 	/** Opened: where it stands, the PDF at that place, a note's own words, and what a stale edit, a task and a to-do ask. */
 	lines: (file: string, lines: [number, number]) => `${file}, lines ${lines[0]}–${lines[1]}`,
 	see: (document: string) => `see it in ${document}`,
@@ -83,12 +84,13 @@ export const review = {
 	why: 'Why',
 	proof: 'Proof',
 	stale: 'Its words have changed since it was filed, so it cannot be kept. Leave it for an agent to redo on the text as it stands, or discard it.',
+	removed: 'What it was filed on is no longer in the document, so it cannot be kept. Discard it.',
 	made: 'Already made in the source: its new text stands where its old text stood. Nothing is left to do but discard it.',
 	task: 'Left for an agent. Tell one “do the tasks I left you in loom”; its new edit then takes this one’s place here. Drop the task to decide on this edit yourself.',
 	fill: 'Finish the to-do in the source; the result can then be checked.',
 	/** A stale check, opened: what was checked, what changed since, part by part, and the question. */
 	story: {
-		checked: (head: string, time: string) => `You checked ${head} on ${time.slice(0, 10)}.`,
+		checked: (head: string, time: string) => `You checked ${head} on ${day(time)}.`,
 		changed: 'What changed since',
 		part: (part: string) => (part === 'statement' ? 'Its statement' : part === 'proof' ? 'Its proof' : `${part}, which it uses`),
 		unkept: 'Changed; the text you checked was not kept, so the change cannot be shown.',
@@ -126,9 +128,14 @@ export const review = {
 		resolved: 'Resolved.',
 		checked: 'Checked.',
 		undone: 'Undone. It stands here again once the source compiles.',
-		back: 'Taken back.'
+		back: 'Taken back.',
+		asked: '',
+		dropped: 'Taken back from the agent.'
 	} as Record<string, string>,
-	/** Why loom refused an act, by its code; the server's own message otherwise. */
+	/** A row the logs moved on from while the pointer rested on the list, in place of its acts. */
+	moved: (redone: boolean) => (redone ? 'An agent redid this edit; move off the list to see it' : 'This changed since; move off the list to see it'),
+	/** Why loom refused an act, by its code; the server's own message otherwise, as a sentence. */
 	refused: (code: string | undefined, message: string | undefined) =>
-		({ 'stale-pdf': 'A newer PDF replaced the one this was read against; try again.' })[code ?? ''] ?? message ?? 'loom serve did not answer.'
+		({ 'stale-pdf': 'A newer PDF replaced the one this was read against; try again.' })[code ?? ''] ??
+		(message ? message.replace(/^[a-z](?=[a-z]* )/, (c) => c.toUpperCase()).replace(/(?<![.!?])$/, '.') : 'loom serve did not answer.')
 };

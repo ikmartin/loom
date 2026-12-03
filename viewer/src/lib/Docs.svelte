@@ -74,7 +74,7 @@
 	let overlay: HTMLDivElement;
 	let layer: HTMLDivElement;
 	let asked: number | null = null;
-	const status = $derived(statusOf(now, shown !== null));
+	const status = $derived(statusOf(now, shown !== null, outlined?.provided));
 	const failed = $derived(now?.last && !now.last.ok ? now.last : null);
 	/** What is on screen: the document, its review copy, no document at all, or a PDF, a note or a `.tex` file opened over it. */
 	const kind = $derived(
@@ -387,7 +387,7 @@
 <div class="docs">
 	<header>
 		<span class="name">{(kind === 'review' ? words.review.name(now?.document ?? '') : kind === 'document' && verbatim ? sourceFile : (ui.opened ?? now?.document)) ?? ''}</span>
-		{#if kind === 'document'}<span class="status" data-tone={status.tone}>{status.words}</span>{/if}
+		{#if kind === 'document'}<span class="status" data-tone={status.tone} title={status.words || undefined}>{status.words}</span>{/if}
 		{#if kind === 'document' && !verbatim && recs?.suggestions.some((s) => s.state !== 'kept')}
 			<button class="ask" title={words.review.askHint} disabled={reviewing} onclick={() => void askReview()}>{reviewing ? words.review.building : words.review.ask}</button>
 		{/if}
@@ -533,6 +533,10 @@
 		white-space: nowrap;
 	}
 	.status {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		color: var(--ink-soft);
 	}
 	.unrendered {

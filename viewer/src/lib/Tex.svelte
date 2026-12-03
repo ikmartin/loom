@@ -51,4 +51,14 @@
 		text-decoration: none;
 		background: var(--mark-suggestion);
 	}
+	/* a change inside a formula (`tex.within`), drawn as the same marks */
+	.tex :global(.loom-del) {
+		fill: var(--ink-faint);
+	}
+	.tex :global(.loom-del > line) {
+		stroke: var(--state-incomplete);
+	}
+	.tex :global(.loom-ins > rect[data-bgcolor]) {
+		fill: var(--mark-suggestion);
+	}
 </style>

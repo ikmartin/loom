@@ -116,8 +116,40 @@ export function diff(a: string[], b: string[]): [number, string][] {
 	return [...b.slice(0, head).map((t): [number, string] => [0, t]), ...mid, ...b.slice(b.length - tail).map((t): [number, string] => [0, t])];
 }
 
-/** HTML for how `was` became `now`: each run of changes as its old pieces struck, then its new ones marked, formulas taken whole; given `context`, only that many words either side of the changes, the rest elided. */
-export function changed(was: string, now: string, names: Names = {}, context = Infinity): string {
+/** A formula's TeX in the tokens a change inside it is marked by: a control sequence, a group in braces whole, or one character. */
+const TOKEN = /\\[A-Za-z]+\*?|\\.|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|\S/g;
+/** What closes each delimiter a formula opens with. */
+const CLOSER: Record<string, string> = { '\\(': '\\)', '\\[': '\\]', $$: '$$', $: '$' };
+
+/** Formula `was` become `now`, marked token by token as one formula: struck tokens faint and struck through, added ones on the suggestion's wash (`Tex.svelte` colours both), a changed script kept to its base; '' where they are not delimited alike or hold what a mark would break (an alignment, `\left`, a brace beyond three levels). */
+export function within(was: string, now: string): string {
+	const open = /^(?:\\\(|\\\[|\$\$|\$)/.exec(was)?.[0] ?? '';
+	const close = CLOSER[open];
+	if (!close || !now.startsWith(open) || !was.endsWith(close) || !now.endsWith(close) || pieces(was).length + pieces(now).length > 2) return '';
+	const [a, b] = [was, now].map((f) => f.slice(open.length, f.length - close.length).match(TOKEN) ?? []);
+	if ([...a, ...b].some((t) => /^(?:[{}&]|\\\\|\\left|\\right|\\begin|\\end)$/.test(t))) return '';
+	const ops = diff(a, b);
+	let out = '';
+	for (let k = 0; k < ops.length; ) {
+		if (ops[k][0] === 0) {
+			out += `${ops[k++][1]} `;
+			continue;
+		}
+		// a run ending in a script's `_` or `^` takes the script's argument into both sides
+		let [old, add] = ['', ''];
+		while (k < ops.length && (ops[k][0] !== 0 || /[_^] $/.test(old) || /[_^] $/.test(add))) {
+			const [sign, t] = ops[k++];
+			if (sign <= 0) old += `${t} `;
+			if (sign >= 0) add += `${t} `;
+		}
+		const run = (old ? `\\class{loom-del}{\\enclose{horizontalstrike}{${old}}}` : '') + (add ? `\\class{loom-ins}{\\bbox[#F3DDD5]{${add}}}` : '');
+		out += /[_^] $/.test(out) ? `{${run}} ` : `${run} `;
+	}
+	return open + out.trimEnd() + close;
+}
+
+/** HTML for how `was` became `now`: each run of changes as its old pieces struck, then its new ones marked, a formula changed into another marked inside it (`within`); given `context`, only that many words either side of the changes, the rest elided, and a run whose old pieces are longer than `long` characters shows its new ones first. */
+export function changed(was: string, now: string, names: Names = {}, context = Infinity, long = Infinity): string {
 	const ops = diff(pieces(was), pieces(now));
 	// a run of fewer than three kept words between two changes is taken into them, so a rewrite reads as old then new, not as confetti
 	for (let k = 0, last = -1; k < ops.length; k++) {
@@ -138,7 +170,8 @@ export function changed(was: string, now: string, names: Names = {}, context = I
 		else {
 			let [old, add] = ['', ''];
 			for (; k <= b && ops[k][0] !== 0; k++) ops[k][0] < 0 ? (old += ops[k][1]) : (add += ops[k][1]);
-			tex += (old ? DEL + old + DEL_END : '') + (add ? INS + add + INS_END : '');
+			const [struck, marked] = [old ? DEL + old + DEL_END : '', add ? INS + add + INS_END : ''];
+			tex += (old && add && within(old.trim(), add.trim())) || (old.length > long ? marked + struck : struck + marked);
 			k--;
 		}
 	}

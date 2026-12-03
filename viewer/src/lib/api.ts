@@ -37,8 +37,8 @@ export type Result = {
 /** The text block in PDF points: the PDF page's height, the block's left edge and width, its top edge measured down from the page's, and its height. */
 export type Block = { paper: number; left: number; width: number; top: number; height: number };
 
-/** `/api/report`: the results of one PDF as TeX placed them, and what it prints for each label and citation key. */
-export type Report = { block: Block | null; results: Result[]; printed?: Names };
+/** `/api/report`: the results of one PDF as TeX placed them, what it prints for each label and citation key, and each command loom defined because the paper left it undefined (`provided`). */
+export type Report = { block: Block | null; results: Result[]; printed?: Names; provided?: string[] };
 
 /** The report of PDF `version`; throws once a newer compile has replaced it, as the server then answers 409. */
 export async function report(version: number, get: typeof fetch = fetch): Promise<Report> {
@@ -180,10 +180,10 @@ export type Item = {
 	proofs?: string[];
 	changed?: string[];
 	gaps?: Gap[];
-	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (it replaced another); a stale check's changed `parts`; a decided one's `done` and when (`decided`). */
+	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale check's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;
-	redoes?: boolean;
+	redoes?: string;
 	parts?: { part: string; was: string | null; now: string }[];
 	done?: string;
 	decided?: string;

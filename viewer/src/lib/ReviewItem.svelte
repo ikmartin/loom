@@ -1,6 +1,21 @@
-<script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a note's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a stale check as a narrative, what was checked and when, what changed since part by part, and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back.
+<script lang="ts" module>
 	import type { Item } from './api';
+
+	/** The acts a row offers at its right while it waits: none on a stale check opened, whose acts are in what it opens to. */
+	export function offered(item: Item, open: boolean): string[] {
+		if (item.kind === 'note') return ['resolve'];
+		if (item.kind === 'task') return ['drop'];
+		if (item.kind === 'check') return item.state === 'lost' ? ['discard'] : open ? [] : ['open'];
+		if (item.kind !== 'suggestion') return [];
+		return item.state === 'placed' ? ['keep', 'discard'] : item.state === 'stale' && !item.made ? ['redo', 'discard'] : ['discard'];
+	}
+
+	/** What takes each act back, by what was done. */
+	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', resolved: 'reopen', checked: 'withdraw', asked: 'drop', dropped: 'redo' };
+</script>
+
+<script lang="ts">
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a note's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a stale check as a narrative, what was checked and when, what changed since part by part, and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why.
 	import { changed, fragment, inMath } from './tex';
 	import Tex from './Tex.svelte';
 	import { ui } from './ui.svelte';
@@ -10,6 +25,9 @@
 		item,
 		open = false,
 		done = null,
+		pressed = '',
+		trail = [],
+		moved = null,
 		busy = false,
 		refused = null,
 		document = '',
@@ -20,6 +38,9 @@
 		item: Item;
 		open?: boolean;
 		done?: string | null;
+		pressed?: string;
+		trail?: string[];
+		moved?: string | null;
 		busy?: boolean;
 		refused?: string | null;
 		document?: string;
@@ -30,21 +51,17 @@
 
 	const edit = $derived(item.kind === 'suggestion' || item.kind === 'task');
 	const checked = $derived(item.kind === 'check' && item.state === 'stale');
-	/** The acts at the row's right: those deciding it, or the one taking back what was done. */
-	const acts = $derived.by((): string[] => {
-		if (done) return { kept: ['undo'], resolved: ['reopen'], checked: ['withdraw'], discarded: item.kind === 'check' ? [] : ['undo'] }[done] ?? [];
-		if (item.kind === 'note') return ['resolve'];
-		if (item.kind === 'task') return ['drop'];
-		if (item.kind === 'check') return item.state === 'lost' ? ['discard'] : ['open'];
-		if (item.kind !== 'suggestion') return [];
-		return item.state === 'placed' ? ['keep', 'discard'] : item.state === 'stale' && !item.made ? ['redo', 'discard'] : ['discard'];
-	});
+	const back = $derived(INVERSE[done ?? ''] ?? '');
 	/** An edit's words, set as a formula where they were cut from one. */
 	const alone = (tex: string) => fragment(tex, item.span ? inMath(item.text, item.span[0]) : undefined);
 	const head = $derived(item.head ? (item.state === 'lost' ? words.was(item.head) : item.head) : item.gone ? words.gone(item.gone.env, item.gone.label) : '');
 </script>
 
-<article class="item" class:open class:done={!!done} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
+{#snippet undo(a: string)}
+	<button title={words.hints[a]} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
+{/snippet}
+
+<article class="item" class:open class:done={!!done && done !== 'asked' && done !== 'dropped'} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
 	<div class="row">
 		<button class="icon-button" aria-expanded={open} title={open ? words.fold : words.unfold} aria-label={open ? words.fold : words.unfold} onclick={ontoggle}>
 			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
@@ -54,20 +71,27 @@
 			<span class="head">{head}</span>
 		</button>
 		<span class="acts">
-			{#if done}<span class="said">{words.done[done]}</span>{/if}
-			{#each acts as a (a)}
-				<button title={words.hints[a]} disabled={busy} onclick={() => (a === 'open' ? !open && ontoggle() : onact(a))}>{words.acts[a]}</button>
-			{/each}
+			{#if moved}
+				<span class="said" role="status">{moved}</span>
+			{:else if done}
+				{#if words.done[done]}<span class="said">{words.done[done]}</span>{/if}
+				{#if back && !(open && checked)}{@render undo(back)}{/if}
+				{#each back && !(open && checked) ? trail : [] as t (t)}<span class="slot" aria-hidden="true">{words.acts[t]}</span>{/each}
+			{:else}
+				{#each offered(item, open) as a (a)}
+					<button title={words.hints[a]} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : onact(a))}>{words.acts[a]}</button>
+				{/each}
+			{/if}
 		</span>
 	</div>
 	{#if !open}
 		<div class="gist">
 			{#if edit}
-				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), ui.names, 4)} />
+				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), ui.names, 4, 80)} />
 			{:else if item.kind === 'note'}
 				<Tex tex={item.body || item.quote || ''} />
 			{:else if item.kind === 'gap'}
-				{(item.gaps ?? []).map(words.gap).join('; ')}
+				<Tex tex={(item.gaps ?? []).map(words.todo).join('; ')} />
 			{:else if item.state === 'checked'}
 				<Tex tex={item.text} />
 			{:else}
@@ -97,9 +121,9 @@
 					{#each item.proofs ?? [] as p, k (k)}<div class="source proof"><span class="label">{words.proof}.</span> <Tex tex={p} /></div>{/each}
 				</details>
 				<h3>{words.story.asks(item.head)}</h3>
-				{#if !done}
-					<div class="acts"><button class="primary" title={words.hints.check} disabled={busy} onclick={() => onact('check')}>{words.acts.check}</button></div>
-				{/if}
+				<div class="acts">
+					{#if done === 'checked'}{@render undo('withdraw')}{:else if !done && !moved}<button class="primary" title={words.hints.check} disabled={busy} onclick={() => onact('check')}>{words.acts.check}</button>{/if}
+				</div>
 			{:else if item.text}
 				<div class="source"><Tex tex={item.text} span={item.span} insert={edit && item.state === 'placed' ? item.new : undefined} /></div>
 				{#each item.proofs ?? [] as p, k (k)}
@@ -107,7 +131,7 @@
 				{/each}
 			{/if}
 			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex tex={item.body} /></p>{/if}
-			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : words.stale}</p>{/if}
+			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : words.removed}</p>{/if}
 			{#if item.kind === 'task'}<p class="said">{words.task}</p>{/if}
 			{#if item.kind === 'gap'}<p class="said">{words.fill}</p>{/if}
 			{#if item.state === 'lost'}<p class="said">{words.lost}</p>{/if}
@@ -176,6 +200,22 @@
 		background: var(--sheet);
 		color: var(--ink);
 		cursor: pointer;
+	}
+	/* the act that takes one back is sized to the act it replaces, and those after it hold their places, so the pointer rests on it */
+	.acts button {
+		display: inline-grid;
+		justify-items: center;
+	}
+	.acts button > span {
+		grid-area: 1 / 1;
+	}
+	.sizer,
+	.slot {
+		visibility: hidden;
+	}
+	.slot {
+		padding: 2px 11px;
+		font-size: 12.5px;
 	}
 	.acts button.primary {
 		background: var(--link);
@@ -249,6 +289,11 @@
 	}
 	.see {
 		all: unset;
+		display: inline-flex;
+		align-items: center;
+		min-height: 28px;
+		padding: 0 6px;
+		margin: -4px -6px;
 		color: var(--link);
 		cursor: pointer;
 	}
