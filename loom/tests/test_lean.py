@@ -148,6 +148,12 @@ def test_lake_s_failures_are_read_with_their_modules() -> None:
     assert errors == ["Small/Bad.lean:1:0: Not a definitional equality:\n  1\nis not 2"] and failed == {"Small.Bad"}
 
 
+def test_a_check_lake_takes_to_a_dependency_is_refused_naming_the_person_s_fetch() -> None:
+    said = "info: plausible: fetching revision '0000' from https://github.com/x/plausible\nerror: plausible: failed to fetch the package revision\n"  # fmt: skip
+    assert "a check never does; the person runs loom lean fetch" in str(lean._refusal(said, "Lake could not say"))
+    assert str(lean._refusal(said, "Lake could not say", fetching=True)).startswith("Lake could not say:")
+
+
 def test_off_macos_the_check_is_refused_and_says_why(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     done = CliRunner().invoke(main, ["lean", "check", "--quilt", str(tmp_path)])

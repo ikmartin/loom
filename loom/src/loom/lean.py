@@ -47,7 +47,8 @@ _ERROR = re.compile(r"^error: (?:\./)?\S+\.lean:\d+:\d+: ")
 #: What Lake says when the fence refused it a file, and when it reached for a dependency.
 _DENIED = re.compile(r"operation not permitted", re.I)
 _FETCHING = re.compile(
-    r"/\.lake/packages/|\bgit (clone|fetch|checkout)\b|unable to access|could not resolve|failed to connect", re.I
+    r"/\.lake/packages/|\bgit (clone|fetch|checkout)\b|fetching revision|failed to fetch|unable to access|could not resolve|failed to connect",
+    re.I,
 )
 _ENDS = ("error:", "warning:", "info:", "trace:", "✖", "⚠", "✔", "Some required", "Build ", "- ")
 
