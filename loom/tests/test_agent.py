@@ -5,6 +5,7 @@ The compiles are written by hand where `tex.Build` keeps them, as `test_records.
 
 from __future__ import annotations
 
+import ast
 import json
 import threading
 from collections.abc import Iterator
@@ -13,7 +14,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import checks, records, resolve
+from loom import checks, cli, records, resolve
 from loom.cli import AGENT, AGENT_COMMANDS, main
 from loom.serve import Session, listen
 from loom.tex import Build
@@ -190,6 +191,17 @@ def test_the_help_lists_the_person_s_commands_first_then_the_agent_s() -> None:
     person, agent = said.split("Commands:\n")[1].split("An agent's commands:\n")
     assert sorted(line.split()[0] for line in agent.splitlines() if line.strip()) == sorted(AGENT_COMMANDS)
     assert {"serve", "add-modes"} <= {line.split()[0] for line in person.splitlines() if line.strip()}
+
+
+def test_no_string_in_loom_turned_a_tex_command_into_a_control_character() -> None:
+    """A \\todo, \\begin or \\frac in a string that is not raw is a tab, a backspace or a form feed; Python 3.13 then prints a docstring's tab in --help as spaces."""
+    found = [
+        f"{p.name}:{n.lineno}"
+        for p in sorted(Path(cli.__file__).parent.rglob("*.py"))
+        for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and set(n.value) & set("\t\a\b\f\v")
+    ]
+    assert found == []
 
 
 # ---------------------------------------------------------------- keep and undo are the person's

@@ -66,7 +66,7 @@ def main() -> None:
     help="The built viewer to serve, for work on it.",
 )
 def serve(quilt: Path, document: str | None, port: int | None, open_browser: bool, viewer: Path | None) -> None:
-    """Show a quilt's main document as its PDF, compiled again on every save, and its notes, until interrupted.
+    r"""Show a quilt's main document as its PDF, compiled again on every save, and its notes, until interrupted.
 
     The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. Each result TeX reports is outlined on its page, and ⌘K (Ctrl-K) goes to one by its printed number, as in "Lemma 3.2", or its label. A result's name in the margin opens your check of it: Check records that you checked it, and from then on the name says whether your check still stands, has gone stale since an edit to it, its proof or a result it uses, or waits on a \todo in it. A quilt with no document shows its files alone.
 
