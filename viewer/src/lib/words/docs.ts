@@ -100,10 +100,12 @@ export const docs = {
 		undo: 'Undo',
 		kept: 'Kept in the source.',
 		stale: 'Its words have changed since; it cannot be kept.',
-		/** A stale suggestion's card: the button that leaves an agent the task of filing it again, and what the card says once it has. */
-		redo: 'Ask an agent to redo',
-		redoHint: 'Leave a task for an agent: file this edit again on the text as it stands. Review lists it.',
-		asked: 'Its words have changed since; an agent is asked to redo it.',
+		/** A stale suggestion's card: the button that leaves an agent the task of filing it again, what the card says once it has, one whose new text already stands, and Discard. */
+		redo: 'Leave for an agent to redo',
+		redoHint: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”; its new edit then takes this one’s place.',
+		asked: 'Its words have changed since; it is left for an agent to redo. Tell one “do the tasks I left you in loom”.',
+		made: 'Already made in the source: its new text stands where its old text stood.',
+		discard: 'Discard',
 		/** Why loom refused, by its code; the server's own message otherwise. */
 		refused: (code: string | undefined, message: string | undefined) =>
 			({

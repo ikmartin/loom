@@ -15,7 +15,8 @@ const MARKUP: [RegExp, string, string][] = [
 	[/\*\*([^*\n]+)\*\*/g, '<strong>', '</strong>']
 ];
 /** Environments MathJax typesets; any other `\begin` stays as written. */
-const MATH = /^(?:equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math|split|aligned|gathered|cases|array|[pbvBV]?matrix)\*?$/;
+const MATHS = "equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math|split|aligned|gathered|cases|array|[pbvBV]?matrix";
+const MATH = new RegExp(`^(?:${MATHS})\\*?$`);
 
 /** Characters no source holds, standing for the tags `marked` puts round a span until `prose` has escaped the rest. */
 const OPEN = '\uE000';
@@ -51,10 +52,10 @@ export function inMath(tex: string, at: number): boolean {
 }
 
 /** HTML for `tex` with the words at `span` marked, or, given `insert`, struck through and followed by it; unmarked where a mark would cut a formula. */
-export function marked(tex: string, span: [number, number] | null, insert?: string): string {
-	if (!span || inMath(tex, span[0]) || inMath(tex, span[1])) return prose(tex);
+export function marked(tex: string, span: [number, number] | null, insert?: string, names: Names = {}): string {
+	if (!span || inMath(tex, span[0]) || inMath(tex, span[1])) return prose(tex, names);
 	const [a, b] = span;
-	const html = prose(tex.slice(0, a) + OPEN + tex.slice(a, b) + (insert === undefined ? '' : SWAP + insert) + CLOSE + tex.slice(b));
+	const html = prose(tex.slice(0, a) + OPEN + tex.slice(a, b) + (insert === undefined ? '' : SWAP + insert) + CLOSE + tex.slice(b), names);
 	return insert === undefined ? html.replace(OPEN, '<mark>').replace(CLOSE, '</mark>') : html.replace(OPEN, '<del>').replace(SWAP, '</del><ins>').replace(CLOSE, '</ins>');
 }
 
@@ -70,18 +71,107 @@ function lists(html: string): string {
 	});
 }
 
-/** HTML for a fragment of LaTeX: escaped, comments and labels dropped, `$` delimiters as `\(` and `\[`, a citation as its keys in brackets, a reference as its label, a list's items on lines of their own. */
-export function prose(tex: string): string {
+/** What the PDF prints for a label (`refs`, its number; `heads`, a result's head, for cleveref) and a citation key (`cites`), from the report (`/api/report`'s `printed`). */
+export type Names = { refs?: Record<string, string>; heads?: Record<string, string>; cites?: Record<string, string> };
+
+/** Characters standing for a change's marks and a `\todo`'s, until `prose` has escaped the rest. */
+const DEL = '';
+const DEL_END = '';
+const INS = '';
+const INS_END = '';
+const TODO = '';
+const TODO_END = '';
+
+/** A formula, whole: delimited, or a mathematics environment. */
+const FORMULA = new RegExp(`\\$\\$[\\s\\S]*?\\$\\$|\\$[^$]*\\$|\\\\\\([\\s\\S]*?\\\\\\)|\\\\\\[[\\s\\S]*?\\\\\\]|\\\\begin\\{(${MATHS})(\\*?)\\}[\\s\\S]*?\\\\end\\{\\1\\2\\}`, 'g');
+
+/** A fragment of LaTeX in the pieces a change is marked by, so no mark cuts a formula: each formula whole, each run of space, each word. */
+export function pieces(tex: string): string[] {
+	const out: string[] = [];
+	let at = 0;
+	for (const m of tex.matchAll(FORMULA)) {
+		out.push(...tex.slice(at, m.index).split(/(\s+)/), m[0]);
+		at = m.index + m[0].length;
+	}
+	return [...out, ...tex.slice(at).split(/(\s+)/)].filter(Boolean);
+}
+
+/** The pieces of `a` and `b` as kept (0), struck (-1) and added (1), by their longest common run; a run of space matches any other. */
+export function diff(a: string[], b: string[]): [number, string][] {
+	const same = (x: string, y: string) => x === y || (!x.trim() && !y.trim());
+	let head = 0;
+	while (head < a.length && head < b.length && same(a[head], b[head])) head++;
+	let tail = 0;
+	while (tail < a.length - head && tail < b.length - head && same(a[a.length - 1 - tail], b[b.length - 1 - tail])) tail++;
+	const x = a.slice(head, a.length - tail);
+	const y = b.slice(head, b.length - tail);
+	const L = Array.from({ length: x.length + 1 }, () => new Uint32Array(y.length + 1));
+	for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i][j] = same(x[i], y[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+	const mid: [number, string][] = [];
+	for (let i = 0, j = 0; i < x.length || j < y.length; ) {
+		if (i < x.length && j < y.length && same(x[i], y[j])) mid.push([0, y[(i++, j++)]]);
+		else if (j < y.length && (i === x.length || L[i][j + 1] >= L[i + 1][j])) mid.push([1, y[j++]]);
+		else mid.push([-1, x[i++]]);
+	}
+	return [...b.slice(0, head).map((t): [number, string] => [0, t]), ...mid, ...b.slice(b.length - tail).map((t): [number, string] => [0, t])];
+}
+
+/** HTML for how `was` became `now`: each run of changes as its old pieces struck, then its new ones marked, formulas taken whole; given `context`, only that many words either side of the changes, the rest elided. */
+export function changed(was: string, now: string, names: Names = {}, context = Infinity): string {
+	const ops = diff(pieces(was), pieces(now));
+	// a run of fewer than three kept words between two changes is taken into them, so a rewrite reads as old then new, not as confetti
+	for (let k = 0, last = -1; k < ops.length; k++) {
+		if (ops[k][0] === 0) continue;
+		const kept = ops.slice(last + 1, k).filter((o) => o[1].trim()).length;
+		if (last >= 0 && kept < 3) for (let j = last + 1; j < k; j++) if (ops[j][0] === 0) ops.splice(j, 1, [-1, ops[j][1]], [1, ops[j][1]]), (j++, k++);
+		last = k;
+	}
+	const first = ops.findIndex((o) => o[0] !== 0);
+	const last = ops.findLastIndex((o) => o[0] !== 0);
+	if (first < 0) return prose(now, names);
+	let [a, b] = [first, last];
+	for (let w = 0; a > 0 && w < context; ) if (ops[--a][1].trim()) w++;
+	for (let w = 0; b < ops.length - 1 && w < context; ) if (ops[++b][1].trim()) w++;
+	let tex = a > 0 ? '… ' : '';
+	for (let k = a; k <= b; k++) {
+		if (ops[k][0] === 0) tex += ops[k][1];
+		else {
+			let [old, add] = ['', ''];
+			for (; k <= b && ops[k][0] !== 0; k++) ops[k][0] < 0 ? (old += ops[k][1]) : (add += ops[k][1]);
+			tex += (old ? DEL + old + DEL_END : '') + (add ? INS + add + INS_END : '');
+			k--;
+		}
+	}
+	const html = prose(tex + (b < ops.length - 1 ? ' …' : ''), names);
+	return html.replaceAll(DEL, '<del>').replaceAll(DEL_END, '</del>').replaceAll(INS, '<ins>').replaceAll(INS_END, '</ins>');
+}
+
+/** Words cut from inside a formula, set as one: where `math` says so, or, not knowing, where they hold a sub- or superscript and no delimiter or run of words. */
+export function fragment(tex: string, math?: boolean): string {
+	const looks = /[_^]/.test(tex) && !/\$|\\[([]|\\begin|[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(tex);
+	return (math ?? looks) ? `\\(${tex}\\)` : tex;
+}
+
+/** HTML for a fragment of LaTeX: escaped, comments and labels dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own. */
+export function prose(tex: string, names: Names = {}): string {
+	const one = (kind: string, key: string) => (kind === 'eq' ? `(${names.refs?.[key] ?? key})` : (kind && names.heads?.[key]) || names.refs?.[key] || key);
 	let out = tex
 		.replace(/(?<!\\)%[^\n]*/g, '')
 		.replace(/\\label\{[^{}]*\}/g, '')
 		.replace(/\\(?:noindent|smallskip|medskip|bigskip)(?![A-Za-z])\s*/g, '')
-		.replace(/\\[A-Za-z]*cite[a-z]*\*?(?:\[([^\]]*)\])?\{([^{}]*)\}/g, (_, note: string | undefined, keys: string) => `[${keys}${note ? `, ${note}` : ''}]`)
-		.replace(/\\(?:eq|c|C|auto)?ref\{([^{}]*)\}/g, '$1')
+		.replace(/\\todo(?:\[[^\]]*\])?\{([^{}]*)\}/g, (_, text: string) => TODO + (text || '…') + TODO_END)
+		.replace(/\\href\{[^{}]*\}\{([^{}]*)\}|\\url\{([^{}]*)\}/g, (_, text?: string, url?: string) => text ?? url ?? '')
+		.replace(/---/g, '—')
+		.replace(/(?<![-\\])--(?!-)/g, '–')
+		.replace(/\\[A-Za-z]*cite[a-z]*\*?(?:\[([^\]]*)\])?\{([^{}]*)\}/g, (_, note: string | undefined, keys: string) => {
+			const shown = keys.split(',').map((k) => names.cites?.[k.trim()] ?? k.trim());
+			return `[${shown.join(', ')}${note ? `, ${note}` : ''}]`;
+		})
+		.replace(/\\(eq|c|C|auto)?ref\{([^{}]*)\}/g, (_, kind: string | undefined, keys: string) => keys.split(',').map((k) => one(kind ?? '', k.trim())).join(', '))
 		.replace(/~/g, ' ')
 		.replace(/[&<>"]/g, (c) => ESCAPE[c]);
 	for (const [re, open, close] of MARKUP) out = out.replace(re, (_, inner: string) => open + inner + close);
-	return lists(out)
+	return lists(out.replaceAll(TODO, '<mark class="todo">').replaceAll(TODO_END, '</mark>'))
 		.replace(/(?<!\\)\$\$([\s\S]*?)(?<!\\)\$\$/g, (_, m: string) => `\\[${m}\\]`)
 		.replace(/(?<!\\)\$([^$]+?)(?<!\\)\$/g, (_, m: string) => `\\(${m}\\)`)
 		.replace(/\\(?:begin|end)\{([^{}]*)\}/g, (all: string, env: string) => (MATH.test(env) ? all : `<span class="tex2jax_ignore">${all}</span>`));

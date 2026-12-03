@@ -189,6 +189,7 @@
 					shown = version;
 					results = got?.results ?? [];
 					outlined = got;
+					ui.names = got?.printed ?? {};
 					geometry = pages?.geometry() ?? null;
 					void refresh(version);
 				},
@@ -242,7 +243,8 @@
 
 	/** The records of the PDF on screen, marked on it. */
 	async function refresh(version = shown): Promise<void> {
-		if (version === null) return;
+		// a PDF the server has replaced is not asked about: the records come with the new one, once it is drawn
+		if (version === null || (now?.pdf != null && version !== now.pdf)) return;
 		const got = await recordsOf(version).catch(() => null);
 		if (got && version === shown) {
 			recs = got;
@@ -337,10 +339,10 @@
 		return null;
 	}
 
-	async function act(s: Suggestion, undo: boolean | 'redo'): Promise<void> {
+	async function act(s: Suggestion, undo: boolean | 'redo' | 'discard'): Promise<void> {
 		busy = s.id;
-		const answer = await send(undo === 'redo' ? '/api/redo' : undo ? '/api/undo' : '/api/keep', { id: s.id });
-		if (undo === 'redo') {
+		const answer = await send(typeof undo === 'string' ? `/api/${undo}` : undo ? '/api/undo' : '/api/keep', { id: s.id });
+		if (typeof undo === 'string') {
 			busy = null;
 			refusals = { ...refusals, [s.id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 			return void (answer.ok && (await refresh()));
@@ -436,6 +438,7 @@
 							onheight={(px) => (heights[c.id] = px)}
 							onkeep={() => c.suggestion && act(c.suggestion, false)}
 							onundo={() => c.suggestion && act(c.suggestion, true)}
+							ondiscard={() => c.suggestion && act(c.suggestion, 'discard')}
 							onredo={() => c.suggestion && act(c.suggestion, 'redo')}
 							onclose={() => dismiss(c.id)}
 						/>
@@ -586,24 +589,6 @@
 	}
 	.reader.under {
 		visibility: hidden;
-	}
-	.reader :global(.sheet) {
-		position: relative;
-	}
-	.reader :global(.page) {
-		position: absolute;
-		left: 50%;
-		transform: translateX(-50%);
-		background: white;
-		box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
-		--scale-round-x: 1px;
-		--scale-round-y: 1px;
-	}
-	.reader :global(.page > div:first-child),
-	.reader :global(.page canvas) {
-		display: block;
-		width: 100%;
-		height: 100%;
 	}
 	.reader :global(.outline) {
 		position: absolute;

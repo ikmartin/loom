@@ -1,6 +1,7 @@
 // What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, whether ⌘K's box is open, and the queue Review shows. The column's fold and the leader are the person's, kept in this browser.
 
 import { readChord, type Chord } from './leader';
+import type { Names } from './tex';
 import type { View } from './words/frame';
 import type { Queue } from './words/review';
 
@@ -45,6 +46,8 @@ class Ui {
 	/** The queue Review shows, chosen in its column, and how many items each holds, which Review counts. */
 	queue = $state<Queue>('all');
 	counts = $state<Partial<Record<Queue, number>>>({});
+	/** What the last good PDF prints for each label and citation key, from its report, so a statement shown from source reads as it prints. */
+	names = $state.raw<Names>({});
 
 	/** Open the quilt's file `path` in Docs, Rendered, at `anchor` if one is given. */
 	open(path: string | null, anchor: string | null = null): void {

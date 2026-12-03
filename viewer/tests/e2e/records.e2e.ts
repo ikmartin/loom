@@ -136,7 +136,7 @@ test('a suggestion’s card, its new text typeset, keeps it and undoes it', asyn
 
 	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
 	await expect(card).toContainText('Name the stack.');
-	await expect(card.locator('.new mjx-container')).toBeAttached();
+	await expect(card.locator('.edit ins mjx-container')).toBeAttached();
 	await expect(page.locator('.page[data-page="1"] .mark.suggestion')).toHaveCount(1);
 	expect(overlaps((await card.boundingBox())!, (await page.locator('.page[data-page="1"]').boundingBox())!)).toBe(false);
 	expect(overlaps((await card.boundingBox())!, (await gone.boundingBox())!)).toBe(false);

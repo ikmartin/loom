@@ -1,7 +1,9 @@
 <script lang="ts">
-	// A record's card beside the page: an opened note (its words, its author, and the words it was filed on where the page now differs), or a suggested edit, its old and new text typeset from source, with Keep, and Undo once kept; a stale one says it cannot be kept and offers to ask an agent to redo it, or says an agent is asked.
+	// A record's card beside the page: an opened note (its words, its author, and the words it was filed on where the page now differs), or a suggested edit, its changed words typeset from source, the old struck and the new marked, with Keep, and Undo once kept; a stale one says it cannot be kept and offers to leave it for an agent to redo, or says it is left, or that its new text already stands, and offers Discard.
 	import type { Note, Suggestion } from './api';
+	import { changed, fragment } from './tex';
 	import Tex from './Tex.svelte';
+	import { ui } from './ui.svelte';
 	import { docs } from './words/docs';
 
 	const words = docs.records;
@@ -17,6 +19,7 @@
 		onkeep,
 		onundo,
 		onredo,
+		ondiscard,
 		onclose
 	}: {
 		note?: Note | null;
@@ -29,6 +32,7 @@
 		onkeep?: () => void;
 		onundo?: () => void;
 		onredo?: () => void;
+		ondiscard?: () => void;
 		onclose?: () => void;
 	} = $props();
 	let height = $state(0);
@@ -53,17 +57,17 @@
 			<span>{words.suggestion} · {suggestion.by}</span>
 			{#if kept}<button class="icon-button" title={words.close} aria-label={words.close} onclick={onclose}>×</button>{/if}
 		</header>
-		<p class="old"><Tex tex={suggestion.old} /></p>
-		<p class="new"><Tex tex={suggestion.new} /></p>
-		{#if suggestion.body}<p class="why">{suggestion.body}</p>{/if}
+		<p class="edit"><Tex html={changed(fragment(suggestion.old), fragment(suggestion.new), ui.names, 6)} /></p>
+		{#if suggestion.body}<p class="why"><Tex tex={suggestion.body} /></p>{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
-		{#if !kept && suggestion.state === 'stale'}<p class="said">{suggestion.task ? words.asked : words.stale}</p>{/if}
+		{#if !kept && suggestion.state === 'stale'}<p class="said">{suggestion.made ? words.made : suggestion.task ? words.asked : words.stale}</p>{/if}
 		<div class="actions">
 			{#if kept}
 				<span class="said">{words.kept}</span>
 				<button onclick={onundo} disabled={busy}>{words.undo}</button>
 			{:else if suggestion.state === 'stale'}
-				{#if !suggestion.task}<button title={words.redoHint} onclick={onredo} disabled={busy}>{words.redo}</button>{/if}
+				{#if !suggestion.task && !suggestion.made}<button title={words.redoHint} onclick={onredo} disabled={busy}>{words.redo}</button>{/if}
+				<button onclick={ondiscard} disabled={busy}>{words.discard}</button>
 			{:else}
 				<button class="primary" onclick={onkeep} disabled={busy}>{words.keep}</button>
 			{/if}
@@ -83,10 +87,8 @@
 	p {
 		margin: 4px 0;
 	}
-	.old :global(.tex) {
-		text-decoration: line-through;
-		text-decoration-color: var(--state-incomplete);
-		color: var(--ink-soft);
+	.why :global(.tex) {
+		font-size: 12.5px;
 	}
 	.why,
 	.label,
@@ -94,7 +96,7 @@
 		color: var(--ink-soft);
 		font-size: 12px;
 	}
-	.stale .new {
+	.stale .edit {
 		color: var(--ink-soft);
 	}
 	.refused {

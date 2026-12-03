@@ -1,38 +1,53 @@
-// Review's words: the queues in its column, the sentence that states the whole list, each item's row and what it opens to, and the acts on it.
+// Review's words: its column's queues and their hover cards, the sentence that states the whole list, each item's row and what it opens to, a stale check's narrative, and the acts on each.
 
-/** The queues in Review's column, the catch-all first and the rest alphabetical by name. */
-export const QUEUES = ['all', 'checks', 'gaps', 'notes', 'suggestions', 'tasks'] as const;
-export type Queue = (typeof QUEUES)[number];
+/** The person's queues in Review's column: Everything first, then the rest by name. Below a rule come what waits for an agent (`tasks`) and, at the column's foot, what was decided lately (`decided`). */
+export const QUEUES = ['all', 'checks', 'notes', 'suggestions', 'todos'] as const;
+export type Queue = (typeof QUEUES)[number] | 'tasks' | 'decided';
 
-/** How many items, counted as the sentence atop the list counts them. */
+/** How many items, as the sentences count them. */
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** A list's words joined as a sentence joins them: `a`, `a and b`, `a, b and c`. */
+/** Words joined as a sentence joins them: `a`, `a and b`, `a, b and c`. */
 const joined = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
+/** Who filed a record, as a row names them. */
+const who = (by: string) => (by === 'person' ? 'yours' : by);
+
 export const review = {
-	/** Review's column: its section's head, and each queue's name, saying what waits and what is done to it. */
+	/** Review's column: its label, each queue's name, saying what waits and what is done to it, and each one's hover card. */
 	queues: {
-		head: 'Waiting',
-		all: 'Everything to decide',
+		head: 'Waiting for you',
+		all: 'Everything',
 		checks: 'Checks to redo or discard',
-		gaps: 'Gaps to fill',
 		notes: 'Notes to resolve',
 		suggestions: 'Suggestions to keep or discard',
-		tasks: 'Tasks for the agent'
+		todos: 'To-dos to finish',
+		tasks: 'Waiting for an agent',
+		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
-	/** The sentence atop the list, stating the whole of it before the list breaks it down. */
-	whole: (n: Record<string, number>) => {
+	hovers: {
+		all: 'All that waits for you, in one list.',
+		checks: 'Results you checked whose statement, proof or a result they use has changed since. Read what changed and check again; a check whose result is gone is discarded.',
+		notes: 'Notes on your document, an agent’s or your own, still open. Read each, and resolve it.',
+		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
+		todos: 'Results with a \\todo in them, which cannot be checked while it stands. Finish each in the source.',
+		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
+		decided: 'What you decided in the last seven days, newest first. Any of it can be taken back here.'
+	} as Record<Queue, string>,
+	/** The sentence atop the list, stating the whole before the list breaks it down. */
+	whole: (n: Partial<Record<Queue, number>>) => {
 		const mine = [
 			n.suggestions && count(n.suggestions, 'suggested edit', 'suggested edits'),
 			n.notes && count(n.notes, 'note', 'notes'),
 			n.checks && count(n.checks, 'check', 'checks'),
-			n.gaps && count(n.gaps, 'gap', 'gaps')
+			n.todos && count(n.todos, 'to-do', 'to-dos')
 		].filter((x): x is string => !!x);
 		const yours = mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 		return n.tasks ? `${yours} Waiting for an agent: ${count(n.tasks, 'edit to redo', 'edits to redo')}.` : yours;
 	},
-	/** Under the sentence, while a queue other than the catch-all is chosen. */
+	/** Atop the decided queue. */
+	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
+	/** Under the sentence, while a queue other than Everything is chosen. */
 	only: (queue: string) => `Showing ${queue.toLowerCase()}.`,
 	/** Where the chosen queue holds nothing now. */
 	none: 'Nothing here waits now.',
@@ -40,56 +55,78 @@ export const review = {
 	name: 'Review',
 	loading: 'reading what waits',
 	/** Each row's kind, before what it stands on. */
-	kind: (kind: string, state: string, by: string) =>
+	kind: (kind: string, state: string, by: string, more: { redoes?: boolean; made?: boolean; done?: string | null } = {}) =>
 		({
-			suggestion: `Suggested edit · ${by === 'person' ? 'yours' : by}${state === 'stale' ? ' · its words changed' : ''}`,
-			task: 'Asked of an agent: redo this edit',
-			note: `Note · ${by === 'person' ? 'yours' : by}`,
-			check: state === 'lost' ? 'Your check, on nothing now' : 'Your check, gone stale',
-			gap: 'Gap'
+			suggestion: `Suggested edit · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
+			task: 'Left for an agent to redo',
+			note: `Note · ${who(by)}`,
+			check: more.done === 'checked' || state === 'checked' ? 'Your check' : state === 'lost' ? 'Your check, on what is gone' : 'Your check, gone stale',
+			gap: 'To-do'
 		})[kind] ?? kind,
-	/** What a record or check on a removed statement stood on. */
+	/** What a record on a removed statement stood on. */
 	gone: (env: string, label: string) => `${env === 'prose' ? 'A paragraph' : `A ${env}`}${label ? ` (${label})` : ''} no longer in the document`,
+	/** A lost check's head: what it was. */
+	was: (head: string) => `${head}, no longer in the document`,
 	/** The row's fold, by whether it is open. */
 	unfold: 'Show what it stands on',
 	fold: 'Hide what it stands on',
-	/** What a check gone stale or lost, and a gap, say in their row. */
+	/** What a check gone stale or lost, and a to-do, say at rest. */
 	since: (changed: string[]) => `Since you checked it: ${changed.join('; ')}.`,
-	lost: 'Its result is no longer found: its statement and its proof both changed, or it was removed.',
+	lost: 'Its result is no longer found: its statement and its proof both changed, or it was removed. This is its text as you checked it.',
 	gap: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
-	/** Opened: where it stands in the source, the words a note was filed on where they differ now, and what a stale edit, a task and a gap ask. */
+	/** Opened: where it stands, the PDF at that place, a note's own words, and what a stale edit, a task and a to-do ask. */
 	lines: (file: string, lines: [number, number]) => `${file}, lines ${lines[0]}–${lines[1]}`,
+	see: (document: string) => `see it in ${document}`,
+	seeHint: 'Show the PDF at this place, over Review',
+	close: 'Close',
 	filedOn: 'Filed on',
 	why: 'Why',
 	proof: 'Proof',
-	stale: 'Its words have changed since it was filed, so it cannot be kept. Ask an agent to redo it on the text as it stands, or discard it.',
-	task: 'An agent redoes it when you ask one for the tasks you left it in loom; its new edit then replaces this one here. Drop the task to decide on this edit yourself.',
-	fill: 'Fill the gap in the source; the result can then be checked.',
+	stale: 'Its words have changed since it was filed, so it cannot be kept. Leave it for an agent to redo on the text as it stands, or discard it.',
+	made: 'Already made in the source: its new text stands where its old text stood. Nothing is left to do but discard it.',
+	task: 'Left for an agent. Tell one “do the tasks I left you in loom”; its new edit then takes this one’s place here. Drop the task to decide on this edit yourself.',
+	fill: 'Finish the to-do in the source; the result can then be checked.',
+	/** A stale check, opened: what was checked, what changed since, part by part, and the question. */
+	story: {
+		checked: (head: string, time: string) => `You checked ${head} on ${time.slice(0, 10)}.`,
+		changed: 'What changed since',
+		part: (part: string) => (part === 'statement' ? 'Its statement' : part === 'proof' ? 'Its proof' : `${part}, which it uses`),
+		unkept: 'Changed; the text you checked was not kept, so the change cannot be shown.',
+		gone: 'No longer there, or no longer used.',
+		now: (head: string) => `${head} as it reads now`,
+		asks: (head: string) => `Does ${head} still hold as it reads now?`
+	},
 	/** The acts, by name; hover text where the act needs saying. */
 	acts: {
 		keep: 'Keep',
 		discard: 'Discard',
 		resolve: 'Resolve',
-		redo: 'Ask an agent to redo',
+		redo: 'Leave for an agent to redo',
 		drop: 'Drop',
 		check: 'Check again',
+		open: 'Check again…',
 		undo: 'Undo',
-		reopen: 'Reopen'
+		reopen: 'Reopen',
+		withdraw: 'Withdraw'
 	} as Record<string, string>,
 	hints: {
 		keep: 'Write the new text into the source in place of the old',
 		discard: 'Close it without changing the source',
 		resolve: 'Close the note; its mark leaves the page',
-		redo: 'Leave a task for an agent: file this edit again on the text as it stands',
+		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
-		check: 'Record that you checked this result again: its statement, its proof and what it uses, as shown'
+		check: 'Record that you checked this result again: its statement, its proof and what it uses, as they stand now',
+		open: 'Open it to read what changed, then check it again',
+		withdraw: 'Take this check back, as made by mistake; the check before it, if any, stands again'
 	} as Record<string, string>,
 	/** A row once acted on, kept where it stood until Review is left. */
 	done: {
 		kept: 'Kept in the source.',
 		discarded: 'Discarded.',
 		resolved: 'Resolved.',
-		checked: 'Checked.'
+		checked: 'Checked.',
+		undone: 'Undone. It stands here again once the source compiles.',
+		back: 'Taken back.'
 	} as Record<string, string>,
 	/** Why loom refused an act, by its code; the server's own message otherwise. */
 	refused: (code: string | undefined, message: string | undefined) =>

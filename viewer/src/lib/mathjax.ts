@@ -33,7 +33,8 @@ function load(): Promise<MJ> {
 				},
 				// one glyph cache for the page: a cache per formula gives every display a scrollbar
 				svg: { fontCache: 'global' },
-				options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] },
+				// no menu: it would make every formula a Tab stop
+				options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'], enableMenu: false },
 				startup: { typeset: false }
 			};
 			await import('mathjax/es5/tex-svg-full.js');

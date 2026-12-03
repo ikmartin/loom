@@ -52,7 +52,7 @@ test('only the views’ names change view; Docs keeps its place under another, R
 	await expect(reader).toBeHidden();
 	await view(page, 'Review').click();
 	await expect(page.getByRole('region', { name: 'Review' })).toBeVisible();
-	await expect(page.getByRole('region', { name: 'Waiting' })).toContainText('Everything to decide');
+	await expect(page.getByRole('region', { name: 'Waiting for you' })).toContainText('Everything');
 	await view(page, 'Web').click();
 	await expect(page.getByRole('region', { name: 'Web' })).toContainText('what it uses and what uses it');
 	await view(page, 'Docs').click();

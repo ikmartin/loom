@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; Review: its queues, each with how many items it holds, choosing which Review lists); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; Review: what waits for the person, Everything first and then each kind by name, what waits for an agent below a rule, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold above them and the dot at its foot.
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
 	import { hovercard } from './hovercards.svelte';
@@ -52,8 +52,8 @@
 			{#if ui.view === 'review'}
 				<section class="queues" aria-label={review.queues.head}>
 					<h2>{review.queues.head}</h2>
-					{#each QUEUES as q (q)}
-						<button class:on={ui.queue === q} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)}>
+					{#each [...QUEUES, 'tasks', 'decided'] as const as q (q)}
+						<button class:on={ui.queue === q} class:apart={q === 'tasks'} class:foot={q === 'decided'} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)} use:hovercard={{ text: review.hovers[q], place: 'beside' }}>
 							<span>{review.queues[q]}</span><span class="n">{ui.counts[q] ?? 0}</span>
 						</button>
 					{/each}
@@ -186,6 +186,20 @@
 	.queues .n {
 		color: var(--ink-faint);
 		font-variant-numeric: tabular-nums;
+	}
+	.queues {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	/* what waits for an agent, below a rule; what was decided, below another at the column's foot */
+	.queues .apart,
+	.queues .foot {
+		margin-top: 8px;
+		box-shadow: 0 -5px 0 -4px var(--rule);
+	}
+	.queues .foot {
+		margin: auto 0 8px;
 	}
 	footer {
 		display: flex;
