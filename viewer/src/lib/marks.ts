@@ -1,4 +1,4 @@
-// What records draw on the page at rest, and where their cards stand beside it: each note's words, or a tab beside its result's head where it stands on the result whole; each pending suggestion's old words; a stale suggestion, or one kept, never in the text.
+// What records draw on the page at rest, and where their cards stand beside it: each note's words, or a tab beside the head of what it stands on whole (a result, a proof, a paragraph); each pending suggestion's old words; a stale suggestion, or one kept, never in the text.
 
 import type { Box, Report, Records } from './api';
 
@@ -35,29 +35,21 @@ export function marksOf(records: Records | null, report: Report | null): Mark[] 
 	for (const n of records.notes) {
 		if (n.boxes.length) out.push(...n.boxes.map((b) => at(b, n.id, 'note')));
 		else if (n.state === 'whole' || n.state === 'placed') {
-			const r = report.results.find((x) => x.id === n.result);
-			if (!r) continue;
+			const head = n.at ?? report.results.find((x) => x.id === n.result)?.start;
+			if (!head) continue;
 			const left = block.left - TAB.gap - TAB.width;
-			out.push({
-				id: n.id,
-				kind: 'whole',
-				page: r.start.page,
-				left,
-				right: left + TAB.width,
-				bottom: r.start.y - TAB.below,
-				top: r.start.y + TAB.above
-			});
+			out.push({ id: n.id, kind: 'whole', page: head.page, left, right: left + TAB.width, bottom: head.y - TAB.below, top: head.y + TAB.above });
 		}
 	}
 	for (const s of records.suggestions) if (s.state === 'placed') out.push(...s.boxes.map((b) => at(b, s.id, 'suggestion')));
 	return out;
 }
 
-/** Where a record's card belongs beside the page: the page and height, in PDF points, of its words' first box, else of its result's head; null for a record standing on no result of this PDF. */
-export function anchorOf(record: { boxes: Box[]; result: number | null }, report: Report | null): { page: number; y: number } | null {
+/** Where a record's card belongs beside the page: the page and height, in PDF points, of its words' first box, else of the head of what it stands on (`at`, else its result's); null for a record standing on nothing of this PDF. */
+export function anchorOf(record: { boxes: Box[]; result: number | null; at?: { page: number; y: number } | null }, report: Report | null): { page: number; y: number } | null {
 	if (record.boxes.length) return { page: record.boxes[0][0], y: record.boxes[0][4] };
-	const r = report?.results.find((x) => x.id === record.result);
-	return r ? { page: r.start.page, y: r.start.y + TAB.above } : null;
+	const head = record.at ?? report?.results.find((x) => x.id === record.result)?.start;
+	return head ? { page: head.page, y: head.y + TAB.above } : null;
 }
 
 /** Each card's top, in pixels: at its anchor, or `gap` below the card above it, in the order of their anchors. */

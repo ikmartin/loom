@@ -75,7 +75,7 @@ export const docs = {
 		file: 'note or suggestion on the selection',
 		whole: 'the whole statement',
 		display: 'the whole display',
-		outside: 'Notes stand on a result; this passage is outside every result.',
+		nowhere: 'loom finds no source for these words, as for a running head or a page number.',
 		/** The filing box's two kinds, and its fields. */
 		note: 'Note',
 		suggest: 'Suggest an edit',

@@ -38,12 +38,12 @@
 </script>
 
 <div class="composer card" role="dialog" tabindex="-1" aria-label={words.file} {style} onkeydown={(e) => e.key === 'Escape' && onclose()}>
-	{#if picked.result === null}
-		<p>{words.outside}</p>
+	{#if picked.result === null && picked.paragraph == null}
+		<p>{words.nowhere}</p>
 		<div class="actions"><button onclick={onclose}>{words.close}</button></div>
 	{:else}
 		<header>
-			<b>{printed}</b>
+			<b>{(picked.head || printed).replace(/^./, (c) => c.toUpperCase())}</b>
 			{#if picked.display}<span>{words.display}</span>{:else if !picked.quote}<span>{words.whole}</span>{/if}
 		</header>
 		{#if picked.quote}<pre class="source">{picked.quote}</pre>{/if}

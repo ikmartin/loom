@@ -26,10 +26,21 @@ describe('records at rest', () => {
 		expect(marksOf(null, report)).toEqual([]);
 	});
 
-	it('anchor a card at its words, else at its result’s head, else nowhere', () => {
+	it('anchor a card at its words, else at the head of what it stands on, else at its result’s head, else nowhere', () => {
 		expect(anchorOf({ boxes: [[2, 100, 590, 200, 600]], result: 3 }, report)).toEqual({ page: 2, y: 600 });
+		expect(anchorOf({ boxes: [], result: 3, at: { page: 3, y: 500 } }, report)).toEqual({ page: 3, y: 500 + TAB.above });
 		expect(anchorOf({ boxes: [], result: 3 }, report)).toEqual({ page: 2, y: 600 + TAB.above });
 		expect(anchorOf({ boxes: [], result: 9 }, report)).toBeNull();
+	});
+
+	it('mark a note on a proof or a paragraph whole beside its own head, not its result’s', () => {
+		const onProof = { ...note('n-3', 'whole'), at: { page: 3, y: 500 } };
+		const onProse = { ...note('n-4', 'whole'), result: null, at: { page: 4, y: 300 } };
+		const left = 72 - TAB.gap - TAB.width;
+		expect(marksOf({ notes: [onProof, onProse], suggestions: [], problems: [] }, report)).toEqual([
+			{ id: 'n-3', kind: 'whole', page: 3, left, right: left + TAB.width, bottom: 500 - TAB.below, top: 500 + TAB.above },
+			{ id: 'n-4', kind: 'whole', page: 4, left, right: left + TAB.width, bottom: 300 - TAB.below, top: 300 + TAB.above }
+		]);
 	});
 
 	it('stack cards at their anchors, each below the one above it', () => {

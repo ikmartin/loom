@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A result's name in the margin says how the person's check of it stands, where it has one or a gap, and opens its check beside the page, where Check records one. Where suggestions wait, the pane's head asks for the review copy, the paper compiled with each applied in red, which opens over the document where it stands, framed and banded as not the paper, until the person goes back to the paper or the source or the suggestions change. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads.
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A result's name in the margin says how the person's check of it stands, where it has one or a gap, and opens its check beside the page, where Check records one. Where suggestions wait, the pane's head asks for the review copy, the paper compiled with each applied in red, which opens over the document where it stands, framed and banded as not the paper, until the person goes back to the paper or the source or the suggestions change. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads.
 	import { onMount, tick, untrack } from 'svelte';
 	import {
 		fileUrl,
@@ -324,11 +324,12 @@
 
 	async function file(kind: 'note' | 'suggestion', text: string, why: string): Promise<string | null> {
 		const p = composing?.picked;
-		if (!p || p.result === null) return null;
+		if (!p || (p.result === null && p.paragraph == null)) return null;
+		const on = { v: shown, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null };
 		const answer =
 			kind === 'note'
-				? await send('/api/notes', { v: shown, result: p.result, quote: p.quote, span: p.quote ? p.span : null, body: text })
-				: await send('/api/suggestions', { v: shown, result: p.result, old: p.quote, new: text, at: p.span?.[0], body: why });
+				? await send('/api/notes', { ...on, quote: p.quote, span: p.quote ? p.span : null, body: text })
+				: await send('/api/suggestions', { ...on, old: p.quote, new: text, at: p.span?.[0], body: why });
 		if (!answer.ok) return words.records.refused(answer.body.error, answer.body.message);
 		composing = null;
 		window.getSelection()?.removeAllRanges();

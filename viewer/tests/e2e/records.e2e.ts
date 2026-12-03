@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// Notes and suggested edits on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, which is drawn on its words and opens beside them, never on them; a suggestion's card keeps it and undoes it.
+// Notes and suggested edits on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words and opens beside them, never on them; a suggestion's card keeps it and undoes it.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -11,8 +11,11 @@ const words: [number, number, number, number, number] = [1, 72, 590, 300, 640];
 
 type Spot = { id: string; by: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; boxes: [number, number, number, number, number][] };
 
-/** The stand-in's records and the POSTs the viewer sent, by path. */
-async function keeping(page: Page, suggestions: (Spot & { old: string; new: string })[] = []) {
+/** Where the stand-in says a selection came from: Lemma 1's first words. */
+const inLemma = { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 18], quote: 'Let \\(\\cX\\) be a', display: false };
+
+/** The stand-in's records and the POSTs the viewer sent, by path; a selection comes from `picked`. */
+async function keeping(page: Page, suggestions: (Spot & { old: string; new: string })[] = [], picked: Record<string, unknown> = inLemma) {
 	const notes: (Spot & { quote: string })[] = [];
 	const sent: Record<string, Record<string, unknown>[]> = {};
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes, suggestions, problems: [] } }));
@@ -21,9 +24,10 @@ async function keeping(page: Page, suggestions: (Spot & { old: string; new: stri
 		const path = new URL(route.request().url()).pathname;
 		const body = route.request().postDataJSON() as Record<string, unknown>;
 		(sent[path] ??= []).push(body);
-		if (path === '/api/selection') return route.fulfill({ json: { result: 1, span: [0, 18], quote: 'Let \\(\\cX\\) be a', display: false } });
+		if (path === '/api/selection') return route.fulfill({ json: picked });
 		if (path === '/api/notes') {
-			notes.push({ id: 'n-aaaaaaaa', by: 'person', time: '2026-12-02T10:00:00+00:00', body: String(body.body), state: 'placed', result: 1, span: [0, 18], now: String(body.quote), boxes: [words], quote: String(body.quote) });
+			const result = (body.result as number | null) ?? null;
+			notes.push({ id: 'n-aaaaaaaa', by: 'person', time: '2026-12-02T10:00:00+00:00', body: String(body.body), state: 'placed', result, span: [0, 18], now: String(body.quote), boxes: [words], quote: String(body.quote) });
 			return route.fulfill({ status: 201, json: { id: 'n-aaaaaaaa' } });
 		}
 		const s = suggestions.find((x) => x.id === body.id);
@@ -92,7 +96,7 @@ test('a selection files a note as the LaTeX it came from, drawn on its words and
 	const filedOn = await page.locator('.sheet').elementHandle();
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();
-	expect(sent['/api/notes']).toEqual([{ v: 1, result: 1, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
+	expect(sent['/api/notes']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
 	// the first note opens the column its card stands in, so the pages are laid out anew beside it, in a sheet that replaces the one the note was filed on
 	await expect.poll(() => filedOn!.evaluate((sheet) => sheet.isConnected)).toBe(false);
 
@@ -146,5 +150,27 @@ test('a suggestion’s card, its new text typeset, keeps it and undoes it', asyn
 	await expect(card.getByRole('button', { name: 'Keep' })).toBeVisible();
 	expect(sent['/api/undo']).toEqual([{ id: 's-aaaaaaaa' }]);
 	await expect(page.locator('.mark.suggestion')).toHaveCount(1);
+	expect(errors).toEqual([]);
+});
+
+test('words in the prose outside every result file a note on their paragraph, named by its section', async ({ page }) => {
+	const errors: Error[] = [];
+	page.on('pageerror', (error) => errors.push(error));
+	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [] } });
+	const prose = { result: null, proof: null, paragraph: 4, head: 'Subsection 3.1 (Euler classes)', span: [0, 18], quote: 'Let \\(\\cX\\) be a', display: false };
+	const sent = await keeping(page, [], prose);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+
+	await select(page, 'Let', 'be a');
+	const box = page.getByRole('dialog', { name: 'note or suggestion on the selection' });
+	await expect(box).toContainText('Subsection 3.1 (Euler classes)');
+	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toBeEnabled();
+	await page.keyboard.type('Which letters?');
+	await box.getByRole('button', { name: 'File' }).click();
+	await expect(box).not.toBeAttached();
+	expect(sent['/api/notes']).toEqual([{ v: 1, result: null, proof: null, paragraph: 4, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Which letters?' }]);
+	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
 	expect(errors).toEqual([]);
 });
