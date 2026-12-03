@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
 #: The commands an agent may run; the modes name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "note", "suggest", "lean")
+AGENT_COMMANDS = ("resolve", "note", "suggest", "lean", "blueprint")
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
 AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI")
 #: Who a record filed by a command is by: an agent, whoever runs it; the person files in the viewer.
@@ -120,11 +120,11 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
-    """Show the result of the main document that WHAT names, what it uses and what uses it; or the section or paragraph of prose it names.
+    r"""Show the result of the main document that WHAT names, what it uses and what uses it; or the section or paragraph of prose it names.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile, how the person's check of it stands (current, stale with what changed, blocked by a \todo, or none), the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person checks a result, in loom's viewer.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile, how the person's check of it stands (current, stale with what changed, blocked by a \todo, or none), for each Lean declaration its \lean names Lean's latest verdict from loom lean check and whether lean/ has changed since, the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person checks a result, in loom's viewer.
     """
-    from loom import checks, texreport, texsource
+    from loom import checks, formal, texreport, texsource
     from loom import resolve as resolving
     from loom.tex import Build
 
@@ -146,7 +146,13 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         sys.exit(2)
     at = next(i for i, r in enumerate(results) if r is named[0])
     standing = checks.standings(quilt, document, results, report)[0].get(at, checks.Standing("none"))
-    click.echo(resolving.describe(named[0], results, report, (quilt / document).parent, folder, standing.said()))
+    lean = formal.status(quilt, results).get(at, [])
+    if lean:
+        n, sure = len(formal.declarations(named[0])), formal.confirmed(quilt, document, results, at)
+        said = "the person confirmed that they state what it states" if sure else "the person has not confirmed that they state what it states"  # fmt: skip
+        lean = [f"Lean, for the {n} declaration{'s' if n != 1 else ''} its \\lean names ({said}):", *(f"  {x}" for x in lean)]  # fmt: skip
+    root = (quilt / document).parent
+    click.echo(resolving.describe(named[0], results, report, root, folder, standing.said(), lean))
 
 
 @main.command()
@@ -258,6 +264,36 @@ def add_modes(quilt: Path) -> None:
     for word, names in groups.items():
         if names:
             click.echo(f"  {word:<{wide}}  {', '.join(names)}")
+
+
+@main.command()
+@click.argument("out", required=False, type=click.Path(file_okay=False, path_type=Path))
+@click.option(
+    "--quilt",
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="The quilt's folder. Default: the current one.",
+)
+@click.option("--main", "document", metavar="FILE", help=MAIN)
+def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
+    r"""Write the main document's leanblueprint blueprint, OUT/blueprint/src, from its results and loom's records.
+
+    content.tex holds each result as the paper writes it, under the paper's sections, with its label, its \lean, and as \uses the results its statement and its proof use (by \uses or a reference); macros/common.tex holds the paper's environments and its own macros. Both are written afresh on each run, from the paper as it stands against its last good compile; the paper is never touched. \leanok is set from loom's records alone, never from the paper: on a statement once the person has confirmed that its Lean statement says what the paper says, and on its proof once, besides, Lean accepted every declaration its \lean names on Lean's standard axioms alone, in a check of lean/ as it stands. Beside them, the files leanblueprint web and leanblueprint pdf read (web.tex, print.tex, plastex.cfg, latexmkrc, macros/) are written where they are not there, loading the packages the paper loads, and are yours to change after. OUT is the folder that holds blueprint/, as a Lean project's root holds it for leanblueprint; default a folder in loom's cache, which the answer names. A blueprint inside the quilt adds two .tex files that begin a document, so loom serve then needs --main.
+    """
+    from loom import formal
+
+    quilt = quilt.resolve()
+    document = _document(quilt, document)
+    try:
+        done = formal.blueprint(quilt, document, out)
+    except formal.Refused as no:
+        _refused(no)
+    stated, proved = sum(s for s, _ in done.marks), sum(p for _, p in done.marks)
+    click.echo(f"Wrote the blueprint of {document} to {done.src}: {len(done.marks)} results, {done.linked} naming their Lean, \\leanok on {stated} statements and {proved} proofs.")  # fmt: skip
+    if done.kept:
+        click.echo(f"Kept as they were: {', '.join(done.kept)}.")
+    if done.unlisted:
+        click.echo(f"web.tex's thms= leaves out {', '.join(done.unlisted)}, so leanblueprint's graph does not hold them; add them there.")  # fmt: skip
 
 
 _QUILT = click.option(

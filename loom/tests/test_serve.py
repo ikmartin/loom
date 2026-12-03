@@ -54,6 +54,7 @@ class FakeBuild:
         self.quilt.mkdir()
         (self.quilt / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
         self.document = "main.tex"
+        self.out = tmp
         self.pdf = tmp / "main.pdf"
         self.report = tmp / "main.loom"
         self.outcomes = outcomes
