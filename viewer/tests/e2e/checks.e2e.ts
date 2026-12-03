@@ -40,9 +40,13 @@ test('a result is checked from its name in the margin, and its check reads stale
 	const card = page.getByRole('group', { name: 'your check' });
 	await expect(card).toContainText('Lemma 1');
 	await expect(card).toContainText('You have not checked this.');
-	const sheet = (await page.locator('.page[data-page="1"]').boundingBox())!;
-	const beside = (await card.boundingBox())!;
-	expect(beside.x).toBeGreaterThanOrEqual(sheet.x + sheet.width);
+	// the card opens the column beside the pages, which are laid out anew for it, so the two are measured in one step once they are
+	const beside = () =>
+		page.evaluate(() => {
+			const sheet = document.querySelector('.page[data-page="1"]')!.getBoundingClientRect();
+			return document.querySelector('[aria-label="your check"]')!.getBoundingClientRect().left >= sheet.right;
+		});
+	await expect.poll(beside).toBe(true);
 	const button = card.getByRole('button', { name: 'Check' });
 	expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(22);
 	await button.click();
