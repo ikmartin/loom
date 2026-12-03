@@ -515,9 +515,9 @@ def shown(session: Session) -> dict[str, Any]:
                 c, gaps = st.check, [vars(g) for g in st.gaps]
                 pins = {"id": c.id if c else None, "time": c.time if c else None, "changed": list(st.changed)}
                 checked.append({"result": reported.id, "state": st.state, **pins, "gaps": gaps})
-        for i, said in formal.status(build.quilt, current).items():
+        for i, lines in formal.status(build.quilt, current).items():
             if (reported := current[i].report) is not None:
-                leaned.append({"result": reported.id, "said": said})
+                leaned.append({"result": reported.id, "said": lines})
     return {"notes": notes, "suggestions": suggestions, "checks": checked, "lean": leaned, "problems": logs.problems}
 
 
