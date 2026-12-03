@@ -1,6 +1,6 @@
 """The fence around a TeX compile and an Org export on macOS: Apple's `sandbox-exec` with the profile `assets/fence/tex.sb`, so a document loom compiles, one the person did not write among them, reads only its staged sources, its own output and the TeX in use, writes only its own folders, and reaches no network; and with `assets/fence/emacs.sb`, so Emacs exporting a note reads only the quilt, loom's `export.el`, its own installation and the empty home it is given, and writes only its run's folder.
 
-Where the fence is not up (`state`) a compile or an export runs as it would without it. A fenced run that fails is never tried again unfenced, since a document could fail on purpose to get the unfenced run.
+Where the fence is not up (`state`) a compile or an export runs as it would without it. A fenced run that fails is never tried again unfenced, since a document could fail on purpose to get the unfenced run. Lean's tools run under `assets/fence/lean.sb` (`lean`), reading the Lake project, its toolchain and loom's probe, writing only Lake's output for the project and loom's folder for the run, and reaching no network but in a fetch; they run fenced or not at all (`lean_state`).
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from loom.texreport import HOOKS
@@ -20,6 +21,8 @@ SANDBOX = "/usr/bin/sandbox-exec"
 PROFILE = Path(__file__).parent / "assets" / "fence" / "tex.sb"
 #: The profile every Org export's Emacs runs under (`emacs`); Emacs's installation is its `.app` whole, whose folder Emacs lists to find its own lisp, else the prefix above its `bin`.
 EMACS_PROFILE = Path(__file__).parent / "assets" / "fence" / "emacs.sb"
+#: The profile every run of Lean's tools runs under (`lean`).
+LEAN_PROFILE = Path(__file__).parent / "assets" / "fence" / "lean.sb"
 #: The environment variable that turns the fence off, set to `off`: for a person whose honest paper it breaks.
 OFF = "LOOM_FENCE"
 #: `sandbox-exec`'s exit when it may not apply a profile, as inside another sandbox.
@@ -60,21 +63,47 @@ def state() -> str | None:
 
 @functools.cache
 def _tried() -> str | None:
-    """`state` but `off`, found by trying the real profile once: `/bin/cat` must read a file in its run's folder and fail to read one outside it."""
+    """`state` but `off`, found by trying the real profile once (`_trial`)."""
     if not os.access(SANDBOX, os.X_OK) or not PROFILE.is_file():
         return "absent"
     env = dict(os.environ)
     if _holds_the_person_s(_machine(env)):
         return "leaks"
+    return _trial(lambda a, argv: _argv(argv, env, stage=a, out=a, var=a, biber=Path(_NOWHERE)))
+
+
+def lean_state() -> str | None:
+    """Whether Lean's tools can run fenced on this machine.
+
+    Returns
+    -------
+    str or None
+        None when they can; otherwise why not, as `state` words it: `absent`, `nested` or `leaks`. Never `off`: Lean runs fenced or not at all, so the switch that turns the TeX fence off does not reach it.
+    """
+    return _lean_tried()
+
+
+@functools.cache
+def _lean_tried() -> str | None:
+    """`lean_state`, found once in a process by trying the Lean profile (`_trial`)."""
+    if not os.access(SANDBOX, os.X_OK) or not LEAN_PROFILE.is_file():
+        return "absent"
+    nowhere = Path(_NOWHERE)
+    return _trial(lambda a, argv: lean(argv, project=a, packages=a, toolchain=nowhere, run=a, probe=nowhere))
+
+
+def _trial(argv_in: Callable[[Path, list[str]], list[str]]) -> str | None:
+    """Try a profile once: `/bin/cat` run as `argv_in(folder, argv)` must read a file in `folder` and fail to read one outside it; None when it does, else `absent`, `nested` or `leaks`."""
     with tempfile.TemporaryDirectory(prefix="loom-fence-") as a, tempfile.TemporaryDirectory(prefix="loom-fence-") as b:
         inside, outside = Path(a) / "inside", Path(b) / "outside"
         inside.write_text("inside\n", encoding="utf-8")
         outside.write_text("outside\n", encoding="utf-8")
 
         def cat(p: Path) -> subprocess.CompletedProcess[bytes] | None:
-            argv = _argv(["/bin/cat", str(p)], env, stage=Path(a), out=Path(a), var=Path(a), biber=Path(_NOWHERE))
             try:
-                return subprocess.run(argv, capture_output=True, timeout=30, check=False)
+                return subprocess.run(
+                    argv_in(Path(a), ["/bin/cat", str(p)]), capture_output=True, timeout=30, check=False
+                )
             except (OSError, subprocess.SubprocessError):
                 return None
 
@@ -145,6 +174,65 @@ def emacs(argv: list[str], *, quilt: Path, script: Path, home: Path, run: Path) 
     given = {"QUILT": quilt, "SCRIPT": script, "EMACS": installed, "EMACSHOME": home, "RUN": run}
     params = (x for name, at in given.items() for x in ("-D", f"{name}={os.path.realpath(at)}"))
     return [SANDBOX, "-f", str(EMACS_PROFILE), *params, str(program), *argv[1:]]
+
+
+def lean(
+    argv: list[str],
+    *,
+    project: Path,
+    packages: Path,
+    toolchain: Path,
+    run: Path,
+    probe: Path,
+    fetch: Path | None = None,
+) -> list[str]:
+    """`argv`, one of Lean's tools, run inside the fence under `LEAN_PROFILE`; never `argv` alone, since Lean runs fenced or not at all (`lean_state`).
+
+    Parameters
+    ----------
+    argv : list of str
+        The command, its program an absolute path in `toolchain`.
+    project : Path
+        The Lake project, which the run reads whole, its packages among it, and writes only in Lake's folder, `.lake/`.
+    packages : Path
+        The project's packages, which the run never writes but in a fetch.
+    toolchain : Path
+        The toolchain's folder, which the run reads.
+    run : Path
+        Loom's folder for the run, its home and temporary files, which the run reads and writes.
+    probe : Path
+        Loom's probe, the one file of loom's the run reads.
+    fetch : Path, optional
+        Mathlib's cache folder, for a fetch: the run may then also write `packages` and that folder, and reach the network. Default: no fetch, so the run writes only Lake's output for the project itself and reaches no network.
+
+    Returns
+    -------
+    list of str
+        `sandbox-exec` with the profile and its parameters, then `argv`.
+    """
+    given = {
+        "PROJECT": project,
+        "LAKE": project / ".lake",
+        "PACKAGES": Path(_NOWHERE) if fetch else packages,
+        "TOOLCHAIN": toolchain,
+        "DEVDIR": Path(devdir()),
+        "RUN": run,
+        "PROBE": probe,
+        "CACHE": fetch or Path(_NOWHERE),
+    }
+    params = (x for name, at in given.items() for x in ("-D", f"{name}={os.path.realpath(at)}"))
+    return [SANDBOX, "-f", str(LEAN_PROFILE), *params, "-D", f"NETWORK={'open' if fetch else 'shut'}", *argv]
+
+
+def lean_leaks(folders: list[Path]) -> bool:
+    """Whether a folder the Lean profile reads whole holds the home folder, `~/Library` or loom's cache, as a project at the root of the home folder would."""
+    return _holds_the_person_s({str(i): os.path.realpath(f) for i, f in enumerate(folders)})
+
+
+@functools.cache
+def devdir() -> str:
+    """The developer tools' folder, `xcode-select -p`, whose git Lake runs; `_NOWHERE` where there is none."""
+    return _ask(["/usr/bin/xcode-select", "-p"], {"PATH": "/usr/bin:/bin"}).strip() or _NOWHERE
 
 
 def _argv(argv: list[str], env: dict[str, str], *, stage: Path, out: Path, var: Path, biber: Path) -> list[str]:

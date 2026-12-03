@@ -1,0 +1,20 @@
+;; Lean's tools as loom runs them, fenced: one toolchain's lake and lean called directly (elan never runs), git from the developer tools, and loom's probe.
+;; Parameters, each a resolved absolute path but NETWORK, given with -D and never written into this text:
+;; PROJECT (the quilt's Lake project, read whole, its packages among it), LAKE (Lake's folder in it, .lake, the one place in it the run writes), PACKAGES (the packages in it, which a check never writes, and /var/empty for a fetch),
+;; TOOLCHAIN (the one toolchain lean-toolchain names, in elan's home), DEVDIR (the developer tools, for the git Lake runs), RUN (loom's folder for the run in its cache: its home and temporary files),
+;; PROBE (loom's probe, the one file of loom's a run reads), CACHE (Mathlib's cache folder, which a fetch fills), NETWORK (open for a fetch, the person's act, and shut for every other run).
+(version 1)
+(deny default)
+(import "system.sb")
+(allow process-exec process-fork)
+(allow file-read* (subpath (param "PROJECT")) (subpath (param "TOOLCHAIN")) (subpath (param "DEVDIR")) (subpath (param "RUN")) (subpath (param "CACHE"))
+                  (literal (param "PROBE")) (literal "/private/etc/gitconfig"))
+(allow file-read-metadata (path-ancestors (param "PROJECT")) (path-ancestors (param "TOOLCHAIN")) (path-ancestors (param "DEVDIR"))
+                  (path-ancestors (param "RUN")) (path-ancestors (param "CACHE")) (path-ancestors (param "PROBE")))
+;; never the packages in a check, so nothing the project's modules run can change a dependency's build, which the replay does not cover, nor the project's sources, which the record hashes
+(allow file-write* (require-all (subpath (param "LAKE")) (require-not (subpath (param "PACKAGES")))) (subpath (param "RUN")) (subpath (param "CACHE")))
+(if (equal? (param "NETWORK") "open")
+    (begin (system-network)
+           (allow network-outbound)
+           ;; the curl Mathlib's cache runs, and the TLS configuration it reads
+           (allow file-read* (subpath "/usr/bin") (subpath "/bin") (subpath "/private/etc/ssl"))))
