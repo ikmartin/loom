@@ -411,7 +411,7 @@ def _lake(p: Project, args: list[str], *, fetching: bool = False) -> subprocess.
 
 
 def _fenced(p: Project, argv: list[str], *, fetching: bool = False) -> subprocess.CompletedProcess[str]:
-    """Run one of Lean's tools in the project inside the fence, in its own process group, stopped whole past `TIMEOUT`; `fetching` opens the network and the project's whole `.lake/` for a fetch."""
+    """Run one of Lean's tools in the project inside the fence, in its own process group, stopped whole past `TIMEOUT`; `fetching` opens the network, the packages and Mathlib's cache folder for a fetch."""
     dev = fence.devdir()
     env = {
         "PATH": os.pathsep.join([str(p.tools / "bin"), f"{dev}/usr/bin", "/usr/bin", "/bin"]),
@@ -546,10 +546,11 @@ def _config(p: Project) -> dict[str, Any]:
 def _sources(folder: Path) -> str:
     """One hash of the project's own sources: each `.lean` file outside `.lake/` and hidden folders, and `CONFIG`, by path."""
     files = {c: _digest(folder / c) for c in CONFIG}
-    for f in sorted(folder.rglob("*.lean")):
-        rel = f.relative_to(folder)
-        if not any(part.startswith(".") for part in rel.parts) and f.is_file():
-            files[rel.as_posix()] = _digest(f)
+    for here, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]  # never into .lake, whose packages hold thousands
+        for n in names:
+            if n.endswith(".lean") and not n.startswith("."):
+                files[(Path(here) / n).relative_to(folder).as_posix()] = _digest(Path(here) / n)
     return _hash(files)
 
 
