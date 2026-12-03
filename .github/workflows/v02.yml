@@ -58,7 +58,7 @@ jobs:
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: uv sync --locked
         working-directory: loom
-      - run: uv run pytest -rs tests/test_texreport.py tests/test_texsource.py tests/test_resolve.py tests/test_tex.py tests/test_serve.py tests/test_records.py tests/test_pdfmap.py tests/test_fence.py
+      - run: uv run pytest -rs tests/test_texreport.py tests/test_texsource.py tests/test_resolve.py tests/test_tex.py tests/test_serve.py tests/test_records.py tests/test_pdfmap.py tests/test_review.py tests/test_fence.py
         working-directory: loom
 
   viewer:

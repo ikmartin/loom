@@ -90,15 +90,23 @@ class Build:
         The main document, quilt-relative.
     carry : callable, optional
         Called with the last good output (None before one) and a run that made a PDF, before the run replaces it, so what is kept beside a compile's sources is of that compile (`records.carry`); an error in it leaves the PDF to replace the last.
+    folder : Path, optional
+        Where the build is kept; default a folder of its own under loom's cache, named by the document's path.
     """
 
-    def __init__(self, quilt: Path, document: str, carry: Callable[[Path | None, Path], None] | None = None) -> None:
+    def __init__(
+        self,
+        quilt: Path,
+        document: str,
+        carry: Callable[[Path | None, Path], None] | None = None,
+        folder: Path | None = None,
+    ) -> None:
         self.quilt = quilt.resolve()
         self.document = document
         self.carry = carry
         self.source = (self.quilt / document).parent
         key = hashlib.sha256(str(self.quilt / document).encode()).hexdigest()[:12]
-        self.folder = fence.cache_dir() / "builds" / f"{Path(document).stem}-{key}"
+        self.folder = folder or fence.cache_dir() / "builds" / f"{Path(document).stem}-{key}"
         self.stage, self.out, self.var = self.folder / "stage", self.folder / "out", self.folder / "texmf-var"
         self._proc: subprocess.Popen[str] | None = None
         self._stopped = False
