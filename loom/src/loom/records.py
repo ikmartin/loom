@@ -701,10 +701,10 @@ def _unit(at: Compiled, key: str) -> Unit:
 
 
 def _open(records: Records, document: str) -> list[Note | Suggestion]:
-    """The document's records that stand on its page: every note, and each suggestion not kept."""
+    """The document's records, each carried from compile to compile whatever its state, so a reopened note and an undone Keep stand where they stood."""
     return [
         *(n for n in records.notes.values() if n.document == document),
-        *(s for s in records.suggestions.values() if s.document == document and not s.kept),
+        *(s for s in records.suggestions.values() if s.document == document),
     ]
 
 
@@ -788,19 +788,27 @@ def _spot(r: Note | Suggestion, now: Compiled, carried: dict[str, Spot]) -> Spot
     own = _own(r, now)
     if spot is None or own.state == "placed" or (own.state == "whole" and spot.state == "removed"):
         return own
-    return spot
+    u = now.unit(spot.statement) if isinstance(r, Suggestion) and spot.state == "stale" else None
+    return _stands(r, spot.statement, u.text) if isinstance(r, Suggestion) and u is not None else spot
+
+
+def _stands(s: Suggestion, key: str | None, text: str) -> Spot:
+    """A suggestion on the unit `key` of text `text`: placed where its old text stands there once, as Keep would take it, else stale."""
+    if text.count(s.old) != 1:
+        return Spot("stale", key)
+    at = text.index(s.old)
+    return Spot("placed", key, (at, at + len(s.old)))
 
 
 def _own(r: Note | Suggestion, now: Compiled) -> Spot:
-    """Where `r` stands in `now` by what it holds alone: its unit where it was filed on `now`, else as `_found` finds it; its words where its unit's text is as filed, else by its quote. A proof's text is not fingerprinted, so a suggestion there needs only its old text once at its offset."""
+    """Where `r` stands in `now` by what it holds alone: its unit where it was filed on `now`, else as `_found` finds it; a note's words where its unit's text is as filed, else by its quote; a suggestion where its old text stands once in that unit (`_stands`), which no cache is needed to find."""
     key = _found(r.on, now)
     u = now.unit(key)
     if u is None:
         return Spot(key if key == "ambiguous" else "removed")
     same = r.on.version == now.version or texsource.fingerprint(u.text) == r.on.fingerprint
     if isinstance(r, Suggestion):
-        there = (same or u.proof is not None) and u.text.count(r.old) == 1 and u.text[r.at :].startswith(r.old)
-        return Spot("placed", key, (r.at, r.at + len(r.old))) if there else Spot("stale", key)
+        return _stands(r, key, u.text)
     if not r.quote:
         return Spot("whole", key)
     if same and r.span is not None:

@@ -465,8 +465,8 @@ def shown(session: Session) -> dict[str, Any]:
     logs = records.read(build.quilt)
     page = session.page()
 
-    def where(rid: str) -> dict[str, Any]:
-        spot = spots.get(rid, records.Spot("kept"))
+    def where(rid: str, kept: bool = False) -> dict[str, Any]:
+        spot = records.Spot("kept") if kept else spots.get(rid, records.Spot("removed"))
         u = now.unit(spot.statement) if now is not None else None
         r = u.result if u is not None else None
         result = r.report.id if r is not None and r.report is not None else None
@@ -490,7 +490,7 @@ def shown(session: Session) -> dict[str, Any]:
         if n.document == build.document and not n.resolved
     ]
     suggestions = [
-        {"id": s.id, "by": s.by, "time": s.time, "old": s.old, "new": s.new, "body": s.body, **where(s.id)}
+        {"id": s.id, "by": s.by, "time": s.time, "old": s.old, "new": s.new, "body": s.body, **where(s.id, bool(s.kept))}
         | {"task": t.id if (t := logs.asked(s.id)) else None}
         for s in logs.suggestions.values()
         if s.document == build.document and not (s.discarded or s.redone)

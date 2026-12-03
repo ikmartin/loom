@@ -149,7 +149,7 @@ def _places(snap: Path, main: Build, texts: dict[str, str], left: dict[str, tupl
     """Where Keep writes each pending suggestion of the document, found by keeping it on the snapshot and splicing its old text back; `texts` takes each file so written as it stands, and `left` each suggestion Keep refuses, with its code and words."""
     out: list[door.Act] = []
     for s in records.read(snap).suggestions.values():
-        if s.document != main.document or s.kept:
+        if s.document != main.document or not s.pending:
             continue
         try:
             act = records.keep(snap, main.document, main.out, s.id, by=BY)

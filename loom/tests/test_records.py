@@ -270,6 +270,44 @@ def test_a_record_on_a_proof_or_prose_no_compile_carried_is_found_by_its_result_
     assert (spots[prose].statement, quoted(q, spots[prose])) == ("p2", "finite and simple")
 
 
+@pytest.mark.parametrize(
+    "text, unit, old, before, after",
+    [
+        (SOURCE, "0", "an even cycle", "graph with minimum", "graph of minimum"),  # a labelled result
+        (PROSE, "0/0", "its last vertex", "Take a longest", "Now take a longest"),  # a proof
+    ],
+)
+def test_an_edit_stands_alike_from_a_cold_cache_where_its_statement_changed_elsewhere(
+    tmp_path: Path, text: str, unit: str, old: str, before: str, after: str
+) -> None:
+    q = Quilt(tmp_path, text)
+    s = q.suggest(unit, old=old, new="the new words")
+    q.edit(before, after)
+    q.compile()
+    warm = q.spots()[s]
+    assert warm.state == "placed" and quoted(q, warm) == old
+    (q.out / records.PLACED).unlink()  # a fresh clone, or a cache cleared
+    assert q.spots()[s] == warm
+    q.compile()
+    assert q.spots()[s] == warm
+
+
+@pytest.mark.parametrize("statement, old", [(0, "an even cycle"), (2, "two leaves")])  # labelled, and not
+def test_an_edit_kept_and_undone_stands_again_where_its_statement_changed_elsewhere_since_it_was_filed(
+    q: Quilt, statement: int, old: str
+) -> None:
+    s = q.suggest(statement, old=old, new="the new words")
+    q.edit("graph with minimum", "graph of minimum")
+    q.edit("A tree on n vertices", "A tree with n vertices")
+    q.compile()
+    warm = q.spots()[s]
+    records.keep(q.root, "main.tex", q.out, s, by="person")
+    q.compile()
+    records.undo(q.root, s, by="person")
+    q.compile()
+    assert warm.state == "placed" and q.spots()[s] == warm
+
+
 # ---------------------------------------------------------------- Keep and undo
 
 
@@ -277,7 +315,7 @@ def test_keep_writes_only_the_new_text_and_undo_puts_back_the_exact_bytes(q: Qui
     s = q.suggest()
     act = records.keep(q.root, "main.tex", q.out, s, by="person")
     assert q.main.read_text() == SOURCE.replace("an even cycle", "a cycle of even length")
-    assert records.read(q.root).suggestions[s].kept == act and s not in q.spots()
+    assert records.read(q.root).suggestions[s].kept == act
     with pytest.raises(Refused) as no:
         records.keep(q.root, "main.tex", q.out, s, by="person")
     assert no.value.code == "kept"
