@@ -8,11 +8,12 @@ export const WARM = 500;
 /** A card's width in pixels, which `HoverCard.svelte` draws it at; one under an owner near the window's right edge is kept inside it. */
 export const WIDTH = 300;
 
-/** Under the owner (the view names in the open column, the reader's bar), or beside the column at the owner's height (the folded strip). */
-export type Placement = 'below' | 'beside';
+/** Under the owner (the view names in the open column, the reader's bar), over it (a card's buttons where the card stands above its words, so the hover card leaves them clear), or beside the column at the owner's height (the folded strip). */
+export type Placement = 'below' | 'above' | 'beside';
 
 class HoverCards {
-	shown = $state<{ text: string; left: number; top: number } | null>(null);
+	/** The card on screen: its words, and its left and top, or its foot where it stands `up`, over its owner. */
+	shown = $state<{ text: string; left: number; top: number; up?: boolean } | null>(null);
 	#owner: HTMLElement | null = null;
 	#timer: ReturnType<typeof setTimeout> | null = null;
 	#warm = 0;
@@ -26,10 +27,13 @@ class HoverCards {
 				if (!owner.isConnected) return;
 				const r = owner.getBoundingClientRect();
 				const column = owner.closest('.column')?.getBoundingClientRect();
+				const left = Math.max(8, Math.min(r.left - 8, window.innerWidth - WIDTH - 8));
 				this.shown =
 					place === 'below'
-						? { text, left: Math.max(8, Math.min(r.left - 8, window.innerWidth - WIDTH - 8)), top: r.bottom + 6 }
-						: { text, left: (column?.right ?? r.right) + 8, top: Math.max(8, r.top - 8) };
+						? { text, left, top: r.bottom + 6 }
+						: place === 'above'
+							? { text, left, top: r.top - 6, up: true }
+							: { text, left: (column?.right ?? r.right) + 8, top: Math.max(8, r.top - 8) };
 			},
 			Date.now() < this.#warm ? 0 : delay
 		);

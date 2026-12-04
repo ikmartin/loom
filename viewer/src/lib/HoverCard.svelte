@@ -1,12 +1,12 @@
 <script lang="ts">
-	// The one hover card on screen (`hovercards.svelte.ts`), over everything at the place its owner set; Escape takes it down.
+	// The one hover card on screen (`hovercards.svelte.ts`), over everything at the place its owner set, its foot there where it stands over its owner; Escape takes it down.
 	import { hovercards, WIDTH } from './hovercards.svelte';
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && hovercards.disarm()} />
 
 {#if hovercards.shown}
-	<div class="hovercard" role="tooltip" style:left="{hovercards.shown.left}px" style:top="{hovercards.shown.top}px" style:width="{WIDTH}px">
+	<div class="hovercard" role="tooltip" style:left="{hovercards.shown.left}px" style:top="{hovercards.shown.top}px" style:width="{WIDTH}px" style:translate={hovercards.shown.up ? '0 -100%' : null}>
 		{hovercards.shown.text}
 	</div>
 {/if}

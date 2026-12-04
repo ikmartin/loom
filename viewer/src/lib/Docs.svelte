@@ -82,8 +82,8 @@
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
 	let checkRefused = $state<string | null>(null);
-	/** Where the card on screen stands: placed when it shows, again once its height is first known, then fixed at its top left, growing down; `room` is how wide the view lets it grow. */
-	let cardAt = $state<{ id: string; left: number; top: number; room: number; settled: boolean } | null>(null);
+	/** Where the card on screen stands: placed when it shows, again once its height is first known, then fixed at its top left, growing down; `room` is how wide the view lets it grow, `up` whether it stands above its words. */
+	let cardAt = $state<{ id: string; left: number; top: number; room: number; settled: boolean; up: boolean } | null>(null);
 	let pages = $state.raw<PdfPages | null>(null);
 	let reader = $state.raw<typeof PdfPages | null>(null);
 	let file = $state.raw<PdfPages | null>(null);
@@ -395,7 +395,7 @@
 		const edge = Math.max(...(geometry?.pages ?? []).map((p) => p.left + p.width));
 		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: Math.min(scroller.scrollLeft + scroller.clientWidth, edge), bottom: scroller.scrollTop + scroller.clientHeight };
 		const where = float(at, { width: Math.min(CARD, scroller.clientWidth - 24), height }, view);
-		return { id, ...where, room: view.right - 8 - where.left, settled };
+		return { id, ...where, room: view.right - 8 - where.left, settled, up: where.top < at.top };
 	}
 
 	// a card is placed when it shows and when the pages are laid out anew; it does not follow a scroll, and an act on it, a preview or its height changing never moves it
@@ -725,6 +725,7 @@
 							busy={busy === card.id}
 							refused={checkRefused}
 							{style}
+							place={cardAt.up ? 'above' : 'below'}
 							onheight={measured}
 							oncheck={() => check(id)}
 							onclose={close}
@@ -741,6 +742,7 @@
 							refused={refusals[id] || null}
 							previewing={previewing === id}
 							{style}
+							place={cardAt.up ? 'above' : 'below'}
 							onheight={measured}
 							onkeep={() => act(id, '/api/keep', 'kept')}
 							onundo={() => act(id, '/api/undo', 'undone')}

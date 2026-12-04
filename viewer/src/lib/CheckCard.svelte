@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A result's check, over the page by its statement: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it; under it, quietly, how the Lean its \lean names stands, in the Lean check's words.
 	import type { Checked } from './api';
-	import { hovercard, QUICK } from './hovercards.svelte';
+	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { docs } from './words/docs';
 
@@ -18,7 +18,8 @@
 		oncheck,
 		onclose,
 		onpointerenter,
-		onpointerleave
+		onpointerleave,
+		place = 'below'
 	}: {
 		printed: string;
 		checked?: Checked | null;
@@ -31,6 +32,8 @@
 		onclose: () => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
+		/** Where its buttons' hover cards open: away from the words it is about, `above` where it stands over them. */
+		place?: Placement;
 	} = $props();
 	let height = $state(0);
 	const standing = $derived(checked?.state ?? 'none');
@@ -41,7 +44,7 @@
 <div class="card check" data-state={standing} role="group" aria-label={words.card} {style} bind:clientHeight={height} {onpointerenter} {onpointerleave}>
 	<header>
 		<span>{printed}</span>
-		<button class="icon-button" aria-label={docs.records.close} use:hovercard={{ text: docs.records.closeHint, delay: QUICK }} onclick={onclose}><Icon name="close" /></button>
+		<button class="icon-button" aria-label={docs.records.close} use:hovercard={{ text: docs.records.closeHint, place, delay: QUICK }} onclick={onclose}><Icon name="close" /></button>
 	</header>
 	<p class="said">{words.said(standing, checked?.time ?? null)}</p>
 	{#if checked && (standing === 'stale' || standing === 'blocked')}
@@ -52,7 +55,7 @@
 	{#if refused}<p class="refused">{refused}</p>{/if}
 	{#if standing !== 'blocked'}
 		<div class="actions">
-			<button class:primary={standing !== 'current'} use:hovercard={{ text: words.checkHint, delay: QUICK }} onclick={oncheck} disabled={busy}>{standing === 'none' ? words.check : words.again}</button>
+			<button class:primary={standing !== 'current'} use:hovercard={{ text: words.checkHint, place, delay: QUICK }} onclick={oncheck} disabled={busy}>{standing === 'none' ? words.check : words.again}</button>
 		</div>
 	{/if}
 	{#if lean.length}

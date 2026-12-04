@@ -203,6 +203,45 @@ test('the ○ counts its own cell and the band between a result’s pieces acros
 	await expect(page.locator('.glyph[data-result="3"]')).toHaveClass(/over/);
 });
 
+test('the hover cards inside a check card open away from its result, below a card under it and above a card over it', async ({ page }) => {
+	const low = { ...lemma, id: 3, printed: 'Lemma 3', start: { page: 1, x: 72, y: 220 }, stop: { page: 1, x: 300, y: 170 } };
+	await serve(page, { 1: pdf(['one', 'two']) }, { 1: { block, results: [lemma, low] } });
+	await checking(page);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+	const card = page.getByRole('group', { name: 'your check' });
+	const tip = page.getByRole('tooltip');
+	/** Whether the hover card of the card's `name` button stands clear of result `id`'s outline, on the side away from it. */
+	const away = async (id: number, name: RegExp) => {
+		await card.getByRole('button', { name }).hover();
+		await expect(tip).toBeVisible();
+		const [t, o, c] = [(await tip.boundingBox())!, (await page.locator(`.outline[data-result="${id}"]`).boundingBox())!, (await card.boundingBox())!];
+		const below = c.y >= o.y + o.height;
+		await page.mouse.move(5, 5);
+		await expect(tip).toBeHidden();
+		return below ? t.y >= o.y + o.height : t.y + t.height <= o.y;
+	};
+
+	// the lemma near the view's top: its card below it, the hover cards below their buttons
+	await (await glyphOf(page, 1)).click();
+	await expect(card).toContainText('Lemma 1');
+	expect(await away(1, /^Check/)).toBe(true);
+	expect(await away(1, /^Close/)).toBe(true);
+	await page.keyboard.press('Escape');
+
+	// the low lemma at the view's foot: its card stands above it, and the hover cards above their buttons
+	await page.evaluate(() => {
+		const view = document.querySelector('.reader.pages')!;
+		view.scrollTop += document.querySelector('.outline[data-result="3"]')!.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom + 20;
+	});
+	await (await glyphOf(page, 3)).click();
+	await expect(card).toContainText('Lemma 3');
+	const [c, o] = [(await card.boundingBox())!, (await page.locator('.outline[data-result="3"]').boundingBox())!];
+	expect(c.y + c.height).toBeLessThanOrEqual(o.y);
+	expect(await away(3, /^Check/)).toBe(true);
+	expect(await away(3, /^Close/)).toBe(true);
+});
+
 test("a result whose \\lean names its Lean shows how that Lean stands, quietly, under the person's check", async ({ page }) => {
 	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report });
 	const said = ['Lean accepted Small.two, resting on no axiom (incremental check of 2026-12-02, not current: lean/ changed since)', 'no Lean check has read Small.gone; loom lean check Small.gone reads it'];
