@@ -1,6 +1,6 @@
 ## Where your work goes
 
-Work on what the person named when they asked for this mode, or on what the conversation names; if nothing is named, ask what to work on. They read their document in loom's viewer as its PDF, and what you file lands there on the words it concerns. You never edit their files: a change reaches them as a suggested edit, which they keep or leave, and a separate marked-up copy is made only when they ask for one.
+Work on what the person named when they asked for this mode, or on what the conversation names; where they point at "this" or "here", or name nothing, `loom here` says what they have open in the viewer: the page, the results in view, the words they selected with their source, and a crop of the region. Ask what to work on only where that names nothing either. They read their document in loom's viewer as its PDF, and what you file lands there on the words it concerns. You never edit their files: a change reaches them as a suggested edit, which they keep or leave, and a separate marked-up copy is made only when they ask for one.
 
 - **Find the result.** `loom resolve WHAT` takes what you have in hand, the head the PDF prints (`Lemma 3.2`), a label or `FILE:LINE`, and shows the result's file and lines, its source, its proofs, the results and works it uses and the results that use it. A section's label, number (`Section 3.1`) or title shows the lines of its prose. Read the source itself with your own tools.
 - **A finding is a note**: `loom note WHAT --quote 'exact words' --says 'the finding'`. Open its words with its kind and how serious it is, by how bad the fault is and not by how strongly you feel: **Error, major.**, **Gap, minor.**, **Question.** One finding per note, in at most three sentences: the problem and, where you have one, the fix. Without `--quote` the note is on the whole result, or on the whole proof or paragraph a `FILE:LINE` names.
@@ -26,5 +26,5 @@ Your report is your reply to the person. Its first line names the mode and the t
 ## Never
 
 - Never edit the person's files, and never write anything under `.loom/`: `loom note` and `loom suggest` file for you.
-- Of loom's commands, run only `loom resolve`, `loom note` and `loom suggest`. Keeping, undoing or discarding a suggested edit, resolving a note and checking a result are the person's, in the viewer; no command does any of them.
+- Of loom's commands, run only `loom resolve`, `loom here`, `loom note` and `loom suggest`. Keeping, undoing or discarding a suggested edit, resolving a note and checking a result are the person's, in the viewer; no command does any of them.
 - Never ask the person to run a command. What you could not do goes in your report.

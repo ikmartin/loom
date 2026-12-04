@@ -1,6 +1,6 @@
-"""Loom's modes, shipped with it and placed in a quilt, on the person's word, as skills Claude Code reads: `.claude/skills/loom-NAME/SKILL.md`.
+"""Loom's modes and its orientation, shipped with it and placed in a quilt, on the person's word, as files Claude Code reads: each mode a skill, `.claude/skills/loom-NAME/SKILL.md`, and the orientation a rule read in every session, `.claude/rules/loom.md`, so no file of the person's, a root `CLAUDE.md` among them, gets a line of loom's.
 
-A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`). Its front matter carries a digest of what loom wrote, so placing the modes again brings up to date only a skill nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new`.
+A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`); the orientation is `assets/orientation.md`, the size of a CLAUDE.md file. Each carries a digest of what loom wrote, so placing them again brings up to date only a file nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new` or `loom.md.new`.
 """
 
 from __future__ import annotations
@@ -15,6 +15,11 @@ NAMES = ("referee", "review", "simplify", "flow", "audit", "question", "quick", 
 SKILLS = Path(".claude") / "skills"
 #: Where the modes' texts are shipped.
 ASSETS = Path(__file__).parent / "assets" / "modes"
+#: Where the orientation is placed, quilt-relative: a rule Claude Code reads in every session in the quilt.
+ORIENTATION = Path(".claude") / "rules" / "loom.md"
+#: The line loom writes at the head of the orientation, the digest of the rest in its place.
+_NOTE = "<!-- loom wrote this file ({}); once you edit it, loom leaves it as you left it -->"
+_NOTED = re.compile(r"<!-- loom wrote this file \(([0-9a-f]{12})\);.*-->\n")
 #: The line loom writes into a skill's front matter, the digest of everything else in the file in its place.
 _MARK = "# loom wrote this skill ({}); once you edit it, loom leaves it as you left it"
 _MARKED = re.compile(r"# loom wrote this skill \(([0-9a-f]{12})\);.*\n")
@@ -54,8 +59,14 @@ def skill(name: str) -> str:
     return text.replace("---\n", "---\n" + _MARK.format(_digest(text)) + "\n", 1)
 
 
+def orientation() -> str:
+    """The orientation as loom places it, its first line carrying the digest of the rest."""
+    text = (ASSETS.parent / "orientation.md").read_text(encoding="utf-8")
+    return _NOTE.format(_digest(text)) + "\n" + text
+
+
 def place(quilt: Path) -> dict[str, str]:
-    """Place loom's modes in the quilt as skills, bringing up to date each that nobody has edited.
+    """Place loom's modes in the quilt as skills, and its orientation, bringing up to date each that nobody has edited.
 
     Parameters
     ----------
@@ -65,27 +76,27 @@ def place(quilt: Path) -> dict[str, str]:
     Returns
     -------
     dict of str to str
-        For each mode, what was done: `placed` where it had no skill, `updated` where loom's earlier text was there unedited, `unchanged` where this text was, and `kept` where the person had edited theirs, loom's then written beside it as `SKILL.md.new`.
+        For each mode, and for `orientation`, what was done: `placed` where there was no file, `updated` where loom's earlier text was there unedited, `unchanged` where this text was, and `kept` where the person had edited theirs, loom's then written beside it with `.new` added to its name.
     """
-    done = {}
-    for name in NAMES:
-        path, text = quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name)
-        try:
-            there = path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            there = None
-        if there == text:
-            done[name] = "unchanged"
-            continue
-        mark = _MARKED.search(there or "")
-        if there is not None and (mark is None or mark[1] != _digest(_MARKED.sub("", there, count=1))):
-            path.with_name("SKILL.md.new").write_text(text, encoding="utf-8")
-            done[name] = "kept"
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        done[name] = "placed" if there is None else "updated"
-    return done
+    done = {name: _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name), _MARKED) for name in NAMES}
+    return done | {"orientation": _put(quilt / ORIENTATION, orientation(), _NOTED)}
+
+
+def _put(path: Path, text: str, marked: re.Pattern[str]) -> str:
+    """Write loom's `text` at `path` unless the file there was edited since loom wrote it, its digest found by `marked`; say what was done, as `place` does."""
+    try:
+        there = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        there = None
+    if there == text:
+        return "unchanged"
+    mark = marked.search(there or "")
+    if there is not None and (mark is None or mark[1] != _digest(marked.sub("", there, count=1))):
+        path.with_name(path.name + ".new").write_text(text, encoding="utf-8")
+        return "kept"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return "placed" if there is None else "updated"
 
 
 def _digest(text: str) -> str:

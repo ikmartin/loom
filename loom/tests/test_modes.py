@@ -40,6 +40,22 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
     assert named and named <= {c.split()[0] for c in AGENT_COMMANDS} <= set(main.commands)
     assert not [word for word in V01 if word in text.lower()]
     assert "keep" in text and "no command does any of" in text  # a person's act appears only as one the agent cannot do
+    assert "`loom here` says what they have open" in text  # where the person points, without asking
+
+
+def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_once_edited(tmp_path: Path) -> None:
+    text = modes.orientation()
+    named = set(re.findall(r"`loom ([a-z][a-z-]*(?: check)?)", text))  # a command, as code
+    assert named == set(AGENT_COMMANDS) - {"mcp"} and len(text.splitlines()) <= 20 and len(text.split()) < 600
+    assert (
+        "keep" in text.lower() and "no command does them" in text
+    )  # a person's act appears only as one the agent cannot do
+    placed = tmp_path / modes.ORIENTATION
+    assert modes.place(tmp_path)["orientation"] == "placed" and placed.read_text() == text
+    assert not (tmp_path / "CLAUDE.md").exists() and not (tmp_path / "AGENTS.md").exists()
+    placed.write_text(text.replace("plain text", "plain text, mostly"))
+    assert modes.place(tmp_path)["orientation"] == "kept" and "mostly" in placed.read_text()
+    assert placed.with_name("loom.md.new").read_text() == text
 
 
 def test_every_block_a_mode_names_is_defined_and_every_block_is_some_mode_s() -> None:
@@ -72,15 +88,15 @@ def test_placing_again_updates_what_loom_wrote_and_keeps_what_the_person_edited(
 def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> None:
     done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
     assert done.exit_code == 0 and done.stdout == (
-        "loom's 10 modes are skills in .claude/skills:\n"
-        "  placed  referee, review, simplify, flow, audit, question, quick, draft, ingest, tasks\n"
+        "loom's 10 modes are skills in .claude/skills, its orientation .claude/rules/loom.md:\n"
+        "  placed  referee, review, simplify, flow, audit, question, quick, draft, ingest, tasks, orientation\n"
     )
     flow = tmp_path / modes.SKILLS / "loom-flow" / "SKILL.md"
     flow.write_text("Mine.\n")
     done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
     assert done.stdout == (
-        "loom's 10 modes are skills in .claude/skills; 1 you edited is kept, loom's text beside each as SKILL.md.new:\n"
-        "  up to date   referee, review, simplify, audit, question, quick, draft, ingest, tasks\n"
+        "loom's 10 modes are skills in .claude/skills, its orientation .claude/rules/loom.md; 1 you edited is kept, loom's text beside each with .new added:\n"
+        "  up to date   referee, review, simplify, audit, question, quick, draft, ingest, tasks, orientation\n"
         "  yours, kept  flow\n"
     )
 
@@ -95,7 +111,7 @@ def test_the_viewer_places_the_modes_through_the_server_and_a_command_cannot(tmp
         assert _post(port, "/api/modes", b"{}", f"http://127.0.0.1:{port}", site=None)[0] == 403
         assert not (tmp_path / ".claude").exists()
         status, body = _post(port, "/api/modes", b"{}", f"http://127.0.0.1:{port}")
-        assert status == 200 and json.loads(body) == {"modes": dict.fromkeys(modes.NAMES, "placed")}
+        assert status == 200 and json.loads(body) == {"modes": dict.fromkeys([*modes.NAMES, "orientation"], "placed")}
     finally:
         server.shutdown()
         server.server_close()
