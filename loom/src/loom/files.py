@@ -1,6 +1,6 @@
 """A quilt's files as the viewer lists them, and opening one in its own application on the person's click.
 
-Listed: every file git does not ignore, where the quilt is in a git work tree, else every file; never one under a name that starts with a dot, in a tool's folder, or that LaTeX writes beside a document for its next run. Each says how the viewer opens it (`opens`): the document, and a `.tex` file its last good compile read, as the document's PDF; any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
+Listed: every file git does not ignore, where the quilt is in a git work tree, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): the document, and a `.tex` file its last good compile read, as the document's PDF; any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
 """
 
 from __future__ import annotations
@@ -17,11 +17,13 @@ from loom.markup import MARKUP
 
 #: Tools' folders, left out by name at any depth, as a folder whose name starts with a dot is.
 TOOL_DIRS = frozenset({"node_modules", "__pycache__"})
-#: What LaTeX writes beside a document for its own next run, which the tree leaves out; a document's PDF is not one.
+#: What LaTeX writes beside a document for its own next run, which the tree leaves out unless the person shows it; a document's PDF is not one.
 LATEX_AUX = re.compile(
     r"\.(?:aux|log|out|toc|lof|lot|loa|bbl|blg|bcf|run\.xml|fls|fdb_latexmk|synctex|synctex\.gz|synctex\(busy\)|nav|snm|vrb|xdv|dvi|idx|ind|ilg|glo|gls|glg|ist|acn|acr|alg|thm|brf|spl|ptc|maf|mtc\d*|nlo|nls|xref|4ct|4tc|lg|tmp|auxlock)$|-blx\.bib$",
     re.I,
 )
+#: The files an agent's app reads its instructions from, by name wherever they stand, which the tree leaves out where the person hides them; the rest of an agent's config (`.claude/`, `.mcp.json`) starts with a dot and is never listed.
+AGENT_CONFIG = frozenset({"AGENTS.md", "AGENT.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md"})
 #: What opens in its own application on the person's click: documents, never a file that may run code (no script, no web page, no SVG).
 IN_APP = frozenset(
     {".ipynb", ".csv", ".xlsx", ".xls", ".ods", ".docx", ".odt", ".pptx", ".key", ".numbers", ".pages"}
@@ -46,9 +48,8 @@ class Refused(Exception):
 
 
 def hidden(rel: str) -> bool:
-    """Whether the quilt-relative `rel` is never listed: under a name that starts with a dot, in a tool's folder, or one of LaTeX's files for its next run."""
-    parts = rel.split("/")
-    return any(p.startswith(".") or p in TOOL_DIRS for p in parts) or LATEX_AUX.search(parts[-1]) is not None
+    """Whether the quilt-relative `rel` is never listed: under a name that starts with a dot, or in a tool's folder."""
+    return any(p.startswith(".") or p in TOOL_DIRS for p in rel.split("/"))
 
 
 def walk(quilt: Path) -> list[str]:
@@ -96,9 +97,34 @@ def opens(rel: str, document: str | None, read: Collection[str]) -> str | None:
     return "app" if suffix in IN_APP else None
 
 
-def listing(quilt: Path, document: str | None, read: Collection[str] = ()) -> list[Listed]:
-    """Each listed file of `quilt`, by its quilt-relative `path`, with how the viewer `opens` it."""
-    return [Listed(path=f, opens=opens(f, document, read)) for f in shown(quilt)]
+def listing(
+    quilt: Path, document: str | None, read: Collection[str] = (), *, aux: bool = False, agents: bool = True
+) -> list[Listed]:
+    """Each listed file of `quilt`, by its quilt-relative `path`, with how the viewer `opens` it.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str or None
+        The quilt's document, None where it has none.
+    read : collection of str, default ()
+        The files its last good compile read, which open as the document.
+    aux : bool, default False
+        Whether LaTeX's files for its next run are listed (`LATEX_AUX`).
+    agents : bool, default True
+        Whether an agent's config files are listed (`AGENT_CONFIG`).
+
+    Returns
+    -------
+    list of Listed
+    """
+
+    def kept(rel: str) -> bool:
+        name = rel.rpartition("/")[2]
+        return (aux or not LATEX_AUX.search(name)) and (agents or name not in AGENT_CONFIG)
+
+    return [Listed(path=f, opens=opens(f, document, read)) for f in shown(quilt) if kept(f)]
 
 
 def open_command(quilt: Path, rel: str, listed: Collection[str], platform: str = sys.platform) -> list[str]:

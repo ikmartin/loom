@@ -56,6 +56,16 @@ def test_the_listing_leaves_out_dot_names_tools_folders_and_latex_s_own_files(tm
     assert list(listed) == sorted(listed)
 
 
+def test_latex_s_own_files_are_listed_and_agents_config_files_left_out_as_the_person_says(tmp_path: Path) -> None:
+    q = quilt(tmp_path)
+    for rel in ("AGENTS.md", "notes/CLAUDE.md", "notes/GEMINI.md"):
+        (q / rel).write_text(rel, encoding="utf-8")
+    plain = {f["path"] for f in files.listing(q, "draft.tex")}
+    assert {"AGENTS.md", "notes/CLAUDE.md", "notes/GEMINI.md"} <= plain and "draft.aux" not in plain
+    shown = {f["path"] for f in files.listing(q, "draft.tex", aux=True, agents=False)}
+    assert shown == plain - {"AGENTS.md", "notes/CLAUDE.md", "notes/GEMINI.md"} | {"draft.aux", "draft.synctex.gz"}
+
+
 def test_in_a_git_work_tree_what_git_ignores_is_not_listed(tmp_path: Path) -> None:
     q = quilt(tmp_path)
     (q / ".gitignore").write_text("old/\n*.ipynb\n", encoding="utf-8")
