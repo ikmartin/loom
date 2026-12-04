@@ -133,6 +133,11 @@ test('where the pane is wide enough, the review copy stands beside the paper and
 	const [p, c] = [(await paper.boundingBox())!, (await copy.boundingBox())!];
 	expect(Math.abs(p.width - c.width)).toBeLessThan(2);
 	expect(c.x).toBeGreaterThanOrEqual(p.x + p.width - 1);
+	// once both are laid out for their half, a scroll of the paper takes the copy with it
+	const half = (el: HTMLElement) => el.querySelector('.page')!.getBoundingClientRect().width < el.clientWidth;
+	await expect.poll(() => paper.evaluate(half)).toBe(true);
+	await expect.poll(() => copy.evaluate(half)).toBe(true);
+	await page.waitForTimeout(200);
 	await paper.evaluate((el) => (el.scrollTop = 700));
 	await expect.poll(() => copy.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
 
