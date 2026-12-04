@@ -13,10 +13,10 @@ const listing = {
 	]
 };
 
-async function stand(page: Page, width = 1440) {
+async function stand(page: Page, width = 1440, reports: Record<number, object> = {}) {
 	await page.setViewportSize({ width, height: 900 });
-	const server = await serve(page, { 1: pdf(['one', 'two', 'three']) }, {}, new Set(), listing);
-	await page.route('**/api/page?*', (route: Route) => route.fulfill({ json: { html: '<p data-line="1">A page of words.</p>', why: null, message: '', refused: [] } }));
+	const server = await serve(page, { 1: pdf(['one', 'two', 'three']) }, reports, new Set(), listing);
+	await page.route('**/api/page?*', (route: Route) => route.fulfill({ json: { html: '<h2 data-line="1">Words</h2><p data-line="2">A page of words.</p>', why: null, message: '', refused: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.goto('/');
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
@@ -109,21 +109,44 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await expect(window(page).getByRole('switch', { name: 'Hide aux LaTeX files' })).not.toBeChecked();
 });
 
-test('the PDF’s pages turn dark only where the person asks and the dark theme shows, and their canvas alone is recoloured', async ({ page }) => {
-	await stand(page);
+/** A note and a suggestion marked on the stand-in's line of text, on page 1. */
+const spot = { by: 'person', time: '2026-12-02T10:00:00+00:00', body: '', state: 'placed', result: null, span: [0, 4], now: 'one', boxes: [[1, 72, 590, 300, 640]] };
+const marked = { notes: [{ ...spot, id: 'n-aaaaaaaa', quote: 'one' }], suggestions: [{ ...spot, id: 's-aaaaaaaa', old: 'one', new: 'won', boxes: [[1, 72, 560, 300, 590]] }], problems: [] };
+
+test('the PDF’s pages turn dark only where the person asks and the dark theme shows, their marks lightened onto them rather than sunk, and the switch says it waits for Dark', async ({ page }) => {
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: marked }));
+	await stand(page, 1440, { 1: { block: { paper: 792, left: 72, width: 468, top: 72, height: 648 }, results: [] } });
 	const canvas = page.locator('.reader.pages .page canvas').first();
+	const note = page.locator('.reader.pages .mark.note').first();
+	const suggestion = page.locator('.reader.pages .mark.suggestion').first();
 	await expect(canvas).toBeAttached();
+	await expect(note).toBeAttached();
+	const look = (mark: typeof note) => mark.evaluate((el) => [getComputedStyle(el).mixBlendMode, getComputedStyle(el).backgroundColor, getComputedStyle(el).borderBottomColor]);
+	const light = { note: await look(note), suggestion: await look(suggestion) };
+	expect([light.note[0], light.suggestion[0]]).toEqual(['multiply', 'multiply']);
+
 	await page.getByRole('button', { name: 'Settings' }).click();
 	await section(page, 'Appearance').click();
+	const darkPages = window(page).getByRole('switch', { name: 'Dark pages' });
 	await window(page).getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' }).click();
-	await window(page).getByRole('switch', { name: 'Dark pages' }).check();
+	await darkPages.check();
 	expect(await html(page, 'data-pages')).toBeNull();
 	await expect(canvas).toHaveCSS('filter', 'none');
+	// under Light it is faint, and says it acts under Dark
+	await expect(darkPages).toHaveCSS('opacity', '0.45');
+	await expect(window(page)).toContainText('It acts under the dark theme, and the theme is light now.');
 	await window(page).getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click();
+	await expect(darkPages).toHaveCSS('opacity', '1');
+	await expect(window(page)).not.toContainText('the theme is light now');
 	expect(await html(page, 'data-pages')).toBe('dark');
 	await expect(canvas).toHaveCSS('filter', /invert/);
-	await window(page).getByRole('switch', { name: 'Dark pages' }).uncheck();
+	// the marks are screened onto the dark page, so a wash lightens it under light ink and the suggestion's line stays bright
+	const dark = { note: await look(note), suggestion: await look(suggestion) };
+	expect([dark.note[0], dark.suggestion[0]]).toEqual(['screen', 'screen']);
+	expect(dark.suggestion[2]).toBe('rgba(255, 128, 100, 0.95)');
+	await darkPages.uncheck();
 	await expect(canvas).toHaveCSS('filter', 'none');
+	expect((await look(note))[0]).toBe('multiply');
 });
 
 test('a change loom serve does not write is said, and the setting shows what is kept', async ({ page }) => {

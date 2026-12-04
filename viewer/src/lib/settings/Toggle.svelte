@@ -2,10 +2,11 @@
 	// A setting that is on or off, v0.1's switch: a checkbox underneath, so it is read and set as one, with a hover card saying what it does now.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 
-	let { label, hint, checked, set }: { label: string; hint: string; checked: boolean; set: (on: boolean) => void } = $props();
+	/** `dim`: drawn faint where it acts on nothing now, still set as ever. */
+	let { label, hint, checked, set, dim = false }: { label: string; hint: string; checked: boolean; set: (on: boolean) => void; dim?: boolean } = $props();
 </script>
 
-<input type="checkbox" role="switch" {checked} aria-label={label} use:hovercard={{ text: hint, delay: QUICK }} onchange={(e) => set(e.currentTarget.checked)} />
+<input type="checkbox" role="switch" class:dim {checked} aria-label={label} use:hovercard={{ text: hint, delay: QUICK }} onchange={(e) => set(e.currentTarget.checked)} />
 
 <style>
 	input {
@@ -36,6 +37,9 @@
 	}
 	input:checked::after {
 		left: 19px;
+	}
+	input.dim {
+		opacity: 0.45;
 	}
 	input:focus-visible {
 		outline: 2px solid var(--link);

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Appearance, with v0.1's Reading in it: the theme and whether the PDF's pages turn dark under it; then rendered text's face, size and width, for Markdown and Org pages and the cards over the page, with a sentence set as that text is.
+	// Settings › Appearance, with v0.1's Reading in it: the theme and whether the PDF's pages turn dark under it, the switch faint while the theme shows light; then rendered text's face, size and width, for Markdown and Org pages and the cards over the page, with a sentence set as that text is.
 	import { mine, type Face, type Size, type Theme, type Width } from '../mine.svelte';
 	import { settings as words } from '../words/settings';
 	import Row from './Row.svelte';
@@ -11,7 +11,9 @@
 
 <div class="card">
 	<Row name={words.theme} what={words.themeWhat}><Seg label={words.theme} options={words.themes} current={a.theme} pick={(v) => mine.set('appearance', 'theme', v as Theme)} /></Row>
-	<Row name={words.darkPages} what={words.darkPagesWhat}><Toggle label={words.darkPages} hint={words.darkPagesHint(a.dark_pages)} checked={a.dark_pages} set={(on) => mine.set('appearance', 'dark_pages', on)} /></Row>
+	<Row name={words.darkPages} what={mine.dark ? words.darkPagesWhat : `${words.darkPagesWhat} ${words.darkPagesIdle}`}>
+		<Toggle label={words.darkPages} hint={words.darkPagesHint(a.dark_pages)} checked={a.dark_pages} dim={!mine.dark} set={(on) => mine.set('appearance', 'dark_pages', on)} />
+	</Row>
 </div>
 <div class="card">
 	<Row name={words.typeface} what={words.typefaceWhat}><Seg label={words.typeface} options={words.typefaces} current={a.typeface} pick={(v) => mine.set('appearance', 'typeface', v as Face)} /></Row>

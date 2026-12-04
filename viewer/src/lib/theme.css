@@ -157,11 +157,21 @@ kbd {
 	width: 100%;
 	height: 100%;
 }
-/* the PDF's pages turned dark under the dark theme, where the person asks (`data-pages`): the ink inverted and turned back round the colour wheel, so a page is dark, its text light and its red still red; the marks over it are drawn apart and keep their colours */
+/* the PDF's pages turned dark under the dark theme, where the person asks (`data-pages`): the ink inverted and turned back round the colour wheel, so a page is dark, its text light and its red still red */
 :root[data-pages='dark'] .reader .page {
 	background: #212121;
 }
 :root[data-pages='dark'] .reader .page canvas,
 :root[data-pages='dark'] .preview canvas {
 	filter: invert(0.87) hue-rotate(180deg);
+}
+/* the marks over a dark page: lightened onto it rather than multiplied into it, which on a dark page would sink them, in the same hues made to read there; a note's words keep their light ink on a yellow wash */
+:root[data-pages='dark'] .reader {
+	--mark-note: rgb(250 204 21 / 34%);
+	--mark-note-strong: rgb(250 204 21 / 90%);
+	--mark-suggestion: rgb(240 128 96 / 26%);
+	--mark-suggestion-line: rgb(255 128 100 / 95%);
+}
+:root[data-pages='dark'] .reader .mark {
+	mix-blend-mode: screen;
 }
