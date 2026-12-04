@@ -52,6 +52,8 @@
 	const GRACE = 300;
 	/** A card's widest, in pixels; one showing its preview widens to the text block at the page's scale, as far as the view allows. */
 	const CARD = 380;
+	/** Milliseconds after which a request for the review copy still unanswered is taken for lost, and a press asks again. */
+	const STALLED = 45_000;
 	/** The narrowest pane, in pixels, the review copy stands beside the paper in. */
 	const BESIDE = 900;
 
@@ -89,7 +91,10 @@
 	/** The review copy, asked for once a suggestion's card shows or the person asks to see it, and held only here for the source and suggestions it stands for: what each preview crops and what the bar puts on screen while `showing`; `copying` while it compiles, `failed` why there is none, `reviewSaid` why it closed. */
 	let copy = $state.raw<{ pdf: Uint8Array; said: Reviewed; doc: Promise<PDFDocumentProxy>; drop: () => void } | null>(null);
 	let copying = $state(false);
-	let failed = $state<{ basis: number | undefined; message: string } | null>(null);
+	/** Why the last request for the copy brought none, for the source and suggestions it asked about; one loom serve answered (`answered`, a compile that failed) is not asked again until they change, one that got no answer is asked again at the next press. */
+	let failed = $state<{ basis: number | undefined; message: string; answered: boolean } | null>(null);
+	/** The request under way, and when it was made, so a press long after it, which may never be answered, asks again. */
+	let asking: { stop: AbortController; since: number } | null = null;
 	let showing = $state(false);
 	let reviewSaid = $state<string | null>(null);
 	let paneWidth = $state(0);
@@ -150,13 +155,18 @@
 	/** Ask for the review copy once for the source and suggestions as they stand, unless it is here, on its way, or failed for them. */
 	async function ensureCopy(): Promise<void> {
 		const basis = now?.review;
-		if (copying || copy?.said.basis === basis || (failed && failed.basis === basis)) return;
+		if (copy?.said.basis === basis || (failed?.answered && failed.basis === basis)) return;
+		if (asking && Date.now() - asking.since < STALLED) return;
+		asking?.stop.abort();
+		const mine = (asking = { stop: new AbortController(), since: Date.now() });
 		copying = true;
 		failed = null;
-		const got = await review();
+		const got = await review(mine.stop.signal);
+		if (asking !== mine) return;
+		asking = null;
 		copying = false;
 		if ('error' in got) {
-			failed = { basis, message: got.error };
+			failed = { basis, message: got.error, answered: got.answered };
 			if (showing) reviewSaid = words.review.failed(got.error);
 			showing = false;
 		} else if (got.said.basis === now?.review) {
@@ -169,11 +179,19 @@
 		}
 	}
 
-	/** The review copy on screen in place of the paper, or the paper again; one that failed for the source as it stands says why. */
+	/** The review copy on screen in place of the paper, or the paper again at the place the copy was read to; one that failed for the source as it stands says why. */
 	function toggleCopy(): void {
-		reviewSaid = failed && failed.basis === now?.review && !showing ? words.review.failed(failed.message) : null;
-		showing = !showing && !reviewSaid;
+		if (showing) return paperAgain();
+		reviewSaid = failed?.answered && failed.basis === now?.review ? words.review.failed(failed.message) : null;
+		showing = !reviewSaid;
 		if (showing) void ensureCopy();
+	}
+
+	/** The paper on screen again, at the place the review copy stood. */
+	function paperAgain(): void {
+		const at = kind === 'review' ? file?.here() : null;
+		showing = false;
+		if (at) pages?.goTo(at.page, at.y);
 	}
 
 	/** A suggestion as the review's band names it: the head of what it stands on, and its words. */
@@ -370,7 +388,9 @@
 	function place(id: string, height: number, settled: boolean): typeof cardAt {
 		const at = rectFor(id);
 		if (!at) return null;
-		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: scroller.scrollLeft + scroller.clientWidth, bottom: scroller.scrollTop + scroller.clientHeight };
+		// within the view, and never past the page's right edge
+		const edge = Math.max(...(geometry?.pages ?? []).map((p) => p.left + p.width));
+		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: Math.min(scroller.scrollLeft + scroller.clientWidth, edge), bottom: scroller.scrollTop + scroller.clientHeight };
 		const where = float(at, { width: Math.min(CARD, scroller.clientWidth - 24), height }, view);
 		return { id, ...where, room: view.right - 8 - where.left, settled };
 	}
@@ -627,7 +647,7 @@
 				rendered={kind === 'source' ? words.view.sourceOnly : unrendered ? words.page.noEmacs : ''}
 				keys={`${describe(ui.leader)} v`}
 				onchoose={(v) => {
-					showing = false;
+					paperAgain();
 					void tick().then(() => toggle(v));
 				}}
 			/>
@@ -639,12 +659,13 @@
 	{#if kind === 'markup' && unrendered}
 		<p class="unrendered" role="note">{unrendered.why === 'failed' ? words.page.failed(unrendered.message) : words.page.noEmacs}</p>
 	{/if}
-	{#if copy && kind === 'review'}
-		<ReviewBand said={copy.said} {named} onback={() => (showing = false)} />
-	{:else if reviewSaid && kind === 'document'}
-		<p class="unrendered" role="note">{reviewSaid}</p>
-	{/if}
 	<div class="view" class:review={kind === 'review'} class:together bind:clientWidth={paneWidth}>
+		<!-- over the top of the pages, so the paper and its review copy stand at the same place, and what the band opens opens over them -->
+		{#if copy && kind === 'review'}
+			<div class="over"><ReviewBand said={copy.said} {named} onback={paperAgain} /></div>
+		{:else if reviewSaid && kind === 'document'}
+			<p class="over unrendered" role="note">{reviewSaid}</p>
+		{/if}
 		<div class="reader pages" class:under={!(paper || together)} class:unmarked={!ui.marks} bind:this={scroller} onpointerup={(e) => void selected(e)} onclick={clicked} onpointermove={pointed} onpointerleave={leave} onscroll={() => scrolled++} role="presentation">
 			<div
 				class="cards"
@@ -688,7 +709,10 @@
 							onresolve={() => act(id, '/api/resolve', 'resolved')}
 							onreopen={() => act(id, '/api/reopen', null)}
 							onredo={() => act(id, '/api/redo', null)}
-							onpreview={() => (previewing = previewing === id ? null : id)}
+							onpreview={() => {
+								previewing = previewing === id ? null : id;
+								if (previewing) void ensureCopy();
+							}}
 							onclose={close}
 							onpointerenter={stay}
 							onpointerleave={leave}
@@ -826,6 +850,15 @@
 		position: relative;
 		min-height: 0;
 		background: var(--leaf);
+	}
+	.over {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		z-index: 5;
+		background: var(--paper);
+		box-shadow: var(--float-shadow);
 	}
 	/* the review copy is framed in the colour of its band, so it is never taken for the paper; beside the paper, it alone is */
 	.view.review:not(.together),
@@ -1013,7 +1046,7 @@
 		box-shadow: var(--float-shadow);
 		font-size: 13px;
 	}
-	.cards :global(.card > :not(.preview)) {
+	.cards :global(.card .actions) {
 		max-width: calc(var(--base, 100%) - 22px);
 	}
 	.cards :global(.card .actions) {

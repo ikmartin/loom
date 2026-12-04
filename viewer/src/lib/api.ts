@@ -218,13 +218,13 @@ export async function send(path: string, body: object, get: typeof fetch = fetch
 /** What became of each pending suggestion in a review copy: those in red, those applied without it, and each left out with why (`stale`, `overlaps`, `breaks`, or another of Keep's refusals) and the server's words; where each applied one prints (`at`: its page, then the top and bottom of its words and, where known, their left and right, in PDF points from the page's lower left); `basis` is the state's `review` it stands for. */
 export type Reviewed = { basis: number; red: string[]; unmarked: string[]; left: { id: string; why: string; message: string }[]; at?: Record<string, number[]> };
 
-/** Ask `loom serve` to compile the review copy, the pending suggestions applied in red: its PDF and what became of each, or why there is none. */
-export async function review(get: typeof fetch = fetch): Promise<{ pdf: Uint8Array; said: Reviewed } | { error: string }> {
+/** Ask `loom serve` to compile the review copy, the pending suggestions applied in red: its PDF and what became of each, or why there is none, `answered` where loom serve said so rather than the request failing or being stopped by `signal`. */
+export async function review(signal?: AbortSignal, get: typeof fetch = fetch): Promise<{ pdf: Uint8Array; said: Reviewed } | { error: string; answered: boolean }> {
 	try {
-		const res = await get('/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-		if (!res.ok) return { error: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'loom serve did not answer.' };
+		const res = await get('/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal });
+		if (!res.ok) return { error: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'loom serve did not answer.', answered: true };
 		return { pdf: new Uint8Array(await res.arrayBuffer()), said: JSON.parse(res.headers.get('X-Loom-Review') ?? '') as Reviewed };
 	} catch {
-		return { error: 'loom serve did not answer.' };
+		return { error: 'loom serve did not answer.', answered: false };
 	}
 }

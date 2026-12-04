@@ -10,14 +10,15 @@ const words: [number, number, number, number, number] = [1, 72, 590, 300, 640];
 const placed = { id: 's-aaaaaaaa', by: 'agent', time: '2026-12-02T10:00:00+00:00', body: '', state: 'placed', result: 1, span: [4, 15] as [number, number], now: 'a stack', boxes: [words], old: 'a stack', new: 'a stack \\(X\\)' };
 const stale = { ...placed, id: 's-bbbbbbbb', state: 'stale', span: null, now: '', boxes: [], old: 'over', new: 'above' };
 
-/** The stand-in's records, and its answer to each POST for the review copy, which it counts; each answer waits for `hold` where a test sets it. */
+/** The stand-in's records, and its answer to each POST for the review copy, which it counts; each answer waits for `hold` where a test sets it, and `drop` requests go unanswered, as when a laptop sleeps. */
 async function reviewing(page: Page) {
 	const asked: string[] = [];
-	const gate: { hold: Promise<void> | null; basis: number } = { hold: null, basis: 1 };
+	const gate: { hold: Promise<void> | null; basis: number; drop: number } = { hold: null, basis: 1, drop: 0 };
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [placed, stale], problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/review', async (route: Route) => {
 		asked.push(route.request().method());
+		if (gate.drop > 0) return void (gate.drop--, route.abort('connectionreset'));
 		await gate.hold;
 		const said = { basis: gate.basis, red: [placed.id], unmarked: [], left: [{ id: stale.id, why: 'stale', message: 'its old text no longer stands once at its place' }], at: { [placed.id]: [1, 640, 590, 72, 300] } };
 		return route.fulfill({ body: pdf(['Review copy here', 'its second page']), contentType: 'application/pdf', headers: { 'X-Loom-Review': JSON.stringify(said) } });
@@ -35,29 +36,39 @@ test('the review copy takes the paper’s place by the bar or the leader, banded
 	await page.setViewportSize({ width: 1000, height: 800 });
 	await page.goto('/');
 	await expect(page.locator('.reader.pages .sheet[data-pdf="1"]')).toBeAttached();
+	await page.locator('.reader.pages').evaluate((el) => (el.scrollTop = 300));
+	const paperAt = (await page.locator('.reader.pages .page[data-page="1"]').boundingBox())!.y;
 
 	await toggle(page).click();
 	const band = page.getByRole('region', { name: /Review copy, not the paper/ });
 	await expect(band).toBeVisible();
 	expect(asked).toEqual(['POST']);
+	// the copy stands where the paper stood, the band over its top rather than pushing it
+	const copyAt = () => page.locator('.reader.file .page[data-page="1"]').boundingBox().then((b) => b!.y);
+	await expect.poll(copyAt).toBeCloseTo(paperAt, 0);
 	await expect(page.locator('header .name')).toHaveText('Review copy of draft.tex');
 	await expect(page.locator('.reader.file .page')).toHaveCount(2);
 	await expect(page.locator('.reader.file')).toBeVisible();
 	await expect(page.locator('.reader.pages')).toBeHidden();
 	await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
-	// a line high: what it left out is counted, and opens to a sentence each
+	// a line high: what it left out is counted, and opens to a sentence each, over the pages rather than pushing them
 	expect((await band.boundingBox())!.height).toBeLessThan(64);
+	await band.getByRole('button', { name: /^1 left out/ }).click();
+	await expect(band.locator(`li[data-record="${stale.id}"]`)).toHaveText('Lemma 1: the edit “over” → “above” is left out: its words have changed since it was filed.');
+	expect(await copyAt()).toBeCloseTo(paperAt, 0);
+	await band.getByRole('button', { name: /^1 left out/ }).click();
 	await page.setViewportSize({ width: 540, height: 760 });
 	await expect.poll(async () => (await band.boundingBox())!.height).toBeLessThan(64);
 	await page.setViewportSize({ width: 1000, height: 800 });
-	await band.getByRole('button', { name: /^1 left out/ }).click();
-	await expect(band.locator(`li[data-record="${stale.id}"]`)).toHaveText('Lemma 1: the edit “over” → “above” is left out: its words have changed since it was filed.');
 
+	const readTo = await copyAt();
 	await band.getByRole('button', { name: 'Back to the paper' }).click();
 	await expect(band).toBeHidden();
 	await expect(page.locator('.reader.pages')).toBeVisible();
 	await expect(page.locator('.reader.file')).toBeHidden();
 	await expect(page.locator('header .name')).toHaveText('draft.tex');
+	// back at the place the copy was read to
+	await expect.poll(async () => (await page.locator('.reader.pages .page[data-page="1"]').boundingBox())!.y).toBeCloseTo(readTo, 0);
 
 	// by the leader's c, both ways, from the copy already made
 	await page.keyboard.press('Control+l');
@@ -121,6 +132,11 @@ test('a suggestion’s card previews how it prints, cropped from the review copy
 	await expect(preview.locator('canvas')).toBeVisible();
 	expect(asked).toEqual(['POST']);
 
+	// one card at the new width, its × at its right edge, never past the page's
+	const [wide, close, sheet] = [(await card.boundingBox())!, (await card.getByRole('button', { name: 'Close' }).boundingBox())!, (await page.locator('.page[data-page="1"]').boundingBox())!];
+	expect(wide.x + wide.width).toBeLessThanOrEqual(sheet.x + sheet.width);
+	expect(wide.x + wide.width - (close.x + close.width)).toBeLessThan(16);
+
 	// the stale one cannot be previewed, and says so
 	await page.keyboard.press('Escape');
 	const tick = (await page.locator('.mark.stale').boundingBox())!;
@@ -128,6 +144,39 @@ test('a suggestion’s card previews how it prints, cropped from the review copy
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]')).toContainText('it cannot be kept or previewed');
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button', { name: 'Preview' })).toHaveCount(0);
 	expect(errors).toEqual([]);
+});
+
+test('a request for the review copy that got no answer is asked again at the next press, by the bar and by Preview', async ({ page }) => {
+	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
+	const { asked, gate } = await reviewing(page);
+	await page.setViewportSize({ width: 1000, height: 800 });
+	await page.goto('/');
+	await expect(page.locator('.page[data-page="1"] .mark.suggestion')).toHaveCount(1);
+	const band = page.getByRole('region', { name: /Review copy, not the paper/ });
+
+	// the bar: a dropped request says so, and the next press asks again
+	gate.drop = 1;
+	await toggle(page).click();
+	await expect(page.getByRole('note')).toHaveText('No review copy: loom serve did not answer.');
+	await toggle(page).click();
+	await expect(band).toBeVisible();
+	expect(asked).toEqual(['POST', 'POST']);
+	await toggle(page).click();
+
+	// Preview, once the suggestions change: the request its card made is dropped, and Preview asks again
+	gate.basis = 2;
+	gate.drop = 1;
+	server.next({ review: 2 });
+	await expect(page.locator('.reader.pages')).toBeVisible();
+	await expect(page.locator('.page[data-page="1"] .mark.suggestion')).toBeVisible();
+	await page.waitForTimeout(200);
+	const mark = (await page.locator('.page[data-page="1"] .mark.suggestion').boundingBox())!;
+	await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
+	await expect.poll(() => asked.length).toBe(3);
+	await card.getByRole('button', { name: 'Preview' }).click();
+	await expect(card.getByRole('figure', { name: 'how it prints' }).locator('canvas')).toBeVisible();
+	expect(asked).toEqual(['POST', 'POST', 'POST', 'POST']);
 });
 
 test('where the pane is wide enough, the review copy stands beside the paper and scrolls with it', async ({ page }) => {
