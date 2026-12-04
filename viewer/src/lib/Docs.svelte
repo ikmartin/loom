@@ -438,6 +438,19 @@
 		return glyph ? `check:${glyph.dataset.result}` : under(e, '.mark')?.dataset.record || null;
 	}
 
+	/** The result the pointer is over: the smallest whose glyph's cell, shown or not, or whose outline taken whole, the band between its pieces across a page break with it, holds the pointer; null for none. */
+	function resultAt(e: PointerEvent): number | null {
+		const whole = new Map<number, Rect>();
+		for (const el of scroller.querySelectorAll<HTMLElement>('.outline')) {
+			const [id, r, w] = [Number(el.dataset.result), el.getBoundingClientRect(), whole.get(Number(el.dataset.result))];
+			whole.set(id, w ? { left: Math.min(w.left, r.left), top: Math.min(w.top, r.top), right: Math.max(w.right, r.right), bottom: Math.max(w.bottom, r.bottom) } : r);
+		}
+		const cells = [...scroller.querySelectorAll<HTMLElement>('.glyph')].map((el) => [Number(el.dataset.result), el.getBoundingClientRect()] as const);
+		const hits = [...cells, ...whole].filter(([, r]) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+		hits.sort(([, a], [, b]) => (a.right - a.left) * (a.bottom - a.top) - (b.right - b.left) * (b.bottom - b.top));
+		return hits[0]?.[0] ?? null;
+	}
+
 	/** Take `id` as the result the pointer is over at once, and none only `GRACE` after it left one. */
 	function overResult(id: number | null): void {
 		if (id !== null) {
@@ -447,11 +460,10 @@
 		} else if (over !== null && leaving === undefined) leaving = setTimeout(() => ((over = null), (leaving = undefined)), GRACE);
 	}
 
-	/** Show the card of what the pointer rests on, after `DWELL`, and let it go `GRACE` after the pointer leaves it and its card; and the ○ of the result it is over, its glyph or the area its outline covers. */
+	/** Show the card of what the pointer rests on, after `DWELL`, and let it go `GRACE` after the pointer leaves it and its card; and, the marks shown, the ○ of the result it is over. */
 	function pointed(e: PointerEvent): void {
 		if (e.buttons || overlay.contains(e.target as Node)) return;
-		const at = (e.target as HTMLElement).closest<HTMLElement>('.glyph') ?? under(e, '.outline');
-		overResult(at ? Number(at.dataset.result) : null);
+		overResult(ui.marks ? resultAt(e) : null);
 		const hit = pointedAt(e);
 		if (hit === hovered) return void clearTimeout(hovering);
 		clearTimeout(hovering);

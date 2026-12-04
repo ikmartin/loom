@@ -157,6 +157,52 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	await expect(page.locator('body')).not.toContainText(/verif|standing/i);
 });
 
+test('the ○ counts its own cell and the band between a result’s pieces across a page break as the result, so it never goes on the way', async ({ page }) => {
+	const across = { ...lemma, id: 3, printed: 'Theorem 3', start: { page: 1, x: 72, y: 200 }, stop: { page: 2, x: 300, y: 650 } };
+	await serve(page, { 1: pdf(['one', 'two']) }, { 1: { block, results: [lemma, across] } });
+	await checking(page);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+	const ring = page.locator('.glyph[data-result="1"]');
+	await expect(ring).toBeHidden();
+	/** How often glyph `id` lost its ○ since this was called. */
+	const watch = (id: number) =>
+		page.locator(`.glyph[data-result="${id}"]`).evaluate((el) => {
+			const w = window as unknown as { gone: number };
+			w.gone = 0;
+			new MutationObserver(() => (w.gone += el.classList.contains('over') ? 0 : 1)).observe(el, { attributeFilter: ['class'] });
+		});
+	const gone = () => page.evaluate(() => (window as unknown as { gone: number }).gone);
+
+	// straight into the ○'s own cell from the margin, never crossing the statement
+	const cell = (await ring.boundingBox())!;
+	await page.mouse.move(cell.x + cell.width + 30, cell.y - 60);
+	await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2, { steps: 4 });
+	await expect(ring).toBeVisible();
+	await watch(1);
+	await page.waitForTimeout(500);
+	await expect(ring).toBeVisible();
+	expect(await gone()).toBe(0);
+
+	// down a result that crosses a page break, slowly, through the band between its two pieces
+	await page.mouse.move(5, 5);
+	await page.evaluate(() => {
+		const view = document.querySelector('.reader.pages')!;
+		view.scrollTop += document.querySelector('.page[data-page="2"]')!.getBoundingClientRect().top - view.getBoundingClientRect().top - 400;
+	});
+	const pieces = page.locator('.outline[data-result="3"]');
+	const [a, b] = [(await pieces.nth(0).boundingBox())!, (await pieces.nth(1).boundingBox())!];
+	await page.mouse.move(a.x + 60, a.y + a.height - 20);
+	await expect(page.locator('.glyph[data-result="3"]')).toHaveClass(/over/);
+	await watch(3);
+	for (let y = a.y + a.height - 20; y <= b.y + 20; y += 25) {
+		await page.mouse.move(a.x + 60, y);
+		await page.waitForTimeout(60);
+	}
+	expect(await gone()).toBe(0);
+	await expect(page.locator('.glyph[data-result="3"]')).toHaveClass(/over/);
+});
+
 test("a result whose \\lean names its Lean shows how that Lean stands, quietly, under the person's check", async ({ page }) => {
 	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report });
 	const said = ['Lean accepted Small.two, resting on no axiom (incremental check of 2026-12-02, not current: lean/ changed since)', 'no Lean check has read Small.gone; loom lean check Small.gone reads it'];
