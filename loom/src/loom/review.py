@@ -3,29 +3,36 @@
 Where a suggestion lands is found by keeping it on a snapshot of the document's folder and putting the snapshot's bytes back (`records.keep`), so the copy takes it exactly where the person's Keep would, and one Keep refuses (stale, on a label two results carry) is left out with Keep's reason. The copy compiles as every compile does (`tex.Build`, fenced), in a folder beside the document's own build, seeded from that build's output so latexmk runs only the passes the changes need, and removed once compiled: the PDF lives only in what `build` returns, so no review copy outlasts the request for it.
 
 Red is a push and a pop on pdfTeX's main colour stack (the driver's `color push` and `color pop` under another engine) around each new text, defined ahead of `\\documentclass`: they need no group and no package, so they hold inside a display and across the end of a paragraph or an environment, where `\\textcolor` cannot, and load nothing that could clash with the paper's own `xcolor` options; a colour the new text sets returns to red where it ends. A new text a push or a pop would change (in a comment or a name, braces unbalanced, opening or closing on a script or an argument), or whose marked compile fails where its unmarked one does not, is applied unmarked. One that still breaks the compile is left out: the one whose lines hold TeX's error, else the one found by halving.
+
+Each new text's red is a shade of its own, too near red to tell apart, so where it prints on the copy (`Review.at`) is read from the PDF by its glyphs' fill; an unmarked one is found by the lines SyncTeX sets it on. Both are read before the copy's folder goes, so the viewer can show a suggestion cropped from the copy without compiling again.
 """
 
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import os
 import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from loom import door, records
+import pypdfium2 as pdfium
+import pypdfium2.raw as raw
+
+from loom import door, pdfmap, records, texreport
 from loom.tex import Build, Outcome
 
 #: Who keeps a suggestion on the snapshot, whose logs alone say so.
 BY = "review"
 #: The most compiles one review copy takes, finding what breaks it included.
 COMPILES = 10
-#: The marks around a new text, each closed by `/` so that a letter after it is not read into its name.
-ON, OFF = "\\loomredon/", "\\loomredoff/"
+#: The marks around a new text, each closed by `/` so that a letter after it is not read into its name; the first takes the green and blue of the new text's shade (`shade`).
+ON, OFF = "\\loomredon{}/", "\\loomredoff/"
 #: Their definitions, put ahead of the main file's first line, so no line moves.
 DEFS = (
-    "\\protected\\def\\loomredon/{\\ifdefined\\pdfcolorstack\\pdfcolorstack0 push{1 0 0 rg 1 0 0 RG}"
-    "\\else\\special{color push rgb 1 0 0}\\fi}"
+    "\\protected\\def\\loomredon#1/{\\ifdefined\\pdfcolorstack\\pdfcolorstack0 push{1 #1 rg 1 #1 RG}"
+    "\\else\\special{color push rgb 1 #1}\\fi}"
     "\\protected\\def\\loomredoff/{\\ifdefined\\pdfcolorstack\\pdfcolorstack0 pop\\else\\special{color pop}\\fi}"
 )
 #: What a mark must not follow: a comment, or a name left open (a label, a reference, a citation, an environment, a file).
@@ -34,17 +41,28 @@ _OPEN = re.compile(
 )
 #: A control sequence ending a text, whose argument a mark would take.
 _COMMAND = re.compile(r"\\(?:[A-Za-z@]+|.)\s*$", re.S)
+#: Points a line's glyphs reach above its baseline and below it.
+ASCENT, DESCENT = 9.0, 3.0
+#: Shades of red told apart by blue before green is raised; each stays within a fifth of red.
+SHADES = 50
+
+
+def shade(k: int) -> tuple[int, int]:
+    """The green and blue, out of 255, of the `k`th new text's red: never pure red, and reused past `SHADES` squared."""
+    g, b = divmod(k % SHADES**2, SHADES)
+    return g, b + 1
 
 
 @dataclass
 class Review:
-    """A review copy: its `pdf`, None where no compile made one, with why in `failed`; the suggestions applied in `red` and `unmarked`, in the order they stand, and each one left out with a code (Keep's, `overlaps` or `breaks`) and its words."""
+    """A review copy: its `pdf`, None where no compile made one, with why in `failed`; the suggestions applied in `red` and `unmarked`, in the order they stand, each one left out with a code (Keep's, `overlaps` or `breaks`) and its words, and where each applied one prints (`at`): its page and the top and bottom of its words, in PDF points from the page's foot."""
 
     pdf: bytes | None
     red: list[str] = field(default_factory=list)
     unmarked: list[str] = field(default_factory=list)
     left: dict[str, tuple[str, str]] = field(default_factory=dict)
     failed: str = ""
+    at: dict[str, tuple[int, float, float]] = field(default_factory=dict)
 
 
 def folder(main: Build) -> Path:
@@ -104,11 +122,12 @@ def _build(main: Build, budget: int) -> Review:
             fdb = copy.out / f"{Path(main.document).stem}.fdb_latexmk"
             fdb.write_text(fdb.read_text("utf-8").replace(str(main.folder / "run"), str(root / "run")), "utf-8")
     tried = 0
+    tints = {a.record: shade(k) for k, a in enumerate(chosen)}
 
     def attempt(some: list[door.Act]) -> tuple[Outcome, dict[str, tuple[str, int, int]]]:
         nonlocal tried
         tried += 1
-        lines = _write(snap, main.document, texts, some, plain)
+        lines = _write(snap, main.document, texts, some, plain, tints)
         return copy.compile(), lines
 
     while True:
@@ -142,7 +161,48 @@ def _build(main: Build, budget: int) -> Review:
     made.pdf = copy.pdf.read_bytes()
     made.red = [a.record for a in chosen if a.record not in plain]
     made.unmarked = [a.record for a in chosen if a.record in plain]
+    made.at = _where(copy, made.pdf, {a.record: lines[a.record] for a in chosen}, tints, Path(main.document).parent)
     return made
+
+
+def _where(
+    copy: Build,
+    pdf: bytes,
+    lines: dict[str, tuple[str, int, int]],
+    tints: dict[str, tuple[int, int]],
+    folder: Path,
+) -> dict[str, tuple[int, float, float]]:
+    """Where each new text prints on the copy, by suggestion: the first page holding its glyphs in its shade, and their top and bottom there; for one without them, the first page SyncTeX sets its lines on and their top and bottom; one found by neither is left out."""
+    shaded = _shaded(pdf)
+    report = texreport.read(copy.report)
+    out: dict[str, tuple[int, float, float]] = {}
+    for record, (rel, first, last) in lines.items():
+        found = shaded.get(tints[record])
+        if found:
+            page = min(found)
+            out[record] = (page, round(max(b[3] for b in found[page]), 1), round(min(b[1] for b in found[page]), 1))
+        elif (got := report.extent(os.path.relpath(rel, folder), first, last)) is not None:
+            top, bottom = got
+            low = bottom.y if bottom.page == top.page else top.y
+            out[record] = (top.page, round(top.y + ASCENT, 1), round(low - DESCENT, 1))
+    return out
+
+
+def _shaded(pdf: bytes) -> dict[tuple[int, int], dict[int, list[tuple[float, float, float, float]]]]:
+    """The characters filled in a shade of red, by the shade's green and blue: their boxes (left, bottom, right, top) in PDF points, by page counted from 1."""
+    out: dict[tuple[int, int], dict[int, list[tuple[float, float, float, float]]]] = {}
+    with pdfmap.PDFIUM:
+        doc = pdfium.PdfDocument(pdf)
+        try:
+            r, g, b, a = (ctypes.c_uint() for _ in range(4))
+            for n, page in enumerate(doc, 1):
+                text = page.get_textpage()
+                for i in range(text.count_chars()):
+                    if raw.FPDFText_GetFillColor(text.raw, i, r, g, b, a) and r.value == 255:
+                        out.setdefault((g.value, b.value), {}).setdefault(n, []).append(text.get_charbox(i, loose=True))
+        finally:
+            doc.close()
+    return out
 
 
 def _places(snap: Path, main: Build, texts: dict[str, str], left: dict[str, tuple[str, str]]) -> list[door.Act]:
@@ -165,9 +225,14 @@ def _places(snap: Path, main: Build, texts: dict[str, str], left: dict[str, tupl
 
 
 def _write(
-    snap: Path, document: str, texts: dict[str, str], acts: list[door.Act], plain: set[str]
+    snap: Path,
+    document: str,
+    texts: dict[str, str],
+    acts: list[door.Act],
+    plain: set[str],
+    tints: dict[str, tuple[int, int]],
 ) -> dict[str, tuple[str, int, int]]:
-    """Write each file of `texts` with `acts` applied, red but those in `plain`, and the marks' definitions ahead of the main file; the file and lines each new text stands on, by suggestion."""
+    """Write each file of `texts` with `acts` applied, each in its shade of red (`tints`) but those in `plain`, and the marks' definitions ahead of the main file; the file and lines each new text stands on, by suggestion."""
     lines: dict[str, tuple[str, int, int]] = {}
     for rel, text in texts.items():
         done, last = DEFS if rel == document else "", 0
@@ -176,7 +241,9 @@ def _write(
             first = done.count("\n") + 1
             core = a.new.strip()
             lead = a.new[: a.new.index(core)] if core else a.new
-            done += a.new if a.record in plain else lead + ON + core + OFF + a.new[len(lead) + len(core) :]
+            g, b = tints[a.record]
+            on = ON.format(f"{(g + 0.25) / 255:.5f} {(b + 0.25) / 255:.5f}")
+            done += a.new if a.record in plain else lead + on + core + OFF + a.new[len(lead) + len(core) :]
             lines[a.record] = (rel, first, done.count("\n") + 1)
             last = a.at + len(a.old)
         (snap / rel).write_bytes((done + text[last:]).encode("utf-8", errors="surrogateescape"))

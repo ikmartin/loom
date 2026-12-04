@@ -61,6 +61,19 @@ def red(pdf: bytes) -> str:
     return "".join(out)
 
 
+def red_between(pdf: bytes, at: tuple[int, float, float]) -> str:
+    """The characters `pdf` fills in red on page `at[0]` whose middle lies between `at[1]` and `at[2]`, its top and bottom."""
+    page = pdfium.PdfDocument(pdf)[at[0] - 1].get_textpage()
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    out = []
+    for i in range(page.count_chars()):
+        box = page.get_charbox(i, loose=True)
+        raw.FPDFText_GetFillColor(page.raw, i, r, g, b, a)
+        if r.value > 200 and g.value < 60 and b.value < 60 and at[2] <= (box[1] + box[3]) / 2 <= at[1]:
+            out.append(chr(raw.FPDFText_GetUnicode(page.raw, i)))
+    return "".join(out)
+
+
 def text(pdf: bytes) -> str:
     return "".join(page.get_textpage().get_text_range() for page in pdfium.PdfDocument(pdf))
 
@@ -156,6 +169,13 @@ def test_each_pending_suggestion_is_red_on_a_copy_and_what_cannot_be_shown_is_sa
     assert all(w in shown for w in ("new", "closes", "Then", "very")) and "β" not in shown
     assert "β" in text(made.pdf) and "Some other line" in text(made.pdf).replace("\r\n", " ")
     assert not review.folder(build).exists() and review.folder(build).parent == build.folder.parent
+    # where each applied one prints: its own red words, and an unmarked one's lines
+    assert set(made.at) == {display, environment, paragraph, unmarked}
+    assert "new" in red_between(made.pdf, made.at[display]) and "closes" not in red_between(made.pdf, made.at[display])
+    assert "very" in red_between(made.pdf, made.at[environment])
+    assert all(w in red_between(made.pdf, made.at[paragraph]) for w in ("closes", "Then"))
+    page, top, bottom = made.at[unmarked]
+    assert page == 1 and top - bottom < 40
 
 
 @needs_tex
@@ -201,7 +221,13 @@ def test_the_review_copy_is_asked_for_from_the_viewer_s_page_alone_and_outdated_
         status, headers, body = _post_with_headers(port, own)
         said = json.loads(headers["X-Loom-Review"])
         assert status == 200 and body.startswith(b"%PDF") and "right" in red(body)
-        assert said == {"basis": state["review"], "red": [s], "unmarked": [], "left": []}
+        assert {k: v for k, v in said.items() if k != "at"} == {
+            "basis": state["review"],
+            "red": [s],
+            "unmarked": [],
+            "left": [],
+        }
+        assert list(said["at"]) == [s] and "right" in red_between(body, tuple(said["at"][s]))
         assert not review.folder(build).exists()
         suggest(q, build, 1, "nothing more.", "nothing else.")
         state = _until(session, lambda x: x["review"] > said["basis"])
