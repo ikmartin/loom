@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, Result } from '../../src/lib/api';
-import { ABOVE, BELOW, LINE, SIDE, boxes, glyphAt } from '../../src/lib/outline';
+import { ABOVE, BELOW, CELL, EDGE, LINE, NEAR, SIDE, boxes, cellFor, glyphAt, inkColumns } from '../../src/lib/outline';
 import { find } from '../../src/lib/search';
 
 /** A letter page whose text block starts an inch from the top and the left. */
@@ -45,12 +45,46 @@ describe('a result’s outline', () => {
 });
 
 describe('a check’s glyph', () => {
-	it('stands at the outline’s right edge, level with the middle of the head’s line, on the head’s page', () => {
+	it('stands beside the outline’s edges, level with the middle of the head’s line, on the head’s page', () => {
 		const r = result(1, 'Theorem 2', [1, 200], [3, 650]);
-		const right = boxes(r, block)[0].right;
-		expect(glyphAt(r, block)).toEqual({ page: 1, x: right, y: 200 + LINE });
+		const { left, right } = boxes(r, block)[0];
+		expect(glyphAt(r, block)).toEqual({ page: 1, left, right, y: 200 + LINE });
 		expect(LINE).toBeGreaterThan(0);
 		expect(LINE).toBeLessThan(ABOVE);
+	});
+
+	/** A page 600 pixels wide whose text block's outline runs from 100 to 500, inked over the spans given. */
+	const page = (...spans: [number, number][]) => (x: number) => spans.some(([a, b]) => x < b && x + CELL > a);
+	const outline = { left: 100, right: 500 };
+
+	it('takes the right margin’s first cell where the paper leaves it clear', () => {
+		expect(cellFor(page(), outline, 600)).toEqual({ x: 500 + NEAR, backed: false });
+	});
+
+	it('scans outward past a note in the right margin to the first clear cell', () => {
+		const at = cellFor(page([502, 540]), outline, 600);
+		expect(at.backed).toBe(false);
+		expect(at.x).toBeGreaterThanOrEqual(540);
+		expect(at.x).toBeLessThan(540 + 4);
+		expect(at.x + CELL).toBeLessThanOrEqual(600 - EDGE);
+	});
+
+	it('goes to the left margin by the head where the right is inked to the page’s edge, scanning outward from the text', () => {
+		expect(cellFor(page([502, 600]), outline, 600)).toEqual({ x: 100 - NEAR - CELL, backed: false });
+		const at = cellFor(page([502, 600], [60, 98]), outline, 600);
+		expect(at.x + CELL).toBeLessThanOrEqual(60);
+		expect(at.x).toBeGreaterThanOrEqual(EDGE);
+	});
+
+	it('stands backed in the right margin’s first cell where both margins are inked', () => {
+		expect(cellFor(page([0, 100], [500, 600]), outline, 600)).toEqual({ x: 500 + NEAR, backed: true });
+	});
+
+	it('reads ink from the drawing’s pixels: any opaque pixel darker than paper, a filled box as well as a stroke', () => {
+		const px = (...rgba: number[][]) => new Uint8ClampedArray(rgba.flat());
+		// two rows of four columns: white, orange fill, transparent, a faint grey from antialiasing; then black in the last column
+		const band = px([255, 255, 255, 255], [255, 128, 0, 255], [0, 0, 0, 0], [240, 240, 240, 255], [255, 255, 255, 255], [255, 255, 255, 255], [255, 255, 255, 255], [0, 0, 0, 255]);
+		expect([...inkColumns(band, 4)]).toEqual([0, 1, 0, 1]);
 	});
 });
 

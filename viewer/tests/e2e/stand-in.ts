@@ -2,13 +2,13 @@ import type { Page, Route } from '@playwright/test';
 
 // A stand-in for `loom serve`: each request for a newer state is answered when the test says, and each PDF is a small one written here, a few letter pages with a line of text on each.
 
-/** A PDF of letter pages, each with its line of text in Helvetica. */
-export function pdf(lines: string[]): Buffer {
+/** A PDF of letter pages, each with its line of text in Helvetica, and on a page `drawn` names, its drawing operators after the text (`drawn[i]`, page i from 0). */
+export function pdf(lines: string[], drawn: Record<number, string> = {}): Buffer {
 	const objects = ['<< /Type /Catalog /Pages 2 0 R >>'];
 	objects.push(`<< /Type /Pages /Kids [${lines.map((_, i) => `${4 + 2 * i} 0 R`).join(' ')}] /Count ${lines.length} >>`);
 	objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
 	lines.forEach((line, i) => {
-		const text = `BT /F1 40 Tf 72 ${600 - 40 * i} Td (${line}) Tj ET`;
+		const text = `BT /F1 40 Tf 72 ${600 - 40 * i} Td (${line}) Tj ET${drawn[i] ? ` ${drawn[i]}` : ''}`;
 		objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>`);
 		objects.push(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
 	});

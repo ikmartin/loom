@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its check's card is open. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from. Nothing stands in a column beside the page: each note and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph in the right margin by a result's first line says how the person's check of it stands (✓ current, ↻ stale, ! blocked by a gap) and opens its check the same way; an unchecked result shows a faint ○ there while the pointer is over it, whose card checks it. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its check's card is open. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from. Nothing stands in a column beside the page: each note and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by a result's first line, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's check of it stands (✓ current, ↻ stale, ! blocked by a gap) and opens its check the same way; an unchecked result shows a faint ○ there while the pointer is over it, whose card checks it. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -935,24 +935,27 @@
 			background: var(--outline-found-wash);
 		}
 	}
-	/* a check's glyph in the page's right margin, centred on its result's first line, over the page's text so a click reaches it: a 28-pixel target cut short to the margin (set on it as it is drawn), the glyph small; an unchecked result's faint ○ only while the pointer is over it; none while the marks are hidden */
+	/* a check's glyph in a margin, centred on its result's first line, over the page's text so a click reaches it: a 28-pixel target placed clear of the paper's ink (set on it as the page is drawn), on a backing of the page's colour where both margins are inked; the glyph the paper's body type at its zoom, from 12 to 20 pixels; an unchecked result's faint ○ only while the pointer is over it; none while the marks are hidden */
 	.reader :global(.glyph) {
 		position: absolute;
 		z-index: 2;
 		width: 28px;
 		height: 28px;
-		margin: -14px 0 0 2px;
+		margin-top: -14px;
 		padding: 0;
 		border: 0;
 		border-radius: 6px;
 		background: none;
-		font: 700 12px/28px var(--sans);
+		font: 700 clamp(12px, calc(var(--total-scale-factor) * 10px), 20px) / 28px var(--sans);
 		text-align: center;
 		color: var(--ink-faint);
 		cursor: pointer;
 	}
+	.reader :global(.glyph.backed) {
+		background-color: white;
+	}
 	.reader :global(.glyph:hover) {
-		background: var(--neutral-wash);
+		background-image: linear-gradient(var(--neutral-wash), var(--neutral-wash));
 	}
 	.reader :global(.glyph[data-check='current']) {
 		color: var(--state-accepted);

@@ -65,19 +65,19 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2, { steps: 4 });
 	expect(await page.evaluate(() => (window as unknown as { gone: number }).gone)).toBe(0);
 
-	// in the page's right margin, never on the text, centred on the head's line: a 28-pixel target round a small glyph
+	// in the page's right margin, never on the text, centred on the head's line: a 28-pixel target round a glyph the size of the paper's body type at this zoom
 	const place = await page.evaluate(() => {
 		const sheet = document.querySelector('.page[data-page="1"]')!.getBoundingClientRect();
 		const glyph = document.querySelector('.glyph[data-result="1"]')!;
 		const r = glyph.getBoundingClientRect();
 		const scale = sheet.width / 612;
-		return { text: r.left - (sheet.left + 540 * scale), past: sheet.right - r.right, size: [r.width, r.height], line: (r.top + r.bottom) / 2 - (sheet.top + (792 - 643) * scale), font: Number.parseFloat(getComputedStyle(glyph).fontSize) };
+		return { text: r.left - (sheet.left + 540 * scale), past: sheet.right - r.right, size: [r.width, r.height], line: (r.top + r.bottom) / 2 - (sheet.top + (792 - 643) * scale), font: Number.parseFloat(getComputedStyle(glyph).fontSize) - Math.min(20, Math.max(12, 10 * scale)) };
 	});
 	expect(place.text).toBeGreaterThan(0);
 	expect(place.past).toBeGreaterThan(0);
 	expect(place.size).toEqual([28, 28]);
 	expect(Math.abs(place.line)).toBeLessThan(1.5);
-	expect(place.font).toBeLessThanOrEqual(13);
+	expect(Math.abs(place.font)).toBeLessThan(0.1);
 
 	// resting on the ○ opens its card, and the result's outline shows as the found flash draws it, held while the card is open
 	const card = page.getByRole('group', { name: 'your check' });
@@ -181,4 +181,57 @@ test("a result whose \\lean names its Lean shows how that Lean stands, quietly, 
 	await (await glyphOf(page, 2)).click();
 	await expect(card).toBeVisible();
 	await expect(card.getByRole('region', { name: 'Lean' })).toHaveCount(0);
+});
+
+test('a glyph never covers the paper’s ink: past a note in the right margin, else in the left margin by the head, else on a backing; and it is the body type at the zoom, from 12 to 20 pixels', async ({ page }) => {
+	// three results, each heading a page whose margins a drawing inks at its head's line: a note near the text, a note to the page's edge, and both margins
+	const at = (n: number) => ({ ...lemma, id: n, printed: `Lemma ${n}`, start: { page: n, x: 72, y: 640 }, stop: { page: n, x: 300, y: 560 } });
+	const fill = (...boxes: [number, number][]) => `1 0.5 0 rg ${boxes.map(([a, b]) => `${a} 628 ${b - a} 30 re f`).join(' ')}`;
+	const notes: [number, number][][] = [[[548, 580]], [[548, 612]], [[0, 66], [548, 612]]];
+	const drawn = Object.fromEntries(notes.map((boxes, i) => [i, fill(...boxes)]));
+	await serve(page, { 1: pdf(['one', 'two', 'three'], drawn) }, { 1: { block, results: [at(1), at(2), at(3)] } });
+	const checks = [1, 2, 3].map((result) => ({ result, state: 'current', id: `c-${result}`, time: TIME, changed: [], gaps: [] }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], checks, problems: [] } }));
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+
+	/** Where glyph `id` stands on its page, in the page's points, and whether it is backed. */
+	const where = (id: number) =>
+		page.evaluate((id) => {
+			const glyph = document.querySelector(`.glyph[data-result="${id}"]`)!;
+			const sheet = glyph.closest('.page')!.getBoundingClientRect();
+			const r = glyph.getBoundingClientRect();
+			const scale = sheet.width / 612;
+			return { left: (r.left - sheet.left) / scale, right: (r.right - sheet.left) / scale, backed: glyph.classList.contains('backed'), background: getComputedStyle(glyph).backgroundColor };
+		}, id);
+	const clear = (g: { left: number; right: number }, boxes: [number, number][]) => boxes.every(([a, b]) => g.right <= a || g.left >= b);
+	for (const id of [1, 2]) {
+		await page.locator(`.page[data-page="${id}"]`).scrollIntoViewIfNeeded();
+		await expect.poll(async () => clear(await where(id), notes[id - 1])).toBe(true);
+	}
+	const past = await where(1);
+	expect(past.left).toBeGreaterThanOrEqual(580);
+	expect(past.right).toBeLessThanOrEqual(612);
+	const left = await where(2);
+	expect(left.right).toBeLessThanOrEqual(72);
+	expect(left.left).toBeGreaterThan(0);
+	await page.locator('.page[data-page="3"]').scrollIntoViewIfNeeded();
+	await expect.poll(async () => (await where(3)).backed).toBe(true);
+	const backed = await where(3);
+	expect(backed.left).toBeGreaterThanOrEqual(540);
+	expect(backed.background).toBe('rgb(255, 255, 255)');
+	expect((await where(1)).backed).toBe(false);
+
+	// the glyph the paper's body type at its zoom, within 12 and 20 pixels, on a target of 28
+	const size = (id: number) => page.locator(`.glyph[data-result="${id}"]`).evaluate((el) => [Number.parseFloat(getComputedStyle(el).fontSize), el.getBoundingClientRect().width]);
+	const zoom = page.getByRole('toolbar', { name: 'reader' }).getByRole('textbox', { name: 'Zoom' });
+	for (const [percent, px] of [
+		[100, 12],
+		[150, 15],
+		[300, 20]
+	] as const) {
+		await zoom.fill(String(percent));
+		await zoom.press('Enter');
+		await expect.poll(() => size(1)).toEqual([px, 28]);
+	}
 });

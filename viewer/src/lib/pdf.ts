@@ -4,7 +4,7 @@ import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPagePro
 import type { Records, Report } from './api';
 import { marksOf } from './marks';
 import { docs } from './words/docs';
-import { ABOVE, boxes, glyphAt } from './outline';
+import { ABOVE, boxes, CELL, cellFor, EDGE, glyphAt, inkColumns, NEAR } from './outline';
 import { MARGIN as PLACE } from './lines';
 import { layout, placeAt, scrollFor, shownPage, visible } from './place';
 import { clampZoom } from './zoom';
@@ -314,6 +314,7 @@ export class PdfPages {
 		}
 		if (shown.drawing.get(i) !== task) return;
 		shown.els[i].firstElementChild?.replaceChildren(canvas);
+		clearOfInk(shown.els[i], canvas, ratio);
 		if (this.options.selectable && this.lib) {
 			const layer = document.createElement('div');
 			layer.className = 'textLayer';
@@ -339,10 +340,7 @@ export class PdfPages {
 	}
 }
 
-/** Points kept between a result's glyph and the page's right edge. */
-const MARGIN_GAP = 4;
-
-/** Place each result of `report` on its pages, in fractions of a page so a new width keeps them in place: its outline, unseen until the reader shows it, and in the right margin by its head's line its check's glyph, a button that opens the check, cut short to the margin. */
+/** Place each result of `report` on its pages, in fractions of a page so a new width keeps them in place: its outline, unseen until the reader shows it, and by its head's line its check's glyph, a button that opens the check, in the right margin until the page is drawn and `clearOfInk` moves it clear of the paper's ink. */
 function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	if (!report?.block) return;
 	for (const r of report.results) {
@@ -367,14 +365,36 @@ function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivEleme
 		const at = glyphAt(r, report.block);
 		const v = sizes[at.page - 1];
 		if (!v) continue;
-		const [x, y] = v.convertToViewportPoint(at.x, at.y);
+		const [left, y] = v.convertToViewportPoint(at.left, at.y);
+		const [right] = v.convertToViewportPoint(at.right, at.y);
 		const glyph = document.createElement('button');
 		glyph.type = 'button';
 		glyph.className = 'glyph';
-		glyph.dataset.result = String(r.id);
-		// no wider than the page's margin beside it, so a glyph never reaches past the page
-		Object.assign(glyph.style, { left: `${(100 * x) / v.width}%`, top: `${(100 * y) / v.height}%`, maxWidth: `calc(${(100 * (v.width - x - MARGIN_GAP)) / v.width}% - 2px)` });
+		// the outline's edges and the head's line, in fractions of the page, for `clearOfInk` once the page is drawn
+		Object.assign(glyph.dataset, { result: String(r.id), left: String(left / v.width), right: String(right / v.width), y: String(y / v.height) });
+		// at first the right margin's first cell, no wider than the margin, so a glyph never reaches past the page
+		Object.assign(glyph.style, { left: `calc(${(100 * right) / v.width}% + ${NEAR}px)`, top: `${(100 * y) / v.height}%`, maxWidth: `calc(${(100 * (v.width - right)) / v.width}% - ${NEAR + EDGE}px)` });
 		els[at.page - 1].append(glyph);
+	}
+}
+
+/** Move each glyph on page `el` to the cell beside its head's line that `cellFor` finds clear of ink in the page's drawing, `canvas` (`ratio` of its pixels to the page's). */
+function clearOfInk(el: HTMLElement, canvas: HTMLCanvasElement, ratio: number): void {
+	const glyphs = el.querySelectorAll<HTMLElement>('.glyph');
+	const ctx = glyphs.length ? canvas.getContext('2d') : null;
+	if (!ctx) return;
+	const [width, height] = [canvas.width / ratio, canvas.height / ratio];
+	for (const glyph of glyphs) {
+		const { left, right, y } = glyph.dataset;
+		const top = Math.max(0, Math.round((Number(y) * height - CELL / 2) * ratio));
+		const rows = Math.min(canvas.height - top, Math.round(CELL * ratio));
+		if (rows <= 0) continue;
+		const ink = inkColumns(ctx.getImageData(0, top, canvas.width, rows).data, canvas.width);
+		const inked = (x: number) => ink.subarray(Math.floor(x * ratio), Math.ceil((x + CELL) * ratio)).includes(1);
+		const at = cellFor(inked, { left: Number(left) * width, right: Number(right) * width }, width);
+		glyph.style.left = `${(100 * at.x) / width}%`;
+		glyph.style.maxWidth = '';
+		glyph.classList.toggle('backed', at.backed);
 	}
 }
 
