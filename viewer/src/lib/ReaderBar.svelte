@@ -78,6 +78,7 @@
 
 	function commit(which: 'page' | 'zoom', drop: boolean): void {
 		editing = null;
+		more = false;
 		if (drop || !view) return;
 		const n = Number.parseFloat((which === 'page' ? pageText : zoomText).replace(/[^0-9.]/g, ''));
 		if (!Number.isFinite(n) || n <= 0) return;
@@ -176,7 +177,8 @@
 		<span class="spill-at" bind:this={spill}>
 			<button class="icon-button" aria-label={words.more} aria-expanded={more} use:hovercard={{ text: words.more, delay: QUICK }} onclick={() => (more = !more)}><Icon name="more" /></button>
 			{#if more}
-				<div class="spill" role="group" aria-label={words.more}>
+				<!-- a menu: it closes once something in it is chosen -->
+				<div class="spill" role="group" aria-label={words.more} onclickcapture={(e) => (e.target as Element).closest('button') && queueMicrotask(() => (more = false))}>
 					{#each left as g (g)}{@render group(g, true)}{/each}
 				</div>
 			{/if}

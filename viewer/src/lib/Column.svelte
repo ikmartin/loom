@@ -28,7 +28,7 @@
 				aria-current={ui.view === v ? 'page' : undefined}
 				data-view={v}
 				onclick={() => (ui.view = v)}
-				use:hovercard={{ text: words.views[v].hover, place }}>{words.views[v].name}</button
+				use:hovercard={{ text: words.views[v].hover, place, delay: QUICK }}>{words.views[v].name}</button
 			>
 		{/each}
 	</nav>
@@ -56,7 +56,7 @@
 				<section class="queues" aria-label={review.queues.head}>
 					<h2>{review.queues.head}</h2>
 					{#each [...QUEUES, 'tasks', 'decided'] as const as q (q)}
-						<button class:on={ui.queue === q} class:apart={q === 'tasks'} class:foot={q === 'decided'} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)} use:hovercard={{ text: review.hovers[q], place: 'beside' }}>
+						<button class:on={ui.queue === q} class:apart={q === 'tasks'} class:foot={q === 'decided'} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)} use:hovercard={{ text: review.hovers[q], place: 'beside', delay: QUICK }}>
 							<span>{review.queues[q]}</span><span class="n">{ui.counts[q] ?? 0}</span>
 						</button>
 					{/each}

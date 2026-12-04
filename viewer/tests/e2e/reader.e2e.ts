@@ -247,6 +247,15 @@ test('every control of the bar and the head has a hover card, the first within 3
 	expect(Date.now() - t0).toBeLessThan(600);
 	await bar(page).getByRole('button', { name: /^Fit the pages/ }).hover();
 	await expect(tip).toContainText('Fit the pages', { timeout: 150 });
+	// the view names as quickly, and at once along the column
+	await page.mouse.move(700, 500);
+	await page.waitForTimeout(700);
+	const t1 = Date.now();
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library' }).hover();
+	await expect(tip).toContainText('Your works');
+	expect(Date.now() - t1).toBeLessThan(600);
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Web' }).hover();
+	await expect(tip).toContainText('by dependency', { timeout: 150 });
 	for (const name of ['Settings', 'Hide the column', 'View']) {
 		await page.mouse.move(700, 500);
 		await page.getByRole('button', { name, exact: true }).hover();
@@ -280,7 +289,13 @@ test('as many controls as fit show, the rest behind ⋯ in their order, and thos
 	await more.click();
 	const spill = bar(page).getByRole('group', { name: /^More of the reader/ });
 	await spill.getByRole('button', { name: /^Zoom out/ }).click();
+	// a menu: it closes once something in it is chosen
+	await expect(spill).toBeHidden();
+	await more.click();
 	await expect(spill.getByRole('button', { name: /^Fit the pages/ })).toHaveAttribute('aria-pressed', 'false');
+	await spill.getByRole('button', { name: /^Next note/ }).click();
+	await expect(spill).toBeHidden();
+	await expect(page.getByRole('dialog', { name: 'note' })).toBeVisible();
 });
 
 test('with the column folded, Settings opens from the strip’s gear and from the leader', async ({ page }) => {
