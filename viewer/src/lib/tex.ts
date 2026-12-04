@@ -121,7 +121,7 @@ const TOKEN = /\\[A-Za-z]+\*?|\\.|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|\S/g;
 /** What closes each delimiter a formula opens with. */
 const CLOSER: Record<string, string> = { '\\(': '\\)', '\\[': '\\]', $$: '$$', $: '$' };
 
-/** Formula `was` become `now`, marked token by token as one formula: struck tokens faint and struck through, added ones on the suggestion's wash (`Tex.svelte` colours both), a changed script kept to its base; '' where they are not delimited alike or hold what a mark would break (an alignment, `\left`, a brace beyond three levels). */
+/** Formula `was` become `now`, marked token by token as one formula: struck tokens faint and struck through, added ones on the suggestion's wash (`Tex.svelte` colours both), a changed script kept to its base and set at the formula's size; '' where they are not delimited alike or hold what a mark would break (an alignment, `\left`, a brace beyond three levels). */
 export function within(was: string, now: string): string {
 	const open = /^(?:\\\(|\\\[|\$\$|\$)/.exec(was)?.[0] ?? '';
 	const close = CLOSER[open];
@@ -143,7 +143,8 @@ export function within(was: string, now: string): string {
 			if (sign >= 0) add += `${t} `;
 		}
 		const run = (old ? `\\class{loom-del}{\\enclose{horizontalstrike}{${old}}}` : '') + (add ? `\\class{loom-ins}{\\bbox[#F3DDD5]{${add}}}` : '');
-		out += /[_^] $/.test(out) ? `{${run}} ` : `${run} `;
+		// a change in a script is set at the formula's own size, so its struck and added words can be read
+		out += /[_^] $/.test(out) ? `{\\textstyle ${run}} ` : `${run} `;
 	}
 	return open + out.trimEnd() + close;
 }

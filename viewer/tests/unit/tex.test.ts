@@ -44,11 +44,11 @@ describe('a statement as the PDF prints it, and a change', () => {
 		expect(changed(`a ${'long '.repeat(20)}end`, 'a short end', {}, 2, 80)).toBe('a <ins>short</ins><del>' + 'long '.repeat(19) + 'long</del> end');
 	});
 
-	it('marks a formula changed into another inside it, token by token, a changed script kept to its base', () => {
+	it('marks a formula changed into another inside it, token by token, a changed script kept to its base and set at the formula’s size', () => {
 		const del = (t: string) => `\\class{loom-del}{\\enclose{horizontalstrike}{${t} }}`;
 		const ins = (t: string) => `\\class{loom-ins}{\\bbox[#F3DDD5]{${t} }}`;
 		expect(changed('so \\(A_*(X)[t]\\) here', 'so \\(A_*(X)_{\\mathbb Q}[t^{-1}]\\) here')).toBe(`so \\(A _ * ( X ) ${ins('_ {\\mathbb Q}')} [ t ${ins('^ {-1}')} ]\\) here`);
-		expect(changed('\\(x_1\\)', '\\(x_2\\)')).toBe(`\\(x _ {${del('1')}${ins('2')}}\\)`);
+		expect(changed('\\(x_1\\)', '\\(x_2\\)')).toBe(`\\(x _ {\\textstyle ${del('1')}${ins('2')}}\\)`);
 		expect(changed('\\(E_0\\)', '\\(E^0\\)')).toBe(`\\(E ${del('_ 0')}${ins('^ 0')}\\)`);
 		expect(changed('\\(a & b\\)', '\\(a & c\\)')).toBe('<del>\\(a &amp; b\\)</del><ins>\\(a &amp; c\\)</ins>');
 		expect(prose('it is perfect---so, pages 2--3, \\cite[\\href{https://x.org}{Tag 04Y5}]{s}', names)).toBe('it is perfect—so, pages 2–3, [s, Tag 04Y5]');
