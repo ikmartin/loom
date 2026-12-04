@@ -73,7 +73,7 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
     Beside it are the quilt's files: a PDF opens in the same reader, a Markdown or Org file as its page, rendered again on every save, and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
     from loom import records
-    from loom.serve import DEFAULT_PORT, VIEWER, Session, listen, say
+    from loom.serve import DEFAULT_PORT, VIEWER, Session, listen, say, unbuilt
     from loom.tex import Build
 
     quilt = quilt.resolve()
@@ -81,8 +81,8 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
     if document is not None and shutil.which("latexmk") is None:
         raise click.ClickException("latexmk is not on PATH: install TeX Live, or put its programs on PATH")
     viewer = viewer or VIEWER
-    if not (viewer / "index.html").is_file():
-        raise click.ClickException(f"the viewer is not built at {viewer}: run npm run build in viewer/")
+    if line := unbuilt(viewer):
+        click.echo(line, err=True)
     port = DEFAULT_PORT if port is None else port
     build = None
     if document is not None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -15,7 +16,7 @@ from click.testing import CliRunner
 
 from conftest import needs_tex
 from loom.cli import main
-from loom.serve import Session, listen, outlines
+from loom.serve import Session, listen, outlines, unbuilt
 from loom.tex import Build, Outcome
 
 #: One PDF point in TeX's scaled points, as the hooks write positions.
@@ -186,7 +187,9 @@ def test_the_http_api_serves_the_state_the_pdf_and_the_viewer(tmp_path: Path, st
     """`/api/state` and `/api/pdf` for the viewer; the built viewer's files, with its index.html for a path it does not hold or one that leaves it; and nothing to a request addressed to another name, as a rebound one is."""
     viewer = tmp_path / "viewer"
     (viewer / "assets").mkdir(parents=True)
-    (viewer / "index.html").write_text("<main></main>", encoding="utf-8")
+    (viewer / "index.html").write_text(
+        '<meta http-equiv="content-security-policy" content="default-src \'none\'"><main></main>', encoding="utf-8"
+    )
     (viewer / "assets/app.js").write_text("ok", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
     session, build = started([GOOD])
@@ -205,9 +208,9 @@ def test_the_http_api_serves_the_state_the_pdf_and_the_viewer(tmp_path: Path, st
             b"%PDF 1",
         )
         assert _get(port, "/assets/app.js")[2] == b"ok"
-        assert _get(port, "/somewhere/else")[2] == b"<main></main>"
-        assert _get(port, "/../secret.txt")[2] == b"<main></main>"
-        assert _get(port, "/%2e%2e/secret.txt")[2] == b"<main></main>"
+        assert _get(port, "/somewhere/else")[2].endswith(b"<main></main>")
+        assert _get(port, "/../secret.txt")[2].endswith(b"<main></main>")
+        assert _get(port, "/%2e%2e/secret.txt")[2].endswith(b"<main></main>")
         assert _get(port, "/api/nothing")[0] == 404
         assert _get(port, "/api/pdf", host="attacker.example:80")[0] == 403
         assert _get(port, "/api/state", host=f"localhost:{port}")[0] == 200
@@ -232,9 +235,11 @@ def test_every_file_of_the_viewer_is_served_with_the_content_policy_its_build_wr
         for path in ("/", "/_app/start.js", "/somewhere/else"):
             assert _get(port, path)[1]["Content-Security-Policy"] == f"{policy}; frame-ancestors 'none'", path
         (viewer / "index.html").write_text("<head></head>", encoding="utf-8")
-        assert (
-            _get(port, "/_app/start.js")[1]["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
-        )
+        status, headers, body = _get(port, "/_app/start.js")
+        assert status == 200 and headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
+        assert b"npm ci && npm run build" in body and b"<script" not in body
+        (viewer / "index.html").unlink()
+        assert b"npm ci && npm run build" in _get(port, "/anything")[2]
         assert "Content-Security-Policy" not in _get(port, "/api/state")[1]
     finally:
         server.shutdown()
@@ -407,11 +412,38 @@ def test_serve_refuses_what_names_no_one_document(
     assert result.exit_code == 2 and said in result.output, result.output
 
 
-def test_serve_refuses_without_a_built_viewer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_serve_says_at_start_that_the_viewer_is_not_built_and_still_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (tmp_path / "main.tex").write_text("\\documentclass{article}\\begin{document}\\end{document}", encoding="utf-8")
     monkeypatch.setattr("loom.cli.shutil.which", lambda name: "/bin/latexmk")
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise OSError("stop")
+
+    monkeypatch.setattr("loom.serve.listen", refuse)
     result = CliRunner().invoke(main, ["serve", str(tmp_path), "--viewer", str(tmp_path / "none")])
-    assert result.exit_code == 1 and "the viewer is not built" in result.output and "npm run build" in result.output
+    assert "is not built" in result.output and "npm ci && npm run build" in result.output
+    assert "cannot listen" in result.output
+
+
+def test_a_build_older_than_its_source_is_named_and_a_fresh_one_is_not(tmp_path: Path) -> None:
+    """`unbuilt` names a checkout's build older than `src/` or the package files; a folder that is no checkout's, or a fresh build, gets no line."""
+    viewer = tmp_path / "viewer" / "build"
+    viewer.mkdir(parents=True)
+    index = viewer / "index.html"
+    index.write_text('<meta http-equiv="content-security-policy" content="default-src \'none\'">', encoding="utf-8")
+    assert unbuilt(viewer) is None
+    (tmp_path / "viewer/src").mkdir()
+    (tmp_path / "viewer/package.json").write_text("{}", encoding="utf-8")
+    old = index.stat().st_mtime - 100
+    os.utime(index, (old, old))
+    os.utime(tmp_path / "viewer/package.json", (old - 5, old - 5))
+    (tmp_path / "viewer/src/a.svelte").write_text("", encoding="utf-8")
+    line = unbuilt(viewer)
+    assert line and "built before its source last changed" in line and "npm ci && npm run build" in line
+    os.utime(tmp_path / "viewer/src/a.svelte", (old - 5, old - 5))
+    assert unbuilt(viewer) is None
 
 
 def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tmp_path: Path) -> None:

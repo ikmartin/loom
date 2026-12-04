@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, how each result's check stands, and how the Lean its `\\lean` names stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/checks` records the person's check of a result, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, discards a check found on no result or reopens one discarded, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, how each result's check stands, and how the Lean its `\\lean` names stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/checks` records the person's check of a result, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, discards a check found on no result or reopens one discarded, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds. A build that holds no policy, or no `index.html`, is answered at every path with a page, without script, that says to build the viewer.
 """
 
 from __future__ import annotations
@@ -55,6 +55,11 @@ PERSON = "person"
 SANDBOXED = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
 #: Where the built viewer's `index.html` holds the content policy SvelteKit wrote, with the hash of its one inline script.
 _POLICY = re.compile(r'<meta http-equiv="content-security-policy" content="([^"]*)"', re.I)
+#: The command that builds the viewer, and the page every path shows where it is not built.
+_BUILD = "npm ci && npm run build"
+_UNBUILT = f"<!doctype html><meta charset=utf-8><title>loom: viewer not built</title><h1>The viewer is not built</h1><p>Build it, then reload: run <code>{_BUILD}</code> in the checkout's <code>viewer/</code> folder.</p>"
+#: The policy that lets that page load and run nothing.
+_NOTHING = "default-src 'none'; frame-ancestors 'none'"
 #: The files whose saves the viewer hears of as a new version of the quilt's pages.
 PAGES = (*markup.MARKUP, ".tex", ".sty")
 #: The built viewer in a checkout of loom, where v0.2 runs from.
@@ -357,11 +362,16 @@ def listen(
                 return self._send(HTTPStatus.OK, json.dumps(place).encode(), "application/json")
             if url.path.startswith("/api/"):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
+            policy = _policy(viewer)
+            if policy is None:
+                return self._send(
+                    HTTPStatus.OK, _UNBUILT.encode(), "text/html; charset=utf-8", {"Content-Security-Policy": _NOTHING}
+                )
             file = (viewer / unquote(url.path).lstrip("/")).resolve()
             if not file.is_file() or not file.is_relative_to(viewer):
                 file = viewer / "index.html"
             kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-            self._send(HTTPStatus.OK, file.read_bytes(), kind, {"Content-Security-Policy": _policy(viewer)})
+            self._send(HTTPStatus.OK, file.read_bytes(), kind, {"Content-Security-Policy": policy})
 
         def do_POST(self) -> None:
             if (
@@ -453,16 +463,34 @@ def listen(
     return server
 
 
-def _policy(viewer: Path) -> str:
-    """The content policy every file of the built viewer is served with, read from its `index.html` at each request, so a rebuild takes effect on a reload.
+def _policy(viewer: Path) -> str | None:
+    """The content policy every file of the built viewer is served with, read from its `index.html` at each request, so a rebuild takes effect on a reload; None where the build holds none.
 
-    SvelteKit wrote it there with its bootstrap's hash; `frame-ancestors 'none'`, which a page's own policy cannot carry, is added, so no other page frames the viewer to steer its clicks. A build without one gets `default-src 'none'`, and shows nothing.
+    SvelteKit wrote it there with its bootstrap's hash; `frame-ancestors 'none'`, which a page's own policy cannot carry, is added, so no other page frames the viewer to steer its clicks. A build without one, or without an `index.html`, is no build: the caller answers with the page that says to build it, never a blank one.
     """
     try:
         found = _POLICY.search((viewer / "index.html").read_text(encoding="utf-8"))
     except OSError:
-        found = None
-    return (html.unescape(found[1]) if found else "default-src 'none'") + "; frame-ancestors 'none'"
+        return None
+    return html.unescape(found[1]) + "; frame-ancestors 'none'" if found else None
+
+
+def unbuilt(viewer: Path) -> str | None:
+    """The line `loom serve` prints at start where the viewer in `viewer` will not show, or None.
+
+    Says so for a build with no policy or no `index.html`, and, in a checkout's `viewer/` (`src/` and `package.json` beside `build/`), for one older than `src/`, `package.json` or `package-lock.json`. One walk, nothing per request; the build is still served.
+    """
+    if _policy(viewer) is None:
+        return f"loom serve: the viewer in {viewer} is not built, and shows a page saying so; run {_BUILD} in the checkout's viewer/ folder"
+    root = viewer.parent
+    if not (root / "src").is_dir() or not (root / "package.json").is_file():
+        return None
+    built = (viewer / "index.html").stat().st_mtime
+    sources = [root / "package.json", root / "package-lock.json"]
+    sources += (p for p in (root / "src").rglob("*") if p.is_file())
+    if any(p.stat().st_mtime > built for p in sources if p.exists()):
+        return f"loom serve: the viewer in {viewer} was built before its source last changed; run {_BUILD} in the checkout's viewer/ folder"
+    return None
 
 
 def shown(session: Session) -> dict[str, Any]:
