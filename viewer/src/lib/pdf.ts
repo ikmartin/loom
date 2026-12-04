@@ -6,7 +6,7 @@ import { marksOf } from './marks';
 import { docs } from './words/docs';
 import { ABOVE, boxes } from './outline';
 import { MARGIN as PLACE } from './lines';
-import { layout, placeAt, scrollFor, visible } from './place';
+import { layout, placeAt, scrollFor, shownPage, visible } from './place';
 import { clampZoom } from './zoom';
 
 type PdfJs = typeof import('pdfjs-dist');
@@ -194,11 +194,12 @@ export class PdfPages {
 		return sizes.length > 0 && this.goTo(n, sizes[n - 1].height);
 	}
 
-	/** Where the reader is: the page at the view's place, how many there are, the scale drawn and whether it fits the view; null before a PDF is shown. */
+	/** Where the reader is: the page most in view (`shownPage`), how many there are, the scale drawn and whether it fits the view; null before a PDF is shown. */
 	reading(): Reading | null {
 		const shown = this.shown;
-		const here = this.here();
-		return shown && here ? { page: here.page, count: shown.sizes.length, scale: shown.scale, fit: this.zoom === null } : null;
+		if (!shown) return null;
+		const page = shownPage(this.scroller.scrollTop, this.scroller.clientHeight, shown.tops, shown.heights) + 1;
+		return { page, count: shown.sizes.length, scale: shown.scale, fit: this.zoom === null };
 	}
 
 	private told(): void {

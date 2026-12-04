@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAP, layout, placeAt, scrollFor, visible } from '../../src/lib/place';
+import { GAP, layout, placeAt, scrollFor, shownPage, visible } from '../../src/lib/place';
 
 describe('a place in a column of pages', () => {
 	const heights = [100, 100, 200];
@@ -34,5 +34,14 @@ describe('a place in a column of pages', () => {
 		expect(visible(0, 50, tops, heights)).toEqual([0]);
 		expect(visible(tops[1] - GAP - 5, GAP + 10, tops, heights)).toEqual([0, 1]);
 		expect(visible(tops[2] + 10, 1000, tops, heights)).toEqual([2]);
+	});
+
+	it('shows the page most in view, whatever a pixel of rounding leaves of the one above, the upper of two alike', () => {
+		const h = [100, 100, 100, 100];
+		const { tops: t } = layout(h);
+		expect(shownPage(t[2] - 1, 80, t, h)).toBe(2);
+		expect(shownPage(t[2] - 30, 80, t, h)).toBe(2);
+		expect(shownPage(t[2] - 60, 80, t, h)).toBe(1);
+		expect(shownPage(0, 1000, t, h)).toBe(0);
 	});
 });

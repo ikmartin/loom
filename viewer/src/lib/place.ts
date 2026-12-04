@@ -34,3 +34,14 @@ export function scrollFor(place: Place, tops: number[], heights: number[]): numb
 export function visible(top: number, height: number, tops: number[], heights: number[]): number[] {
 	return tops.flatMap((t, i) => (t < top + height && t + heights[i] > top ? [i] : []));
 }
+
+/** The page the view shows, counted from 0: the one with the most of its height in a view from `top` of `height` pixels, the upper of two that show alike. */
+export function shownPage(top: number, height: number, tops: number[], heights: number[]): number {
+	let best = 0;
+	let most = -1;
+	tops.forEach((t, i) => {
+		const seen = Math.min(t + heights[i], top + height) - Math.max(t, top);
+		if (seen > most + 0.5) [best, most] = [i, seen];
+	});
+	return best;
+}

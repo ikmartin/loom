@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { clampZoom, MAX_ZOOM, MIN_ZOOM, percent, stepZoom } from '../../src/lib/zoom';
 
 describe('the zoom', () => {
-	it('steps to the next whole ten percent, in or out, from wherever fitting the width left it', () => {
+	it('steps to the next whole ten percent at least five away, in or out, from wherever fitting the width left it', () => {
 		expect(stepZoom(1, 1)).toBe(1.1);
 		expect(stepZoom(1, -1)).toBe(0.9);
-		expect(stepZoom(0.87, 1)).toBe(0.9);
+		expect(stepZoom(0.87, 1)).toBe(1);
 		expect(stepZoom(0.87, -1)).toBe(0.8);
+		expect(stepZoom(1.89, 1)).toBe(2);
+		expect(stepZoom(1.89, -1)).toBe(1.8);
+		expect(stepZoom(1.81, -1)).toBe(1.7);
 		expect(percent(stepZoom(1.234, 1))).toBe('130%');
 	});
 
