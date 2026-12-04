@@ -37,10 +37,12 @@ export const frame = {
 	column: {
 		/** The column's head before the quilt's name has come. */
 		unnamed: 'loom',
-		/** The button at the column's head that folds it to a strip. */
+		/** The button at the column's head that folds it to a strip, and its hover card. */
 		hide: 'Hide the column',
-		/** The button atop the folded strip that opens the column again. */
-		show: 'Show the column'
+		hideHint: (keys: string) => `Hide the column, its views and the quilt’s files, to give the page the width (${keys}). Kept as you leave it.`,
+		/** The button atop the folded strip that opens the column again, and its hover card. */
+		show: 'Show the column',
+		showHint: (keys: string) => `Show the column again: the views, the quilt’s files and Review’s queues (${keys}).`
 	},
 	/** The column's foot: the dot and its words, whether loom serve answers. */
 	foot: {
@@ -52,16 +54,17 @@ export const frame = {
 		/** The list's accessible name. */
 		label: 'commands after the leader',
 		jump: 'go to a result',
-		hideTree: 'hide the file tree',
-		showTree: 'show the file tree',
 		hideColumn: 'hide the column',
 		showColumn: 'show the column',
+		settings: 'settings',
 		/** Beside the current view's name in the list. */
 		here: 'here'
 	},
 	/** The gear at the column's head and the panel it opens: the leader, and what the reader's bar keeps. */
 	settings: {
 		open: 'Settings',
+		/** The gear's hover card. */
+		hover: (keys: string) => `Settings: the leader key, the marks on the page, the zoom and where the review copy stands (${keys})`,
 		leader: 'Leader key',
 		/** Under the leader's key in Settings. */
 		leaderHint: 'Pressed first, then a key from the list it shows. ⌘K goes to a result whatever the leader.',

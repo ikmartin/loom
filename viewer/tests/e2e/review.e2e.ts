@@ -19,7 +19,7 @@ async function reviewing(page: Page) {
 	await page.route('**/api/review', async (route: Route) => {
 		asked.push(route.request().method());
 		await gate.hold;
-		const said = { basis: gate.basis, red: [placed.id], unmarked: [], left: [{ id: stale.id, why: 'stale', message: 'its old text no longer stands once at its place' }], at: { [placed.id]: [1, 640, 590] } };
+		const said = { basis: gate.basis, red: [placed.id], unmarked: [], left: [{ id: stale.id, why: 'stale', message: 'its old text no longer stands once at its place' }], at: { [placed.id]: [1, 640, 590, 72, 300] } };
 		return route.fulfill({ body: pdf(['Review copy here', 'its second page']), contentType: 'application/pdf', headers: { 'X-Loom-Review': JSON.stringify(said) } });
 	});
 	return { asked, gate };
@@ -45,8 +45,10 @@ test('the review copy takes the paper’s place by the bar or the leader, banded
 	await expect(page.locator('.reader.file')).toBeVisible();
 	await expect(page.locator('.reader.pages')).toBeHidden();
 	await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
-	// the stale suggestion is named and said to be left out
-	await expect(band.locator(`li[data-record="${stale.id}"]`)).toHaveText('Lemma 1: “over” → “above”: left out: its words have changed since, so it is stale');
+	// a line high: what it left out is counted, and opens to a sentence each
+	expect((await band.boundingBox())!.height).toBeLessThan(64);
+	await band.getByText('1 left out').click();
+	await expect(band.locator(`li[data-record="${stale.id}"]`)).toHaveText('Lemma 1: the edit “over” → “above” is left out: its words have changed since it was filed.');
 
 	await band.getByRole('button', { name: 'Back to the paper' }).click();
 	await expect(band).toBeHidden();
@@ -91,15 +93,24 @@ test('a suggestion’s card previews how it prints, cropped from the review copy
 	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
 	await expect(card).toBeVisible();
 	await expect.poll(() => asked).toEqual(['POST']); // asked for as the card shows, before any press
+	const buttons = async () => Promise.all(['Preview', 'Discard', 'Keep'].map(async (name) => (await card.getByRole('button', { name }).boundingBox())!));
+	const [before, corner] = [await buttons(), (await card.boundingBox())!];
 	await card.getByRole('button', { name: 'Preview' }).click();
 	const preview = card.getByRole('figure', { name: 'how it prints' });
 	await expect(preview).toHaveText('Compiling the review copy…');
 	open();
 	await expect(preview.locator('canvas')).toBeVisible();
 	await expect(preview).not.toContainText('Compiling');
-	const band = (await preview.locator('canvas').boundingBox())!;
-	expect(band.height).toBeGreaterThan(20);
-	expect(band.width).toBeGreaterThan(300);
+	// at the page's own scale, the card growing down from where it stood, its buttons where they were
+	const scale = await page.evaluate(() => {
+		const p = document.querySelector('.page[data-page="1"]')!;
+		return p.getBoundingClientRect().width / 612;
+	});
+	const drawn = (await preview.locator('canvas').boundingBox())!;
+	expect(drawn.width / (468 + 12)).toBeCloseTo(scale, 1);
+	expect(drawn.height).toBeGreaterThan(40 * scale);
+	expect(await buttons()).toEqual(before);
+	expect([(await card.boundingBox())!.x, (await card.boundingBox())!.y]).toEqual([corner.x, corner.y]);
 	// pressed again, it hides; pressed a third time, it crops the same copy, compiling nothing
 	await card.getByRole('button', { name: 'Preview' }).click();
 	await expect(preview).not.toBeAttached();
@@ -109,7 +120,8 @@ test('a suggestion’s card previews how it prints, cropped from the review copy
 
 	// the stale one cannot be previewed, and says so
 	await page.keyboard.press('Escape');
-	await page.locator('.mark.stale').click();
+	const tick = (await page.locator('.mark.stale').boundingBox())!;
+	await page.mouse.click(tick.x + tick.width / 2, tick.y + tick.height / 2);
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]')).toContainText('it cannot be kept or previewed');
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button', { name: 'Preview' })).toHaveCount(0);
 	expect(errors).toEqual([]);

@@ -53,11 +53,10 @@ export const docs = {
 		/** The stepper over notes and suggestions in the paper's order, each held open in turn. */
 		previous: (keys: string) => `Previous note or suggestion, its card held open (${keys})`,
 		next: (keys: string) => `Next note or suggestion, its card held open (${keys})`,
-		file: (keys: string) => `Note or suggest an edit on the words selected (${keys}). Selecting words on the page opens the same box.`,
-		fileNone: (keys: string) => `Select words on the page, then file a note or a suggested edit on them (${keys}).`,
 		/** The review copy's toggle, by what it would show. */
 		copy: (keys: string) => `The review copy: the paper compiled with every pending suggestion in red, at the same place (${keys}). Your files are not changed.`,
 		paper: (keys: string) => `Back to the paper, at the same place (${keys})`,
+		copyNone: 'The review copy: the paper with every pending suggestion in red. No suggestion is pending now.',
 		beside: (keys: string) => `The paper and its review copy side by side, scrolling together (${keys})`,
 		apart: (keys: string) => `The review copy alone again (${keys})`,
 		more: 'More of the reader’s controls, which the pane is too narrow to show',
@@ -72,7 +71,6 @@ export const docs = {
 			marks: 'show or hide the marks',
 			showMarks: 'show the marks',
 			hideMarks: 'hide the marks',
-			file: 'note on the selection',
 			next: 'next note or suggestion',
 			previous: 'previous note or suggestion',
 			copy: 'review copy or paper',
@@ -97,6 +95,8 @@ export const docs = {
 	/** The view menu in the pane's head, and the leader's command that switches between its two choices. */
 	view: {
 		menu: 'View',
+		/** The menu's hover card. */
+		hover: (keys: string) => `The page as it prints, or the file as it is written, at the same place (${keys})`,
 		rendered: 'Rendered',
 		verbatim: 'Verbatim',
 		/** Hover text of each choice: what it shows. */
@@ -160,6 +160,8 @@ export const docs = {
 		save: 'File',
 		/** An opened note: its accessible name, its author and time, the words it was filed on where the page now differs, and its close button. */
 		opened: 'note',
+		/** A card's ×, and its hover card. */
+		closeHint: 'Close this card (Escape)',
 		by: (who: string, when: string) => `${who} · ${day(when)}`,
 		originally: 'Filed on',
 		close: 'Close',
@@ -167,7 +169,11 @@ export const docs = {
 		card: 'suggested edit',
 		suggestion: 'Suggested edit',
 		keep: 'Keep',
+		keepHint: 'Write this edit into the source, where its old words stand; Undo takes it back out.',
 		undo: 'Undo',
+		undoHint: 'Take the edit back out of the source, as it was before Keep',
+		/** An undone Keep, until the compile places the edit again. */
+		undone: 'Undone. It stands here again once the source compiles.',
 		kept: 'Kept in the source.',
 		stale: 'Its words have changed since; it cannot be kept or previewed.',
 		/** A stale suggestion's card: the button that leaves an agent the task of filing it again, what the card says once it has, one whose new text already stands, and Discard. */
@@ -176,12 +182,15 @@ export const docs = {
 		asked: 'Its words have changed since; it is left for an agent to redo. Tell one “do the tasks I left you in loom”.',
 		made: 'Already made in the source: its new text stands where its old text stood.',
 		discard: 'Discard',
+		discardHint: 'Set this edit aside without changing the source; Reopen brings it back.',
 		discarded: 'Discarded.',
 		/** A note's act, and what its card says once it is done. */
 		resolve: 'Resolve',
+		resolveHint: 'Mark this note answered; it leaves the page, and Reopen brings it back.',
 		resolved: 'Resolved.',
 		/** Taking back a Discard or a Resolve. */
 		reopen: 'Reopen',
+		reopenHint: 'Bring it back, as it was before',
 		/** Why loom refused, by its code; the server's own message otherwise. */
 		refused: (code: string | undefined, message: string | undefined) =>
 			({
@@ -196,19 +205,22 @@ export const docs = {
 	review: {
 		building: 'Compiling the review copy…',
 		name: (document: string) => `Review copy of ${document}`,
-		band: 'Review copy, not the paper: the pending suggestions applied, their new text in red. Your files are unchanged.',
+		band: 'Review copy, not the paper: pending suggestions in red; your files are unchanged.',
 		back: 'Back to the paper',
 		failed: (message: string) => `No review copy: ${message}`,
 		dropped: 'The review copy was closed: the source or the suggestions changed since. Ask for it again to see them as they stand.',
-		/** A suggestion named in the band: its statement, where known, and its words. */
-		named: (printed: string, old: string, now: string) => `${printed ? `${printed}: ` : ''}“${old}” → “${now}”`,
-		unmarked: 'applied, not in red: marking it would change how it reads',
-		left: (why: string, message: string) =>
+		/** The band's count of the suggestions it shows without red or leaves out, which opens to a sentence each. */
+		apart: (plain: number, left: number) =>
+			[plain ? `${plain} not in red` : '', left ? `${left} left out` : ''].filter(Boolean).join(', '),
+		/** A suggestion in the band, before its old and new words, and what became of it, ending its sentence. */
+		edit: 'the edit',
+		why: (why: string, message: string) =>
 			({
-				stale: 'left out: its words have changed since, so it is stale',
-				overlaps: 'left out: its words overlap another suggestion’s, shown instead',
-				breaks: `left out: its new text breaks the compile (${message.split('\n')[0]})`
-			})[why] ?? `left out: ${message}`
+				unmarked: 'is in the copy but not in red: marking it would change how it reads.',
+				stale: 'is left out: its words have changed since it was filed.',
+				overlaps: 'is left out: its words overlap another suggestion’s, which the copy shows.',
+				breaks: `is left out: its new text breaks the compile (${message.split('\n')[0]}).`
+			})[why] ?? `is left out: ${message}`
 	},
 	/** The person's check of a result: what its name in the margin adds at rest, and its card over the page. */
 	checks: {

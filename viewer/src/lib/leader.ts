@@ -9,14 +9,15 @@ export type Pressed = Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'sh
 export const DEFAULT_LEADER: Chord = { ctrl: true, alt: false, meta: false, shift: false, code: 'KeyL' };
 
 /** The commands, each by the key that runs it after the leader; which are offered depends on the view, and in Docs on what it shows (`DOCS`). */
-export type Command = 'jump' | 'view' | 'tree' | 'docs' | 'library' | 'web' | 'review' | DocsCommand;
-/** Docs' reader's own: the page before and after and a page by number, zoom in and out and fit to the width, the marks shown or hidden, a note or a suggestion filed on the selection, the next and the previous of them, and the review copy in place of the paper or beside it. */
-export type DocsCommand = 'pageUp' | 'pageDown' | 'page' | 'zoomIn' | 'zoomOut' | 'fit' | 'marks' | 'file' | 'next' | 'previous' | 'copy' | 'beside';
-export const DOCS: readonly DocsCommand[] = ['pageUp', 'pageDown', 'page', 'zoomIn', 'zoomOut', 'fit', 'marks', 'file', 'next', 'previous', 'copy', 'beside'];
+export type Command = 'jump' | 'view' | 'tree' | 'settings' | 'docs' | 'library' | 'web' | 'review' | DocsCommand;
+/** Docs' reader's own: the page before and after and a page by number, zoom in and out and fit to the width, the marks shown or hidden, the next and the previous note or suggestion, and the review copy in place of the paper or beside it. */
+export type DocsCommand = 'pageUp' | 'pageDown' | 'page' | 'zoomIn' | 'zoomOut' | 'fit' | 'marks' | 'next' | 'previous' | 'copy' | 'beside';
+export const DOCS: readonly DocsCommand[] = ['pageUp', 'pageDown', 'page', 'zoomIn', 'zoomOut', 'fit', 'marks', 'next', 'previous', 'copy', 'beside'];
 export const KEYS: Record<Command, string> = {
 	jump: 'k',
 	view: 'v',
 	tree: 't',
+	settings: 's',
 	docs: 'd',
 	library: 'l',
 	web: 'w',
@@ -28,7 +29,6 @@ export const KEYS: Record<Command, string> = {
 	zoomOut: '-',
 	fit: '0',
 	marks: 'm',
-	file: 'a',
 	next: 'n',
 	previous: 'p',
 	copy: 'c',

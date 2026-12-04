@@ -1,5 +1,6 @@
 <script lang="ts">
 	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked, with the leader's key that switches them. Rendered is greyed, with its reason, where a file has none.
+	import { hovercard, QUICK } from './hovercards.svelte';
 	import { docs as words } from './words/docs';
 
 	let {
@@ -23,7 +24,7 @@
 />
 
 <div class="view-menu" bind:this={menu}>
-	<button class="toggle" aria-haspopup="menu" aria-expanded={open} onclick={() => (open = !open)}>{words.view.menu} <span aria-hidden="true">▾</span></button>
+	<button class="toggle" aria-haspopup="menu" aria-expanded={open} use:hovercard={{ text: words.view.hover(keys), delay: QUICK }} onclick={() => (open = !open)}>{words.view.menu} <span aria-hidden="true">▾</span></button>
 	{#if open}
 		<div class="items" role="menu" aria-label={words.view.menu}>
 			<button

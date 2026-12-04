@@ -45,6 +45,11 @@ function load(): Promise<MJ> {
 	return loaded;
 }
 
+/** Load MathJax ahead of the first formula it sets, as when a document's records first come, so a card's first hover shows its formulas typeset rather than their source. */
+export function preload(): void {
+	void load().catch(() => {});
+}
+
 /** Typeset the mathematics written inside `el`, once what was typeset there before is forgotten; a MathJax that does not load leaves the source showing. No formula is a Tab stop, though a display that scrolls would be one by itself. */
 export async function typeset(el: Element): Promise<void> {
 	const mj = await load().catch(() => null);

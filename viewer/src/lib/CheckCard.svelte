@@ -1,6 +1,8 @@
 <script lang="ts">
 	// A result's check, over the page by its statement: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it; under it, quietly, how the Lean its \lean names stands, in the Lean check's words.
 	import type { Checked } from './api';
+	import { hovercard, QUICK } from './hovercards.svelte';
+	import Icon from './Icon.svelte';
 	import { docs } from './words/docs';
 
 	const words = docs.checks;
@@ -39,7 +41,7 @@
 <div class="card check" data-state={standing} role="group" aria-label={words.card} {style} bind:clientHeight={height} {onpointerenter} {onpointerleave}>
 	<header>
 		<span>{printed}</span>
-		<button class="icon-button" title={docs.records.close} aria-label={docs.records.close} onclick={onclose}>×</button>
+		<button class="icon-button" aria-label={docs.records.close} use:hovercard={{ text: docs.records.closeHint, delay: QUICK }} onclick={onclose}><Icon name="close" /></button>
 	</header>
 	<p class="said">{words.said(standing, checked?.time ?? null)}</p>
 	{#if checked && (standing === 'stale' || standing === 'blocked')}
@@ -50,7 +52,7 @@
 	{#if refused}<p class="refused">{refused}</p>{/if}
 	{#if standing !== 'blocked'}
 		<div class="actions">
-			<button class:primary={standing !== 'current'} title={words.checkHint} onclick={oncheck} disabled={busy}>{standing === 'none' ? words.check : words.again}</button>
+			<button class:primary={standing !== 'current'} use:hovercard={{ text: words.checkHint, delay: QUICK }} onclick={oncheck} disabled={busy}>{standing === 'none' ? words.check : words.again}</button>
 		</div>
 	{/if}
 	{#if lean.length}

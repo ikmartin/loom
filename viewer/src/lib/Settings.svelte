@@ -1,18 +1,20 @@
 <script lang="ts">
 	// The gear at the column's head and its panel: the leader key, recorded from the next chord pressed, and what the reader's bar keeps (whether the marks show, the zoom, the review copy's place), each changed here as there. The panel closes on Escape or a click outside it.
+	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
-	import { chordOf, DEFAULT_LEADER, describe, onlyModifier } from './leader';
+	import { chordOf, DEFAULT_LEADER, describe, KEYS, onlyModifier } from './leader';
 	import { ui } from './ui.svelte';
 	import { frame as words } from './words/frame';
 	import { percent } from './zoom';
 
-	let open = $state(false);
+	/** Where its hover card and panel stand: under the gear in the open column, beside it in the folded strip. */
+	let { place = 'below' }: { place?: Placement } = $props();
 	let recording = $state(false);
 	let said = $state('');
 	let box = $state<HTMLElement | null>(null);
 
 	function key(e: KeyboardEvent): void {
-		if (!open) return;
+		if (!ui.settings) return;
 		if (recording) {
 			e.preventDefault();
 			e.stopImmediatePropagation();
@@ -26,7 +28,7 @@
 				recording = false;
 				said = '';
 			}
-		} else if (e.key === 'Escape') open = false;
+		} else if (e.key === 'Escape') ui.settings = false;
 	}
 </script>
 
@@ -34,7 +36,7 @@
 <svelte:window
 	onkeydowncapture={key}
 	onpointerdown={(e) => {
-		if (open && box && !box.contains(e.target as Node)) open = recording = false;
+		if (ui.settings && box && !box.contains(e.target as Node)) ui.settings = recording = false;
 	}}
 />
 
@@ -53,15 +55,15 @@
 <div class="settings" bind:this={box}>
 	<button
 		class="icon-button"
-		title={words.settings.open}
 		aria-label={words.settings.open}
-		aria-expanded={open}
-		onclick={() => ((open = !open), (recording = false), (said = ''))}
+		aria-expanded={ui.settings}
+		use:hovercard={{ text: words.settings.hover(`${describe(ui.leader)} ${KEYS.settings}`), place, delay: QUICK }}
+		onclick={() => ((ui.settings = !ui.settings), (recording = false), (said = ''))}
 	>
 		<Icon name="gear" />
 	</button>
-	{#if open}
-		<div class="panel" role="dialog" aria-label={words.settings.open}>
+	{#if ui.settings}
+		<div class="panel" class:beside={place === 'beside'} role="dialog" aria-label={words.settings.open}>
 			<label for="leader">{words.settings.leader}</label>
 			<div class="row">
 				<button id="leader" class="chord" class:recording onclick={() => ((recording = true), (said = ''))}>
@@ -91,6 +93,12 @@
 		position: absolute;
 		top: 32px;
 		left: 0;
+	}
+	.panel.beside {
+		top: 0;
+		left: 36px;
+	}
+	.panel {
 		z-index: 80;
 		width: 300px;
 		padding: 12px;

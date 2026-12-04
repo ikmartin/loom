@@ -83,7 +83,7 @@ test('the leader lists the commands after it, runs the one whose key follows, an
 
 	await page.keyboard.press('Control+l');
 	await expect(list).toContainText('Ctrl-l');
-	for (const line of ['kgo to a result', 'thide the file tree', 'dDocshere', 'lLibrary', 'wWeb', 'rReview']) await expect(list).toContainText(line);
+	for (const line of ['kgo to a result', 'thide the column', 'ssettings', 'dDocshere', 'lLibrary', 'wWeb', 'rReview']) await expect(list).toContainText(line);
 	await page.keyboard.press('l');
 	await expect(list).not.toBeAttached();
 	expect(await current(page)).toBe('Library');
@@ -103,7 +103,7 @@ test('the leader lists the commands after it, runs the one whose key follows, an
 	await expect(page.getByRole('button', { name: 'Show the column' })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Files' })).not.toBeAttached();
 	await page.keyboard.press('Control+l');
-	await expect(list).toContainText('show the file tree');
+	await expect(list).toContainText('show the column');
 	await page.keyboard.press('t');
 	await expect(page.getByRole('region', { name: 'Files' })).toBeVisible();
 

@@ -1,7 +1,9 @@
 <script lang="ts">
-	// A record's card over the page: a note (its words, its author, the words it was filed on where the page now differs) with Resolve; or a suggested edit, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep, Reopen after Discard or Resolve. × closes it.
+	// A record's card over the page: a note (its words, its author, the words it was filed on where the page now differs) with Resolve; or a suggested edit, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. The preview opens under the acts, so they stay where they are. Each button's hover card says what it does; × closes the card.
 	import type { Snippet } from 'svelte';
 	import type { Note, Suggestion } from './api';
+	import { hovercard, QUICK } from './hovercards.svelte';
+	import Icon from './Icon.svelte';
 	import { changed, fragment } from './tex';
 	import Tex from './Tex.svelte';
 	import { ui } from './ui.svelte';
@@ -32,8 +34,8 @@
 	}: {
 		note?: Note | null;
 		suggestion?: Suggestion | null;
-		/** What the person did on this card, still on screen: `kept`, `discarded` or `resolved`. */
-		done?: 'kept' | 'discarded' | 'resolved' | null;
+		/** What the person did on this card, still on screen: `kept`, `discarded`, `resolved`, or `undone` until the compile places the edit again. */
+		done?: 'kept' | 'discarded' | 'resolved' | 'undone' | null;
 		refused?: string | null;
 		busy?: boolean;
 		previewing?: boolean;
@@ -60,8 +62,12 @@
 {#snippet head(text: string)}
 	<header>
 		<span>{text}</span>
-		<button class="icon-button" title={words.close} aria-label={words.close} onclick={onclose}>×</button>
+		<button class="icon-button" aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={onclose}><Icon name="close" /></button>
 	</header>
+{/snippet}
+
+{#snippet act(label: string, hint: string, onclick: (() => void) | undefined, primary = false)}
+	<button class:primary use:hovercard={{ text: hint, delay: QUICK }} {onclick} disabled={busy}>{label}</button>
 {/snippet}
 
 {#if note}
@@ -75,9 +81,9 @@
 		<div class="actions">
 			{#if done}
 				<span class="said">{words.resolved}</span>
-				<button onclick={onreopen} disabled={busy}>{words.reopen}</button>
+				{@render act(words.reopen, words.reopenHint, onreopen)}
 			{:else}
-				<button onclick={onresolve} disabled={busy}>{words.resolve}</button>
+				{@render act(words.resolve, words.resolveHint, onresolve)}
 			{/if}
 		</div>
 	</div>
@@ -87,22 +93,24 @@
 		{@render head(`${words.suggestion} · ${suggestion.by}`)}
 		<p class="edit"><Tex html={changed(fragment(suggestion.old), fragment(suggestion.new), ui.names, 6)} /></p>
 		{#if suggestion.body}<p class="why"><Tex tex={suggestion.body} /></p>{/if}
-		{#if previewing && !done && !stale}{@render preview?.()}{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
 		{#if stale}<p class="said">{suggestion.made ? words.made : suggestion.task ? words.asked : words.stale}</p>{/if}
 		<div class="actions">
-			{#if done}
+			{#if done === 'undone'}
+				<span class="said">{words.undone}</span>
+			{:else if done}
 				<span class="said">{done === 'kept' ? words.kept : words.discarded}</span>
-				<button onclick={done === 'kept' ? onundo : onreopen} disabled={busy}>{done === 'kept' ? words.undo : words.reopen}</button>
+				{#if done === 'kept'}{@render act(words.undo, words.undoHint, onundo)}{:else}{@render act(words.reopen, words.reopenHint, onreopen)}{/if}
 			{:else if stale}
-				{#if !suggestion.task && !suggestion.made}<button title={words.redoHint} onclick={onredo} disabled={busy}>{words.redo}</button>{/if}
-				<button onclick={ondiscard} disabled={busy}>{words.discard}</button>
+				{#if !suggestion.task && !suggestion.made}{@render act(words.redo, words.redoHint, onredo)}{/if}
+				{@render act(words.discard, words.discardHint, ondiscard)}
 			{:else}
-				<button class="quiet" aria-pressed={previewing} title={docs.preview.hint} onclick={onpreview}>{docs.preview.show}</button>
-				<button onclick={ondiscard} disabled={busy}>{words.discard}</button>
-				<button class="primary" onclick={onkeep} disabled={busy}>{words.keep}</button>
+				<button class="quiet" aria-pressed={previewing} use:hovercard={{ text: docs.preview.hint, delay: QUICK }} onclick={onpreview}>{docs.preview.show}</button>
+				{@render act(words.discard, words.discardHint, ondiscard)}
+				{@render act(words.keep, words.keepHint, onkeep, true)}
 			{/if}
 		</div>
+		{#if previewing && !done && !stale}{@render preview?.()}{/if}
 	</div>
 {/if}
 

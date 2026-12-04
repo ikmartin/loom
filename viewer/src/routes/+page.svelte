@@ -10,7 +10,7 @@
 	import Review from '$lib/Review.svelte';
 	import WhichKey from '$lib/WhichKey.svelte';
 	import { commandKey, describe, DOCS, isJump, KEYS, matches, onlyModifier, type Command, type DocsCommand } from '$lib/leader';
-	import { ui } from '$lib/ui.svelte';
+	import { narrowAt, ui } from '$lib/ui.svelte';
 	import { docs as docsWords } from '$lib/words/docs';
 	import { frame as words, VIEWS } from '$lib/words/frame';
 
@@ -53,7 +53,7 @@
 
 	/** The commands the leader offers in this view, with the key that runs each; going to a result, switching Rendered and Verbatim where what is open has both, and the reader's own commands where it offers them, are Docs' alone. */
 	const entries = $derived(
-		(['jump', 'view', 'tree', ...VIEWS, ...DOCS] as Command[])
+		(['jump', 'view', 'tree', 'settings', ...VIEWS, ...DOCS] as Command[])
 			.filter((c) => (c !== 'jump' || !away) && (c !== 'view' || (!away && ui.forms)) && (!isDocs(c) || (!away && !!ui.commands[c])))
 			.map((c) => ({ c, key: KEYS[c], name: nameOf(c), here: c === ui.view }))
 	);
@@ -67,15 +67,16 @@
 		if (c === 'marks') return ui.marks ? docsWords.bar.leader.hideMarks : docsWords.bar.leader.showMarks;
 		if (isDocs(c)) return docsWords.bar.leader[c];
 		if (c === 'view') return !ui.verbatim ? docsWords.view.showSource : ui.forms === 'pdf' ? docsWords.view.showPdf : docsWords.view.showPage;
+		if (c === 'settings') return words.leader.settings;
 		if (c !== 'tree') return words.views[c].name;
-		if (away) return ui.folded ? words.leader.showColumn : words.leader.hideColumn;
-		return ui.folded ? words.leader.showTree : words.leader.hideTree;
+		return ui.folded ? words.leader.showColumn : words.leader.hideColumn;
 	}
 
 	function run(c: Command): void {
 		if (c === 'jump') ui.jumping = true;
 		else if (c === 'view') ui.toggle();
 		else if (c === 'tree') ui.fold(!ui.folded);
+		else if (c === 'settings') ui.settings = !ui.settings;
 		else if (isDocs(c)) ui.commands[c]?.();
 		else ui.view = c;
 	}
@@ -109,7 +110,7 @@
 	<title>{now?.document ?? listing?.quilt ?? words.column.unnamed}</title>
 </svelte:head>
 
-<svelte:window onkeydown={keydown} onpointerdown={() => leading && lead(false)} />
+<svelte:window onkeydown={keydown} onpointerdown={() => leading && lead(false)} onresize={() => (ui.narrow = narrowAt(window.innerWidth))} />
 
 <div class="frame">
 	<Column {listing} {connected} />

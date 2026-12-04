@@ -1,4 +1,4 @@
-// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, whether ⌘K's box is open, the reader's zoom, whether it shows the marks and whether the review copy stands beside the paper, the commands Docs offers the leader, and the queue Review shows. The column's fold, the leader, the zoom, the marks and the review copy's place are the person's, kept in this browser.
+// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, whether ⌘K's box is open, the reader's zoom, whether it shows the marks and whether the review copy stands beside the paper, the commands Docs offers the leader, and the queue Review shows. The column's fold, the leader, the zoom, the marks and the review copy's place are the person's, kept in this browser; until the person folds or opens the column, it starts folded where open it would leave the pages too narrow.
 
 import { readChord, type Chord, type Command } from './leader';
 import { clampZoom } from './zoom';
@@ -11,6 +11,15 @@ const COLUMN = 'loom.column';
 const ZOOM = 'loom.zoom';
 const MARKS = 'loom.marks';
 const BESIDE = 'loom.beside';
+
+/** The column's width open, and the narrowest the pages may be before it starts folded. */
+const RAIL = 252;
+const PAGES = 480;
+
+/** Whether a window `width` pixels wide leaves the pages under `PAGES` with the column open, its margins counted. */
+export function narrowAt(width: number): boolean {
+	return width - RAIL - 32 < PAGES;
+}
 
 /** A zoom read back from storage: null, fitting the width, where what is stored is not one. */
 export function readZoom(stored: string | null): number | null {
@@ -38,7 +47,13 @@ export function keep(key: string, value: string): void {
 
 class Ui {
 	view = $state<View>('docs');
-	folded = $state(kept(COLUMN) === 'folded');
+	/** The column's fold as the person last set it; null before they have, when it follows the window (`narrow`). */
+	#chosen = $state<string | null>(kept(COLUMN));
+	/** Whether the window is too narrow for the column open, which would leave the pages under `PAGES` pixels. */
+	narrow = $state(typeof window !== 'undefined' && narrowAt(window.innerWidth));
+	get folded(): boolean {
+		return this.#chosen ? this.#chosen === 'folded' : this.narrow;
+	}
 	leader = $state<Chord>(readChord(kept(LEADER)));
 	/** A file of the quilt open in Docs in place of the document (a PDF, a Markdown or Org file, a `.tex` file the document does not read), by its quilt-relative path; null while the document is on screen. */
 	opened = $state<string | null>(null);
@@ -53,6 +68,8 @@ class Ui {
 	/** Docs' switch between Rendered and Verbatim at the same place, which the view menu and the leader run. */
 	toggle: (verbatim?: boolean) => void = () => {};
 	jumping = $state(false);
+	/** Whether Settings' panel is open, from its gear or the leader. */
+	settings = $state(false);
 	/** The reader's zoom in pixels to a point; null fits the pages to the view's width. */
 	zoom = $state<number | null>(readZoom(kept(ZOOM)));
 	/** Whether notes and suggestions are marked on the pages. */
@@ -75,8 +92,8 @@ class Ui {
 	}
 
 	fold(folded: boolean): void {
-		this.folded = folded;
-		keep(COLUMN, folded ? 'folded' : 'open');
+		this.#chosen = folded ? 'folded' : 'open';
+		keep(COLUMN, this.#chosen);
 	}
 
 	setZoom(z: number | null): void {

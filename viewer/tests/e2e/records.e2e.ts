@@ -30,8 +30,10 @@ async function keeping(page: Page, suggestions: (Spot & { old: string; new: stri
 			notes.push({ id: 'n-aaaaaaaa', by: 'person', time: '2026-12-02T10:00:00+00:00', body: String(body.body), state: 'placed', result, span: [0, 18], now: String(body.quote), boxes: [words], quote: String(body.quote) });
 			return route.fulfill({ status: 201, json: { id: 'n-aaaaaaaa' } });
 		}
-		const s = suggestions.find((x) => x.id === body.id);
-		if (s) s.state = path === '/api/keep' ? 'kept' : path === '/api/discard' ? 'discarded' : 'placed';
+		const s = suggestions.find((x) => x.id === body.id) as ((typeof suggestions)[number] & { made?: boolean }) | undefined;
+		// an undone Keep reads as already made until the compile after it places the edit again, as loom serve says
+		if (s) s.state = path === '/api/keep' ? 'kept' : path === '/api/discard' ? 'discarded' : path === '/api/undo' ? 'stale' : 'placed';
+		if (s) s.made = path === '/api/undo';
 		const n = notes.find((x) => x.id === body.id);
 		if (n) n.state = path === '/api/resolve' ? 'resolved' : 'placed';
 		return route.fulfill({ json: { act: 'k-aaaaaaaa' } });
@@ -156,25 +158,30 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	expect(errors).toEqual([]);
 });
 
-test('a suggestion’s card, its new text typeset, keeps it, undoes it and discards it, and a stale one’s card opens from its tab', async ({ page }) => {
+test('a suggestion’s card, its new text typeset, keeps it, undoes it and discards it without moving, and a stale one’s card opens from the line of its statement', async ({ page }) => {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
-	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
+	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] }, 2: { block, results: [lemma] } });
 	const suggestion = { id: 's-aaaaaaaa', by: 'agent', time: '2026-12-02T10:00:00+00:00', body: 'Name the stack.', state: 'placed', result: 1, span: [4, 15] as [number, number], now: 'a stack', boxes: [words], old: 'a stack', new: 'a stack \\(\\cX\\)' };
-	const stale = { ...suggestion, id: 's-bbbbbbbb', state: 'stale', span: null, now: '', boxes: [], old: 'over', new: 'above', body: '' };
+	const stale = { ...suggestion, id: 's-bbbbbbbb', state: 'stale', span: null, now: '', boxes: [], old: 'the hypothesis that \\(\\mathcal X\\) have affine diagonal cannot simply be dropped', new: 'the hypothesis that \\(\\mathcal X\\) has affine diagonal cannot be dropped', body: '' };
 	const sent = await keeping(page, [suggestion, stale]);
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 
-	// at rest, no card: the pending one marks its words, the stale one a tab beside its statement, never in the text
+	// at rest, no card: the pending one marks its words, the stale one the first line of its statement, on the page and never beside it
 	await expect(page.locator('.page[data-page="1"] .mark.suggestion')).toHaveCount(1);
 	await expect(page.locator('.page[data-page="1"] .mark.stale')).toHaveCount(1);
 	await expect(page.locator('.card')).toHaveCount(0);
+	const [tick, sheet] = [(await page.locator('.mark.stale').boundingBox())!, (await page.locator('.page[data-page="1"]').boundingBox())!];
+	expect(tick.x).toBeGreaterThan(sheet.x + 0.1 * sheet.width);
+	expect(tick.width).toBeGreaterThan(0.5 * sheet.width);
 
-	// the stale one's card, held from its tab, cannot be kept
+	// the stale one's card, held from that line, cannot be kept, and typesets its words
 	await page.mouse.click((await middleOf(page, 'stale')).x, (await middleOf(page, 'stale')).y);
 	const gone = page.locator('.card[data-record="s-bbbbbbbb"]');
 	await expect(gone).toContainText('it cannot be kept or previewed');
+	await expect(gone.locator('.edit mjx-container')).toBeAttached();
+	await expect(gone.locator('.edit')).not.toContainText('\\(');
 	await expect(gone.getByRole('button', { name: 'Keep' })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 
@@ -190,10 +197,19 @@ test('a suggestion’s card, its new text typeset, keeps it, undoes it and disca
 	expect(sent['/api/keep']).toEqual([{ id: 's-aaaaaaaa' }]);
 	await expect(page.locator('.mark.suggestion')).toHaveCount(0);
 
+	// undone, it says so and offers nothing until the compile places it again, drawn nowhere meanwhile; nothing moves
+	const was = (await card.boundingBox())!;
 	await card.getByRole('button', { name: 'Undo' }).click();
-	await expect(card.getByRole('button', { name: 'Keep' })).toBeVisible();
+	await expect(card).toContainText('Undone. It stands here again once the source compiles.');
 	expect(sent['/api/undo']).toEqual([{ id: 's-aaaaaaaa' }]);
+	await expect(card.getByRole('button')).toHaveCount(1); // its × alone
+	await expect(page.locator('.mark.suggestion, .mark.stale[data-record="s-aaaaaaaa"]')).toHaveCount(0);
+	expect([(await card.boundingBox())!.x, (await card.boundingBox())!.y]).toEqual([was.x, was.y]);
+	suggestion.state = 'placed';
+	server.next({ pdf: 2, pages: 2 });
+	await expect(card.getByRole('button', { name: 'Keep' })).toBeVisible();
 	await expect(page.locator('.mark.suggestion')).toHaveCount(1);
+	expect([(await card.boundingBox())!.x, (await card.boundingBox())!.y]).toEqual([was.x, was.y]);
 
 	await card.getByRole('button', { name: 'Discard' }).click();
 	await expect(card).toContainText('Discarded.');

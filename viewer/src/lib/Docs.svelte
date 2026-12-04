@@ -25,6 +25,8 @@
 	import CheckCard from './CheckCard.svelte';
 	import Composer from './Composer.svelte';
 	import { float, rectOf, type Rect } from './float';
+	import { hovercard, QUICK } from './hovercards.svelte';
+	import Icon from './Icon.svelte';
 	import { tell, type Selected } from './here';
 	import { describe } from './leader';
 	import Jump from './Jump.svelte';
@@ -35,25 +37,25 @@
 	import Preview from './Preview.svelte';
 	import ReaderBar from './ReaderBar.svelte';
 	import RecordCard from './RecordCard.svelte';
-	import ReviewBand from './ReviewBand.svelte';
+	import ReviewBand, { type Named } from './ReviewBand.svelte';
 	import Source from './Source.svelte';
 	import { statusOf, stoppedAt } from './status';
 	import { ui } from './ui.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import { docs as words } from './words/docs';
+	import { preload } from './mathjax';
 	import { stepZoom } from './zoom';
 
 	/** Milliseconds the pointer rests on a mark before its card shows (on a result's name, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes. */
 	const DWELL = 80;
 	const NAMED = 300;
 	const GRACE = 300;
-	/** A card's widest, in pixels, and a suggestion's while it shows its preview, wide enough to read the text block at about the size it prints. */
+	/** A card's widest, in pixels; one showing its preview widens to the text block at the page's scale, as far as the view allows. */
 	const CARD = 380;
-	const PREVIEW = 640;
 	/** The narrowest pane, in pixels, the review copy stands beside the paper in. */
 	const BESIDE = 900;
 
-	type Done = 'kept' | 'discarded' | 'resolved';
+	type Done = 'kept' | 'discarded' | 'resolved' | 'undone';
 
 	let { now, connected, listing = null }: { now: State | null; connected: boolean; listing?: Listing | null } = $props();
 	let shown = $state<number | null>(null);
@@ -69,15 +71,14 @@
 	let held = $state<string | null>(null);
 	let hovered = $state<string | null>(null);
 	let hovering: ReturnType<typeof setTimeout> | undefined;
-	/** A record acted on from its card while the card stays: what was done, the record as it was, and its marks then, which place the card. */
-	let decided = $state.raw(new Map<string, { done: Done; note?: Note; suggestion?: Suggestion; marks: Mark[] }>());
+	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it places it again. */
+	let decided = $state.raw(new Map<string, { done: Done; note?: Note; suggestion?: Suggestion; marks: Mark[]; on: number | null }>());
 	let previewing = $state<string | null>(null);
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
 	let checkRefused = $state<string | null>(null);
-	let cardHeight = $state(120);
-	let cardAt = $state<{ left: number; top: number; width: number } | null>(null);
-	let selecting = $state(false);
+	/** Where the card on screen stands: placed when it shows, again once its height is first known, then fixed at its top left, growing down; `room` is how wide the view lets it grow. */
+	let cardAt = $state<{ id: string; left: number; top: number; room: number; settled: boolean } | null>(null);
 	let pages = $state.raw<PdfPages | null>(null);
 	let reader = $state.raw<typeof PdfPages | null>(null);
 	let file = $state.raw<PdfPages | null>(null);
@@ -100,6 +101,8 @@
 	let layer: HTMLDivElement;
 	let asked: number | null = null;
 	const status = $derived(statusOf(now, shown !== null, outlined?.provided));
+	/** What the head says under the file's name of how its compile stands. */
+	const said = $derived(status.words);
 	const broken = $derived(now?.last && !now.last.ok ? now.last : null);
 	/** What is on screen: the document, its review copy, no document at all, or a PDF, a note or a `.tex` file opened over it. */
 	const kind = $derived(
@@ -173,12 +176,12 @@
 		if (showing) void ensureCopy();
 	}
 
-	/** A suggestion as the review's band names it: its statement's printed name and its words. */
-	function named(id: string): string {
+	/** A suggestion as the review's band names it: the head of what it stands on, and its words. */
+	function named(id: string): Named | null {
 		const s = recs?.suggestions.find((x) => x.id === id);
-		const cut = (t: string) => (t.length > 60 ? `${t.slice(0, 59)}…` : t);
-		return s ? words.review.named(results.find((r) => r.id === s.result)?.printed ?? '', cut(s.old), cut(s.new)) : id;
+		return s ? { head: results.find((r) => r.id === s.result)?.printed ?? '', old: s.old, new: s.new } : null;
 	}
+
 
 	// a .tex file the document reads, chosen in the file tree, is shown where the PDF sets its first line
 	$effect(() => {
@@ -246,12 +249,9 @@
 			);
 			pages.setZoom(ui.zoom);
 		});
-		const picked = () => (selecting = !!window.getSelection()?.toString().trim() && !!window.getSelection()?.anchorNode && scroller.contains(window.getSelection()!.anchorNode));
-		document.addEventListener('selectionchange', picked);
 		return () => {
 			gone = true;
 			pages?.destroy();
-			document.removeEventListener('selectionchange', picked);
 			ui.commands = {};
 		};
 	});
@@ -333,11 +333,17 @@
 		// a PDF the server has replaced is not asked about: the records come with the new one, once it is drawn
 		if (version === null || (now?.pdf != null && version !== now.pdf)) return;
 		const got = await recordsOf(version).catch(() => null);
-		if (got && version === shown) {
-			recs = got;
-			pages?.mark(got);
-		}
+		if (!got || version !== shown) return;
+		recs = got;
+		if (got.notes.length || got.suggestions.length) preload();
+		// an undone Keep is placed again by the compile after it: from then on its card is the edit as it stands
+		const placed = [...decided].filter(([, d]) => d.done === 'undone' && d.on !== null && version > d.on);
+		if (placed.length) decided = new Map([...decided].filter(([id]) => !placed.some(([p]) => p === id)));
 	}
+
+	/** The records drawn on the page: all but those acted on from a card still on screen. */
+	const drawn = $derived(recs && { ...recs, notes: recs.notes.filter((n) => !decided.has(n.id)), suggestions: recs.suggestions.filter((x) => !decided.has(x.id)) });
+	$effect(() => pages?.mark(drawn));
 
 	/** The card on screen: the one the pointer rests on, else the one held; a record as the last records give it, or as it was when an act on its card was done. */
 	const card = $derived.by(() => {
@@ -360,15 +366,33 @@
 		return rectOf(decided.get(id)?.marks ?? marks.filter((m) => m.id === id), geometry);
 	}
 
-	// a card is placed when it shows, by its words and within the view as it stands then, and again when the pages are laid out anew or it changes height; it does not follow a scroll
+	/** Place card `id`, `height` pixels tall, by its words within the view as it stands; null where its words are not on the pages. */
+	function place(id: string, height: number, settled: boolean): typeof cardAt {
+		const at = rectFor(id);
+		if (!at) return null;
+		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: scroller.scrollLeft + scroller.clientWidth, bottom: scroller.scrollTop + scroller.clientHeight };
+		const where = float(at, { width: Math.min(CARD, scroller.clientWidth - 24), height }, view);
+		return { id, ...where, room: view.right - 8 - where.left, settled };
+	}
+
+	// a card is placed when it shows and when the pages are laid out anew; it does not follow a scroll, and an act on it, a preview or its height changing never moves it
 	$effect(() => {
 		const id = card?.id;
-		void [geometry, cardHeight];
-		const at = id ? rectFor(id) : null;
-		if (!at) return void (cardAt = null);
-		const width = Math.min(previewing === id ? PREVIEW : CARD, untrack(() => scroller.clientWidth) - 24);
-		const view = untrack(() => ({ left: scroller.scrollLeft, top: scroller.scrollTop, right: scroller.scrollLeft + scroller.clientWidth, bottom: scroller.scrollTop + scroller.clientHeight }));
-		cardAt = { ...float(at, { width, height: cardHeight }, view), width };
+		void geometry;
+		cardAt = id ? untrack(() => place(id, 120, false)) : null;
+	});
+
+	/** The card's height, once first known, places it where that height fits; after that it grows down from where it stands. */
+	function measured(px: number): void {
+		if (px && cardAt && !cardAt.settled) cardAt = place(cardAt.id, px, true);
+	}
+
+	/** The card's width: its own, or, previewing, the text block at the page's scale, as far as the view lets it grow. */
+	const cardWidth = $derived.by(() => {
+		if (!cardAt) return CARD;
+		const base = Math.min(CARD, cardAt.room);
+		const block = outlined?.block;
+		return previewing === cardAt.id && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
 	});
 
 	// a suggestion's card asks for the review copy its preview crops, so a press of Preview compiles nothing
@@ -458,11 +482,26 @@
 		checkRefused = null;
 	}
 
-	/** Hold the next or the previous record's card, in the paper's order, scrolled to its words. */
+	/** The record last held, which the arrows step from while its words are in view, its card closed or not. */
+	let cursor: string | null = null;
+	$effect(() => {
+		if (held && !held.startsWith('check:')) cursor = held;
+	});
+
+	/** Hold the next or the previous record's card, in the paper's order, scrolled to its words: from the one held, or last held while its words are in view, else from the place the reader is at. */
 	function step(by: 1 | -1): void {
 		if (!order.length) return;
-		const i = held ? order.indexOf(held) : -1;
-		const id = order[i < 0 ? (by > 0 ? 0 : order.length - 1) : (i + by + order.length) % order.length];
+		const from = held ?? cursor;
+		const r = from ? rectFor(from) : null;
+		const seen = r && r.bottom > scroller.scrollTop && r.top < scroller.scrollTop + scroller.clientHeight;
+		let i = from && (held || seen) ? order.indexOf(from) : -1;
+		if (i < 0) {
+			const here = pages?.here() ?? { page: 1, y: Infinity };
+			const firsts = order.map((id) => marks.find((m) => m.id === id)!);
+			const below = firsts.findIndex((m) => m.page > here.page || (m.page === here.page && m.top <= here.y));
+			i = by > 0 ? (below < 0 ? order.length : below) - 1 : below < 0 ? order.length : below;
+		}
+		const id = order[(i + by + order.length) % order.length];
 		const record = recs?.notes.find((n) => n.id === id) ?? recs?.suggestions.find((s) => s.id === id);
 		const at = record && anchorOf(record, outlined);
 		if (at) pages?.goTo(at.page, at.y + 40);
@@ -492,11 +531,13 @@
 		busy = null;
 		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return;
+		const was = decided.get(id);
 		const next = new Map(decided);
-		if (done) next.set(id, { done, note: recs?.notes.find((n) => n.id === id), suggestion: recs?.suggestions.find((s) => s.id === id), marks: decided.get(id)?.marks ?? marks.filter((m) => m.id === id) });
-		await refresh();
-		if (!done) next.delete(id);
+		if (done) next.set(id, { done, note: was?.note ?? recs?.notes.find((n) => n.id === id), suggestion: was?.suggestion ?? recs?.suggestions.find((s) => s.id === id), marks: was?.marks ?? marks.filter((m) => m.id === id), on: shown });
+		else next.delete(id);
+		if (!done) await refresh();
 		decided = next;
+		if (done) await refresh();
 		if (previewing === id) previewing = null;
 	}
 
@@ -509,9 +550,9 @@
 		if (answer.ok) await refresh();
 	}
 
-	/** A held card's place as its style. */
-	function placed(at: { left: number; top: number; width: number }): string {
-		return `left:${at.left}px; top:${at.top}px; width:${at.width}px`;
+	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move. */
+	function placed(at: { left: number; top: number; room: number }, width: number): string {
+		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${Math.min(CARD, at.room)}px`;
 	}
 
 	/** Whether a press at `t` is elsewhere than the pages, the reader's bar and a hover card, so lets a held card go; one on the pages is the click's to judge. */
@@ -533,6 +574,12 @@
 	/** The reader on screen, the paper or the PDF over it, and where it is; `reading` changes only when another reader is on screen, or none. */
 	const onScreen = $derived(paper ? { pdf: pages, view: docView } : kind === 'pdf' || kind === 'review' ? { pdf: file, view: fileView } : null);
 	const reading = $derived(onScreen?.view ? onScreen.pdf : null);
+	/** What the bar shows of where the reader is: the reader on screen's, or, while another is laid out in its place, the last one's, so the bar keeps its controls through the change. */
+	let lastView: Reading | null = null;
+	const barView = $derived.by(() => {
+		if (!onScreen) return (lastView = null);
+		return (lastView = onScreen.view ?? lastView);
+	});
 
 	// the leader's commands for what Docs shows now
 	$effect(() => {
@@ -542,7 +589,7 @@
 		const zoom = (by: 1 | -1) => view() && ui.setZoom(stepZoom(view()!.scale, by));
 		ui.commands = {
 			...(at ? { pageUp: () => page(-1), pageDown: () => page(1), page: () => bar?.focusPage(), zoomIn: () => zoom(1), zoomOut: () => zoom(-1), fit: () => ui.setZoom(null) } : {}),
-			...(paper ? { marks: () => ui.showMarks(!ui.marks), file: () => void selected(), next: () => step(1), previous: () => step(-1) } : {}),
+			...(paper || together ? { marks: () => ui.showMarks(!ui.marks), next: () => step(1), previous: () => step(-1) } : {}),
 			...((paper && pending) || kind === 'review' ? { copy: toggleCopy } : {}),
 			...(kind === 'review' && paneWidth >= BESIDE ? { beside: () => ui.setBeside(!ui.beside) } : {})
 		};
@@ -560,30 +607,33 @@
 
 <div class="docs">
 	<header>
-		<span class="name">{(kind === 'review' ? words.review.name(now?.document ?? '') : kind === 'document' && verbatim ? sourceFile : (ui.opened ?? now?.document)) ?? ''}</span>
-		{#if kind === 'document'}<span class="status" data-tone={status.tone} title={status.words || undefined}>{showing && copying ? words.review.building : status.words}</span>{/if}
+		<span class="what">
+			<span class="name">{(kind === 'review' ? words.review.name(now?.document ?? '') : kind === 'document' && verbatim ? sourceFile : (ui.opened ?? now?.document)) ?? ''}</span>
+			{#if (kind === 'document' || kind === 'review') && (said || (showing && copying))}<span class="status" data-tone={status.tone} title={said || undefined}>{showing && copying ? words.review.building : said}</span>{/if}
+		</span>
 		<ReaderBar
 			bind:this={bar}
-			view={onScreen?.view ?? null}
-			steps={paper ? { at: held ? order.indexOf(held) + 1 : 0, count: order.length } : null}
-			filing={paper ? selecting : null}
-			copy={kind === 'review' ? 'on' : paper && (pending || showing) ? (showing ? 'busy' : 'off') : null}
-			beside={kind === 'review' && paneWidth >= BESIDE ? ui.beside : null}
+			view={barView}
+			steps={paper || kind === 'review' ? { at: held ? order.indexOf(held) + 1 : 0, count: order.length, off: !paper && !together } : null}
+			copy={kind === 'review' ? 'on' : paper ? (showing ? 'busy' : pending ? 'off' : 'none') : null}
+			beside={(paper || kind === 'review') && paneWidth >= BESIDE ? kind === 'review' : null}
 			onpage={(n) => onScreen?.pdf?.goToPage(n)}
 			onstep={step}
-			onfile={() => void selected()}
 			oncopy={toggleCopy}
 		/>
-		{#if kind === 'document' || kind === 'markup' || kind === 'source'}
+		{#if kind === 'document' || kind === 'markup' || kind === 'source' || kind === 'review'}
 			<ViewMenu
 				{verbatim}
 				rendered={kind === 'source' ? words.view.sourceOnly : unrendered ? words.page.noEmacs : ''}
 				keys={`${describe(ui.leader)} v`}
-				onchoose={(v) => void toggle(v)}
+				onchoose={(v) => {
+					showing = false;
+					void tick().then(() => toggle(v));
+				}}
 			/>
 		{/if}
 		{#if ui.opened}
-			<button class="icon-button" title={words.pane.close(ui.opened)} aria-label={words.pane.close(ui.opened)} onclick={() => ui.open(null)}>×</button>
+			<button class="icon-button" aria-label={words.pane.close(ui.opened)} use:hovercard={{ text: words.pane.close(ui.opened), delay: QUICK }} onclick={() => ui.open(null)}><Icon name="close" /></button>
 		{/if}
 	</header>
 	{#if kind === 'markup' && unrendered}
@@ -605,7 +655,7 @@
 				}}
 			>
 				{#if card && cardAt}
-					{@const style = placed(cardAt)}
+					{@const style = placed(cardAt, cardWidth)}
 					{#if card.check !== undefined}
 						{@const id = card.check}
 						<CheckCard
@@ -615,7 +665,7 @@
 							busy={busy === card.id}
 							refused={checkRefused}
 							{style}
-							onheight={(px) => px && (cardHeight = px)}
+							onheight={measured}
 							oncheck={() => check(id)}
 							onclose={close}
 							onpointerenter={stay}
@@ -631,9 +681,9 @@
 							refused={refusals[id] || null}
 							previewing={previewing === id}
 							{style}
-							onheight={(px) => px && (cardHeight = px)}
+							onheight={measured}
 							onkeep={() => act(id, '/api/keep', 'kept')}
-							onundo={() => act(id, '/api/undo', null)}
+							onundo={() => act(id, '/api/undo', 'undone')}
 							ondiscard={() => act(id, '/api/discard', 'discarded')}
 							onresolve={() => act(id, '/api/resolve', 'resolved')}
 							onreopen={() => act(id, '/api/reopen', null)}
@@ -644,7 +694,7 @@
 							onpointerleave={leave}
 						>
 							{#snippet preview()}
-								<Preview {id} copy={copy && copy.said.basis === now?.review ? copy : null} busy={copying} failed={failed && failed.basis === now?.review ? failed.message : null} block={outlined?.block ?? null} />
+								<Preview {id} copy={copy && copy.said.basis === now?.review ? copy : null} busy={copying} failed={failed && failed.basis === now?.review ? failed.message : null} block={outlined?.block ?? null} scale={geometry?.scale ?? 1} />
 							{/snippet}
 						</RecordCard>
 					{/if}
@@ -728,21 +778,25 @@
 		padding: 0 var(--gap) 0 var(--gap-wide);
 		border-bottom: 1px solid var(--rule);
 		background: var(--paper);
-		container: head / inline-size;
 	}
-	.name {
+	/* the file's name, and under it how its compile stands, in a slot of its own width, so nothing said there moves the bar */
+	.what {
+		flex: 0 0 auto;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		width: clamp(48px, 15%, 240px);
 		min-width: 0;
-		flex: 0 1 auto;
-		margin-right: auto;
+		line-height: 1.25;
+	}
+	.name,
+	.status {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.status {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		font-size: 11px;
 		color: var(--ink-soft);
 	}
 	.unrendered {
@@ -766,12 +820,6 @@
 	header .icon-button {
 		font-size: 18px;
 		line-height: 1;
-	}
-	/* a narrow head keeps its controls and lets the file's name go */
-	@container head (max-width: 460px) {
-		.name {
-			display: none;
-		}
 	}
 	.view {
 		flex: 1;
@@ -833,6 +881,22 @@
 	}
 	.reader :global(.outline .name:hover) {
 		background: var(--outline-found-wash);
+	}
+	/* how a check stands, as a glyph before the name, so a name cut short still says it */
+	.reader :global(.outline .name[data-check='current']::before) {
+		content: '✓ ';
+		color: var(--state-accepted);
+	}
+	.reader :global(.outline .name[data-check='stale']::before) {
+		content: '↻ ';
+		color: var(--state-stale);
+	}
+	.reader :global(.outline .name[data-check='blocked']::before) {
+		content: '! ';
+		color: var(--state-incomplete);
+	}
+	.reader :global(.outline .name[data-check]::before) {
+		font-weight: 700;
 	}
 	.reader :global(.outline .name[data-check='current'] span) {
 		color: var(--state-accepted);
@@ -904,7 +968,7 @@
 	.reader :global(.textLayer.selecting .endOfContent) {
 		top: 0;
 	}
-	/* a record at rest: a note's words washed, a pending suggestion's underlined, a note on a result whole a tab beside its head, a stale suggestion a tab further out; none while the bar hides them */
+	/* a record at rest: a note's words washed, a pending suggestion's underlined, a note on its unit whole that unit's first line underlined, a stale suggestion's dashed; none while the bar hides them */
 	.reader :global(.mark) {
 		position: absolute;
 		pointer-events: none;
@@ -918,16 +982,11 @@
 		background: var(--mark-suggestion);
 		border-bottom: 2px solid var(--mark-suggestion-line);
 	}
-	.reader :global(.mark.whole),
-	.reader :global(.mark.stale) {
-		background: var(--mark-note-strong);
-		pointer-events: auto;
-		cursor: pointer;
-		z-index: 2;
+	.reader :global(.mark.whole) {
+		border-bottom: 2px solid var(--mark-note-strong);
 	}
 	.reader :global(.mark.stale) {
-		background: var(--state-stale);
-		opacity: 0.7;
+		border-bottom: 2px dashed var(--state-stale);
 	}
 	.reader.unmarked :global(.mark) {
 		display: none;
@@ -953,6 +1012,9 @@
 		border-radius: var(--rad-control);
 		box-shadow: var(--float-shadow);
 		font-size: 13px;
+	}
+	.cards :global(.card > :not(.preview)) {
+		max-width: calc(var(--base, 100%) - 22px);
 	}
 	.cards :global(.card .actions) {
 		display: flex;

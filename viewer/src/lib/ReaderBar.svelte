@@ -1,6 +1,7 @@
 <script lang="ts">
-	// The reader's controls, quiet in the pane's head: the page and its stepper, the zoom with fit to width, then for the document the marks shown or hidden, the stepper over notes and suggestions, filing on the selection, and the review copy in place of the paper or beside it. Each has a hover card naming the leader's keys that do the same. Where the head is narrow, the zoom and the stepper over records, then the rest but the page, go into the menu its ⋯ opens. A typed page or zoom is taken on Enter or on leaving the box, and put back on Escape.
-	import { hovercard } from './hovercards.svelte';
+	// The reader's controls, quiet in the pane's head: the page and its stepper, the zoom with fit to width, the stepper over notes and suggestions, the marks shown or hidden, and the review copy in place of the paper or beside it. Each has a hover card naming the leader's keys that do the same, the first quick and the next at once as the pointer sweeps the bar. As many as fit the bar's width show, measured, in the order `FIRST` gives, the rest in the menu its ⋯ opens; a control is drawn pressed or greyed rather than taken away, so nothing in the bar moves when one is pressed. A typed page or zoom is taken on Enter or on leaving the box, and put back on Escape.
+	import type { ComponentProps } from 'svelte';
+	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { describe, KEYS, type DocsCommand } from './leader';
 	import type { Reading } from './pdf';
@@ -9,31 +10,32 @@
 	import { percent, stepZoom } from './zoom';
 
 	const words = docs.bar;
+	type Group = 'page' | 'zoom' | 'steps' | 'marks' | 'copy';
+	/** The groups left to right, and the order they keep their place in the bar as it narrows. */
+	const ORDER: Group[] = ['page', 'zoom', 'steps', 'marks', 'copy'];
+	const FIRST: Group[] = ['page', 'copy', 'marks', 'steps', 'zoom'];
+	/** Pixels between two groups. */
+	const GAP = 8;
 
 	let {
 		view,
 		steps = null,
-		filing = null,
 		copy = null,
 		beside = null,
 		onpage,
 		onstep,
-		onfile,
 		oncopy
 	}: {
 		/** Where the reader is in the PDF on screen; null hides the page and the zoom. */
 		view: Reading | null;
-		/** The stepper over notes and suggestions: the one held open, counted from 1 (0 for none), of how many; null hides it, the marks and filing. */
-		steps?: { at: number; count: number } | null;
-		/** Whether words are selected to file on. */
-		filing?: boolean | null;
-		/** The review copy's toggle: off, compiling or on; null hides it. */
-		copy?: 'off' | 'busy' | 'on' | null;
-		/** Whether the review copy may stand beside the paper here; null hides the choice. */
+		/** The stepper over notes and suggestions: the one held open, counted from 1 (0 for none), of how many, and whether it is greyed (`off`, the paper not on screen); null hides it and the marks. */
+		steps?: { at: number; count: number; off?: boolean } | null;
+		/** The review copy's toggle: greyed with no suggestion pending (`none`), off, compiling or on; null hides it. */
+		copy?: 'none' | 'off' | 'busy' | 'on' | null;
+		/** Whether the review copy can stand beside the paper now; null where the pane is too narrow for it, which hides the choice. */
 		beside?: boolean | null;
 		onpage: (page: number) => void;
 		onstep: (by: 1 | -1) => void;
-		onfile: () => void;
 		oncopy: () => void;
 	} = $props();
 
@@ -43,11 +45,30 @@
 	let pageText = $state('');
 	let zoomText = $state('');
 	let editing = $state<'page' | 'zoom' | null>(null);
+	let room = $state(0);
+	let widths = $state<Record<Group | 'more', number>>({ page: 0, zoom: 0, steps: 0, marks: 0, copy: 0, more: 0 });
 	const keys = (c: DocsCommand) => `${describe(ui.leader)} ${KEYS[c]}`;
+	const present = $derived(ORDER.filter((g) => ((g === 'page' || g === 'zoom') && view) || ((g === 'steps' || g === 'marks') && steps) || (g === 'copy' && copy)));
+
+	/** The groups the bar shows: as many as fit its width in the order of `FIRST`, room kept for the ⋯ while any is left out; the page always. */
+	const shown = $derived.by(() => {
+		const order = FIRST.filter((g) => present.includes(g));
+		for (let k = order.length; k > 0; k--) {
+			const take = order.slice(0, k);
+			const need = take.reduce((sum, g) => sum + widths[g], 0) + GAP * (take.length - 1) + (k < order.length ? GAP + widths.more : 0);
+			if (need <= room) return new Set(take);
+		}
+		return new Set(order.slice(0, 1));
+	});
+	const left = $derived(present.filter((g) => !shown.has(g)));
 
 	$effect(() => {
 		if (editing !== 'page') pageText = String(view?.page ?? '');
 		if (editing !== 'zoom') zoomText = view ? percent(view.scale) : '';
+	});
+
+	$effect(() => {
+		if (!left.length) more = false;
 	});
 
 	/** Put the caret in the page box, as the leader's g does. */
@@ -78,112 +99,124 @@
 	onkeydown={(e) => more && e.key === 'Escape' && (more = false)}
 />
 
-{#snippet zoom()}
-	{#if view}
-		<span class="group zoom">
-			<button class="icon-button" aria-label={words.zoomOut(keys('zoomOut'))} use:hovercard={{ text: words.zoomOut(keys('zoomOut')) }} onclick={() => ui.setZoom(stepZoom(view.scale, -1))}><Icon name="minus" /></button>
-			<input
-				class="box zoom-at"
-				inputmode="decimal"
-				aria-label={words.zoom}
-				use:hovercard={{ text: words.zoomHint }}
-				bind:value={zoomText}
-				onfocus={(e) => ((editing = 'zoom'), e.currentTarget.select())}
-				onblur={() => editing === 'zoom' && commit('zoom', false)}
-				onkeydown={(e) => typed(e, 'zoom')}
-			/>
-			<button class="icon-button" aria-label={words.zoomIn(keys('zoomIn'))} use:hovercard={{ text: words.zoomIn(keys('zoomIn')) }} onclick={() => ui.setZoom(stepZoom(view.scale, 1))}><Icon name="plus" /></button>
-			<button class="icon-button" class:on={view.fit} aria-pressed={view.fit} aria-label={words.fit(keys('fit'))} use:hovercard={{ text: words.fit(keys('fit')) }} onclick={() => ui.setZoom(null)}><Icon name="fit" /></button>
-		</span>
-	{/if}
+{#snippet control(name: ComponentProps<typeof Icon>['name'], said: string, onclick: () => void, state: { on?: boolean; off?: boolean; busy?: boolean } = {})}
+	<button
+		class="icon-button"
+		class:on={state.on}
+		class:busy={state.busy}
+		aria-pressed={state.on === undefined ? undefined : state.on}
+		aria-label={said}
+		disabled={state.off}
+		use:hovercard={{ text: said, delay: QUICK }}
+		{onclick}><Icon {name} /></button
+	>
 {/snippet}
 
-{#snippet stepper()}
-	{#if steps}
-		<span class="group steps">
-			<button class="icon-button" aria-label={words.previous(keys('previous'))} use:hovercard={{ text: words.previous(keys('previous')) }} disabled={!steps.count} onclick={() => onstep(-1)}><Icon name="left" /></button>
-			<span class="count"><Icon name="note" size={13} />{steps.at ? `${steps.at} / ${steps.count}` : steps.count}</span>
-			<button class="icon-button" aria-label={words.next(keys('next'))} use:hovercard={{ text: words.next(keys('next')) }} disabled={!steps.count} onclick={() => onstep(1)}><Icon name="right" /></button>
-		</span>
-	{/if}
-{/snippet}
-
-{#snippet marking()}
-	{#if steps}
-		{@const said = ui.marks ? words.hideMarks(keys('marks')) : words.showMarks(keys('marks'))}
-		<span class="group marking">
-			<button class="icon-button" class:on={!ui.marks} aria-pressed={!ui.marks} aria-label={said} use:hovercard={{ text: said }} onclick={() => ui.showMarks(!ui.marks)}><Icon name={ui.marks ? 'eye' : 'eye-off'} /></button>
-			{#if filing !== null}
-				{@const said = filing ? words.file(keys('file')) : words.fileNone(keys('file'))}
-				<button class="icon-button" aria-label={said} use:hovercard={{ text: said }} aria-disabled={!filing} onclick={() => filing && onfile()}><Icon name="pen" /></button>
-			{/if}
-		</span>
-	{/if}
-	{#if copy}
-		{@const said = copy === 'on' ? words.paper(keys('copy')) : words.copy(keys('copy'))}
-		<span class="group copying">
-			<button class="icon-button" class:on={copy !== 'off'} class:busy={copy === 'busy'} aria-pressed={copy !== 'off'} aria-label={said} use:hovercard={{ text: said }} onclick={oncopy}><Icon name="copy" /></button>
-			{#if beside !== null && copy === 'on'}
-				{@const said = ui.beside ? words.apart(keys('beside')) : words.beside(keys('beside'))}
-				<button class="icon-button" class:on={ui.beside} aria-pressed={ui.beside} aria-label={said} use:hovercard={{ text: said }} onclick={() => ui.setBeside(!ui.beside)}><Icon name="beside" /></button>
-			{/if}
-		</span>
-	{/if}
-{/snippet}
-
-<div class="bar" role="toolbar" aria-label={words.label}>
-	{#if view}
-		<span class="group page">
-			<button class="icon-button" aria-label={words.previousPage(keys('pageUp'))} use:hovercard={{ text: words.previousPage(keys('pageUp')) }} disabled={view.page <= 1} onclick={() => onpage(view.page - 1)}><Icon name="left" /></button>
-			<input
-				class="box page-at"
-				inputmode="numeric"
-				aria-label={words.page}
-				use:hovercard={{ text: words.pageHint(keys('page')) }}
-				bind:this={pageBox}
-				bind:value={pageText}
-				onfocus={(e) => ((editing = 'page'), e.currentTarget.select())}
-				onblur={() => editing === 'page' && commit('page', false)}
-				onkeydown={(e) => typed(e, 'page')}
-			/>
+{#snippet group(g: Group, real: boolean)}
+	{#if g === 'page' && view}
+		<span class="group">
+			{@render control('left', words.previousPage(keys('pageUp')), () => onpage(view.page - 1), { off: view.page <= 1 })}
+			{#if real}
+				<input
+					class="box page-at"
+					inputmode="numeric"
+					aria-label={words.page}
+					use:hovercard={{ text: words.pageHint(keys('page')), delay: QUICK }}
+					bind:this={pageBox}
+					bind:value={pageText}
+					onfocus={(e) => ((editing = 'page'), e.currentTarget.select())}
+					onblur={() => editing === 'page' && commit('page', false)}
+					onkeydown={(e) => typed(e, 'page')}
+				/>
+			{:else}<input class="box page-at" value={view.count} tabindex="-1" />{/if}
 			<span class="of">/ {view.count}</span>
-			<button class="icon-button" aria-label={words.nextPage(keys('pageDown'))} use:hovercard={{ text: words.nextPage(keys('pageDown')) }} disabled={view.page >= view.count} onclick={() => onpage(view.page + 1)}><Icon name="right" /></button>
+			{@render control('right', words.nextPage(keys('pageDown')), () => onpage(view.page + 1), { off: view.page >= view.count })}
+		</span>
+	{:else if g === 'zoom' && view}
+		<span class="group">
+			{@render control('minus', words.zoomOut(keys('zoomOut')), () => ui.setZoom(stepZoom(view.scale, -1)))}
+			{#if real}
+				<input
+					class="box zoom-at"
+					inputmode="decimal"
+					aria-label={words.zoom}
+					use:hovercard={{ text: words.zoomHint, delay: QUICK }}
+					bind:value={zoomText}
+					onfocus={(e) => ((editing = 'zoom'), e.currentTarget.select())}
+					onblur={() => editing === 'zoom' && commit('zoom', false)}
+					onkeydown={(e) => typed(e, 'zoom')}
+				/>
+			{:else}<input class="box zoom-at" tabindex="-1" />{/if}
+			{@render control('plus', words.zoomIn(keys('zoomIn')), () => ui.setZoom(stepZoom(view.scale, 1)))}
+			{@render control('fit', words.fit(keys('fit')), () => ui.setZoom(null), { on: view.fit })}
+		</span>
+	{:else if g === 'steps' && steps}
+		<span class="group">
+			{@render control('left', words.previous(keys('previous')), () => onstep(-1), { off: !steps.count || steps.off })}
+			<span class="count" class:off={steps.off}><Icon name="note" size={13} />{steps.at ? `${steps.at} / ${steps.count}` : steps.count}</span>
+			{@render control('right', words.next(keys('next')), () => onstep(1), { off: !steps.count || steps.off })}
+		</span>
+	{:else if g === 'marks' && steps}
+		<span class="group">
+			{@render control(ui.marks ? 'eye' : 'eye-off', ui.marks ? words.hideMarks(keys('marks')) : words.showMarks(keys('marks')), () => ui.showMarks(!ui.marks), { on: !ui.marks })}
+		</span>
+	{:else if g === 'copy' && copy}
+		<span class="group">
+			{@render control('copy', copy === 'on' ? words.paper(keys('copy')) : copy === 'none' ? words.copyNone : words.copy(keys('copy')), oncopy, { on: copy === 'on' || copy === 'busy', busy: copy === 'busy', off: copy === 'none' })}
+			{#if beside !== null}
+				{@render control('beside', ui.beside ? words.apart(keys('beside')) : words.beside(keys('beside')), () => ui.setBeside(!ui.beside), { on: ui.beside && copy === 'on', off: !beside })}
+			{/if}
 		</span>
 	{/if}
-	<span class="wide">{@render zoom()}{@render stepper()}</span>
-	<span class="mid">{@render marking()}</span>
-	{#if view || steps || copy}
+{/snippet}
+
+<div class="bar" role="toolbar" aria-label={words.label} bind:clientWidth={room}>
+	{#each ORDER as g (g)}{#if shown.has(g)}{@render group(g, true)}{/if}{/each}
+	{#if left.length}
 		<span class="spill-at" bind:this={spill}>
-			<button class="icon-button more" aria-label={words.more} aria-expanded={more} use:hovercard={{ text: words.more }} onclick={() => (more = !more)}><Icon name="more" /></button>
+			<button class="icon-button" aria-label={words.more} aria-expanded={more} use:hovercard={{ text: words.more, delay: QUICK }} onclick={() => (more = !more)}><Icon name="more" /></button>
 			{#if more}
 				<div class="spill" role="group" aria-label={words.more}>
-					<span class="wide">{@render zoom()}{@render stepper()}</span>
-					<span class="mid">{@render marking()}</span>
+					{#each left as g (g)}{@render group(g, true)}{/each}
 				</div>
 			{/if}
 		</span>
 	{/if}
 </div>
+<!-- each group drawn once out of sight, so the bar knows its width before it decides what fits -->
+<div class="ruler" aria-hidden="true" inert>
+	{#each present as g (g)}<span class="measured" bind:offsetWidth={widths[g]}>{@render group(g, false)}</span>{/each}
+	<span class="measured" bind:offsetWidth={widths.more}><span class="icon-button"></span></span>
+</div>
 
 <style>
-	.bar,
+	.bar {
+		flex: 1 1 0;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
+		white-space: nowrap;
+	}
 	.group,
-	.wide,
-	.mid {
+	.measured {
 		display: flex;
 		align-items: center;
 		gap: 2px;
 		white-space: nowrap;
 	}
-	.bar {
-		gap: 10px;
+	.ruler {
+		position: fixed;
+		top: -200px;
+		left: 0;
+		visibility: hidden;
+		pointer-events: none;
 	}
-	.wide,
-	.mid {
-		gap: 10px;
+	.ruler .measured {
+		position: absolute;
 	}
-	.bar :global(.icon-button:disabled),
-	.bar :global(.icon-button[aria-disabled='true']) {
+	.bar :global(.icon-button:disabled) {
 		opacity: 0.35;
 		cursor: default;
 	}
@@ -236,11 +269,14 @@
 		align-items: center;
 		justify-content: center;
 		gap: 4px;
-		min-width: 4.2em;
+		min-width: 3.8em;
+	}
+	.count.off {
+		opacity: 0.35;
 	}
 	.spill-at {
 		position: relative;
-		display: none;
+		display: flex;
 	}
 	.spill {
 		position: absolute;
@@ -256,30 +292,5 @@
 		border: 1px solid var(--rule);
 		border-radius: var(--rad-control);
 		box-shadow: var(--float-shadow);
-	}
-	.spill .wide,
-	.spill .mid {
-		display: none;
-		flex-direction: column;
-		align-items: flex-end;
-		gap: 6px;
-	}
-	/* a narrow head: the zoom and the stepper over records go into the menu, then the rest but the page */
-	@container head (max-width: 680px) {
-		.bar > .wide {
-			display: none;
-		}
-		.spill-at,
-		.spill .wide {
-			display: flex;
-		}
-	}
-	@container head (max-width: 460px) {
-		.bar > .mid {
-			display: none;
-		}
-		.spill .mid {
-			display: flex;
-		}
 	}
 </style>

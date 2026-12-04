@@ -1,16 +1,24 @@
 <script lang="ts">
-	// How a suggestion prints, on its card: the band of the review copy its new text prints on, across the text block, drawn from the one copy every preview shares; while that copy compiles, or where it holds no such band, it says so.
+	// How a suggestion prints, on its card: the lines of the review copy its new text prints on, across the text block, drawn at the page's own scale from the one copy every preview shares, scrolled sideways to the new text where the card is narrower than the block; while that copy compiles, or where it holds no such lines, it says so.
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import type { Block, Reviewed } from './api';
 	import { crop } from './pdf';
 	import { docs } from './words/docs';
 
 	const words = docs.preview;
-	/** Points shown above and below the lines the new text prints on, and the most of it shown. */
+	/** Points shown above and below the lines the new text prints on, and the most of it shown; points beside the text block. */
 	const CONTEXT = 5;
 	const TALLEST = 260;
+	const SIDE = 6;
 
-	let { id, copy, busy, failed, block }: { id: string; copy: { said: Reviewed; doc: Promise<PDFDocumentProxy> } | null; busy: boolean; failed: string | null; block: Block | null } = $props();
+	let {
+		id,
+		copy,
+		busy,
+		failed,
+		block,
+		scale
+	}: { id: string; copy: { said: Reviewed; doc: Promise<PDFDocumentProxy> } | null; busy: boolean; failed: string | null; block: Block | null; scale: number } = $props();
 	let band = $state<HTMLDivElement>();
 	let drawn = $state(false);
 	const left = $derived(copy?.said.left.find((l) => l.id === id));
@@ -20,15 +28,16 @@
 	$effect(() => {
 		const el = band;
 		if (!el || !copy || !at || !block || left) return;
-		const [page, top, bottom] = at;
+		const [page, top, bottom, from] = at;
 		const high = top + CONTEXT;
-		const box = { left: block.left - 6, right: block.left + block.width + 6, top: high, bottom: Math.max(bottom - CONTEXT, high - TALLEST) };
+		const box = { left: block.left - SIDE, right: block.left + block.width + SIDE, top: high, bottom: Math.max(bottom - CONTEXT, high - TALLEST) };
 		let gone = false;
 		void copy.doc
-			.then((doc) => crop(doc, page, box, el.parentElement?.clientWidth ?? 300))
+			.then((doc) => crop(doc, page, box, (box.right - box.left) * scale))
 			.then((canvas) => {
 				if (gone) return;
 				el.replaceChildren(canvas);
+				el.scrollLeft = from === undefined ? 0 : Math.max(0, (from - box.left) * scale - 24);
 				drawn = true;
 			})
 			.catch(() => {});
@@ -45,7 +54,7 @@
 
 <style>
 	.preview {
-		margin: 6px 0 2px;
+		margin: 8px 0 0;
 	}
 	p {
 		margin: 0 0 4px;
@@ -53,10 +62,11 @@
 		font-size: 12px;
 	}
 	.band {
+		max-width: 100%;
+		overflow-x: auto;
 		background: white;
 		border-radius: var(--rad-pill);
 		box-shadow: inset 0 0 0 1px var(--rule);
-		overflow: hidden;
 		line-height: 0;
 	}
 	.band:empty {
