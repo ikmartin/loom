@@ -207,5 +207,6 @@ test('where the pane is wide enough, the review copy stands beside the paper and
 
 	// the choice is kept, as Settings shows
 	await page.getByRole('button', { name: 'Settings' }).click();
+	await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Reader' }).click();
 	await expect(page.getByRole('radiogroup', { name: 'Review copy' }).getByRole('radio', { name: 'Beside the paper' })).toHaveAttribute('aria-checked', 'true');
 });

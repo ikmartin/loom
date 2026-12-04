@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SERVED } from '../../playwright.config';
 
-// The viewer as the real `loom serve` heads it (`served.py`), not a stand-in: its content policy runs no inline script, event handler or javascript: URL, which the same page runs once the policy is bypassed; under it the viewer still typesets a note and draws a PDF, refusing nothing; and no other page frames it.
+// The viewer as the real `loom serve` heads it (`served.py`), not a stand-in: its content policy runs no inline script, event handler or javascript: URL, which the same page runs once the policy is bypassed; under it the viewer still typesets a note and draws a PDF, refusing nothing; no other page frames it; and a setting made in Settings is written into the person's file, on served.py's scratch HOME, and holds.
 
 const served = `http://127.0.0.1:${SERVED}`;
 
@@ -64,4 +64,23 @@ test('no other page frames the viewer', async ({ page }) => {
 	await page.setContent(`<iframe src="${served}/"></iframe>`);
 	await expect.poll(() => refused.join('\n')).toContain("frame-ancestors 'none'");
 	expect(page.frames()[1]?.url()).not.toContain(served);
+});
+
+test('a setting made in Settings is written by loom serve into the person’s file and holds after a reload', async ({ page }) => {
+	const refused = refusals(page);
+	const kept = () => page.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((s) => [s.settings.author.name, s.settings.appearance.theme]));
+	await page.goto(`${served}/`);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const window = page.getByRole('dialog', { name: 'Settings' });
+	await window.getByRole('textbox', { name: 'Your name' }).fill('Ada Lovelace');
+	await window.getByRole('textbox', { name: 'Your name' }).press('Enter');
+	await window.getByRole('navigation').getByRole('button', { name: 'Appearance' }).click();
+	await window.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click();
+	await expect.poll(kept).toEqual(['Ada Lovelace', 'dark']);
+	await page.reload();
+	await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+	// as served.py started, for the tests after this one
+	await page.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"author": {"name": ""}, "appearance": {"theme": "auto"}}' }));
+	await expect.poll(kept).toEqual(['', 'auto']);
+	expect(refused).toEqual([]);
 });

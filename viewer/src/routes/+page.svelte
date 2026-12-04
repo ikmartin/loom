@@ -1,5 +1,5 @@
 <script lang="ts">
-	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the document's reader, kept at its place while another view shows; Review lists what waits for the person; the Library and the Web say what they will hold. ⌘K goes to a result in Docs; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does.
+	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the document's reader, kept at its place while another view shows; Review lists what waits for the person; the Library and the Web say what they will hold. ⌘K goes to a result in Docs; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open.
 	import '$lib/theme.css';
 	import { onMount } from 'svelte';
 	import { follow, listing as listFiles, type Listing, type State } from '$lib/api';
@@ -7,7 +7,9 @@
 	import Docs from '$lib/Docs.svelte';
 	import Empty from '$lib/Empty.svelte';
 	import HoverCard from '$lib/HoverCard.svelte';
+	import { mine } from '$lib/mine.svelte';
 	import Review from '$lib/Review.svelte';
+	import Window from '$lib/settings/Window.svelte';
 	import WhichKey from '$lib/WhichKey.svelte';
 	import { commandKey, describe, DOCS, isJump, KEYS, matches, onlyModifier, type Command, type DocsCommand } from '$lib/leader';
 	import { narrowAt, ui } from '$lib/ui.svelte';
@@ -23,10 +25,12 @@
 	let leading = $state(false);
 	let listShown = $state(false);
 	let asked = '';
+	let heard = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const away = $derived(ui.view === 'docs' ? null : ui.view);
 
 	onMount(() => {
+		void mine.load();
 		const stop = new AbortController();
 		void follow((next) => {
 			connected = next !== null;
@@ -35,9 +39,18 @@
 		return () => stop.abort();
 	});
 
-	// the quilt's files, read again when their list changes or a new PDF does, since a compile changes which .tex files the document reads
+	$effect(() => mine.apply());
+
+	// the person's settings, read again when their file changes after the page read it
 	$effect(() => {
-		const key = connected && now ? `${now.files ?? 0}/${now.pdf ?? 0}` : '';
+		const v = now?.settings ?? 0;
+		if (heard && v !== heard) void mine.load();
+		heard = v;
+	});
+
+	// the quilt's files, read again when their list changes or a new PDF does, since a compile changes which .tex files the document reads, and when the person's settings change what is listed
+	$effect(() => {
+		const key = connected && now ? `${now.files ?? 0}/${now.pdf ?? 0}/${now.settings ?? 0}` : '';
 		if (!key) asked = '';
 		if (!key || key === asked) return;
 		asked = key;
@@ -112,7 +125,8 @@
 
 <svelte:window onkeydown={keydown} onpointerdown={() => leading && lead(false)} onresize={() => (ui.narrow = narrowAt(window.innerWidth))} />
 
-<div class="frame">
+{#if mine.loaded}
+<div class="frame" inert={ui.settings}>
 	<Column {listing} {connected} />
 	<main>
 		<div class="docs" class:away inert={!!away}>
@@ -122,6 +136,8 @@
 		{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}
 	</main>
 </div>
+{#if ui.settings}<Window />{/if}
+{/if}
 <HoverCard />
 
 <style>

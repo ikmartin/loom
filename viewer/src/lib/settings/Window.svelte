@@ -1,0 +1,254 @@
+<script module lang="ts">
+	import type { Section } from '../words/settings';
+
+	/** The section last open, which the window opens on again during this visit. */
+	let last: Section = 'profile';
+</script>
+
+<script lang="ts">
+	// Settings, v0.1's window over the page: its sections down the left under their group, each name with a hover card, and the open section's page, its title and, under it, where its settings are kept. Escape, a click outside it or its × closes it. Every setting here is the person's own, changed at once and saved as it is made (`mine.svelte.ts`); what loom passed over in their file, or a change it did not write, is said above the page. In a narrow window the sections are a row above the page.
+	import { onMount } from 'svelte';
+	import { hovercard, hovercards, QUICK } from '../hovercards.svelte';
+	import Icon from '../Icon.svelte';
+	import { mine } from '../mine.svelte';
+	import { ui } from '../ui.svelte';
+	import { SECTIONS, settings as words } from '../words/settings';
+	import Appearance from './Appearance.svelte';
+	import Files from './Files.svelte';
+	import Profile from './Profile.svelte';
+	import Reader from './Reader.svelte';
+
+	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book. */
+	const ICONS: Record<Section, string> = {
+		profile: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21a8 8 0 0 1 16 0',
+		appearance: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+		files: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+		reader: 'M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z'
+	};
+
+	let shown = $state<Section>(last);
+	let box = $state<HTMLElement>();
+	let width = $state(globalThis.innerWidth ?? 1440);
+	/** Where a section name's hover card stands: beside the column of names, or below a name where they are a row. */
+	const place = $derived(width > 720 ? 'beside' : 'below');
+
+	$effect(() => {
+		last = shown;
+	});
+	// the window takes the focus, and gives it back to what had it once the frame is no longer inert, without that one's hover card; once, untracked, since the blur it causes runs the hover cards' handlers
+	onMount(() => {
+		const before = document.activeElement as HTMLElement | null;
+		box?.focus();
+		return () => queueMicrotask(() => (before?.focus(), hovercards.disarm()));
+	});
+
+	const close = () => (ui.settings = false);
+</script>
+
+<svelte:window bind:innerWidth={width} onkeydown={(e) => e.key === 'Escape' && close()} />
+
+<div class="backdrop" role="presentation" onpointerdown={close}></div>
+<div class="win" role="dialog" aria-modal="true" aria-label={words.title} tabindex="-1" bind:this={box}>
+	<nav aria-label={words.title}>
+		<h2>{words.title}</h2>
+		<div class="group" use:hovercard={{ text: words.loomHint, place, delay: QUICK }}>{words.loom}</div>
+		{#each SECTIONS as s (s)}
+			<button class:on={shown === s} aria-current={shown === s ? 'page' : undefined} use:hovercard={{ text: words.sections[s].hint, place, delay: QUICK }} onclick={() => (shown = s)}>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[s]} /></svg>{words.sections[s].name}
+			</button>
+		{/each}
+	</nav>
+	<section class="main" aria-label={words.sections[shown].name}>
+		<header>
+			<div>
+				<h2>{words.sections[shown].name}</h2>
+				<p class="where">{words.where(mine.where || '~/.config/loom/config.toml')}</p>
+			</div>
+			<button class="icon-button" aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={close}><Icon name="close" /></button>
+		</header>
+		<div class="body">
+			{#if mine.refused}<p class="note refused" role="alert">{mine.refused}</p>{/if}
+			{#if mine.problems.length}
+				<div class="note">{words.problems}<ul>{#each mine.problems as p (p)}<li>{p}</li>{/each}</ul></div>
+			{/if}
+			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else}<Reader />{/if}
+		</div>
+	</section>
+</div>
+
+<style>
+	.backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 84;
+		background: rgb(0 0 0 / 18%);
+	}
+	/* the window: a column of sections beside the open one's page */
+	.win {
+		position: fixed;
+		top: 50%;
+		left: 50%;
+		z-index: 85;
+		transform: translate(-50%, -50%);
+		display: grid;
+		grid-template-columns: 208px minmax(0, 1fr);
+		width: min(900px, calc(100vw - 2 * var(--gap)));
+		height: min(640px, calc(100dvh - 2 * var(--gap)));
+		overflow: hidden;
+		color: var(--ink);
+		background: var(--sheet);
+		border: 1px solid var(--rule);
+		border-radius: var(--rad-card);
+		box-shadow: var(--float-shadow);
+		outline: none;
+	}
+	nav {
+		padding: 16px 10px;
+		overflow-y: auto;
+		background: var(--leaf);
+		border-right: 1px solid var(--rule);
+	}
+	nav h2 {
+		margin: 2px 8px 12px;
+		font-size: 15px;
+		font-weight: 600;
+	}
+	.group {
+		margin: 14px 10px 4px;
+		font-size: 10.5px;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--ink-faint);
+	}
+	nav button {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		width: 100%;
+		min-height: 30px;
+		padding: 6px 10px;
+		font: inherit;
+		font-size: 13.5px;
+		text-align: left;
+		color: var(--ink-soft);
+		background: none;
+		border: 0;
+		border-radius: 8px;
+		cursor: pointer;
+	}
+	nav button:hover {
+		color: var(--ink);
+		background: var(--neutral-wash);
+	}
+	nav button.on {
+		color: var(--ink);
+		font-weight: 500;
+		background: var(--sheet);
+		box-shadow: 0 0 0 1px var(--rule);
+	}
+	nav svg {
+		flex: none;
+		width: 16px;
+		height: 16px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.main {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
+	header {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 22px 20px 10px 28px;
+	}
+	header h2 {
+		margin: 0;
+		font-size: 19px;
+		font-weight: 600;
+	}
+	.where {
+		margin: 4px 0 0;
+		font-size: 12px;
+		color: var(--ink-faint);
+	}
+	.body {
+		flex: 1;
+		overflow-y: auto;
+		padding: 4px 28px 28px;
+	}
+	.note {
+		margin: 12px 0;
+		padding: 10px 12px;
+		font-size: 12.5px;
+		line-height: 1.45;
+		color: var(--ink-soft);
+		background: var(--leaf);
+		border-radius: 10px;
+	}
+	.note ul {
+		margin: 4px 0 0;
+		padding-left: 18px;
+	}
+	.note.refused {
+		color: var(--state-incomplete);
+		background: var(--state-incomplete-wash);
+	}
+	/* what every page is made of: cards of rows, and a text field */
+	.body :global(.card) {
+		margin: 14px 0;
+		border: 1px solid var(--rule);
+		border-radius: 12px;
+	}
+	.body :global(input.text) {
+		width: 15rem;
+		max-width: 100%;
+		padding: 6px 10px;
+		font: inherit;
+		font-size: 13px;
+		color: var(--ink);
+		background: var(--sheet);
+		border: 1px solid var(--rule);
+		border-radius: 8px;
+	}
+	/* a narrow window: the sections in a row above the page */
+	@media (max-width: 720px) {
+		.win {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: auto minmax(0, 1fr);
+		}
+		nav {
+			display: flex;
+			align-items: center;
+			gap: 4px;
+			padding: 8px;
+			overflow-x: auto;
+			overflow-y: hidden;
+			border-right: 0;
+			border-bottom: 1px solid var(--rule);
+		}
+		nav h2,
+		.group {
+			display: none;
+		}
+		nav button {
+			flex: none;
+			width: auto;
+			white-space: nowrap;
+		}
+		header {
+			padding: 14px 12px 6px 16px;
+		}
+		.body {
+			padding: 4px 16px 20px;
+		}
+	}
+</style>

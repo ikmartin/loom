@@ -64,7 +64,7 @@ export const frame = {
 	settings: {
 		open: 'Settings',
 		/** The gear's hover card. */
-		hover: (keys: string) => `Settings: the leader key, the marks on the page, the zoom and where the review copy stands (${keys})`,
+		hover: (keys: string) => `Settings: your name, the theme and how text reads, which files Docs lists, and the reader’s leader key and defaults (${keys})`,
 		leader: 'Leader key',
 		/** Under the leader's key in Settings. */
 		leaderHint: 'Pressed first, then a key from the list it shows. ⌘K goes to a result whatever the leader.',

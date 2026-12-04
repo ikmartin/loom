@@ -1,0 +1,150 @@
+import type { Page, Route } from '@playwright/test';
+import { expect, test } from './policed';
+import { pdf, serve } from './stand-in';
+
+// Settings, the window the gear opens over the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the person's settings as their file would: its sections down the left, each page saying where it is kept, closed by Escape, a click outside or ×; each setting changing what it says at once, sent to be written and holding after a reload; the PDF's pages dark only under the dark theme; a change loom serve refuses said; and the settings following their file when another tab changes it.
+
+const listing = {
+	quilt: 'quant',
+	document: 'paper/draft.tex',
+	files: [
+		{ path: 'paper/draft.tex', opens: 'document' },
+		{ path: 'notes/a.md', opens: 'markup' }
+	]
+};
+
+async function stand(page: Page, width = 1440) {
+	await page.setViewportSize({ width, height: 900 });
+	const server = await serve(page, { 1: pdf(['one', 'two', 'three']) }, {}, new Set(), listing);
+	await page.route('**/api/page?*', (route: Route) => route.fulfill({ json: { html: '<p data-line="1">A page of words.</p>', why: null, message: '', refused: [] } }));
+	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
+	await page.goto('/');
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+	return server;
+}
+
+const window = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
+const section = (page: Page, name: string) => window(page).getByRole('navigation').getByRole('button', { name });
+const html = (page: Page, name: string) => page.evaluate((n) => document.documentElement.getAttribute(n), name);
+
+for (const width of [1440, 720]) {
+	test(`at ${width} wide the gear opens Settings over the page, its sections each saying where they are kept, and Escape, a click outside or × closes it`, async ({ page }) => {
+		await stand(page, width);
+		if (width < 1000) await page.getByRole('button', { name: 'Show the column' }).click();
+		const gear = page.getByRole('button', { name: 'Settings' });
+		await gear.click();
+		await expect(window(page)).toBeVisible();
+		const names = await window(page).getByRole('navigation').getByRole('button').allTextContents();
+		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader']);
+		for (const name of names) {
+			await section(page, name.trim()).click();
+			await expect(window(page).getByRole('heading', { level: 2, name: name.trim() })).toBeVisible();
+			await expect(window(page)).toContainText('Kept for you on this computer in ~/.config/loom/config.toml, for every quilt.');
+		}
+		// every section name and control explains itself in a hover card
+		await page.mouse.move(5, 5);
+		await section(page, 'Files').hover();
+		await expect(page.getByRole('tooltip')).toContainText('Which of the quilt’s files Docs lists.');
+		await section(page, 'Files').click();
+		await window(page).getByRole('switch', { name: 'Hide aux LaTeX files' }).hover();
+		await expect(page.getByRole('tooltip')).toContainText('Click to list them.');
+		const box = (await window(page).boundingBox())!;
+		expect(box.width).toBeLessThanOrEqual(width - 24);
+
+		await page.keyboard.press('Escape');
+		await expect(window(page)).toBeHidden();
+		await gear.click();
+		// it opens again on the section left open
+		await expect(window(page).getByRole('heading', { level: 2, name: 'Files' })).toBeVisible();
+		await page.mouse.click(4, 890);
+		await expect(window(page)).toBeHidden();
+		await gear.click();
+		await window(page).getByRole('button', { name: 'Close settings' }).click();
+		await expect(window(page)).toBeHidden();
+		await expect(gear).toBeFocused();
+	});
+}
+
+test('each setting changes what it says at once, is sent to be written, and holds after a reload', async ({ page }) => {
+	const server = await stand(page);
+	await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: '▸ notes' }).click();
+	await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'a.md' }).click();
+	const body = page.locator('.rendered .body');
+	await expect(body).toContainText('A page of words.');
+	const looks = () => body.evaluate((el) => ({ face: getComputedStyle(el).fontFamily, size: getComputedStyle(el).fontSize, width: getComputedStyle(el).maxWidth, paper: getComputedStyle(el.parentElement!).backgroundColor }));
+	const before = await looks();
+	expect(before.face).toContain('Palatino');
+
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const name = window(page).getByRole('textbox', { name: 'Your name' });
+	await name.fill('Ada Lovelace');
+	await name.press('Enter');
+	await expect.poll(() => server.settings().author.name).toBe('Ada Lovelace');
+
+	await section(page, 'Appearance').click();
+	await window(page).getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click();
+	await window(page).getByRole('radiogroup', { name: 'Typeface' }).getByRole('radio', { name: 'Sans' }).click();
+	await window(page).getByRole('radiogroup', { name: 'Size' }).getByRole('radio', { name: 'L' }).click();
+	await window(page).getByRole('radiogroup', { name: 'Width' }).getByRole('radio', { name: 'Wide' }).click();
+	expect(await html(page, 'data-theme')).toBe('dark');
+	const after = await looks();
+	expect(after.face).not.toContain('Palatino');
+	expect([after.size, after.width]).toEqual(['19px', '780px']);
+	expect(after.paper).not.toBe(before.paper);
+	await expect(window(page).getByRole('note', { name: 'How rendered text reads' })).toHaveCSS('font-size', '19px');
+
+	await section(page, 'Files').click();
+	await window(page).getByRole('switch', { name: 'Hide agent config files' }).check();
+	await window(page).getByRole('switch', { name: 'Hide aux LaTeX files' }).uncheck();
+	await expect.poll(() => server.settings().files).toEqual({ hide_aux: false, hide_agent_config: true });
+	await expect.poll(() => server.settings().appearance).toEqual({ theme: 'dark', typeface: 'sans', size: 'large', width: 'wide', dark_pages: false });
+	await page.keyboard.press('Escape');
+
+	await page.reload();
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+	expect([await html(page, 'data-theme'), await html(page, 'data-face'), await html(page, 'data-size'), await html(page, 'data-width')]).toEqual(['dark', 'sans', 'large', 'wide']);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await expect(window(page).getByRole('textbox', { name: 'Your name' })).toHaveValue('Ada Lovelace');
+	await section(page, 'Files').click();
+	await expect(window(page).getByRole('switch', { name: 'Hide aux LaTeX files' })).not.toBeChecked();
+});
+
+test('the PDF’s pages turn dark only where the person asks and the dark theme shows, and their canvas alone is recoloured', async ({ page }) => {
+	await stand(page);
+	const canvas = page.locator('.reader.pages .page canvas').first();
+	await expect(canvas).toBeAttached();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await section(page, 'Appearance').click();
+	await window(page).getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' }).click();
+	await window(page).getByRole('switch', { name: 'Dark pages' }).check();
+	expect(await html(page, 'data-pages')).toBeNull();
+	await expect(canvas).toHaveCSS('filter', 'none');
+	await window(page).getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click();
+	expect(await html(page, 'data-pages')).toBe('dark');
+	await expect(canvas).toHaveCSS('filter', /invert/);
+	await window(page).getByRole('switch', { name: 'Dark pages' }).uncheck();
+	await expect(canvas).toHaveCSS('filter', 'none');
+});
+
+test('a change loom serve does not write is said, and the setting shows what is kept', async ({ page }) => {
+	await stand(page);
+	await page.route('**/api/settings', (route: Route) => (route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'refused', message: 'your config file does not read' } }) : route.fallback()));
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await section(page, 'Appearance').click();
+	const dark = window(page).getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' });
+	await dark.click();
+	await expect(window(page).getByRole('alert')).toHaveText('Not saved: your config file does not read');
+	await expect(dark).toHaveAttribute('aria-checked', 'false');
+	expect(await html(page, 'data-theme')).toBeNull();
+});
+
+test('the settings follow their file: a change from another tab shows once loom serve says the file changed', async ({ page }) => {
+	const server = await stand(page);
+	server.write('appearance', 'theme', 'dark');
+	server.write('reader', 'leader', 'Alt-j');
+	expect(await html(page, 'data-theme')).toBeNull();
+	server.next({ settings: 2 });
+	await expect.poll(() => html(page, 'data-theme')).toBe('dark');
+	await page.keyboard.press('Alt+j');
+	await expect(page.getByRole('dialog', { name: 'commands after the leader' })).toContainText('Alt-j');
+});

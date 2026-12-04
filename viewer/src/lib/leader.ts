@@ -90,13 +90,15 @@ export function commandKey(e: Pressed): string {
 	return /^(Key[A-Z]|Digit\d)$/.test(e.code) ? keyName(e.code) : e.key === '+' ? '=' : e.key;
 }
 
-/** A chord read back from storage, the default where what is stored is not one. */
-export function readChord(stored: string | null): Chord {
-	try {
-		const c = JSON.parse(stored ?? '') as Chord;
-		const flags = [c.ctrl, c.alt, c.meta, c.shift].every((x) => typeof x === 'boolean');
-		return flags && typeof c.code === 'string' && (c.ctrl || c.alt || c.meta) ? c : DEFAULT_LEADER;
-	} catch {
-		return DEFAULT_LEADER;
-	}
+const MODS = { Ctrl: 'ctrl', Alt: 'alt', '⌘': 'meta', Shift: 'shift' } as const;
+
+/** A chord as `describe` writes it, as the person's settings keep it, read back: the default where `said` is not one that can lead, as a hand-written `Ctrl-L` is not, a key being named in lower case. */
+export function readChord(said: string | null): Chord {
+	const c: Chord = { ctrl: false, alt: false, meta: false, shift: false, code: '' };
+	let key = said ?? '';
+	for (let m; (m = /^(Ctrl|Alt|⌘|Shift)-(?=.)/.exec(key)); key = key.slice(m[0].length)) c[MODS[m[1] as keyof typeof MODS]] = true;
+	const named = Object.keys(NAMED).find((k) => NAMED[k] === key);
+	// a key no letter, digit or mark names is written as its code, as `F5` or `ArrowLeft`
+	c.code = /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : (named ?? (/^[A-Z]\w+$/.test(key) ? key : ''));
+	return c.code && (c.ctrl || c.alt || c.meta) && describe(c) === said ? c : DEFAULT_LEADER;
 }

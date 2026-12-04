@@ -1,32 +1,35 @@
-/* The viewer's tokens and base styles, v0.1's: names drawn from print, every colour, measure and typeface a variable, so no component hardcodes a value. Dark mode is the light set inverted, washes as low-alpha overlays. */
+/* The viewer's tokens and base styles, v0.1's: names drawn from print, every colour, measure and typeface a variable, so no component hardcodes a value. Dark mode is the light set inverted, washes as low-alpha overlays; the person's theme, rendered text and dark pages are attributes on <html> (`mine.svelte.ts`). */
 
 :root {
+	/* every colour light and dark at once; the person's theme picks one (`color-scheme`, below), Auto follows the computer */
+	color-scheme: light dark;
+
 	/* surfaces */
-	--paper: #fbfaf8;
-	--leaf: #f4f2ed;
-	--sheet: #ffffff;
-	--rule: #d8d5cd;
-	--rule-strong: #b4b2a9;
+	--paper: light-dark(#fbfaf8, #17171a);
+	--leaf: light-dark(#f4f2ed, #1e1e22);
+	--sheet: light-dark(#ffffff, #202025);
+	--rule: light-dark(#d8d5cd, #33333a);
+	--rule-strong: light-dark(#b4b2a9, #4c4c55);
 
 	/* ink */
-	--ink: #2c2c2a;
-	--ink-soft: #5f5e5a;
-	--ink-faint: #888780;
+	--ink: light-dark(#2c2c2a, #e7e5e0);
+	--ink-soft: light-dark(#5f5e5a, #a8a69f);
+	--ink-faint: light-dark(#888780, #85837c);
 
 	/* accent: links, and the chrome's one warm colour, the current view's underline */
-	--link: #185fa5;
-	--link-wash: #e6f1fb;
-	--accent: #d97757;
-	--accent-wash: rgb(217 119 87 / 18%);
+	--link: light-dark(#185fa5, #7fb0e8);
+	--link-wash: light-dark(#e6f1fb, rgb(127 176 232 / 14%));
+	--accent: light-dark(#d97757, #e08d70);
+	--accent-wash: light-dark(rgb(217 119 87 / 18%), rgb(224 141 112 / 22%));
 	/* what floats over the page casts this one shadow */
-	--float-shadow: 0 6px 24px rgb(0 0 0 / 12%);
-	--neutral-wash: rgb(111 109 102 / 10%);
+	--float-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 45%));
+	--neutral-wash: light-dark(rgb(111 109 102 / 10%), rgb(154 152 143 / 10%));
 
 	/* states: a live connection's green dot, what waits, what failed */
-	--state-accepted: #0f6e56;
-	--state-stale: #854f0b;
-	--state-incomplete: #a32d2d;
-	--state-incomplete-wash: #fcebeb;
+	--state-accepted: light-dark(#0f6e56, #5cc4a3);
+	--state-stale: light-dark(#854f0b, #d9a44f);
+	--state-incomplete: light-dark(#a32d2d, #e8827c);
+	--state-incomplete-wash: light-dark(#fcebeb, rgb(232 130 124 / 14%));
 
 	/* a result's outline on its page */
 	--outline: rgb(58 123 213 / 40%);
@@ -57,31 +60,34 @@
 	--sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
+	/* rendered text, Markdown and Org pages and the cards over the page, as the person's Settings set it (`mine.svelte.ts`): its face, its size there and on a card, and a page's measure */
+	--text-face: var(--serif);
+	--text-size: 16px;
+	--card-text: 14px;
+	--measure: 46rem;
+}
+:root[data-theme='light'] {
 	color-scheme: light;
 }
-
-@media (prefers-color-scheme: dark) {
-	:root {
-		--paper: #17171a;
-		--leaf: #1e1e22;
-		--sheet: #202025;
-		--rule: #33333a;
-		--rule-strong: #4c4c55;
-		--ink: #e7e5e0;
-		--ink-soft: #a8a69f;
-		--ink-faint: #85837c;
-		--link: #7fb0e8;
-		--link-wash: rgb(127 176 232 / 14%);
-		--accent: #e08d70;
-		--accent-wash: rgb(224 141 112 / 22%);
-		--float-shadow: 0 6px 24px rgb(0 0 0 / 45%);
-		--neutral-wash: rgb(154 152 143 / 10%);
-		--state-accepted: #5cc4a3;
-		--state-stale: #d9a44f;
-		--state-incomplete: #e8827c;
-		--state-incomplete-wash: rgb(232 130 124 / 14%);
-		color-scheme: dark;
-	}
+:root[data-theme='dark'] {
+	color-scheme: dark;
+}
+:root[data-face='sans'] {
+	--text-face: var(--sans);
+}
+:root[data-size='small'] {
+	--text-size: 14px;
+	--card-text: 13px;
+}
+:root[data-size='large'] {
+	--text-size: 19px;
+	--card-text: 16px;
+}
+:root[data-width='narrow'] {
+	--measure: 36rem;
+}
+:root[data-width='wide'] {
+	--measure: 60rem;
 }
 
 *,
@@ -150,4 +156,12 @@ kbd {
 	display: block;
 	width: 100%;
 	height: 100%;
+}
+/* the PDF's pages turned dark under the dark theme, where the person asks (`data-pages`): the ink inverted and turned back round the colour wheel, so a page is dark, its text light and its red still red; the marks over it are drawn apart and keep their colours */
+:root[data-pages='dark'] .reader .page {
+	background: #212121;
+}
+:root[data-pages='dark'] .reader .page canvas,
+:root[data-pages='dark'] .preview canvas {
+	filter: invert(0.87) hue-rotate(180deg);
 }

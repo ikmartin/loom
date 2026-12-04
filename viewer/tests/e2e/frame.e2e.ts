@@ -123,6 +123,7 @@ test('the leader lists the commands after it, runs the one whose key follows, an
 
 	await page.getByRole('button', { name: 'Settings' }).click();
 	const settings = page.getByRole('dialog', { name: 'Settings' });
+	await settings.getByRole('button', { name: 'Reader' }).click();
 	const chord = settings.getByRole('button', { name: 'Leader key' });
 	await expect(chord).toHaveText('Ctrl-l');
 	await chord.click();
@@ -146,6 +147,7 @@ test('the leader lists the commands after it, runs the one whose key follows, an
 	expect(await current(page)).toBe('Web');
 
 	await page.getByRole('button', { name: 'Settings' }).click();
+	await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Reader' }).click();
 	await page.getByRole('button', { name: 'Back to Ctrl-l' }).click();
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Control+l');

@@ -92,7 +92,7 @@
 		background: var(--paper);
 	}
 	.refused {
-		max-width: 46rem;
+		max-width: var(--measure);
 		margin: 12px auto 0;
 		padding: 6px 12px;
 		font-size: 12.5px;
@@ -100,10 +100,10 @@
 		border-left: 2px solid var(--state-stale);
 	}
 	.body {
-		max-width: 46rem;
+		max-width: var(--measure);
 		margin: 0 auto;
 		padding: 20px 32px 40vh;
-		font: 16px/1.6 var(--serif);
+		font: var(--text-size) / 1.6 var(--text-face);
 		color: var(--ink);
 		overflow-wrap: break-word;
 	}

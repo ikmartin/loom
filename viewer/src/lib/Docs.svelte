@@ -40,6 +40,7 @@
 	import ReviewBand, { type Named } from './ReviewBand.svelte';
 	import Source from './Source.svelte';
 	import { statusOf, stoppedAt } from './status';
+	import { CARD as CARDS, mine } from './mine.svelte';
 	import { ui } from './ui.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import { docs as words } from './words/docs';
@@ -50,8 +51,8 @@
 	const DWELL = 80;
 	const NAMED = 300;
 	const GRACE = 300;
-	/** A card's widest, in pixels; one showing its preview widens to the text block at the page's scale, as far as the view allows. */
-	const CARD = 380;
+	/** A card's widest, in pixels, as rendered text's width in Settings sets it; one showing its preview widens to the text block at the page's scale, as far as the view allows. */
+	const CARD = $derived(CARDS[mine.settings.appearance.width]);
 	/** Milliseconds after which a request for the review copy still unanswered is taken for lost, and a press asks again. */
 	const STALLED = 45_000;
 	/** The narrowest pane, in pixels, the review copy stands beside the paper in. */

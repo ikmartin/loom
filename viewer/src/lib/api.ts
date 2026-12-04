@@ -4,7 +4,7 @@ import type { Names } from './tex';
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its notes, suggestions, tasks and checks, and that of the source and suggestions a review copy stands for. */
+/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its notes, suggestions, tasks and checks, that of the person's own settings, and that of the source and suggestions a review copy stands for. */
 export type State = {
 	version: number;
 	document: string | null;
@@ -13,6 +13,7 @@ export type State = {
 	files?: number;
 	pages?: number;
 	records?: number;
+	settings?: number;
 	review?: number;
 	last: Last | null;
 };
@@ -134,8 +135,8 @@ export async function openInApp(path: string, get: typeof fetch = fetch): Promis
 /** Where a record's words print: the page, then left, bottom, right and top in PDF points. */
 export type Box = [number, number, number, number, number];
 
-/** A record as `/api/records` gives it: `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
-type Spot = { id: string; by: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
+/** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
+type Spot = { id: string; by: string; name?: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
 export type Note = Spot & { quote: string };
 /** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
 export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };

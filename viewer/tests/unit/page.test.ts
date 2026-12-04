@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from '../../src/routes/+page.svelte';
+import { mine } from '../../src/lib/mine.svelte';
 
 describe('the page', () => {
+	it('draws nothing until the person’s settings are read, so it draws once in their theme and at their zoom', () => {
+		expect(render(Page).body).not.toContain('data-view');
+	});
+
 	it('renders the column with the four views, Docs’ reader and the foot, waiting for the server', () => {
+		mine.loaded = true;
 		const body = render(Page).body;
 		for (const view of ['docs', 'library', 'web', 'review']) expect(body).toContain(`data-view="${view}"`);
 		expect(body).toMatch(/aria-current="page" data-view="docs"/);

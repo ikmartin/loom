@@ -150,6 +150,7 @@ test('the zoom and fit to width work by pointer and by the leader, a step from f
 	expect((await gear.boundingBox())!.width).toBe(28);
 	await expect(gear.locator('svg path')).toHaveCount(1);
 	await gear.click();
+	await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Reader' }).click();
 	const zooms = page.getByRole('radiogroup', { name: 'Zoom' });
 	await expect(zooms.getByRole('radio', { name: '250%' })).toHaveAttribute('aria-checked', 'true');
 	await zooms.getByRole('radio', { name: 'Fit to width' }).click();
@@ -197,6 +198,7 @@ test('the marks hide and show from View ▾, the leader and Settings, and the ar
 	await page.keyboard.press('m');
 	await expect(marks.first()).toBeVisible();
 	await page.getByRole('button', { name: 'Settings' }).click();
+	await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Reader' }).click();
 	await page.getByRole('radiogroup', { name: 'Marks on the page' }).getByRole('radio', { name: 'Hidden' }).click();
 	await page.keyboard.press('Escape');
 	await expect(marks.first()).toBeHidden();

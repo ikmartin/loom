@@ -1,0 +1,110 @@
+<script lang="ts">
+	// Settings › Reader: the leader key, recorded from the next chord pressed, with every key that may follow it and what it runs; then how the reader opens, each changed here as View ▾ and the reader's bar change it: the marks, the zoom and where the review copy stands.
+	import { hovercard, QUICK } from '../hovercards.svelte';
+	import { chordOf, DEFAULT_LEADER, describe, DOCS, KEYS, onlyModifier, type Command, type DocsCommand } from '../leader';
+	import { ui } from '../ui.svelte';
+	import { docs } from '../words/docs';
+	import { frame, VIEWS, type View } from '../words/frame';
+	import { settings as words } from '../words/settings';
+	import { percent } from '../zoom';
+	import Row from './Row.svelte';
+	import Seg from './Seg.svelte';
+
+	const f = frame.settings;
+	let recording = $state(false);
+	let said = $state('');
+
+	/** Every command after the leader, by its key, named as its list names it. */
+	const commands = (['jump', 'view', 'tree', 'settings', ...VIEWS, ...DOCS] as Command[]).map((c) => ({
+		key: KEYS[c],
+		name: c === 'jump' || c === 'settings' ? frame.leader[c] : c === 'view' || c === 'tree' ? words.commands[c] : (VIEWS as readonly Command[]).includes(c) ? frame.views[c as View].name : docs.bar.leader[c as DocsCommand]
+	}));
+
+	// capture, so a chord being recorded is never also taken as the leader, ⌘K or Escape that closes the window
+	function key(e: KeyboardEvent): void {
+		if (!recording) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		if (e.key === 'Escape') recording = false;
+		if (e.key === 'Escape' || onlyModifier(e)) return;
+		const c = chordOf(e);
+		if (c === 'needs-modifier') said = f.needsModifier;
+		else if (c === 'taken') said = f.taken;
+		else {
+			ui.setLeader(c);
+			recording = false;
+			said = '';
+		}
+	}
+</script>
+
+<svelte:window onkeydowncapture={key} />
+
+<div class="card">
+	<Row name={f.leader} what={said || f.leaderHint} warn={!!said}>
+		<button class="chord" class:recording aria-label={f.leader} use:hovercard={{ text: words.recordHint, delay: QUICK }} onclick={() => ((recording = true), (said = ''))}>{recording ? f.recording : describe(ui.leader)}</button>
+		{#if describe(ui.leader) !== describe(DEFAULT_LEADER)}
+			<button class="reset" use:hovercard={{ text: words.resetHint, delay: QUICK }} onclick={() => ui.setLeader(DEFAULT_LEADER)}>{f.reset(describe(DEFAULT_LEADER))}</button>
+		{/if}
+	</Row>
+	<Row name={words.keys} what={words.keysWhat} stack>
+		<ul class="keys">
+			{#each commands as c (c.key)}<li><kbd>{c.key}</kbd><span>{c.name}</span></li>{/each}
+		</ul>
+	</Row>
+</div>
+<div class="card">
+	<Row name={f.marks} what={f.marksHint}>
+		<Seg label={f.marks} options={{ shown: [f.shown, words.marksHints[0]], hidden: [f.hidden, words.marksHints[1]] }} current={ui.marks ? 'shown' : 'hidden'} pick={(v) => ui.showMarks(v === 'shown')} />
+	</Row>
+	<Row name={f.zoom} what={f.zoomHint}>
+		<Seg
+			label={f.zoom}
+			options={{ fit: [f.fit, words.zoomHints(percent(ui.zoom ?? 1))[0]], set: [percent(ui.zoom ?? 1), words.zoomHints(percent(ui.zoom ?? 1))[1]] }}
+			current={ui.zoom === null ? 'fit' : 'set'}
+			pick={(v) => ui.setZoom(v === 'fit' ? null : (ui.zoom ?? 1))}
+		/>
+	</Row>
+	<Row name={f.beside} what={f.besideHint}>
+		<Seg label={f.beside} options={{ alone: [f.alone, words.besideHints[0]], beside: [f.together, words.besideHints[1]] }} current={ui.beside ? 'beside' : 'alone'} pick={(v) => ui.setBeside(v === 'beside')} />
+	</Row>
+</div>
+
+<style>
+	.chord,
+	.reset {
+		min-height: 28px;
+		padding: 2px 10px;
+		font: 12.5px var(--mono);
+		color: var(--ink);
+		background: var(--leaf);
+		border: 1px solid var(--rule);
+		border-radius: 6px;
+		cursor: pointer;
+	}
+	.chord.recording {
+		font-family: var(--sans);
+		color: var(--ink-soft);
+		border-color: var(--link);
+	}
+	.reset {
+		font-family: var(--sans);
+		color: var(--ink-soft);
+		background: none;
+	}
+	.keys {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+		gap: 5px 16px;
+		margin: 10px 0 0;
+		padding: 0;
+		list-style: none;
+		font-size: 12.5px;
+		color: var(--ink-soft);
+	}
+	.keys li {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+	}
+</style>

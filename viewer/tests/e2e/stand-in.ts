@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 
-// A stand-in for `loom serve`: each request for a newer state is answered when the test says, and each PDF is a small one written here, a few letter pages with a line of text on each.
+// A stand-in for `loom serve`: each request for a newer state is answered when the test says, and each PDF is a small one written here, a few letter pages with a line of text on each. The person's settings are kept as the real one keeps them in their file, across the page's reloads, each POST laid over them.
 
 /** A PDF of letter pages, each with its line of text in Helvetica, and on a page `drawn` names, its drawing operators after the text (`drawn[i]`, page i from 0). */
 export function pdf(lines: string[], drawn: Record<number, string> = {}): Buffer {
@@ -30,9 +30,22 @@ export const OK: Last = { ok: true, seconds: 2, message: '', file: null, line: n
 /** What `/api/files` answers unless a test says otherwise: the document alone. */
 export const ONLY_THE_DOCUMENT = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }] };
 
-/** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`. */
+/** The person's settings as `loom serve` starts with them, where their file holds none. */
+export const SETTINGS = {
+	author: { name: '' },
+	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
+	files: { hide_aux: true, hide_agent_config: false },
+	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' }
+} as Record<string, Record<string, unknown>>;
+
+/** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`; `/api/settings` the person's settings, which `settings` gives as written. */
 export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>(), files: object = ONLY_THE_DOCUMENT) {
-	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, files: 1, pages: 1, review: 1, last: OK as Last | null };
+	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, files: 1, pages: 1, settings: 1, review: 1, last: OK as Last | null };
+	const mine = structuredClone(SETTINGS);
+	await page.route('**/api/settings', async (route: Route) => {
+		if (route.request().method() === 'POST') for (const [table, keys] of Object.entries(route.request().postDataJSON() as typeof mine)) Object.assign(mine[table], keys);
+		await route.fulfill({ json: { where: '~/.config/loom/config.toml', settings: mine, problems: [] } });
+	});
 	let waiting: (() => void)[] = [];
 	await page.route('**/api/state*', async (route: Route) => {
 		const since = new URL(route.request().url()).searchParams.get('since');
@@ -50,6 +63,9 @@ export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: R
 	});
 	await page.route('**/api/files', (route: Route) => route.fulfill({ json: files }));
 	return {
+		settings: () => structuredClone(mine),
+		/** Change the settings as another tab or an editor would, unknown to the page until the state says so. */
+		write: (table: string, key: string, value: unknown) => void (mine[table][key] = value),
 		next(change: Partial<typeof state>) {
 			state = { ...state, ...change, version: state.version + 1 };
 			const told = waiting;

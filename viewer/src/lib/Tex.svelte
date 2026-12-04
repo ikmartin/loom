@@ -19,8 +19,8 @@
 
 <style>
 	.tex {
-		font-family: var(--serif);
-		font-size: 14px;
+		font-family: var(--text-face);
+		font-size: var(--card-text);
 		line-height: 1.5;
 		overflow-wrap: anywhere;
 	}

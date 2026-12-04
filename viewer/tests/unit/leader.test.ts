@@ -29,12 +29,16 @@ describe('the leader', () => {
 		expect(commandKey(press('BracketRight', ']'))).toBe(']');
 	});
 
-	it('comes back from storage as it was kept, and as Ctrl-l from anything else', () => {
-		const alt = { ctrl: false, alt: true, meta: false, shift: false, code: 'KeyJ' };
-		expect(readChord(JSON.stringify(alt))).toEqual(alt);
-		expect(readChord(null)).toEqual(DEFAULT_LEADER);
-		expect(readChord('{"code": "KeyJ"}')).toEqual(DEFAULT_LEADER);
-		expect(readChord(JSON.stringify({ ...alt, alt: false }))).toEqual(DEFAULT_LEADER);
-		expect(readChord('not json')).toEqual(DEFAULT_LEADER);
+	it('comes back from the person’s settings as it is written there, and as Ctrl-l from anything else', () => {
+		const chords = [
+			{ ctrl: false, alt: true, meta: false, shift: false, code: 'KeyJ' },
+			{ ctrl: true, alt: false, meta: true, shift: true, code: 'Minus' },
+			{ ctrl: true, alt: false, meta: false, shift: false, code: 'Digit2' },
+			{ ctrl: false, alt: false, meta: true, shift: false, code: 'Period' }
+		];
+		for (const c of chords) expect(readChord(said(c))).toEqual(c);
+		expect(said(chords[1])).toBe('Ctrl-⌘-Shift--');
+		expect(readChord('Alt-F5')).toEqual({ ctrl: false, alt: true, meta: false, shift: false, code: 'F5' });
+		for (const no of [null, '', 'j', 'Shift-j', 'Ctrl-', 'ctrl-j', 'Ctrl-J', 'Ctrl-é']) expect(readChord(no)).toEqual(DEFAULT_LEADER);
 	});
 });
