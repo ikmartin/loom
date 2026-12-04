@@ -59,7 +59,7 @@ export const frame = {
 		/** Beside the current view's name in the list. */
 		here: 'here'
 	},
-	/** The gear at the column's head and the panel it opens. */
+	/** The gear at the column's head and the panel it opens: the leader, and what the reader's bar keeps. */
 	settings: {
 		open: 'Settings',
 		leader: 'Leader key',
@@ -71,7 +71,21 @@ export const frame = {
 		needsModifier: 'A leader holds Ctrl, Alt or ⌘, so it is never typed.',
 		taken: '⌘K goes to a result; choose another key.',
 		/** The button that puts back the leader loom starts with. */
-		reset: (key: string) => `Back to ${key}`
+		reset: (key: string) => `Back to ${key}`,
+		/** Whether notes and suggestions are marked on the pages, as the reader's eye sets it. */
+		marks: 'Marks on the page',
+		shown: 'Shown',
+		hidden: 'Hidden',
+		marksHint: 'Notes and suggestions marked on their words, their cards opening on hover. Hidden, the cards still open from the reader’s arrows.',
+		/** The reader's zoom, as its bar leaves it. */
+		zoom: 'Zoom',
+		fit: 'Fit to width',
+		zoomHint: 'The reader’s zoom, kept as the bar last set it. Fitted, the pages take the pane’s width.',
+		/** Whether the review copy opens beside the paper where the pane is wide enough. */
+		beside: 'Review copy',
+		alone: 'In place',
+		together: 'Beside the paper',
+		besideHint: 'Where the pane is wide enough, the review copy can stand beside the paper and scroll with it.'
 	}
 };
 

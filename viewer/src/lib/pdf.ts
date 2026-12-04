@@ -1,17 +1,16 @@
-// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported outlined on it and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it, and may keep a column for cards beside the pages.
+// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported outlined on it and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
 
-import type { PageViewport, PDFDocumentLoadingTask, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
+import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
 import { marksOf } from './marks';
 import { docs } from './words/docs';
 import { ABOVE, boxes } from './outline';
 import { MARGIN as PLACE } from './lines';
 import { layout, placeAt, scrollFor, visible } from './place';
+import { clampZoom } from './zoom';
 
 type PdfJs = typeof import('pdfjs-dist');
 
-/** Pages are as wide as the view allows, but never wider than this times their printed size. */
-const MAX_SCALE = 1.6;
 /** Pixels left beside the widest page. */
 const SIDE = 16;
 /** Pixels of the view kept above a result's head when it is jumped to. */
@@ -30,6 +29,31 @@ function pdfjs(): Promise<{ lib: PdfJs; worker: PDFWorker }> {
 	return library;
 }
 
+/** A PDF being read from these bytes, to draw bands of with `crop` once read; its owner destroys it. */
+export async function openPdf(bytes: Uint8Array): Promise<PDFDocumentLoadingTask> {
+	const { lib, worker } = await pdfjs();
+	return lib.getDocument({ data: bytes.slice(), worker });
+}
+
+/** A canvas `width` pixels wide holding the part of page `page` of `pdf` that `box` covers, in PDF points from the page's lower left, at the device's resolution. */
+export async function crop(pdf: PDFDocumentProxy, page: number, box: { left: number; bottom: number; right: number; top: number }, width: number): Promise<HTMLCanvasElement> {
+	const p = await pdf.getPage(page);
+	const scale = width / (box.right - box.left);
+	const viewport = p.getViewport({ scale });
+	const [x, y] = viewport.convertToViewportPoint(box.left, box.top);
+	const ratio = window.devicePixelRatio || 1;
+	const height = (box.top - box.bottom) * scale;
+	const canvas = document.createElement('canvas');
+	canvas.width = Math.floor(width * ratio);
+	canvas.height = Math.floor(height * ratio);
+	Object.assign(canvas.style, { width: `${width}px`, height: `${height}px` });
+	await p.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, -x * ratio, -y * ratio] }).promise;
+	return canvas;
+}
+
+/** Where the reader is in a PDF: the page at the view's place, counted from 1, how many there are, the scale drawn in pixels to a point, and whether it is fitted to the view's width. */
+export type Reading = { page: number; count: number; scale: number; fit: boolean };
+
 /** Where each page of the PDF on screen stands in the scrolling element, in pixels, with its size in PDF points; `scale` pixels to a point. */
 export type Geometry = { version: number; scale: number; pages: { top: number; left: number; width: number; height: number; points: [number, number] }[] };
 
@@ -41,6 +65,7 @@ type Shown = {
 	sizes: PageViewport[];
 	scale: number;
 	tops: number[];
+	lefts: number[];
 	heights: number[];
 	els: HTMLDivElement[];
 	drawing: Map<number, RenderTask>;
@@ -52,17 +77,23 @@ export class PdfPages {
 	private asked = 0;
 	private resized: ResizeObserver;
 	private width = 0;
-	private gutter = 0;
+	/** The zoom given, in pixels to a point; null fits the widest page to the view. */
+	private zoom: number | null = null;
 	private records: Records | null = null;
 	private lib: PdfJs | null = null;
 
-	/** `onShown` is told each PDF's version and report once they are on screen, and again when they are laid out anew; a `selectable` column lays each page's text over it, and keeps `overlay` after its pages, scrolling with them. */
+	/** `onShown` is told each PDF's version and report once they are on screen, and again when they are laid out anew; a `selectable` column lays each page's text over it, and keeps `overlay` after its pages, scrolling with them; `onreading` is told where the reader is and at what scale, after each layout and each scroll. */
 	constructor(
 		private scroller: HTMLElement,
 		private onShown: (version: number, report: Report | null) => void = () => {},
-		private options: { selectable?: boolean; overlay?: HTMLElement } = {}
+		private options: { selectable?: boolean; overlay?: HTMLElement; onreading?: (reading: Reading) => void } = {}
 	) {
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		let frame = 0;
+		scroller.addEventListener('scroll', () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => this.told());
+		}, { passive: true });
 		this.width = scroller.clientWidth;
 		this.resized = new ResizeObserver(() => {
 			if (scroller.clientWidth === this.width) return;
@@ -148,11 +179,31 @@ export class PdfPages {
 		return true;
 	}
 
-	/** Keep `px` pixels beside the pages for cards, laying them out anew where that changes. */
-	setGutter(px: number): void {
-		if (px === this.gutter) return;
-		this.gutter = px;
+	/** Draw the pages at `zoom` pixels to a point, kept within loom's bounds, or fitted to the view's width with null; laid out anew where that changes. */
+	setZoom(zoom: number | null): void {
+		const z = zoom === null ? null : clampZoom(zoom);
+		if (z === this.zoom) return;
+		this.zoom = z;
 		void this.relayout();
+	}
+
+	/** Scroll page `page`, counted from 1 and kept within the PDF, to the view's place; false with no PDF on screen. */
+	goToPage(page: number): boolean {
+		const sizes = this.shown?.sizes ?? [];
+		const n = Math.max(1, Math.min(sizes.length, Math.round(page)));
+		return sizes.length > 0 && this.goTo(n, sizes[n - 1].height);
+	}
+
+	/** Where the reader is: the page at the view's place, how many there are, the scale drawn and whether it fits the view; null before a PDF is shown. */
+	reading(): Reading | null {
+		const shown = this.shown;
+		const here = this.here();
+		return shown && here ? { page: here.page, count: shown.sizes.length, scale: shown.scale, fit: this.zoom === null } : null;
+	}
+
+	private told(): void {
+		const v = this.reading();
+		if (v) this.options.onreading?.(v);
 	}
 
 	/** Mark `records` on the PDF on screen, and on each laid out after it. */
@@ -165,11 +216,7 @@ export class PdfPages {
 	geometry(): Geometry | null {
 		const shown = this.shown;
 		if (!shown) return null;
-		const middle = (this.scroller.clientWidth - this.gutter) / 2;
-		const pages = shown.sizes.map((v, i) => {
-			const width = v.width * shown.scale;
-			return { top: shown.tops[i], left: middle - width / 2, width, height: shown.heights[i], points: [v.width, v.height] as [number, number] };
-		});
+		const pages = shown.sizes.map((v, i) => ({ top: shown.tops[i], left: shown.lefts[i], width: v.width * shown.scale, height: shown.heights[i], points: [v.width, v.height] as [number, number] }));
 		return { version: shown.version, scale: shown.scale, pages };
 	}
 
@@ -194,19 +241,22 @@ export class PdfPages {
 		const old = this.shown;
 		const sizes = pages.map((p) => p.getViewport({ scale: 1 }));
 		const widest = Math.max(...sizes.map((v) => v.width));
-		const scale = Math.min(MAX_SCALE, Math.max(0.1, (s.clientWidth - 2 * SIDE - this.gutter) / widest));
+		const scale = this.zoom ?? Math.max(0.1, (s.clientWidth - 2 * SIDE) / widest);
 		const heights = sizes.map((v) => v.height * scale);
 		const { tops, total } = layout(heights);
+		const across = Math.max(s.clientWidth, widest * scale + 2 * SIDE);
+		const lefts = sizes.map((v) => (across - v.width * scale) / 2);
 		const top = old ? scrollFor(placeAt(s.scrollTop, old.tops, old.heights), tops, heights) : 0;
 		const sheet = document.createElement('div');
 		sheet.className = 'sheet';
 		sheet.dataset.pdf = String(version);
 		sheet.style.height = `${total}px`;
+		sheet.style.width = `${across}px`;
 		const els = sizes.map((v, i) => {
 			const el = document.createElement('div');
 			el.className = 'page';
 			el.dataset.page = String(i + 1);
-			Object.assign(el.style, { top: `${tops[i]}px`, left: `calc(50% - ${this.gutter / 2}px)`, width: `${v.width * scale}px`, height: `${heights[i]}px` });
+			Object.assign(el.style, { top: `${tops[i]}px`, left: `${lefts[i]}px`, width: `${v.width * scale}px`, height: `${heights[i]}px` });
 			el.style.setProperty('--total-scale-factor', String(scale));
 			el.append(document.createElement('div')); // the drawing's place, under the outlines
 			sheet.append(el);
@@ -214,7 +264,7 @@ export class PdfPages {
 		});
 		outline(report, sizes, els);
 		paint(this.records, report, sizes, els);
-		const next: Shown = { version, task, pages, report, sizes, scale, tops, heights, els, drawing: new Map(), observer: null };
+		const next: Shown = { version, task, pages, report, sizes, scale, tops, lefts, heights, els, drawing: new Map(), observer: null };
 		await Promise.all(visible(top, s.clientHeight, tops, heights).map((i) => this.draw(next, i)));
 		if (asked !== this.asked) {
 			this.release(next);
@@ -223,6 +273,7 @@ export class PdfPages {
 		}
 		s.replaceChildren(sheet, ...(this.options.overlay ? [this.options.overlay] : []));
 		s.scrollTop = top;
+		s.scrollLeft = (across - s.clientWidth) / 2;
 		if (old) {
 			this.release(old);
 			if (old.task !== task) void old.task.destroy();
@@ -240,6 +291,7 @@ export class PdfPages {
 		);
 		for (const el of els) next.observer.observe(el);
 		this.onShown(version, report);
+		this.told();
 		return true;
 	}
 
@@ -286,7 +338,10 @@ export class PdfPages {
 	}
 }
 
-/** Outline each result of `report` on its pages, placed in fractions of a page so a new width keeps them in place; the piece holding the head is tagged with what the head prints, a button that opens the result's check. */
+/** Points kept between a result's name and the page's right edge. */
+const MARGIN_GAP = 4;
+
+/** Outline each result of `report` on its pages, placed in fractions of a page so a new width keeps them in place; the piece holding the head is tagged with what the head prints, a button that opens the result's check, cut short to the page's margin. */
 function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	if (!report?.block) return;
 	for (const r of report.results) {
@@ -311,7 +366,8 @@ function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivEleme
 				tag.type = 'button';
 				tag.className = 'name';
 				tag.dataset.result = String(r.id);
-				tag.title = docs.checks.hint(r.printed || r.env);
+				// no wider than the page's margin beside it, so a name never reaches past the page
+				tag.style.maxWidth = `${(100 * (v.width - Math.max(x1, x2) - MARGIN_GAP)) / Math.abs(x2 - x1)}%`;
 				tag.append(r.printed || r.env, document.createElement('span'));
 				el.append(tag);
 			}

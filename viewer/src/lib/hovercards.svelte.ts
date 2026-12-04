@@ -2,8 +2,10 @@
 
 /** How long the pointer rests on its owner before the card shows. */
 export const HOVER_DELAY = 600;
+/** A card's width in pixels, which `HoverCard.svelte` draws it at; one under an owner near the window's right edge is kept inside it. */
+export const WIDTH = 300;
 
-/** Under the owner (the view names in the open column), or beside the column at the owner's height (the folded strip). */
+/** Under the owner (the view names in the open column, the reader's bar), or beside the column at the owner's height (the folded strip). */
 export type Placement = 'below' | 'beside';
 
 class HoverCards {
@@ -18,7 +20,7 @@ class HoverCards {
 			const column = owner.closest('.column')?.getBoundingClientRect();
 			this.shown =
 				place === 'below'
-					? { text, left: Math.max(8, r.left - 8), top: r.bottom + 6 }
+					? { text, left: Math.max(8, Math.min(r.left - 8, window.innerWidth - WIDTH - 8)), top: r.bottom + 6 }
 					: { text, left: (column?.right ?? r.right) + 8, top: Math.max(8, r.top - 8) };
 		}, HOVER_DELAY);
 	}

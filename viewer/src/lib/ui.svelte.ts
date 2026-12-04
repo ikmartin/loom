@@ -1,12 +1,22 @@
-// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, whether ⌘K's box is open, and the queue Review shows. The column's fold and the leader are the person's, kept in this browser.
+// What the frame holds between its parts: the view on screen, the column folded or not, the leader, a file of the quilt open in Docs, whether Docs shows it Rendered or Verbatim, whether ⌘K's box is open, the reader's zoom, whether it shows the marks and whether the review copy stands beside the paper, the commands Docs offers the leader, and the queue Review shows. The column's fold, the leader, the zoom, the marks and the review copy's place are the person's, kept in this browser.
 
-import { readChord, type Chord } from './leader';
+import { readChord, type Chord, type Command } from './leader';
+import { clampZoom } from './zoom';
 import type { Names } from './tex';
 import type { View } from './words/frame';
 import type { Queue } from './words/review';
 
 const LEADER = 'loom.leader';
 const COLUMN = 'loom.column';
+const ZOOM = 'loom.zoom';
+const MARKS = 'loom.marks';
+const BESIDE = 'loom.beside';
+
+/** A zoom read back from storage: null, fitting the width, where what is stored is not one. */
+export function readZoom(stored: string | null): number | null {
+	const z = Number(stored);
+	return stored && Number.isFinite(z) && z > 0 ? clampZoom(z) : null;
+}
 
 /** What this browser keeps under `key`; null where it keeps nothing, or stores nothing at all. */
 export function kept(key: string): string | null {
@@ -43,6 +53,14 @@ class Ui {
 	/** Docs' switch between Rendered and Verbatim at the same place, which the view menu and the leader run. */
 	toggle: (verbatim?: boolean) => void = () => {};
 	jumping = $state(false);
+	/** The reader's zoom in pixels to a point; null fits the pages to the view's width. */
+	zoom = $state<number | null>(readZoom(kept(ZOOM)));
+	/** Whether notes and suggestions are marked on the pages. */
+	marks = $state(kept(MARKS) !== 'hidden');
+	/** Whether the review copy stands beside the paper, where the pane is wide enough, rather than in its place. */
+	beside = $state(kept(BESIDE) === 'beside');
+	/** What Docs runs for each command it offers the leader now, which the leader's list shows. */
+	commands = $state.raw<Partial<Record<Command, () => void>>>({});
 	/** The queue Review shows, chosen in its column, and how many items each holds, which Review counts. */
 	queue = $state<Queue>('all');
 	counts = $state<Partial<Record<Queue, number>>>({});
@@ -59,6 +77,21 @@ class Ui {
 	fold(folded: boolean): void {
 		this.folded = folded;
 		keep(COLUMN, folded ? 'folded' : 'open');
+	}
+
+	setZoom(z: number | null): void {
+		this.zoom = z === null ? null : clampZoom(z);
+		keep(ZOOM, this.zoom === null ? 'fit' : String(this.zoom));
+	}
+
+	showMarks(on: boolean): void {
+		this.marks = on;
+		keep(MARKS, on ? 'shown' : 'hidden');
+	}
+
+	setBeside(on: boolean): void {
+		this.beside = on;
+		keep(BESIDE, on ? 'beside' : 'alone');
 	}
 
 	setLeader(c: Chord): void {

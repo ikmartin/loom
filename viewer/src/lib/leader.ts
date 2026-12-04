@@ -8,9 +8,32 @@ export type Pressed = Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'sh
 
 export const DEFAULT_LEADER: Chord = { ctrl: true, alt: false, meta: false, shift: false, code: 'KeyL' };
 
-/** The commands, each by the key that runs it after the leader; which are offered depends on the view. */
-export type Command = 'jump' | 'view' | 'tree' | 'docs' | 'library' | 'web' | 'review';
-export const KEYS: Record<Command, string> = { jump: 'k', view: 'v', tree: 't', docs: 'd', library: 'l', web: 'w', review: 'r' };
+/** The commands, each by the key that runs it after the leader; which are offered depends on the view, and in Docs on what it shows (`DOCS`). */
+export type Command = 'jump' | 'view' | 'tree' | 'docs' | 'library' | 'web' | 'review' | DocsCommand;
+/** Docs' reader's own: the page before and after and a page by number, zoom in and out and fit to the width, the marks shown or hidden, a note or a suggestion filed on the selection, the next and the previous of them, and the review copy in place of the paper or beside it. */
+export type DocsCommand = 'pageUp' | 'pageDown' | 'page' | 'zoomIn' | 'zoomOut' | 'fit' | 'marks' | 'file' | 'next' | 'previous' | 'copy' | 'beside';
+export const DOCS: readonly DocsCommand[] = ['pageUp', 'pageDown', 'page', 'zoomIn', 'zoomOut', 'fit', 'marks', 'file', 'next', 'previous', 'copy', 'beside'];
+export const KEYS: Record<Command, string> = {
+	jump: 'k',
+	view: 'v',
+	tree: 't',
+	docs: 'd',
+	library: 'l',
+	web: 'w',
+	review: 'r',
+	pageUp: '[',
+	pageDown: ']',
+	page: 'g',
+	zoomIn: '=',
+	zoomOut: '-',
+	fit: '0',
+	marks: 'm',
+	file: 'a',
+	next: 'n',
+	previous: 'p',
+	copy: 'c',
+	beside: 'b'
+};
 
 const NAMED: Record<string, string> = {
 	Semicolon: ';',
@@ -62,9 +85,9 @@ export function chordOf(e: Pressed): Chord | 'needs-modifier' | 'taken' {
 	return { ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, shift: e.shiftKey, code: e.code };
 }
 
-/** The command key pressed after the leader: a letter or digit by its physical key, whether or not Ctrl is still held; else the key itself. */
+/** The command key pressed after the leader: a letter or digit by its physical key, whether or not Ctrl is still held; else the key itself, `+` read as `=`, the key it shares. */
 export function commandKey(e: Pressed): string {
-	return /^(Key[A-Z]|Digit\d)$/.test(e.code) ? keyName(e.code) : e.key;
+	return /^(Key[A-Z]|Digit\d)$/.test(e.code) ? keyName(e.code) : e.key === '+' ? '=' : e.key;
 }
 
 /** A chord read back from storage, the default where what is stored is not one. */

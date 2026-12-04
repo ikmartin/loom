@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The box that files a note or a suggested edit on a selection: it shows the LaTeX the selection maps to, which is what is kept, and for a suggestion the new text as it will read. It stands beside or below the selected words, never on them.
+	// The box that files a note or a suggested edit on a selection: it shows the LaTeX the selection maps to, which is what is kept, and for a suggestion the new text as it will read. It stands below the selected words, never on them.
 	import { untrack } from 'svelte';
 	import type { Picked } from './api';
 	import Tex from './Tex.svelte';

@@ -9,7 +9,7 @@
 	import HoverCard from '$lib/HoverCard.svelte';
 	import Review from '$lib/Review.svelte';
 	import WhichKey from '$lib/WhichKey.svelte';
-	import { commandKey, describe, isJump, KEYS, matches, onlyModifier, type Command } from '$lib/leader';
+	import { commandKey, describe, DOCS, isJump, KEYS, matches, onlyModifier, type Command, type DocsCommand } from '$lib/leader';
 	import { ui } from '$lib/ui.svelte';
 	import { docs as docsWords } from '$lib/words/docs';
 	import { frame as words, VIEWS } from '$lib/words/frame';
@@ -51,15 +51,21 @@
 		if (away) ui.jumping = false;
 	});
 
-	/** The commands the leader offers in this view, with the key that runs each; going to a result, and switching Rendered and Verbatim where what is open has both, are Docs' alone. */
+	/** The commands the leader offers in this view, with the key that runs each; going to a result, switching Rendered and Verbatim where what is open has both, and the reader's own commands where it offers them, are Docs' alone. */
 	const entries = $derived(
-		(['jump', 'view', 'tree', ...VIEWS] as Command[])
-			.filter((c) => (c !== 'jump' || !away) && (c !== 'view' || (!away && ui.forms)))
+		(['jump', 'view', 'tree', ...VIEWS, ...DOCS] as Command[])
+			.filter((c) => (c !== 'jump' || !away) && (c !== 'view' || (!away && ui.forms)) && (!isDocs(c) || (!away && !!ui.commands[c])))
 			.map((c) => ({ c, key: KEYS[c], name: nameOf(c), here: c === ui.view }))
 	);
 
+	function isDocs(c: Command): c is DocsCommand {
+		return (DOCS as Command[]).includes(c);
+	}
+
 	function nameOf(c: Command): string {
 		if (c === 'jump') return words.leader.jump;
+		if (c === 'marks') return ui.marks ? docsWords.bar.leader.hideMarks : docsWords.bar.leader.showMarks;
+		if (isDocs(c)) return docsWords.bar.leader[c];
 		if (c === 'view') return !ui.verbatim ? docsWords.view.showSource : ui.forms === 'pdf' ? docsWords.view.showPdf : docsWords.view.showPage;
 		if (c !== 'tree') return words.views[c].name;
 		if (away) return ui.folded ? words.leader.showColumn : words.leader.hideColumn;
@@ -70,6 +76,7 @@
 		if (c === 'jump') ui.jumping = true;
 		else if (c === 'view') ui.toggle();
 		else if (c === 'tree') ui.fold(!ui.folded);
+		else if (isDocs(c)) ui.commands[c]?.();
 		else ui.view = c;
 	}
 

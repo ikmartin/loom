@@ -65,7 +65,7 @@ test('only the views’ names change view; Docs keeps its place under another, R
 		const controls = page.locator('button:visible').filter({ hasNot: views(page) });
 		for (let i = 0; i < (await controls.count()); i++) {
 			const control = controls.nth(i);
-			if ((await control.evaluate((el) => !!el.closest('nav'))) || !(await control.isVisible())) continue;
+			if ((await control.evaluate((el) => !!el.closest('nav'))) || !(await control.isVisible()) || (await control.isDisabled())) continue;
 			await control.click();
 			await page.keyboard.press('Escape');
 			expect(await current(page)).toBe(name);

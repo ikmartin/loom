@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: a result's name in the margin opens its check beside the page, where Check records one; the name says quietly how it stands, current, stale after an edit, or blocked by a gap, and the card says what changed or where the gap is.
+// The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: a result's name in the margin, never reaching past the page, opens its check over the page below the statement, where Check records one; the name says quietly how it stands, current, stale after an edit, or blocked by a gap, and the card says what changed or where the gap is.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -41,13 +41,16 @@ test('a result is checked from its name in the margin, and its check reads stale
 	const card = page.getByRole('group', { name: 'your check' });
 	await expect(card).toContainText('Lemma 1');
 	await expect(card).toContainText('You have not checked this.');
-	// the card opens the column beside the pages, which are laid out anew for it, so the two are measured in one step once they are
-	const beside = () =>
+	// the card stands over the page below the statement, which keeps its width; the name stays inside the page
+	const below = () =>
 		page.evaluate(() => {
+			const outline = document.querySelector('.outline[data-result="1"]')!.getBoundingClientRect();
 			const sheet = document.querySelector('.page[data-page="1"]')!.getBoundingClientRect();
-			return document.querySelector('[aria-label="your check"]')!.getBoundingClientRect().left >= sheet.right;
+			const card = document.querySelector('[aria-label="your check"]')!.getBoundingClientRect();
+			const name = document.querySelector('.outline[data-result="1"] .name')!.getBoundingClientRect();
+			return card.top >= outline.bottom && card.left < sheet.right && name.right <= sheet.right;
 		});
-	await expect.poll(beside).toBe(true);
+	await expect.poll(below).toBe(true);
 	const button = card.getByRole('button', { name: 'Check' });
 	expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(22);
 	await button.click();

@@ -1,8 +1,10 @@
 <script lang="ts">
-	// The gear at the column's head and its panel: the leader key, recorded from the next chord pressed. The panel closes on Escape or a click outside it.
+	// The gear at the column's head and its panel: the leader key, recorded from the next chord pressed, and what the reader's bar keeps (whether the marks show, the zoom, the review copy's place), each changed here as there. The panel closes on Escape or a click outside it.
+	import Icon from './Icon.svelte';
 	import { chordOf, DEFAULT_LEADER, describe, onlyModifier } from './leader';
 	import { ui } from './ui.svelte';
 	import { frame as words } from './words/frame';
+	import { percent } from './zoom';
 
 	let open = $state(false);
 	let recording = $state(false);
@@ -36,6 +38,18 @@
 	}}
 />
 
+{#snippet choice(label: string, options: string[], on: number, onpick: (i: number) => void, hint: string)}
+	<div class="choice" role="radiogroup" aria-label={label}>
+		<span class="label">{label}</span>
+		<div class="row">
+			{#each options as o, i (i)}
+				<button class="chord" role="radio" aria-checked={i === on} onclick={() => onpick(i)}>{o}</button>
+			{/each}
+		</div>
+		<p class="hint">{hint}</p>
+	</div>
+{/snippet}
+
 <div class="settings" bind:this={box}>
 	<button
 		class="icon-button"
@@ -44,10 +58,7 @@
 		aria-expanded={open}
 		onclick={() => ((open = !open), (recording = false), (said = ''))}
 	>
-		<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">
-			<circle cx="8" cy="8" r="2.2" />
-			<path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
-		</svg>
+		<Icon name="gear" />
 	</button>
 	{#if open}
 		<div class="panel" role="dialog" aria-label={words.settings.open}>
@@ -61,6 +72,9 @@
 				{/if}
 			</div>
 			<p class={said ? 'said' : 'hint'}>{said || words.settings.leaderHint}</p>
+			{@render choice(words.settings.marks, [words.settings.shown, words.settings.hidden], ui.marks ? 0 : 1, (i) => ui.showMarks(i === 0), words.settings.marksHint)}
+			{@render choice(words.settings.zoom, [words.settings.fit, percent(ui.zoom ?? 1)], ui.zoom === null ? 0 : 1, (i) => ui.setZoom(i === 0 ? null : (ui.zoom ?? 1)), words.settings.zoomHint)}
+			{@render choice(words.settings.beside, [words.settings.alone, words.settings.together], ui.beside ? 1 : 0, (i) => ui.setBeside(i === 1), words.settings.besideHint)}
 		</div>
 	{/if}
 </div>
@@ -78,17 +92,30 @@
 		top: 32px;
 		left: 0;
 		z-index: 80;
-		width: 260px;
+		width: 300px;
 		padding: 12px;
 		background: var(--sheet);
 		border: 1px solid var(--rule);
 		border-radius: var(--rad-control);
 		box-shadow: var(--float-shadow);
 	}
-	label {
+	label,
+	.label {
 		display: block;
 		margin-bottom: 6px;
 		font-weight: 500;
+	}
+	.choice {
+		margin-top: 14px;
+		padding-top: 12px;
+		border-top: 1px solid var(--rule);
+	}
+	.choice .chord {
+		font-family: var(--sans);
+	}
+	.choice .chord[aria-checked='true'] {
+		border-color: var(--link);
+		background: var(--link-wash);
 	}
 	.row {
 		display: flex;

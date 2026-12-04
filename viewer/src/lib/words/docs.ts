@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, the review copy, checks, and ⌘K's box.
+// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, the review copy and a suggestion's preview from it, checks, and ⌘K's box.
 
 /** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
 export function day(time: string): string {
@@ -32,6 +32,67 @@ export const docs = {
 		unreadable: 'This PDF could not be read.',
 		/** The compile error under the pages: its accessible name. */
 		error: 'compile error'
+	},
+	/** The reader's bar in the pane's head; each hover card ends with the leader's keys that do the same (`keys`). */
+	bar: {
+		label: 'reader',
+		previousPage: (keys: string) => `Previous page (${keys})`,
+		nextPage: (keys: string) => `Next page (${keys})`,
+		/** The page field: its accessible name and hover card. */
+		page: 'Page',
+		pageHint: (keys: string) => `The page you are on. Type a page and press Enter to go there (${keys}).`,
+		zoomOut: (keys: string) => `Zoom out (${keys})`,
+		zoomIn: (keys: string) => `Zoom in (${keys})`,
+		/** The zoom field: its accessible name and hover card. */
+		zoom: 'Zoom',
+		zoomHint: 'The zoom. Type a percentage and press Enter; it is kept until you fit the pages to the width again.',
+		fit: (keys: string) => `Fit the pages to the pane’s width (${keys})`,
+		/** The eye: whether notes and suggestions are marked on their words. */
+		hideMarks: (keys: string) => `Hide the marks of notes and suggestions (${keys}). Their cards still open from the arrows beside it.`,
+		showMarks: (keys: string) => `Show the marks of notes and suggestions on their words (${keys})`,
+		/** The stepper over notes and suggestions in the paper's order, each held open in turn. */
+		previous: (keys: string) => `Previous note or suggestion, its card held open (${keys})`,
+		next: (keys: string) => `Next note or suggestion, its card held open (${keys})`,
+		file: (keys: string) => `Note or suggest an edit on the words selected (${keys}). Selecting words on the page opens the same box.`,
+		fileNone: (keys: string) => `Select words on the page, then file a note or a suggested edit on them (${keys}).`,
+		/** The review copy's toggle, by what it would show. */
+		copy: (keys: string) => `The review copy: the paper compiled with every pending suggestion in red, at the same place (${keys}). Your files are not changed.`,
+		paper: (keys: string) => `Back to the paper, at the same place (${keys})`,
+		beside: (keys: string) => `The paper and its review copy side by side, scrolling together (${keys})`,
+		apart: (keys: string) => `The review copy alone again (${keys})`,
+		more: 'More of the reader’s controls, which the pane is too narrow to show',
+		/** Each command in the leader's list. */
+		leader: {
+			pageUp: 'previous page',
+			pageDown: 'next page',
+			page: 'go to a page',
+			zoomIn: 'zoom in',
+			zoomOut: 'zoom out',
+			fit: 'fit to width',
+			marks: 'show or hide the marks',
+			showMarks: 'show the marks',
+			hideMarks: 'hide the marks',
+			file: 'note on the selection',
+			next: 'next note or suggestion',
+			previous: 'previous note or suggestion',
+			copy: 'review copy or paper',
+			beside: 'paper and review copy side by side'
+		}
+	},
+	/** A suggestion's preview on its card: how it prints, cropped from the review copy. */
+	preview: {
+		show: 'Preview',
+		hint: 'Show how this edit prints, cropped from the review copy: the paper compiled once with every pending suggestion in red.',
+		label: 'how it prints',
+		compiling: 'Compiling the review copy…',
+		failed: (message: string) => `No preview: ${message}`,
+		nowhere: 'loom could not find where it prints in the review copy.',
+		unmarked: 'Applied without red: marking it would change how it reads.',
+		left: (why: string, message: string) =>
+			({
+				overlaps: 'No preview: its words overlap another suggestion’s, which the review copy shows instead.',
+				breaks: `No preview: its new text breaks the compile (${message.split('\n')[0]}).`
+			})[why] ?? `No preview: ${message}`
 	},
 	/** The view menu in the pane's head, and the leader's command that switches between its two choices. */
 	view: {
@@ -108,13 +169,19 @@ export const docs = {
 		keep: 'Keep',
 		undo: 'Undo',
 		kept: 'Kept in the source.',
-		stale: 'Its words have changed since; it cannot be kept.',
+		stale: 'Its words have changed since; it cannot be kept or previewed.',
 		/** A stale suggestion's card: the button that leaves an agent the task of filing it again, what the card says once it has, one whose new text already stands, and Discard. */
 		redo: 'Leave for an agent to redo',
 		redoHint: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”; its new edit then takes this one’s place.',
 		asked: 'Its words have changed since; it is left for an agent to redo. Tell one “do the tasks I left you in loom”.',
 		made: 'Already made in the source: its new text stands where its old text stood.',
 		discard: 'Discard',
+		discarded: 'Discarded.',
+		/** A note's act, and what its card says once it is done. */
+		resolve: 'Resolve',
+		resolved: 'Resolved.',
+		/** Taking back a Discard or a Resolve. */
+		reopen: 'Reopen',
 		/** Why loom refused, by its code; the server's own message otherwise. */
 		refused: (code: string | undefined, message: string | undefined) =>
 			({
@@ -125,10 +192,8 @@ export const docs = {
 			message ??
 			'loom serve did not answer.'
 	},
-	/** The review copy: the control in the pane's head that asks for it, the band over it saying it is not the paper, and what became of each suggestion. */
+	/** The review copy: what the pane's head says while it compiles, the band over it saying it is not the paper, and what became of each suggestion. */
 	review: {
-		ask: 'Review copy',
-		askHint: 'Compile a copy of the paper with every pending suggestion applied, its new text in red. Your files are not changed.',
 		building: 'Compiling the review copy…',
 		name: (document: string) => `Review copy of ${document}`,
 		band: 'Review copy, not the paper: the pending suggestions applied, their new text in red. Your files are unchanged.',
@@ -145,11 +210,9 @@ export const docs = {
 				breaks: `left out: its new text breaks the compile (${message.split('\n')[0]})`
 			})[why] ?? `left out: ${message}`
 	},
-	/** The person's check of a result: what its name in the margin adds at rest, and its card beside the page. */
+	/** The person's check of a result: what its name in the margin adds at rest, and its card over the page. */
 	checks: {
 		margin: { current: 'checked', stale: 'check stale', blocked: 'gap' } as Record<string, string>,
-		/** Hover text of a result's name in the margin. */
-		hint: (printed: string) => `${printed}: your check`,
 		card: 'your check',
 		/** Over how the Lean its \lean names stands, under the person's check. */
 		lean: 'Lean',

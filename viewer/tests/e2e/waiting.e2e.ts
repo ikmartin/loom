@@ -248,9 +248,10 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await expect(row(page, 'n-aaaaaaaa')).toContainText('Taken back.');
 	expect(sent['/api/reopen']).toEqual([{ id: 'n-aaaaaaaa' }, { id: 'n-aaaaaaaa' }]);
 
-	// Docs: the stale card leaves the edit for an agent; the one already made offers Discard alone
+	// Docs: the stale card, held from its tab, leaves the edit for an agent
 	await views.getByRole('button', { name: 'Docs', exact: true }).click();
-	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button')).toHaveText(['Leave for an agent to redo', 'Discard']);
+	await page.locator('.mark.stale[data-record="s-bbbbbbbb"]').click();
+	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button')).toHaveText(['×', 'Leave for an agent to redo', 'Discard']);
 	expect(late).toEqual([]); // no request for the records of a PDF once a newer one is drawn
 	expect(errors).toEqual([]);
 });

@@ -25,6 +25,8 @@ describe('the leader', () => {
 		expect(commandKey(press('KeyT', 't', { ctrlKey: true }))).toBe('t');
 		expect(commandKey(press('Digit2', '2'))).toBe('2');
 		expect(commandKey(press('Escape', 'Escape'))).toBe('Escape');
+		expect(commandKey(press('Equal', '+', { shiftKey: true }))).toBe('=');
+		expect(commandKey(press('BracketRight', ']'))).toBe(']');
 	});
 
 	it('comes back from storage as it was kept, and as Ctrl-l from anything else', () => {

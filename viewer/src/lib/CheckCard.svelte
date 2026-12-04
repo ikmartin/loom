@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A result's check, beside its head: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it; under it, quietly, how the Lean its \lean names stands, in the Lean check's words.
+	// A result's check, over the page by its statement: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it; under it, quietly, how the Lean its \lean names stands, in the Lean check's words.
 	import type { Checked } from './api';
 	import { docs } from './words/docs';
 
@@ -14,7 +14,9 @@
 		style,
 		onheight,
 		oncheck,
-		onclose
+		onclose,
+		onpointerenter,
+		onpointerleave
 	}: {
 		printed: string;
 		checked?: Checked | null;
@@ -25,6 +27,8 @@
 		onheight: (px: number) => void;
 		oncheck: () => void;
 		onclose: () => void;
+		onpointerenter?: () => void;
+		onpointerleave?: () => void;
 	} = $props();
 	let height = $state(0);
 	const standing = $derived(checked?.state ?? 'none');
@@ -32,7 +36,7 @@
 	$effect(() => onheight(height));
 </script>
 
-<div class="card check" data-state={standing} role="group" aria-label={words.card} {style} bind:clientHeight={height}>
+<div class="card check" data-state={standing} role="group" aria-label={words.card} {style} bind:clientHeight={height} {onpointerenter} {onpointerleave}>
 	<header>
 		<span>{printed}</span>
 		<button class="icon-button" title={docs.records.close} aria-label={docs.records.close} onclick={onclose}>×</button>
@@ -64,9 +68,9 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		margin: -4px -6px 0 0;
 		color: var(--ink-faint);
 		font-size: 12px;
-		min-height: 20px;
 	}
 	p,
 	ul {

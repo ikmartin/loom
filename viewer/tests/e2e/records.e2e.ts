@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// Notes and suggested edits on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words and opens beside them, never on them; a suggestion's card keeps it and undoes it.
+// Notes and suggested edits on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words; hovering a mark shows its card over the page, by its words and never on them, and a click holds it until ×, Escape or a click elsewhere; a note's card resolves it, a suggestion's keeps, undoes and discards it, and nothing takes a column beside the page.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -18,9 +18,9 @@ const inLemma = { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span
 async function keeping(page: Page, suggestions: (Spot & { old: string; new: string })[] = [], picked: Record<string, unknown> = inLemma) {
 	const notes: (Spot & { quote: string })[] = [];
 	const sent: Record<string, Record<string, unknown>[]> = {};
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes, suggestions, problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: notes.filter((n) => n.state !== 'resolved'), suggestions: suggestions.filter((x) => x.state !== 'discarded'), problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: { cX: '\\mathcal{X}' } }));
-	await page.route('**/api/{selection,notes,suggestions,keep,undo}', async (route: Route) => {
+	await page.route('**/api/{selection,notes,suggestions,keep,undo,resolve,reopen,discard}', async (route: Route) => {
 		const path = new URL(route.request().url()).pathname;
 		const body = route.request().postDataJSON() as Record<string, unknown>;
 		(sent[path] ??= []).push(body);
@@ -31,7 +31,9 @@ async function keeping(page: Page, suggestions: (Spot & { old: string; new: stri
 			return route.fulfill({ status: 201, json: { id: 'n-aaaaaaaa' } });
 		}
 		const s = suggestions.find((x) => x.id === body.id);
-		if (s) s.state = path === '/api/keep' ? 'kept' : 'placed';
+		if (s) s.state = path === '/api/keep' ? 'kept' : path === '/api/discard' ? 'discarded' : 'placed';
+		const n = notes.find((x) => x.id === body.id);
+		if (n) n.state = path === '/api/resolve' ? 'resolved' : 'placed';
 		return route.fulfill({ json: { act: 'k-aaaaaaaa' } });
 	});
 	return sent;
@@ -61,6 +63,12 @@ function overlaps(a: { x: number; y: number; width: number; height: number }, b:
 	return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
+/** The middle of the first page's first mark of `kind`. */
+async function middleOf(page: Page, kind: string): Promise<{ x: number; y: number }> {
+	const b = (await page.locator(`.page[data-page="1"] .mark.${kind}`).first().boundingBox())!;
+	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
 /** The first page's note mark, read in one step, since each refresh of the records draws it anew in the same place: its box in the view, and its edges as fractions of its page. */
 function noteMark(page: Page) {
 	return page.evaluate(() => {
@@ -71,7 +79,7 @@ function noteMark(page: Page) {
 	});
 }
 
-test('a selection files a note as the LaTeX it came from, drawn on its words and opened beside them', async ({ page }) => {
+test('a selection files a note as the LaTeX it came from, drawn on its words, its card shown over the page on hover and held on a click', async ({ page }) => {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
 	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
@@ -94,13 +102,12 @@ test('a selection files a note as the LaTeX it came from, drawn on its words and
 
 	await page.keyboard.type('Is X algebraic?');
 	const filedOn = await page.locator('.sheet').elementHandle();
+	const wide = (await page.locator('.page[data-page="1"]').boundingBox())!.width;
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();
 	expect(sent['/api/notes']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
-	// the first note opens the column its card stands in, so the pages are laid out anew beside it, in a sheet that replaces the one the note was filed on
-	await expect.poll(() => filedOn!.evaluate((sheet) => sheet.isConnected)).toBe(false);
 
-	// drawn on its words, at rest, and nothing else
+	// drawn on its words, at rest, and nothing else; the pages keep their width, as nothing is kept beside them
 	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
 	const placed = await noteMark(page);
 	expect(placed.left).toBeCloseTo(71 / 612, 2);
@@ -108,18 +115,48 @@ test('a selection files a note as the LaTeX it came from, drawn on its words and
 	expect(placed.bottom).toBeCloseTo((792 - 589) / 792, 2);
 	await expect(page.getByRole('dialog', { name: 'note' })).not.toBeAttached();
 	await expect(page.locator('.card')).toHaveCount(0);
+	expect(await filedOn!.evaluate((sheet) => sheet.isConnected)).toBe(true);
+	expect((await page.locator('.page[data-page="1"]').boundingBox())!.width).toBe(wide);
 
-	// opened by a click on its words, beside them
-	await page.mouse.click(placed.box.x + 20, placed.box.y + placed.box.height / 2);
+	// hovered, its card shows over the page, by its words and not on them, and goes once the pointer leaves both
 	const opened = page.getByRole('dialog', { name: 'note' });
+	await page.mouse.move(placed.box.x + 20, placed.box.y + placed.box.height / 2);
 	await expect(opened).toContainText('Is X algebraic?');
-	expect(overlaps((await opened.boundingBox())!, (await noteMark(page)).box)).toBe(false);
-	await page.keyboard.press('Escape');
+	const card = (await opened.boundingBox())!;
+	expect(overlaps(card, (await noteMark(page)).box)).toBe(false);
+	expect(overlaps(card, (await page.locator('.page[data-page="1"]').boundingBox())!)).toBe(true);
+	await page.mouse.move(card.x + 20, card.y + 10, { steps: 4 }); // into the card, which stays
+	await page.waitForTimeout(400);
+	await expect(opened).toBeVisible();
+	await page.mouse.move(5, 790);
 	await expect(opened).not.toBeAttached();
+
+	// clicked, it is held: the pointer leaving does not take it, and ×, Escape or a click elsewhere on the pages does
+	for (const shut of ['×', 'Escape', 'elsewhere']) {
+		await page.mouse.click(placed.box.x + 20, placed.box.y + placed.box.height / 2);
+		await page.mouse.move(5, 790);
+		await page.waitForTimeout(400);
+		await expect(opened).toBeVisible();
+		if (shut === '×') await opened.getByRole('button', { name: 'Close' }).click();
+		else if (shut === 'Escape') await page.keyboard.press('Escape');
+		else await page.mouse.click(placed.box.x + 20, placed.box.y + 300);
+		await expect(opened).not.toBeAttached();
+	}
+
+	// its card resolves it, says so, and reopens it in the same place
+	await page.mouse.click(placed.box.x + 20, placed.box.y + placed.box.height / 2);
+	await opened.getByRole('button', { name: 'Resolve' }).click();
+	expect(sent['/api/resolve']).toEqual([{ id: 'n-aaaaaaaa' }]);
+	await expect(opened).toContainText('Resolved.');
+	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(0);
+	await opened.getByRole('button', { name: 'Reopen' }).click();
+	expect(sent['/api/reopen']).toEqual([{ id: 'n-aaaaaaaa' }]);
+	await expect(opened.getByRole('button', { name: 'Resolve' })).toBeVisible();
+	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
 	expect(errors).toEqual([]);
 });
 
-test('a suggestion’s card, its new text typeset, keeps it and undoes it', async ({ page }) => {
+test('a suggestion’s card, its new text typeset, keeps it, undoes it and discards it, and a stale one’s card opens from its tab', async ({ page }) => {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
 	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
@@ -129,17 +166,24 @@ test('a suggestion’s card, its new text typeset, keeps it and undoes it', asyn
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 
-	// a stale suggestion is listed beside its statement, never drawn in the text, and cannot be kept
-	const gone = page.locator('.card[data-record="s-bbbbbbbb"]');
-	await expect(gone).toContainText('it cannot be kept');
-	await expect(gone.getByRole('button', { name: 'Keep' })).toHaveCount(0);
+	// at rest, no card: the pending one marks its words, the stale one a tab beside its statement, never in the text
+	await expect(page.locator('.page[data-page="1"] .mark.suggestion')).toHaveCount(1);
+	await expect(page.locator('.page[data-page="1"] .mark.stale')).toHaveCount(1);
+	await expect(page.locator('.card')).toHaveCount(0);
 
+	// the stale one's card, held from its tab, cannot be kept
+	await page.mouse.click((await middleOf(page, 'stale')).x, (await middleOf(page, 'stale')).y);
+	const gone = page.locator('.card[data-record="s-bbbbbbbb"]');
+	await expect(gone).toContainText('it cannot be kept or previewed');
+	await expect(gone.getByRole('button', { name: 'Keep' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	const at = await middleOf(page, 'suggestion');
+	await page.mouse.click(at.x, at.y);
 	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
 	await expect(card).toContainText('Name the stack.');
 	await expect(card.locator('.edit ins mjx-container')).toBeAttached();
-	await expect(page.locator('.page[data-page="1"] .mark.suggestion')).toHaveCount(1);
-	expect(overlaps((await card.boundingBox())!, (await page.locator('.page[data-page="1"]').boundingBox())!)).toBe(false);
-	expect(overlaps((await card.boundingBox())!, (await gone.boundingBox())!)).toBe(false);
+	expect(overlaps((await card.boundingBox())!, (await page.locator('.page[data-page="1"] .mark.suggestion').boundingBox())!)).toBe(false);
 
 	await card.getByRole('button', { name: 'Keep' }).click();
 	await expect(card).toContainText('Kept in the source.');
@@ -150,6 +194,13 @@ test('a suggestion’s card, its new text typeset, keeps it and undoes it', asyn
 	await expect(card.getByRole('button', { name: 'Keep' })).toBeVisible();
 	expect(sent['/api/undo']).toEqual([{ id: 's-aaaaaaaa' }]);
 	await expect(page.locator('.mark.suggestion')).toHaveCount(1);
+
+	await card.getByRole('button', { name: 'Discard' }).click();
+	await expect(card).toContainText('Discarded.');
+	expect(sent['/api/discard']).toEqual([{ id: 's-aaaaaaaa' }]);
+	await expect(page.locator('.mark.suggestion')).toHaveCount(0);
+	await card.getByRole('button', { name: 'Reopen' }).click();
+	await expect(card.getByRole('button', { name: 'Keep' })).toBeVisible();
 	expect(errors).toEqual([]);
 });
 
