@@ -164,8 +164,9 @@ def confirm(
         raise records.Refused(
             "no-lean", f"{_head(r)} names no Lean declaration by \\lean, so there is nothing to confirm"
         )
-    if why := doc.unready(i):
-        raise records.Refused("blocked" if doc.todos(i) else "conflicted" if "two results" in why else "unread", why)
+    code, why = doc.unready(i)
+    if why:
+        raise records.Refused(code, why)
     statement, uses, pinned, _ = doc.pins(i)
     compiled = next((k for k, x in enumerate(at.results) if r.report is not None and x.report is r.report), -1)
     on = {"version": at.version, "statement": compiled, "env": r.env, "label": r.label}
@@ -458,22 +459,28 @@ class _Doc:
         hashed = [k for k, r in enumerate(self.results) if r.env == c.on.env and _hash(r.text) == c.statement]
         return named[0] if len(named) == 1 else hashed[0] if len(hashed) == 1 else None
 
-    def unready(self, i: int) -> str:
-        """Why result `i` cannot be confirmed now, '' where it can: a `\\todo` in its statement, a label two results carry, or a declaration Lean's latest check has not read as lean/ stands."""
+    def unready(self, i: int) -> tuple[str, str]:
+        """Why result `i` cannot be confirmed now, as a refusal's code and words; ('', '') where it can.
+
+        `blocked` by a `\\todo` in its statement, `conflicted` by a label two results carry, `unread` where Lean's latest check has not read a declaration as lean/ stands.
+        """
         r = self.results[i]
         if got := self.todos(i):
-            return f"{_head(r)} cannot be confirmed while a \\todo stands in its statement: " + "; ".join(map(str, got))
+            return "blocked", f"{_head(r)} cannot be confirmed while a \\todo stands in its statement: " + "; ".join(map(str, got))  # fmt: skip
         conflicted = ([r.label] if r.label and len(self.carriers[r.label]) > 1 else []) + self.closure(i)[1]
         if conflicted:
-            return f"two results carry the label {conflicted[0]}; confirm {_head(r)} once one of them goes"
+            return (
+                "conflicted",
+                f"two results carry the label {conflicted[0]}; confirm {_head(r)} once one of them goes",
+            )
         unread = [n for n in formal.declarations(r) if not (row := self.rows.get(n)) or "statement" not in row or not row["current"]]  # fmt: skip
         if unread:
-            return f"Lean has not read {', '.join(unread)} as lean/ stands now; ask an agent to run loom lean check, then confirm"
-        return ""
+            return "unread", f"Lean has not read {', '.join(unread)} as lean/ stands now; ask an agent to run loom lean check, then confirm"  # fmt: skip
+        return "", ""
 
     def status(self, i: int, c: Confirmation | None) -> Status:
         """How result `i` stands against its confirmation `c`: what changed in each part it pins, then what it uses now that it did not, and Lean's latest verdict on each declaration."""
-        todos, unready = tuple(self.todos(i)), self.unready(i)
+        todos, unready = tuple(self.todos(i)), self.unready(i)[1]
         if c is None:
             return Status("blocked" if todos else "unconfirmed", todos=todos, unready=unready)
         statement, uses, pinned, conflicted = self.pins(i)
