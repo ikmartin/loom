@@ -15,7 +15,8 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a note's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part, and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why.
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a note's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why.
+	import Changes from './Changes.svelte';
 	import LeanBeside from './LeanBeside.svelte';
 	import { changed, fragment, inMath } from './tex';
 	import Tex from './Tex.svelte';
@@ -111,14 +112,9 @@
 				{#if item.state === 'stale'}
 					<h3>{words.story.confirmed(item.head, item.time ?? '')}</h3>
 					<h3>{words.story.changed}</h3>
-					{#each item.parts ?? [] as p, k (k)}
-						<p class="label">{words.story.part(p.part)}</p>
-						<div class="source">
-							{#if !p.now}{words.story.gone}{:else if p.part.startsWith('lean:')}{#if p.was}<pre class="was">{p.was}</pre>{/if}<pre>{p.now}</pre>{:else}<Tex html={changed(p.was ?? '', p.now, ui.names)} />{/if}
-						</div>
-					{/each}
+					<Changes parts={item.parts ?? []} />
 				{/if}
-				<LeanBeside statement={item.text} lean={item.lean ?? []} />
+				<LeanBeside statement={item.text} uses={item.uses ?? []} lean={item.lean ?? []} />
 				{#if item.unready}<p class="said">{item.unready}</p>{/if}
 				{#if item.state === 'stale'}<h3>{words.story.asks(item.head)}</h3>{/if}
 				<div class="acts">
@@ -257,15 +253,6 @@
 		background: var(--sheet);
 		border: 1px solid var(--rule);
 		border-radius: var(--rad-control);
-	}
-	.source pre {
-		margin: 0;
-		font: 12px/1.45 var(--mono);
-		white-space: pre-wrap;
-	}
-	.source pre.was {
-		color: var(--ink-faint);
-		text-decoration: line-through;
 	}
 	.proof {
 		margin-top: 6px;

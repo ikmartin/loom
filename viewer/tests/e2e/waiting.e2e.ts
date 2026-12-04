@@ -22,7 +22,7 @@ function items(): Item[] {
 		{ kind: 'suggestion', id: 's-aaaaaaaa', record: 's-aaaaaaaa', state: 'placed', by: 'agent', time: T, span: at('a field'), old: 'a field', new: 'a field \\(k\\)', body: 'Name it, as in Lemma~\\ref{stack}.', now: 'a field', ...where },
 		{ kind: 'suggestion', id: 's-bbbbbbbb', record: 's-bbbbbbbb', state: 'stale', by: 'agent', time: T, span: null, old: 'over k', new: 'over \\(k\\)', body: '', made: false, ...where },
 		{ kind: 'suggestion', id: 's-cccccccc', record: 's-cccccccc', state: 'stale', by: 'agent', time: T, span: null, old: 'e_T(E_0)', new: 'e_T(E^0)', body: '', made: true, ...where },
-		{ kind: 'confirmation', id: 'c-aaaaaaaa', state: 'stale', time: T, result: 2, head: 'Theorem 2', text: 'Every \\(X\\) has a point, by Lemma~\\ref{stack}. \\lean{X.point}', span: null, proofs: [], file: 'draft.tex', lines: [10, 14], at: { page: 1, y: 500 }, changed: ['Lemma 1, which it uses, changed'], gaps: [], lean: [{ name: 'X.point', said: 'Lean accepted X.point, resting on no axiom (incremental check of 2026-12-02, current)', text: 'theorem point (X : Stack) : Nonempty X', uses: [] }], unready: '', parts: [{ part: 'Lemma 1', was: 'Let \\(X\\) be a stack.', now: 'Let \\(X\\) be a scheme.' }] },
+		{ kind: 'confirmation', id: 'c-aaaaaaaa', state: 'stale', time: T, result: 2, head: 'Theorem 2', text: 'Every \\(X\\) has a point, by Lemma~\\ref{stack}. \\lean{X.point}', span: null, proofs: [], file: 'draft.tex', lines: [10, 14], at: { page: 1, y: 500 }, changed: ['Lemma 1, which it uses, changed'], gaps: [], lean: [{ name: 'X.point', said: 'Lean accepted X.point, resting on no axiom (incremental check of 2026-12-02, current)', text: 'theorem point (X : Stack) : Nonempty X', uses: [] }], unready: '', uses: [{ head: 'Lemma 1', text: 'Let \\(X\\) be a scheme.' }], parts: [{ kind: 'result', name: 'Lemma 1', via: '', was: 'Let \\(X\\) be a stack.', now: 'Let \\(X\\) be a scheme.' }] },
 		{ kind: 'gap', id: 'draft.tex:20', state: 'blocked', time: null, result: 3, head: 'Lemma 3', text: 'A gap.\\todo{fill this}', span: null, proofs: [], file: 'draft.tex', lines: [20, 22], at: null, changed: [], gaps: [{ file: 'draft.tex', line: 21, text: 'fill this' }] },
 		{ kind: 'confirmation', id: 'lean:draft.tex:24', state: 'unconfirmed', time: null, result: 4, head: 'Lemma 4', text: 'Every \\(G\\) acts. \\lean{G.acts}', span: null, proofs: [], file: 'draft.tex', lines: [24, 26], at: null, changed: [], gaps: [], lean: [{ name: 'G.acts', said: 'no Lean check has read G.acts; loom lean check G.acts reads it', text: '', uses: [] }], unready: 'Lean has not read G.acts as lean/ stands now; ask an agent to run loom lean check, then confirm' }
 	];
@@ -154,6 +154,8 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await expect(story.locator('.source del')).toHaveText('stack.');
 	await expect(story.locator('.source ins')).toHaveText('scheme.');
 	await expect(story.getByRole('region', { name: 'The paper' })).toContainText('Every');
+	await expect(story.getByRole('region', { name: 'The paper' })).toContainText('It uses Lemma 1:');
+	await expect(story.locator('.part')).toHaveText(['Lemma 1, which it uses']);
 	await expect(story.getByRole('region', { name: 'Lean' }).locator('pre')).toHaveText('theorem point (X : Stack) : Nonempty X');
 	await expect(story.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
 	// an unmade one whose Lean no Lean check has read yet: Confirm waits, saying why

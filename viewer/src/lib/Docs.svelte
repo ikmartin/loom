@@ -609,6 +609,15 @@
 		if (answer.ok) await refresh();
 	}
 
+	/** Withdraw the confirmation `id` of the result whose card is open, made by mistake; the one before it, if any, stands again. */
+	async function withdraw(result: number, id: string): Promise<void> {
+		busy = `lean:${result}`;
+		const answer = await send('/api/withdraw', { id });
+		busy = null;
+		confirmRefused = answer.ok ? null : words.confirmations.refused(answer.body.error, answer.body.message);
+		if (answer.ok) await refresh();
+	}
+
 	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move. */
 	function placed(at: { left: number; top: number; room: number }, width: number): string {
 		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${Math.min(CARD, at.room)}px`;
@@ -730,6 +739,7 @@
 								place={cardAt.up ? 'above' : 'below'}
 								onheight={measured}
 								onconfirm={() => confirm(id)}
+								onwithdraw={() => withdraw(id, confirmation.id ?? '')}
 								onclose={close}
 								onpointerenter={stay}
 								onpointerleave={leave}
@@ -1094,8 +1104,7 @@
 		box-shadow: var(--float-shadow);
 		font-size: 13px;
 	}
-	/* a card's buttons keep the width it had before a preview widened it, so they never move; a Lean card is wide from the first, so they span it */
-	.cards :global(.card:not(.confirm) .actions) {
+	.cards :global(.card .actions) {
 		max-width: calc(var(--base, 100%) - 22px);
 	}
 	.cards :global(.card .actions) {

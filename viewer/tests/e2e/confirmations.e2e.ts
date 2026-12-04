@@ -13,12 +13,13 @@ const UNSEEN = 'rgba(0, 0, 0, 0)';
 const SAID = 'Lean accepted G.cubic, resting on no axiom (incremental check of 2026-12-02, current)';
 const LEAN = [{ name: 'G.cubic', said: SAID, text: 'theorem cubic : Cubic 3', uses: [{ name: 'G.Cubic', text: 'def Cubic (n : Nat) : Prop := n = 3' }] }];
 
-type Confirmation = { result: number; state: string; id: string | null; time: string | null; changed: string[]; todos: { file: string; line: number; text: string }[]; unready: string; statement: string; lean: typeof LEAN };
+type Part = { kind: string; name: string; via: string; was: string; now: string };
+type Confirmation = { result: number; state: string; id: string | null; time: string | null; changed: string[]; parts: Part[]; todos: { file: string; line: number; text: string }[]; unready: string; statement: string; uses: { head: string; text: string }[]; lean: typeof LEAN; proof: boolean };
 
 /** Result `result`'s Lean, as `/api/records` gives it, unconfirmed unless `more` says otherwise. */
-const leaned = (result: number, more: Partial<Confirmation> = {}): Confirmation => ({ result, state: 'unconfirmed', id: null, time: null, changed: [], todos: [], unready: '', statement: 'A cubic graph has a cycle. \\lean{G.cubic}', lean: LEAN, ...more });
+const leaned = (result: number, more: Partial<Confirmation> = {}): Confirmation => ({ result, state: 'unconfirmed', id: null, time: null, changed: [], parts: [], todos: [], unready: '', statement: 'A cubic graph has a cycle. \\lean{G.cubic}', uses: [], lean: LEAN, proof: true, ...more });
 
-/** The stand-in's confirmations, which the test changes as an edit or a Lean check would, and the POSTs to `/api/confirm`. */
+/** The stand-in's confirmations, which the test changes as an edit or a Lean check would, and the POSTs to `/api/confirm` and `/api/withdraw`, a withdrawal leaving the result unconfirmed. */
 async function confirming(page: Page, results: number[] = [1]) {
 	const kept: { confirmations: Confirmation[]; sent: Record<string, unknown>[] } = { confirmations: results.map((r) => leaned(r)), sent: [] };
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations: kept.confirmations, problems: [] } }));
@@ -26,6 +27,11 @@ async function confirming(page: Page, results: number[] = [1]) {
 		kept.sent.push(route.request().postDataJSON() as Record<string, unknown>);
 		kept.confirmations = kept.confirmations.map((c) => (c.result === 1 ? { ...c, state: 'formalized', id: 'c-aaaaaaaa', time: TIME } : c));
 		return route.fulfill({ status: 201, json: { id: 'c-aaaaaaaa' } });
+	});
+	await page.route('**/api/withdraw', (route: Route) => {
+		kept.sent.push(route.request().postDataJSON() as Record<string, unknown>);
+		kept.confirmations = kept.confirmations.map((c) => (c.result === 1 ? leaned(1) : c));
+		return route.fulfill({ json: {} });
 	});
 	return kept;
 }
@@ -106,14 +112,27 @@ test('a result’s Lean opens from its glyph in the margin: a faint ○ while th
 			return card.top >= outline.bottom && card.left < sheet.right && card.width > 400;
 		});
 	await expect.poll(below).toBe(true);
-	const button = card.getByRole('button', { name: 'Confirm' });
-	expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(22);
+	// its one act stands in its head, and Confirm becomes Withdraw in the same place, the same size, under the pointer
+	const button = card.locator('header button.act');
+	await expect(button).toHaveAccessibleName('Confirm');
+	const before = (await button.boundingBox())!;
+	expect(before.height).toBeGreaterThanOrEqual(22);
 	await button.click();
 	await expect(card).toContainText('You confirmed on 2026-12-02 that its Lean states what it states, and Lean accepted its proof on its standard axioms.');
 	expect(kept.sent).toEqual([{ v: 1, result: 1 }]);
-	await expect(card.getByRole('button', { name: 'Confirm again' })).toBeVisible();
+	await expect(button).toHaveAccessibleName('Withdraw');
+	expect(await button.boundingBox()).toEqual(before);
+	await expect(card.getByRole('button', { name: /Confirm/ })).toHaveCount(0);
 	await expect(lemmas).toHaveText('✓');
 	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean confirmed, its proof accepted');
+	// Withdraw takes it back, in the same place again
+	await button.click();
+	expect(kept.sent.at(-1)).toEqual({ id: 'c-aaaaaaaa' });
+	await expect(button).toHaveAccessibleName('Confirm');
+	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean not confirmed');
+	expect(await button.boundingBox()).toEqual(before);
+	await button.click();
+	await expect(lemmas).toHaveText('✓');
 
 	// closed, the outline goes and the ✓ stays; a result naming no Lean shows nothing, the pointer over it or not
 	await page.mouse.move(5, 5);
@@ -140,18 +159,28 @@ test('a result’s Lean opens from its glyph in the margin: a faint ○ while th
 	await page.keyboard.press('Escape');
 
 	// an edit to a result its statement uses: stale, saying what changed
-	kept.confirmations = [{ ...kept.confirmations[0], state: 'stale', changed: ['Theorem 2, which it uses, changed'] }];
+	const parts = [
+		{ kind: 'result', name: 'Theorem 2', via: '', was: 'Every graph has a cycle.', now: 'Every graph has two cycles.' },
+		{ kind: 'meant', name: 'G.Cubic', via: '', was: 'def Cubic (n : Nat) : Prop := n = 3', now: 'def Cubic (n : Nat) : Prop := n = 1 + 2' }
+	];
+	const uses = [{ head: 'Theorem 2', text: 'Every graph has two cycles.' }];
+	kept.confirmations = [{ ...kept.confirmations[0], state: 'stale', changed: ['Theorem 2, which it uses, changed', "Lean's G.Cubic, which it uses, changed"], parts, uses }];
 	server.next({ pages: 3 });
 	await expect(lemmas).toHaveText('↻');
 	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean confirmation stale');
 	await lemmas.click();
 	await expect(card).toContainText('You confirmed its Lean on 2026-12-02. Since then:');
-	await expect(card.locator('li')).toHaveText(['Theorem 2, which it uses, changed']);
+	// what changed, part by part, as Review shows it: the paper's words marked, the Lean as it was above the Lean as it is; and the result it uses beside the statement
+	await expect(card.locator('.part')).toHaveText(['Theorem 2, which it uses', 'Lean’s G.Cubic, which it uses']);
+	await expect(card.locator('.source del')).toHaveText('a cycle.');
+	await expect(card.locator('.source ins')).toHaveText('two cycles.');
+	await expect(card.locator('.source pre.was')).toHaveText('def Cubic (n : Nat) : Prop := n = 3');
+	await expect(card.getByRole('region', { name: 'The paper' })).toHaveText(/It uses Theorem 2:\s*Every graph has two cycles\./);
 	await expect(card.getByRole('button', { name: 'Confirm again' })).toBeVisible();
 	await page.keyboard.press('Escape');
 
 	// a \todo saved in its statement, which does not compile: no new PDF, and its ! shows at rest, its card with no Confirm
-	kept.confirmations = [{ ...kept.confirmations[0], state: 'blocked', changed: [], todos: [{ file: 'draft.tex', line: 5, text: '' }] }];
+	kept.confirmations = [{ ...kept.confirmations[0], state: 'blocked', changed: [], parts: [], todos: [{ file: 'draft.tex', line: 5, text: '' }] }];
 	server.next({ pages: 4, last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'draft.tex', line: 5 } });
 	await expect(lemmas).toHaveText('!');
 	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: blocked by a \\todo');
@@ -290,7 +319,7 @@ test('a glyph never covers the paper’s ink: past a note in the right margin, e
 	const notes: [number, number][][] = [[[548, 580]], [[548, 612]], [[0, 66], [548, 612]]];
 	const drawn = Object.fromEntries(notes.map((boxes, i) => [i, fill(...boxes)]));
 	await serve(page, { 1: pdf(['one', 'two', 'three'], drawn) }, { 1: { block, results: [at(1), at(2), at(3)] } });
-	const confirmations = [1, 2, 3].map((result) => leaned(result, { state: 'formalized', id: `c-${result}`, time: TIME }));
+	const confirmations = [1, 2, 3].map((result) => leaned(result, { state: 'formalized', id: `c-${result}`, time: TIME, proof: result !== 3 }));
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations, problems: [] } }));
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
@@ -320,6 +349,11 @@ test('a glyph never covers the paper’s ink: past a note in the right margin, e
 	const backed = await where(3);
 	expect(backed.left).toBeGreaterThanOrEqual(540);
 	expect(backed.background).toBe('rgb(255, 255, 255)');
+	// a definition's Lean has no proof: Lean accepted it, not its proof
+	await expect(page.locator('.glyph[data-result="3"]')).toHaveAttribute('aria-label', 'Lemma 3: Lean confirmed and accepted');
+	await page.locator('.glyph[data-result="3"]').click();
+	await expect(page.getByRole('group', { name: 'Lean confirmation' })).toContainText('and Lean accepted it on its standard axioms.');
+	await page.keyboard.press('Escape');
 	expect((await where(1)).backed).toBe(false);
 
 	// the glyph the paper's body type at its zoom, within 12 and 20 pixels, on a target of 28

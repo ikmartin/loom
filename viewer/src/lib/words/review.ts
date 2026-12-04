@@ -86,12 +86,10 @@ export const review = {
 	made: 'Already made in the source: its new text stands where its old text stood. Nothing is left to do but discard it.',
 	task: 'Left for an agent. Tell one “do the tasks I left you in loom”; its new edit then takes this one’s place here. Drop the task to decide on this edit yourself.',
 	fill: 'Finish the to-do in the source.',
-	/** A stale confirmation, opened: what was confirmed, what changed since, part by part, and the question. */
+	/** A stale confirmation, opened: what was confirmed, the head over what changed since (each part named as the card names it), and the question. */
 	story: {
 		confirmed: (head: string, time: string) => `You confirmed the Lean of ${head} on ${day(time)}.`,
 		changed: 'What changed since',
-		part: (part: string) => (part === 'statement' ? 'Its statement' : part.startsWith('lean:') ? `Lean’s ${part.slice(5)}` : `${part}, which it uses`),
-		gone: 'No longer there, or no longer used.',
 		asks: (head: string) => `Does its Lean still state what ${head} states?`
 	},
 	/** The acts, by name; hover text where the act needs saying. */

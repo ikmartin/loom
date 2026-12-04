@@ -228,28 +228,40 @@ export const docs = {
 	/** A result whose \lean names its Lean: its glyph in the margin by the result's first line (○, shown only while the pointer is over the result, until the person confirms that its Lean states what it states), the glyph's accessible name, and its card over the page, its statement beside its Lean (`LeanBeside`). */
 	confirmations: {
 		glyphs: { unconfirmed: '○', confirmed: '◐', formalized: '✓', stale: '↻', blocked: '!' } as Record<string, string>,
-		glyph: (printed: string, state: string) =>
-			`${printed}: ${({ confirmed: 'Lean confirmed, its proof not yet accepted', formalized: 'Lean confirmed, its proof accepted', stale: 'Lean confirmation stale', blocked: 'blocked by a \\todo' } as Record<string, string>)[state] ?? 'Lean not confirmed'}`,
+		/** The glyph's accessible name; `proof` false where its Lean is definitions alone, which have no proof. */
+		glyph: (printed: string, state: string, proof = true) =>
+			`${printed}: ${({ confirmed: proof ? 'Lean confirmed, its proof not yet accepted' : 'Lean confirmed, not yet accepted', formalized: proof ? 'Lean confirmed, its proof accepted' : 'Lean confirmed and accepted', stale: 'Lean confirmation stale', blocked: 'blocked by a \\todo' } as Record<string, string>)[state] ?? 'Lean not confirmed'}`,
 		card: 'Lean confirmation',
-		said: (state: string, time: string | null) =>
+		/** What the card says first: how its confirmation stands, Lean's acceptance of it, or of its proof where it states one. */
+		said: (state: string, time: string | null, proof = true) =>
 			({
 				unconfirmed: 'You have not confirmed that its Lean states what it states.',
-				confirmed: `You confirmed on ${day(time ?? '')} that its Lean states what it states. Lean has not accepted its proof on its standard axioms in a check of lean/ as it stands.`,
-				formalized: `You confirmed on ${day(time ?? '')} that its Lean states what it states, and Lean accepted its proof on its standard axioms.`,
+				confirmed: `You confirmed on ${day(time ?? '')} that its Lean states what it states. Lean has not accepted ${proof ? 'its proof' : 'it'} on its standard axioms in a check of lean/ as it stands.`,
+				formalized: `You confirmed on ${day(time ?? '')} that its Lean states what it states, and Lean accepted ${proof ? 'its proof' : 'it'} on its standard axioms.`,
 				stale: `You confirmed its Lean on ${day(time ?? '')}. Since then:`,
 				blocked: time ? `You confirmed its Lean on ${day(time)}. A \\todo stands in its statement now:` : 'A \\todo stands in its statement, so its Lean cannot be confirmed:'
 			})[state] ?? '',
 		/** Each \todo that blocks a confirmation, by where it stands. */
 		todo: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
-		/** The two sides, and what stands over each of the project's own declarations a Lean statement names, or for a declaration lean/ does not hold. */
+		/** The two sides, and what stands over each result a statement uses and each of the project's own declarations a Lean statement names. */
 		paper: 'The paper',
 		lean: 'Lean',
 		uses: (name: string) => `It uses ${name}:`,
-		unwritten: (name: string) => `lean/ holds no ${name}`,
+		/** Each part that changed since the confirmation, by what it is, and one gone or no longer used. */
+		part: (p: { kind: string; name: string; via: string }) =>
+			({
+				statement: 'Its statement',
+				result: `${p.name}, which ${p.via || 'it'} uses`,
+				lean: `Lean’s ${p.name}`,
+				meant: `Lean’s ${p.name}, which it uses`
+			})[p.kind] ?? p.name,
+		gone: 'No longer there, or no longer used.',
+		/** The card's one act, by how its confirmation stands, and each one's hover card. */
 		confirm: 'Confirm',
 		again: 'Confirm again',
-		/** Hover text of Confirm: what it records. */
-		confirmHint: 'Record that the Lean states what the statement states, as both stand now. A change to the statement, to a result it uses or to the Lean statement makes it stale; a change to a proof does not.',
+		withdraw: 'Withdraw',
+		confirmHint: 'Record that the Lean states what the statement states. An edit to either makes it stale.',
+		withdrawHint: 'Take this confirmation back; the one before it, if any, stands again.',
 		refused: (code: string | undefined, message: string | undefined) => (code === 'stale-pdf' ? 'A newer PDF replaced this one; confirm again.' : (message ?? 'loom serve did not answer.'))
 	},
 	jump: {

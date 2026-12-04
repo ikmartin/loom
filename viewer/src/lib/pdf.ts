@@ -404,11 +404,12 @@ function paint(records: Records | null, report: Report | null, sizes: PageViewpo
 	for (const el of els)
 		for (const glyph of el.querySelectorAll<HTMLElement>('.glyph')) {
 			const id = Number(glyph.dataset.result);
-			const state = records?.confirmations?.find((c) => c.result === id)?.state ?? 'none';
+			const c = records?.confirmations?.find((x) => x.result === id);
+			const state = c?.state ?? 'none';
 			const r = report?.results.find((x) => x.id === id);
 			glyph.dataset.state = state;
 			glyph.textContent = docs.confirmations.glyphs[state] ?? '';
-			glyph.setAttribute('aria-label', docs.confirmations.glyph(r?.printed || r?.env || '', state));
+			glyph.setAttribute('aria-label', docs.confirmations.glyph(r?.printed || r?.env || '', state, c?.proof));
 		}
 	for (const m of marksOf(records, report)) {
 		const v = sizes[m.page - 1];

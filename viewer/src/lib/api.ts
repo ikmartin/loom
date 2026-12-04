@@ -142,8 +142,12 @@ export type Note = Spot & { quote: string };
 export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };
 /** A declaration a result's `\lean` names: Lean's latest verdict on it, in the Lean check's words; its statement as lean/ writes it ('' where lean/ does not hold it); and each of the project's own declarations that statement names. */
 export type Declared = { name: string; said: string; text: string; uses: { name: string; text: string }[] };
-/** A result whose `\lean` names its Lean, by its id in `/api/report`: how the person's confirmation that the Lean states what it states stands (`unconfirmed`; `confirmed`, Lean not yet accepting its proof on its standard axioms; `formalized`; `stale` with what `changed` since; or `blocked` by each `\todo` in its statement, `todos`), the confirmation's `id` and `time` (null for none), why Confirm would be refused now (`unready`, '' for not), its statement's source and its Lean. */
-export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' | 'formalized' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; todos: Gap[]; unready: string; statement: string; lean: Declared[] };
+/** A part of a confirmation that changed since it was made: its statement, a result it uses (`name` its head, `via` the head of the result through which it uses it, '' where directly), a declaration its `\lean` names, or one of the project's that declaration's statement names (`meant`); its text as confirmed and now, '' where it is gone. */
+export type Part = { kind: 'statement' | 'result' | 'lean' | 'meant'; name: string; via: string; was: string; now: string };
+/** A result whose `\lean` names its Lean, by its id in `/api/report`: how the person's confirmation that the Lean states what it states stands (`unconfirmed`; `confirmed`, Lean not yet accepting it on its standard axioms; `formalized`; `stale` with what `changed` since, part by part in `parts`; or `blocked` by each `\todo` in its statement, `todos`), the confirmation's `id` and `time` (null for none), why Confirm would be refused now (`unready`, '' for not), its statement's source and each result it uses with its head and source, its Lean, and whether that Lean states a proof (`proof`, false for definitions alone). */
+export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' | 'formalized' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; parts: Part[]; todos: Gap[]; unready: string; statement: string; uses: Used[]; lean: Declared[]; proof: boolean };
+/** A result a statement uses: its head and its source. */
+export type Used = { head: string; text: string };
 
 /** `/api/records`: the document's notes and suggestions on one PDF, and each result whose `\lean` names its Lean. */
 export type Records = { notes: Note[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[] };
@@ -182,12 +186,14 @@ export type Item = {
 	changed?: string[];
 	gaps?: Gap[];
 	lean?: Declared[];
+	uses?: Used[];
 	unready?: string;
+	proof?: boolean;
 	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;
 	redoes?: string;
-	parts?: { part: string; was: string | null; now: string }[];
+	parts?: Part[];
 	done?: string;
 	decided?: string;
 };
