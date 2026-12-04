@@ -66,7 +66,7 @@ def test_every_block_a_mode_names_is_defined_and_every_block_is_some_mode_s() ->
     catalogue = set(re.findall(r"^- \[([a-z-]+)\]", (modes.ASSETS / "blocks.md").read_text(), re.M))
     placed = {b for name in modes.NAMES for b in re.findall(r"^- \[([a-z-]+)\]", modes.skill(name), re.M)}
     assert placed == catalogue
-    assert "formalize" not in modes.NAMES  # it waits for the Lean check
+    assert "formalize" in modes.NAMES
 
 
 def test_placing_again_updates_what_loom_wrote_and_keeps_what_the_person_edited(tmp_path: Path) -> None:
@@ -92,15 +92,15 @@ def test_placing_again_updates_what_loom_wrote_and_keeps_what_the_person_edited(
 def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> None:
     done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
     assert done.exit_code == 0 and done.stdout == (
-        "loom's 10 modes are skills in .claude/skills, its orientation .claude/rules/loom.md:\n"
-        "  placed  referee, review, simplify, flow, audit, question, quick, draft, ingest, tasks, orientation\n"
+        "loom's 11 modes are skills in .claude/skills, its orientation .claude/rules/loom.md:\n"
+        "  placed  referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest, tasks, orientation\n"
     )
     flow = tmp_path / modes.SKILLS / "loom-flow" / "SKILL.md"
     flow.write_text("Mine.\n")
     done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
     assert done.stdout == (
-        "loom's 10 modes are skills in .claude/skills, its orientation .claude/rules/loom.md; 1 you edited is kept, loom's text beside each with .new added:\n"
-        "  up to date   referee, review, simplify, audit, question, quick, draft, ingest, tasks, orientation\n"
+        "loom's 11 modes are skills in .claude/skills, its orientation .claude/rules/loom.md; 1 you edited is kept, loom's text beside each with .new added:\n"
+        "  up to date   referee, review, simplify, audit, question, quick, draft, formalize, ingest, tasks, orientation\n"
         "  yours, kept  flow\n"
     )
 
