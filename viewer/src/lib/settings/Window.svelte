@@ -26,7 +26,11 @@
 		reader: 'M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z'
 	};
 
+	/** The table of the file each section shows, whose problems it says. */
+	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader' };
+
 	let shown = $state<Section>(last);
+	const problems = $derived(mine.problems.filter((p) => !p.table || p.table === TABLES[shown]));
 	let box = $state<HTMLElement>();
 	let width = $state(globalThis.innerWidth ?? 1440);
 	/** Where a section name's hover card stands: beside the column of names, or below a name where they are a row. */
@@ -68,8 +72,8 @@
 		</header>
 		<div class="body">
 			{#if mine.refused}<p class="note refused" role="alert">{mine.refused}</p>{/if}
-			{#if mine.problems.length}
-				<div class="note">{words.problems}<ul>{#each mine.problems as p (p)}<li>{p}</li>{/each}</ul></div>
+			{#if problems.length}
+				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
 			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else}<Reader />{/if}
 		</div>

@@ -29,15 +29,15 @@ export const settings = {
 	} as Record<Section, { name: string; hint: string }>,
 	/** Profile's one setting. */
 	name: 'Your name',
-	nameWhat: 'Written beside “person” on each note, suggestion and check you file, and on each act you take on one, so a quilt you share says who. Without it they say “person” alone.',
+	nameWhat: 'Shown on what you file and do. Without it, they say “person”.',
 	nameHint: 'Type your name, then press Enter or leave the field to save it.',
 	/** Appearance's settings: each one's name, what it does, and each choice's words and hover card. */
 	theme: 'Theme',
 	themeWhat: 'Auto follows this computer’s light or dark setting.',
 	themes: { auto: ['Auto', 'Light or dark as this computer is set'], light: ['Light', 'Always light'], dark: ['Dark', 'Always dark'] },
 	typeface: 'Typeface',
-	typefaceWhat: 'The face rendered text is set in. Formulas keep their own.',
-	typefaces: { serif: ['Serif', 'Palatino, as a paper is set'], sans: ['Sans', 'A plain sans-serif, as loom’s controls are'] },
+	typefaceWhat: 'The face of rendered text, headings and all, on Markdown and Org pages and the cards over the page. Formulas keep their own.',
+	typefaces: { serif: ['Serif', 'Palatino, or the nearest serif this computer has'], sans: ['Sans', 'The plain face loom’s own controls are set in'] },
 	size: 'Size',
 	sizeWhat: 'How large rendered text is.',
 	sizes: { small: ['S', 'Small'], medium: ['M', 'Medium, as loom starts'], large: ['L', 'Large'] },

@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { pdf, serve, SETTINGS } from './stand-in';
 
 // Settings, the window the gear opens over the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the person's settings as their file would: its sections down the left, each page saying where it is kept, closed by Escape, a click outside or ×; each setting changing what it says at once, sent to be written and holding after a reload; the PDF's pages dark only under the dark theme; a change loom serve refuses said; and the settings following their file when another tab changes it.
 
@@ -71,9 +71,10 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'a.md' }).click();
 	const body = page.locator('.rendered .body');
 	await expect(body).toContainText('A page of words.');
-	const looks = () => body.evaluate((el) => ({ face: getComputedStyle(el).fontFamily, size: getComputedStyle(el).fontSize, width: getComputedStyle(el).maxWidth, paper: getComputedStyle(el.parentElement!).backgroundColor }));
+	const looks = () => body.evaluate((el) => ({ face: getComputedStyle(el).fontFamily, head: getComputedStyle(el.querySelector('h2')!).fontFamily, size: getComputedStyle(el).fontSize, width: getComputedStyle(el).maxWidth, paper: getComputedStyle(el.parentElement!).backgroundColor }));
 	const before = await looks();
 	expect(before.face).toContain('Palatino');
+	expect(before.head).toBe(before.face);
 
 	await page.getByRole('button', { name: 'Settings' }).click();
 	const name = window(page).getByRole('textbox', { name: 'Your name' });
@@ -89,6 +90,7 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	expect(await html(page, 'data-theme')).toBe('dark');
 	const after = await looks();
 	expect(after.face).not.toContain('Palatino');
+	expect(after.head).toBe(after.face);
 	expect([after.size, after.width]).toEqual(['19px', '780px']);
 	expect(after.paper).not.toBe(before.paper);
 	await expect(window(page).getByRole('note', { name: 'How rendered text reads' })).toHaveCSS('font-size', '19px');
@@ -149,6 +151,55 @@ test('the PDF’s pages turn dark only where the person asks and the dark theme 
 	expect((await look(note))[0]).toBe('multiply');
 });
 
+for (const width of [1440, 720]) {
+	test(`at ${width} wide the Reader's settings stand first, above the window's fold, and the leader's button holds still under the pointer`, async ({ page }) => {
+		await stand(page, width);
+		await page.getByRole('button', { name: 'Settings' }).click();
+		await section(page, 'Reader').click();
+		const fold = (await window(page).boundingBox())!;
+		for (const name of ['Marks on the page', 'Zoom', 'Review copy']) {
+			const box = (await window(page).getByRole('radiogroup', { name }).boundingBox())!;
+			expect(box.y + box.height, name).toBeLessThan(fold.y + fold.height);
+		}
+		const chord = window(page).getByRole('button', { name: 'Leader key' });
+		const keys = window(page).getByText('After the leader', { exact: true });
+		const at = { chord: (await chord.boundingBox())!, keys: (await keys.boundingBox())! };
+		await chord.click();
+		await expect(chord).toHaveText('press the new leader…');
+		await page.keyboard.press('j');
+		await expect(window(page).getByRole('alert')).toHaveText('A leader holds Ctrl, Alt or ⌘, so it is never typed.');
+		expect(await chord.boundingBox()).toEqual(at.chord);
+		expect(await keys.boundingBox()).toEqual(at.keys);
+		await page.keyboard.press('Control+j');
+		await expect(chord).toHaveText('Ctrl-j');
+		expect(await chord.boundingBox()).toEqual(at.chord);
+		expect(await keys.boundingBox()).toEqual(at.keys);
+		// the way back stands beside the button, never under the pointer left on it
+		const back = (await window(page).getByRole('button', { name: 'Back to Ctrl-l' }).boundingBox())!;
+		expect(back.x).toBeGreaterThan(at.chord.x + at.chord.width);
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+	});
+}
+
+test('what loom passed over in the file is said on the section it concerns alone', async ({ page }) => {
+	const server = await stand(page);
+	await page.route('**/api/settings', (route: Route) =>
+		route.request().method() === 'GET'
+			? route.fulfill({ json: { where: '~/.config/loom/config.toml', settings: SETTINGS, problems: [{ table: 'reader', said: 'reader.leader is a chord holding Ctrl, Alt or ⌘; ignored' }] } })
+			: route.fallback()
+	);
+	server.next({ settings: 2 });
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await section(page, 'Reader').click();
+	await expect(window(page).getByRole('note').filter({ hasText: 'passed over' })).toBeVisible();
+	await section(page, 'Profile').click();
+	await expect(window(page).getByRole('note').filter({ hasText: 'passed over' })).toHaveCount(0);
+	await section(page, 'Appearance').click();
+	await expect(window(page).getByRole('note').filter({ hasText: 'passed over' })).toHaveCount(0);
+	await section(page, 'Reader').click();
+	await expect(window(page).getByRole('note').filter({ hasText: 'passed over' })).toContainText('reader.leader is a chord');
+});
+
 test('a change loom serve does not write is said, and the setting shows what is kept', async ({ page }) => {
 	await stand(page);
 	await page.route('**/api/settings', (route: Route) => (route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'refused', message: 'your config file does not read' } }) : route.fallback()));
@@ -192,33 +243,3 @@ test('a name typed and left by a click outside or Escape is saved, and closing t
 	await expect(window(page)).toBeHidden();
 	await expect.poll(() => server.settings().author.name).toBe('Ada Lovelace');
 });
-
-for (const width of [1440, 720]) {
-	test(`at ${width} wide the Reader's settings stand first, above the window's fold, and the leader's button holds still under the pointer`, async ({ page }) => {
-		await stand(page, width);
-		await page.getByRole('button', { name: 'Settings' }).click();
-		await section(page, 'Reader').click();
-		const fold = (await window(page).boundingBox())!;
-		for (const name of ['Marks on the page', 'Zoom', 'Review copy']) {
-			const box = (await window(page).getByRole('radiogroup', { name }).boundingBox())!;
-			expect(box.y + box.height, name).toBeLessThan(fold.y + fold.height);
-		}
-		const chord = window(page).getByRole('button', { name: 'Leader key' });
-		const keys = window(page).getByText('After the leader', { exact: true });
-		const at = { chord: (await chord.boundingBox())!, keys: (await keys.boundingBox())! };
-		await chord.click();
-		await expect(chord).toHaveText('press the new leader…');
-		await page.keyboard.press('j');
-		await expect(window(page).getByRole('alert')).toHaveText('A leader holds Ctrl, Alt or ⌘, so it is never typed.');
-		expect(await chord.boundingBox()).toEqual(at.chord);
-		expect(await keys.boundingBox()).toEqual(at.keys);
-		await page.keyboard.press('Control+j');
-		await expect(chord).toHaveText('Ctrl-j');
-		expect(await chord.boundingBox()).toEqual(at.chord);
-		expect(await keys.boundingBox()).toEqual(at.keys);
-		// the way back stands beside the button, never under the pointer left on it
-		const back = (await window(page).getByRole('button', { name: 'Back to Ctrl-l' }).boundingBox())!;
-		expect(back.x).toBeGreaterThan(at.chord.x + at.chord.width);
-		await expect(page.getByRole('tooltip')).toHaveCount(0);
-	});
-}

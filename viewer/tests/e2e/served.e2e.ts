@@ -79,6 +79,8 @@ test('a setting made in Settings is written by loom serve into the person’s fi
 	await expect.poll(kept).toEqual(['Ada Lovelace', 'dark']);
 	await page.reload();
 	await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+	// the page comes in the person's theme, before any script runs
+	expect(await page.evaluate(() => fetch('/').then((r) => r.text()))).toMatch(/<html data-theme="dark"/);
 	// as served.py started, for the tests after this one
 	await page.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"author": {"name": ""}, "appearance": {"theme": "auto"}}' }));
 	await expect.poll(kept).toEqual(['', 'auto']);

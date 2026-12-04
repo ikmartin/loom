@@ -111,7 +111,7 @@
 	.body :global(h2),
 	.body :global(h3),
 	.body :global(h4) {
-		font-family: var(--sans);
+		font-family: var(--text-face);
 		font-weight: 600;
 		line-height: 1.3;
 		margin: 1.4em 0 0.5em;
@@ -179,7 +179,7 @@
 	}
 	.body :global(.m-env-label) {
 		margin-bottom: 0.2em;
-		font: 600 0.85em var(--sans);
+		font: 600 0.85em var(--text-face);
 		color: var(--ink-soft);
 	}
 	.body :global(details.m-env-proof) {
@@ -191,7 +191,7 @@
 	}
 	.body :global(.m-transclusion-source) {
 		margin-top: -0.4em;
-		font: 12px var(--sans);
+		font: 12px var(--text-face);
 		text-align: right;
 	}
 	.body :global([data-why]) {

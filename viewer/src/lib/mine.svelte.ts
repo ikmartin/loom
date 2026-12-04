@@ -15,6 +15,8 @@ export type Settings = {
 	reader: { leader: string; marks: boolean; zoom: number | 'fit'; review_copy: 'in place' | 'beside' };
 };
 type Table = keyof Settings;
+/** A line of the file loom passed over: the table it concerns, '' for the file whole, and what it says. */
+export type Problem = { table: Table | ''; said: string };
 type Changes = { [T in Table]?: Partial<Settings[T]> };
 
 export const DEFAULTS: Settings = {
@@ -43,8 +45,8 @@ class Mine {
 	settings = $state<Settings>(structuredClone(DEFAULTS));
 	/** Where the file is, as the person reads it. */
 	where = $state('');
-	/** What of the file loom passed over, a line each. */
-	problems = $state<string[]>([]);
+	/** What of the file loom passed over, a line each, with the table it concerns ('' for the file whole). */
+	problems = $state<Problem[]>([]);
 	/** Whether the first answer has come, or the request for it failed: the frame waits for it, so nothing is drawn twice. */
 	loaded = $state(false);
 	/** Why the last change was not written; '' once one is. */
@@ -109,7 +111,7 @@ class Mine {
 		}
 	}
 
-	#take(said: { where: string; settings: Settings; problems: string[] }): void {
+	#take(said: { where: string; settings: Settings; problems: Problem[] }): void {
 		this.settings = over(over(over(DEFAULTS, said.settings), this.#flying), this.#waiting);
 		this.where = said.where;
 		this.problems = said.problems;
