@@ -170,8 +170,21 @@ test('the marks hide and show from View ▾, the leader and Settings, and the ar
 	await expect(bar(page).getByRole('button', { name: /marks/i })).toHaveCount(0);
 	const view = page.getByRole('button', { name: 'View', exact: true });
 	await view.click();
-	const items = page.getByRole('menu', { name: 'View' }).locator('button');
-	await expect(items).toHaveText(['✓Rendered', 'Verbatim', 'Hide marksCtrl-l m']);
+	const menu = page.getByRole('menu', { name: 'View' });
+	const items = menu.locator('button');
+	await expect(items).toHaveText(['✓Rendered', 'VerbatimCtrl-l v', 'Hide marksCtrl-l m']);
+	// one layout: each key on its item's row, ending it, at one right edge
+	await expect(menu.locator(':scope > kbd')).toHaveCount(0);
+	const rows = await items.evaluateAll((els) =>
+		els.flatMap((el) => {
+			const k = el.querySelector('kbd');
+			if (!k) return [];
+			const [r, b] = [k.getBoundingClientRect(), el.getBoundingClientRect()];
+			return [{ inside: r.top >= b.top && r.bottom <= b.bottom, right: Math.round(r.right) }];
+		})
+	);
+	expect(rows.map((r) => r.inside)).toEqual([true, true]);
+	expect(new Set(rows.map((r) => r.right)).size).toBe(1);
 	await items.nth(2).hover();
 	await expect(page.getByRole('tooltip')).toContainText('Hide the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (Ctrl-l m)');
 	await items.nth(2).click();

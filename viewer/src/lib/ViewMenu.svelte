@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked, with the leader's key that switches them; beneath them, where the paper is on screen, Hide marks or Show marks, by what it will do. Rendered is greyed, with its reason, where a file has none.
+	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked; beneath them, where the paper is on screen, Hide marks or Show marks, by what it will do. Every item is one row, ending in the leader's keys that reach it where it has them: the switch's on the choice it would switch to. Rendered is greyed, with its reason, where a file has none.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { ui } from './ui.svelte';
 	import { docs as words } from './words/docs';
@@ -32,27 +32,23 @@
 	onkeydown={(e) => open && e.key === 'Escape' && (open = false)}
 />
 
+<!-- every item one row: whether it is chosen, its words, and the leader's keys that reach it, on the choice they would switch to -->
+{#snippet item(chosen: boolean, said: string, key: string | null)}<span class="check">{chosen ? '✓' : ''}</span><span class="said">{said}</span>{#if key}<kbd>{key}</kbd>{/if}{/snippet}
+
 <div class="view-menu" bind:this={menu}>
 	<button class="toggle" aria-haspopup="menu" aria-expanded={open} use:hovercard={{ text: words.view.hover(keys, marks), delay: QUICK }} onclick={() => (open = !open)}>{words.view.menu} <span aria-hidden="true">▾</span></button>
 	{#if open}
 		<div class="items" role="menu" aria-label={words.view.menu}>
-			<button
-				role="menuitemradio"
-				aria-checked={!verbatim}
-				disabled={!!rendered}
-				title={rendered || words.view.renderedHint}
-				onclick={() => choose(false)}><span class="check">{verbatim ? '' : '✓'}</span>{words.view.rendered}</button
+			<button role="menuitemradio" aria-checked={!verbatim} disabled={!!rendered} title={rendered || words.view.renderedHint} onclick={() => choose(false)}
+				>{@render item(!verbatim, words.view.rendered, verbatim && !rendered ? keys : null)}</button
 			>
-			<button role="menuitemradio" aria-checked={verbatim} title={words.view.verbatimHint} onclick={() => choose(true)}
-				><span class="check">{verbatim ? '✓' : ''}</span>{words.view.verbatim}</button
-			>
-			<kbd>{keys}</kbd>
+			<button role="menuitemradio" aria-checked={verbatim} title={words.view.verbatimHint} onclick={() => choose(true)}>{@render item(verbatim, words.view.verbatim, verbatim ? null : keys)}</button>
 			{#if marks}
 				<hr />
 				<button
 					role="menuitem"
 					use:hovercard={{ text: ui.marks ? words.view.hideMarksHint(marks) : words.view.showMarksHint(marks), delay: QUICK }}
-					onclick={() => ((open = false), ui.showMarks(!ui.marks))}><span class="check"></span><span class="said">{ui.marks ? words.view.hideMarks : words.view.showMarks}</span><kbd>{marks}</kbd></button
+					onclick={() => ((open = false), ui.showMarks(!ui.marks))}>{@render item(false, ui.marks ? words.view.hideMarks : words.view.showMarks, marks)}</button
 				>
 			{/if}
 		</div>
@@ -118,17 +114,13 @@
 	.check {
 		width: 1em;
 	}
-	kbd {
-		align-self: flex-end;
-		margin: 4px 6px 2px;
-		font: 11px var(--mono);
-		color: var(--ink-faint);
-	}
 	.said {
 		margin-right: 12px;
 	}
-	button kbd {
-		margin: 0 0 0 auto;
+	kbd {
+		margin-left: auto;
+		font: 11px var(--mono);
+		color: var(--ink-faint);
 	}
 	hr {
 		width: 100%;
