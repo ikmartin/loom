@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from. Nothing stands in a column beside the page: each note and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A result's name in the margin says how the person's check of it stands, and opens its check the same way. The bar in the pane's head pages, zooms and fits the PDF on screen, hides or shows the marks, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its check's card is open. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from. Nothing stands in a column beside the page: each note and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph in the right margin by a result's first line says how the person's check of it stands (✓ current, ↻ stale, ! blocked by a gap) and opens its check the same way; an unchecked result shows a faint ○ there while the pointer is over it, whose card checks it. The bar in the pane's head pages, zooms and fits the PDF on screen, hides or shows the marks and the glyphs, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -46,7 +46,7 @@
 	import { preload } from './mathjax';
 	import { stepZoom } from './zoom';
 
-	/** Milliseconds the pointer rests on a mark before its card shows (on a result's name, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes. */
+	/** Milliseconds the pointer rests on a mark before its card shows (on a check's glyph, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes; away from a result before its ○ goes, `GRACE` too. */
 	const DWELL = 80;
 	const NAMED = 300;
 	const GRACE = 300;
@@ -73,6 +73,9 @@
 	let held = $state<string | null>(null);
 	let hovered = $state<string | null>(null);
 	let hovering: ReturnType<typeof setTimeout> | undefined;
+	/** The result the pointer is over, whose ○ shows where it has no check; it goes only `GRACE` after the pointer left (`leaving`), so it does not flicker between the result's lines or on the way to the ○. */
+	let over = $state<number | null>(null);
+	let leaving: ReturnType<typeof setTimeout> | undefined;
 	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it places it again. */
 	let decided = $state.raw(new Map<string, { done: Done; note?: Note; suggestion?: Suggestion; marks: Mark[]; on: number | null }>());
 	let previewing = $state<string | null>(null);
@@ -420,21 +423,35 @@
 		if (card?.suggestion?.state === 'placed' && !card.done && connected) untrack(() => void ensureCopy());
 	});
 
-	/** The record or result's name under the pointer: the smallest mark it is in, or the name it is on; null for neither. */
-	function pointedAt(e: PointerEvent): string | null {
-		const target = e.target as HTMLElement;
-		const name = target.closest<HTMLElement>('.outline .name');
-		if (name) return `check:${name.dataset.result}`;
-		const hits = [...(target.closest('.page')?.querySelectorAll<HTMLElement>('.mark') ?? [])]
-			.map((m) => ({ id: m.dataset.record ?? '', r: m.getBoundingClientRect() }))
+	/** The smallest of the elements `selector` finds on the pointer's page that the pointer is in, hidden ones aside. */
+	function under(e: PointerEvent, selector: string): HTMLElement | null {
+		const hits = [...((e.target as HTMLElement).closest('.page')?.querySelectorAll<HTMLElement>(selector) ?? [])]
+			.map((el) => ({ el, r: el.getBoundingClientRect() }))
 			.filter(({ r }) => r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
 		hits.sort((a, b) => a.r.width * a.r.height - b.r.width * b.r.height);
-		return hits[0]?.id || null;
+		return hits[0]?.el ?? null;
 	}
 
-	/** Show the card of what the pointer rests on, after `DWELL`, and let it go `GRACE` after the pointer leaves it and its card. */
+	/** The record or check under the pointer: the check's glyph it is on, or the smallest mark it is in; null for neither. */
+	function pointedAt(e: PointerEvent): string | null {
+		const glyph = (e.target as HTMLElement).closest<HTMLElement>('.glyph');
+		return glyph ? `check:${glyph.dataset.result}` : under(e, '.mark')?.dataset.record || null;
+	}
+
+	/** Take `id` as the result the pointer is over at once, and none only `GRACE` after it left one. */
+	function overResult(id: number | null): void {
+		if (id !== null) {
+			clearTimeout(leaving);
+			leaving = undefined;
+			over = id;
+		} else if (over !== null && leaving === undefined) leaving = setTimeout(() => ((over = null), (leaving = undefined)), GRACE);
+	}
+
+	/** Show the card of what the pointer rests on, after `DWELL`, and let it go `GRACE` after the pointer leaves it and its card; and the ○ of the result it is over, its glyph or the area its outline covers. */
 	function pointed(e: PointerEvent): void {
 		if (e.buttons || overlay.contains(e.target as Node)) return;
+		const at = (e.target as HTMLElement).closest<HTMLElement>('.glyph') ?? under(e, '.outline');
+		overResult(at ? Number(at.dataset.result) : null);
 		const hit = pointedAt(e);
 		if (hit === hovered) return void clearTimeout(hovering);
 		clearTimeout(hovering);
@@ -448,7 +465,16 @@
 	function leave(): void {
 		clearTimeout(hovering);
 		hovering = setTimeout(() => (hovered = null), GRACE);
+		overResult(null);
 	}
+
+	// a result's outline shows while its check's card is open, its ○ while the pointer is over it or that card is open; again on each new layout of the pages
+	$effect(() => {
+		void geometry;
+		const open = card?.check ?? null;
+		for (const el of scroller.querySelectorAll<HTMLElement>('.outline')) el.classList.toggle('open', Number(el.dataset.result) === open);
+		for (const el of scroller.querySelectorAll<HTMLElement>('.glyph')) el.classList.toggle('over', [open, over].includes(Number(el.dataset.result)));
+	});
 
 	/** Where the filing box stands: under the selection's last line, within its page. */
 	function composerStyle(c: NonNullable<typeof composing>): string {
@@ -493,7 +519,7 @@
 		tell({ view: ui.view, opened: ui.opened, verbatim, v: shown, top: edges?.top ?? null, bottom: edges?.bottom ?? null, selection: edges ? (composing?.sel ?? null) : null });
 	});
 
-	/** A click on a mark, or on a result's name in the margin, holds its card; a click elsewhere on the pages lets it go. */
+	/** A click on a mark, or on a check's glyph in the margin, holds its card; a click elsewhere on the pages lets it go. */
 	function clicked(e: MouseEvent): void {
 		if (overlay.contains(e.target as Node) || !window.getSelection()?.isCollapsed) return;
 		clearTimeout(hovering);
@@ -880,9 +906,10 @@
 	.reader.under {
 		visibility: hidden;
 	}
+	/* a result's outline, unseen at rest: it flashes once ⌘K lands on it (`found`), and holds that look while its check's card is open (`open`) */
 	.reader :global(.outline) {
 		position: absolute;
-		border: 1px solid var(--outline);
+		border: 1px solid transparent;
 		border-radius: 3px;
 		pointer-events: none;
 	}
@@ -892,53 +919,10 @@
 	.reader :global(.outline.before) {
 		border-bottom-style: dashed;
 	}
-	/* a result's name in the right margin, over the page's text so a click reaches it, cut short to the margin's width (set on it as it is drawn); after it, quietly, how its check stands */
-	.reader :global(.outline .name) {
-		position: absolute;
-		left: calc(100% + 2px);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		top: -3px;
-		z-index: 2;
-		padding: 3px 4px;
-		border: 0;
-		border-radius: 3px;
-		background: none;
-		font: inherit;
-		font-size: 10px;
-		line-height: 1.2;
-		color: var(--outline-name);
-		white-space: nowrap;
-		pointer-events: auto;
-		cursor: pointer;
-	}
-	.reader :global(.outline .name:hover) {
+	.reader :global(.outline.open) {
+		border-color: var(--outline-found);
+		box-shadow: 0 0 0 2px var(--outline);
 		background: var(--outline-found-wash);
-	}
-	/* how a check stands, as a glyph before the name, so a name cut short still says it */
-	.reader :global(.outline .name[data-check='current']::before) {
-		content: '✓ ';
-		color: var(--state-accepted);
-	}
-	.reader :global(.outline .name[data-check='stale']::before) {
-		content: '↻ ';
-		color: var(--state-stale);
-	}
-	.reader :global(.outline .name[data-check='blocked']::before) {
-		content: '! ';
-		color: var(--state-incomplete);
-	}
-	.reader :global(.outline .name[data-check]::before) {
-		font-weight: 700;
-	}
-	.reader :global(.outline .name[data-check='current'] span) {
-		color: var(--state-accepted);
-	}
-	.reader :global(.outline .name[data-check='stale'] span) {
-		color: var(--state-stale);
-	}
-	.reader :global(.outline .name[data-check='blocked'] span) {
-		color: var(--state-incomplete);
 	}
 	.reader :global(.outline.found) {
 		animation: found 2.5s ease-out forwards;
@@ -949,6 +933,42 @@
 			box-shadow: 0 0 0 2px var(--outline);
 			background: var(--outline-found-wash);
 		}
+	}
+	/* a check's glyph in the page's right margin, centred on its result's first line, over the page's text so a click reaches it: a 28-pixel target cut short to the margin (set on it as it is drawn), the glyph small; an unchecked result's faint ○ only while the pointer is over it; none while the marks are hidden */
+	.reader :global(.glyph) {
+		position: absolute;
+		z-index: 2;
+		width: 28px;
+		height: 28px;
+		margin: -14px 0 0 2px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		font: 700 12px/28px var(--sans);
+		text-align: center;
+		color: var(--ink-faint);
+		cursor: pointer;
+	}
+	.reader :global(.glyph:hover) {
+		background: var(--neutral-wash);
+	}
+	.reader :global(.glyph[data-check='current']) {
+		color: var(--state-accepted);
+	}
+	.reader :global(.glyph[data-check='stale']) {
+		color: var(--state-stale);
+	}
+	.reader :global(.glyph[data-check='blocked']) {
+		color: var(--state-incomplete);
+	}
+	.reader :global(.glyph[data-check='none']) {
+		font-weight: 400;
+		opacity: 0.75;
+	}
+	.reader :global(.glyph[data-check='none']:not(.over)),
+	.reader.unmarked :global(.glyph) {
+		visibility: hidden;
 	}
 	/* PDF.js's text over each page: transparent glyphs placed on the drawn ones, so a drag selects the words it crosses */
 	.reader :global(.textLayer) {

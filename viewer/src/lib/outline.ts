@@ -1,4 +1,4 @@
-// Each result's outline on the pages it covers, from where TeX placed its head and its end: a box across the text block from just above the head's baseline to just below the end, cut at each page break.
+// Each result's outline on the pages it covers, from where TeX placed its head and its end: a box across the text block from just above the head's baseline to just below the end, cut at each page break; and where its check's glyph stands, in the right margin by its head's line.
 
 import type { Block, Result } from './api';
 
@@ -6,6 +6,8 @@ import type { Block, Result } from './api';
 export const ABOVE = 10;
 export const BELOW = 3;
 export const SIDE = 4;
+/** Points from a head's baseline up to the middle of its line, where a check's glyph is centred. */
+export const LINE = 3;
 
 /** One page's piece of an outline, in PDF points from the page's lower left: `first` holds the head, `last` the end. */
 export type Box = { page: number; left: number; bottom: number; right: number; top: number; first: boolean; last: boolean };
@@ -33,4 +35,9 @@ export function boxes(r: Result, block: Block): Box[] {
 		});
 	}
 	return out;
+}
+
+/** Where `r`'s check glyph stands, in PDF points from its page's lower left: at the outline's right edge, level with the middle of the head's line. */
+export function glyphAt(r: Result, block: Block): { page: number; x: number; y: number } {
+	return { page: r.start.page, x: block.left + block.width + SIDE, y: r.start.y + LINE };
 }

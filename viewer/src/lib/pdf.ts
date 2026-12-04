@@ -1,10 +1,10 @@
-// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported outlined on it and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
+// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and its check's glyph in the margin) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
 import { marksOf } from './marks';
 import { docs } from './words/docs';
-import { ABOVE, boxes } from './outline';
+import { ABOVE, boxes, glyphAt } from './outline';
 import { MARGIN as PLACE } from './lines';
 import { layout, placeAt, scrollFor, shownPage, visible } from './place';
 import { clampZoom } from './zoom';
@@ -339,10 +339,10 @@ export class PdfPages {
 	}
 }
 
-/** Points kept between a result's name and the page's right edge. */
+/** Points kept between a result's glyph and the page's right edge. */
 const MARGIN_GAP = 4;
 
-/** Outline each result of `report` on its pages, placed in fractions of a page so a new width keeps them in place; the piece holding the head is tagged with what the head prints, a button that opens the result's check, cut short to the page's margin. */
+/** Place each result of `report` on its pages, in fractions of a page so a new width keeps them in place: its outline, unseen until the reader shows it, and in the right margin by its head's line its check's glyph, a button that opens the check, cut short to the margin. */
 function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	if (!report?.block) return;
 	for (const r of report.results) {
@@ -362,29 +362,33 @@ function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivEleme
 				width: `${(100 * Math.abs(x2 - x1)) / v.width}%`,
 				height: `${(100 * Math.abs(y2 - y1)) / v.height}%`
 			});
-			if (b.first) {
-				const tag = document.createElement('button');
-				tag.type = 'button';
-				tag.className = 'name';
-				tag.dataset.result = String(r.id);
-				// no wider than the page's margin beside it, so a name never reaches past the page
-				tag.style.maxWidth = `${(100 * (v.width - Math.max(x1, x2) - MARGIN_GAP)) / Math.abs(x2 - x1)}%`;
-				tag.append(r.printed || r.env, document.createElement('span'));
-				el.append(tag);
-			}
 			els[b.page - 1].append(el);
 		}
+		const at = glyphAt(r, report.block);
+		const v = sizes[at.page - 1];
+		if (!v) continue;
+		const [x, y] = v.convertToViewportPoint(at.x, at.y);
+		const glyph = document.createElement('button');
+		glyph.type = 'button';
+		glyph.className = 'glyph';
+		glyph.dataset.result = String(r.id);
+		// no wider than the page's margin beside it, so a glyph never reaches past the page
+		Object.assign(glyph.style, { left: `${(100 * x) / v.width}%`, top: `${(100 * y) / v.height}%`, maxWidth: `calc(${(100 * (v.width - x - MARGIN_GAP)) / v.width}% - 2px)` });
+		els[at.page - 1].append(glyph);
 	}
 }
 
-/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place, marks drawn before removed; and say after each result's name how its check stands, where it has one or a gap. */
+/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how its check stands, ○ where it has none. */
 function paint(records: Records | null, report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	for (const el of els) for (const m of el.querySelectorAll('.mark')) m.remove();
 	for (const el of els)
-		for (const name of el.querySelectorAll<HTMLElement>('.outline .name')) {
-			const state = records?.checks?.find((c) => c.result === Number(name.dataset.result))?.state ?? '';
-			name.dataset.check = state;
-			name.lastElementChild!.textContent = state ? ` · ${docs.checks.margin[state]}` : '';
+		for (const glyph of el.querySelectorAll<HTMLElement>('.glyph')) {
+			const id = Number(glyph.dataset.result);
+			const state = records?.checks?.find((c) => c.result === id)?.state ?? 'none';
+			const r = report?.results.find((x) => x.id === id);
+			glyph.dataset.check = state;
+			glyph.textContent = docs.checks.glyphs[state];
+			glyph.setAttribute('aria-label', docs.checks.glyph(r?.printed || r?.env || '', state));
 		}
 	for (const m of marksOf(records, report)) {
 		const v = sizes[m.page - 1];

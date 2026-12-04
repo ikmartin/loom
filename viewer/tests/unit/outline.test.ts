@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, Result } from '../../src/lib/api';
-import { ABOVE, BELOW, SIDE, boxes } from '../../src/lib/outline';
+import { ABOVE, BELOW, LINE, SIDE, boxes, glyphAt } from '../../src/lib/outline';
 import { find } from '../../src/lib/search';
 
 /** A letter page whose text block starts an inch from the top and the left. */
@@ -41,6 +41,16 @@ describe('a result’s outline', () => {
 		for (const stop of [null, [2, 520] as [number, number], [1, 300] as [number, number]]) {
 			expect(boxes(result(1, 'Remark', [2, 500], stop), block)).toMatchObject([{ page: 2, top: 500 + ABOVE, bottom: 500 - BELOW }]);
 		}
+	});
+});
+
+describe('a check’s glyph', () => {
+	it('stands at the outline’s right edge, level with the middle of the head’s line, on the head’s page', () => {
+		const r = result(1, 'Theorem 2', [1, 200], [3, 650]);
+		const right = boxes(r, block)[0].right;
+		expect(glyphAt(r, block)).toEqual({ page: 1, x: right, y: 200 + LINE });
+		expect(LINE).toBeGreaterThan(0);
+		expect(LINE).toBeLessThan(ABOVE);
 	});
 });
 

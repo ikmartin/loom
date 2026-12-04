@@ -47,9 +47,9 @@ export const docs = {
 		zoom: 'Zoom',
 		zoomHint: 'The zoom. Type a percentage and press Enter; it is kept until you fit the pages to the width again.',
 		fit: (keys: string) => `Fit the pages to the pane’s width (${keys})`,
-		/** The eye: whether notes and suggestions are marked on their words. */
-		hideMarks: (keys: string) => `Hide the marks of notes and suggestions (${keys}). Their cards still open from the arrows beside it.`,
-		showMarks: (keys: string) => `Show the marks of notes and suggestions on their words (${keys})`,
+		/** The eye: whether notes and suggestions are marked on their words, and checks' glyphs in the margin. */
+		hideMarks: (keys: string) => `Hide the marks of notes and suggestions, and your checks’ glyphs in the margin (${keys}). Notes and suggestions still open from the arrows beside it.`,
+		showMarks: (keys: string) => `Show the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (${keys})`,
 		/** The stepper over notes and suggestions in the paper's order, each held open in turn. */
 		previous: (keys: string) => `Previous note or suggestion, its card held open (${keys})`,
 		next: (keys: string) => `Next note or suggestion, its card held open (${keys})`,
@@ -222,9 +222,10 @@ export const docs = {
 				breaks: `is left out: its new text breaks the compile (${message.split('\n')[0]}).`
 			})[why] ?? `is left out: ${message}`
 	},
-	/** The person's check of a result: what its name in the margin adds at rest, and its card over the page. */
+	/** The person's check of a result: its glyph in the margin by the result's first line (○, shown only while the pointer is over the result, where it has none), the glyph's accessible name, and its card over the page. */
 	checks: {
-		margin: { current: 'checked', stale: 'check stale', blocked: 'gap' } as Record<string, string>,
+		glyphs: { current: '✓', stale: '↻', blocked: '!', none: '○' } as Record<string, string>,
+		glyph: (printed: string, state: string) => `${printed}: ${{ current: 'checked', stale: 'check stale', blocked: 'blocked by a gap' }[state] ?? 'not checked'}`,
 		card: 'your check',
 		/** Over how the Lean its \lean names stands, under the person's check. */
 		lean: 'Lean',
