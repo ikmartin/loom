@@ -1,21 +1,30 @@
 """The arms an agent's cost is measured in: plain Claude Code in a folder holding the paper, and the same with what v0.2 offers an agent.
 
-An arm is the folder a session starts in and what the Claude call adds to the common one in `run.py`. `V02` is where v0.2's agent surface comes in as it is built: its orientation and skills written in `setup`, its MCP server in `flags`, its commands in `allowed`, and a person's act through loom's own surface (Keep, a check) in `act`.
+An arm is the folder a session starts in and what the Claude call adds to the common one in `run.py`. `V02` is v0.2's agent surface: its orientation and skills placed and `loom serve` started in `setup`, its MCP server in `flags`, its commands and tools in `allowed`; a person's act through loom's own surface (Keep, a check) would go in `act`.
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shlex
 import shutil
+import signal
 import stat
+import subprocess
+import time
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
 from loom import modes
+from loom.cli import AGENT_MARKERS
 
 #: This tree's loom, from the package's own environment (`uv sync` in loom/), never the `loom` on the person's PATH.
 LOOM_BIN = Path(__file__).resolve().parents[3] / ".venv" / "bin" / "loom"
+#: Seconds `loom serve` may take to start and end its first compile.
+SERVE_WAIT = 180
 
 
 @dataclass
@@ -68,10 +77,11 @@ class Plain:
 
 
 class V02(Plain):
-    """Plain, plus what v0.2 offers an agent: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; and loom's modes placed in the folder as skills. No orientation tells the agent of loom yet."""
+    """Plain, plus what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; loom's modes as skills and its orientation as a rule, as `loom add-modes` places them; `loom serve` running on the folder, as it does while the person reads, so a printed number resolves; and `loom mcp` attached with `--mcp-config`, its tools allowed."""
 
     def __init__(self, loom_bin: Path = LOOM_BIN) -> None:
         self.loom_bin = loom_bin
+        self.served: subprocess.Popen[bytes] | None = None
 
     def setup(self, cell: Cell) -> None:
         super().setup(cell)
@@ -92,9 +102,44 @@ class V02(Plain):
         )
         shim.chmod(shim.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         modes.place(cell.work)
+        config = {
+            "mcpServers": {"loom": {"command": str(shim), "args": ["mcp"]}}
+        }  # as `claude mcp add loom -- loom mcp` has it
+        (cell.rd / "mcp.json").write_text(json.dumps(config))
+        self.served = self.serve(cell, shim)
+
+    def serve(self, cell: Cell, shim: Path) -> subprocess.Popen[bytes] | None:
+        """`loom serve` on the folder, as the person runs it, with no agent marker, once its first compile has ended; None where it did not start (no TeX, no built viewer), its words in `serve.log`."""
+        env = {k: v for k, v in os.environ.items() if k not in AGENT_MARKERS}
+        log = cell.rd / "serve.log"
+        with open(log, "wb") as out:
+            p = subprocess.Popen([str(shim), "serve", str(cell.work), "--port", "0"], env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)  # fmt: skip
+        end = time.monotonic() + SERVE_WAIT
+        while p.poll() is None and time.monotonic() < end:
+            if port := re.search(r"http://127\.0\.0\.1:(\d+)/", log.read_text(errors="replace")):
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port[1]}/api/state", timeout=5) as got:
+                        if (state := json.loads(got.read())).get("last") is not None or state.get("document") is None:
+                            return p
+                except (OSError, ValueError):
+                    pass
+            time.sleep(0.5)
+        return p if p.poll() is None else None
 
     def allowed(self, cell: Cell) -> list[str]:
-        return ["Bash(loom)", "Bash(loom *)"]
+        return ["Bash(loom)", "Bash(loom *)", "mcp__loom"]
+
+    def flags(self, cell: Cell) -> list[str]:
+        return ["--mcp-config", str(cell.rd / "mcp.json")]
+
+    def teardown(self, cell: Cell) -> None:
+        if self.served is not None and self.served.poll() is None:
+            os.killpg(self.served.pid, signal.SIGTERM)
+            try:
+                self.served.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.served.pid, signal.SIGKILL)
+        self.served = None
 
     def env(self, cell: Cell, env: dict[str, str]) -> dict[str, str]:
         return {**env, "PATH": os.pathsep.join([str(cell.rd / "bin"), env.get("PATH", "")])}

@@ -7,15 +7,15 @@ Plays the value study's scenarios A to D in two arms and prints what the agent s
 | arm | the session's folder |
 |---|---|
 | `plain` | the scenario's paper, nothing else |
-| `v02` | the same, with what v0.2 offers an agent: this tree's `loom` first on PATH, with its HOME and XDG folders in the run's scratch `home/`, and allowed as a Bash command, and loom's modes as skills in `.claude/skills/`; no orientation names loom yet |
+| `v02` | the same, with what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, with its HOME and XDG folders in the run's scratch `home/`, allowed as a Bash command; loom's modes as skills in `.claude/skills/` and its orientation as `.claude/rules/loom.md`, as `loom add-modes` places them; `loom serve` running on the folder, as it does while the person reads, so a printed number resolves (its output in `serve.log`); and `loom mcp` attached with `--mcp-config` (`mcp.json` beside `work/`), its tools allowed as `mcp__loom` |
 
 Both arms make the same Claude call from the session's folder: `claude -p TEXT --model opus --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none`, a new session id per scripted session and `--resume` within one, file tools, subagents and Bash for git, TeX and read-only shell commands allowed, WebSearch and WebFetch refused (both papers are on arXiv), and a minimal environment (`run.py`, `base_env`). A person's act (Keep, "I checked this") is said to the agent in the script's words where the arm has no surface for it; a hand edit is applied as a patch.
 
-Adding v0.2's agent surface (V019) is a change to `V02` in `arms.py`: write the orientation into the folder in `setup`, beside the modes it places, add the MCP server with `flags` (`--mcp-config FILE`) and its tools or commands with `allowed`, and perform an act through loom (Keep, a check) in `act`, returning what it did. A `.claude/settings.json` the arm writes in the folder is passed with `--settings`, since headless Claude Code ignores an untrusted folder's own.
+A change to v0.2's agent surface is a change to `V02` in `arms.py`: what it places in the folder and starts in `setup`, the MCP server in `flags` and the tools or commands it allows in `allowed`; a person's act through loom (Keep, a check) would go in `act`, returning what it did, and none does yet, so the person says each act in both arms. A `.claude/settings.json` the arm writes in the folder is passed with `--settings`, since headless Claude Code ignores an untrusted folder's own.
 
 ## Running it
 
-You need `claude` signed in on PATH, `uv sync` done in `loom/`, and the study's materials: the `materials/` folder of `runs-shots-materials-2026-11-30.tar.gz`, kept outside the repository in the main checkout's `.claude/value-study-local/`. Its papers are third parties' and its run folders hold their text and transcripts, so unpack it and make runs in a scratch folder; `run.py` refuses a root inside a git work tree or below a `CLAUDE.md` or `AGENTS.md`.
+You need `claude` signed in on PATH, `uv sync` done in `loom/`, and the study's materials: the `materials/` folder of `runs-shots-materials-2026-11-30.tar.gz`, kept outside the repository in the main checkout's `.claude/value-study-local/`. Its papers are third parties' and its run folders hold their text and transcripts, so unpack it and make runs in a scratch folder; `run.py` refuses a root inside a git work tree, below a `CLAUDE.md` or `AGENTS.md`, or in Claude Code's own temporary folder (`/tmp/claude-UID/`, where a launching session's scratch is), since a session started there reads none of the folder's instructions, and `v02`'s orientation would go unread.
 
 ```
 tar -xzf runs-shots-materials-2026-11-30.tar.gz -C SCRATCH materials
@@ -44,4 +44,4 @@ The last section compares each arm with plain on each scenario, over the runs th
 
 - Claude runs under the real HOME, signed in, so every arm loads the person's `~/.claude/CLAUDE.md` and user settings (an effort level among them); they are the same in both arms.
 - Seconds are noisy while the machine is loaded. A laptop must stay awake through a run: with its lid closed it sleeps between brief wakes, and a call that would take a minute then takes an hour, though its seconds count only the time awake.
-- The arms differ only by what `V02` adds, so until V013 and V019 add something the two arms measure the spread between runs of plain Claude Code.
+- `v02`'s `loom serve` compiles the paper with the machine's TeX, as the person's would; without TeX or a built viewer (`npm run build` in `viewer/`) it does not start, `serve.log` says why, and the agent finds no compile.

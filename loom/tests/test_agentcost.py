@@ -111,6 +111,7 @@ def test_a_scenario_plays_in_both_arms_and_the_table_says_what_each_call_spent(
     assert first["argv"][-3:] == ["--disallowedTools", "WebSearch", "WebFetch"]
     v02 = next(c for c in seen if "Z-v02-1" in c["cwd"])
     assert "Bash(loom *)" in v02["argv"] and "Bash(loom *)" not in first["argv"]
+    assert "--mcp-config" in v02["argv"] and "--mcp-config" not in first["argv"]
     assert v02["env"]["PATH"].startswith(str(root / "Z-v02-1" / "bin"))
 
     assert "| plain | 1 | Z1 | 0.30 | 30 | 300 | 3,000 | 150 | 3 | " in out
@@ -193,23 +194,41 @@ def test_runs_are_never_made_inside_a_repository(
     assert calls(isolated_home) == []
 
 
-def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_and_its_modes_are_skills(
+def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_its_modes_skills_its_orientation_a_rule_and_its_mcp_server_attached(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     arms = load("arms", monkeypatch)
     m = tmp_path / "m"
     (m / "paper").mkdir(parents=True)
     cell = arms.Cell("Z", "v02", "1", tmp_path / "rd", m)
-    arms.V02(loom_bin=Path("/usr/bin/env")).setup(cell)
+    arm = arms.V02(loom_bin=Path("/usr/bin/env"))
+    arm.setup(cell)
     shown = subprocess.run([str(tmp_path / "rd" / "bin" / "loom")], capture_output=True, text=True, check=True).stdout
     assert f"HOME={cell.home}\n" in shown and f"XDG_CONFIG_HOME={cell.home / '.config'}\n" in shown
     assert (cell.work / ".claude" / "skills" / "loom-referee" / "SKILL.md").is_file()  # the modes, as skills
+    assert (cell.work / ".claude" / "rules" / "loom.md").is_file()  # the orientation, a rule read in every session
+    config = json.loads((cell.rd / "mcp.json").read_text())
+    assert config == {"mcpServers": {"loom": {"command": str(cell.rd / "bin" / "loom"), "args": ["mcp"]}}}
+    assert arm.flags(cell) == ["--mcp-config", str(cell.rd / "mcp.json")] and "mcp__loom" in arm.allowed(cell)
+    assert arm.served is None  # env is no loom: nothing serves, and the arm goes on without
     if arms.LOOM_BIN.exists():
-        arms.V02().setup(cell)
-        version = subprocess.run(
-            [str(tmp_path / "rd" / "bin" / "loom"), "--version"], capture_output=True, text=True, check=True
-        )
-        assert version.stdout.startswith("loom 0.2")
+        arm = arms.V02()
+        arm.setup(cell)  # a folder with no document is served at once, its files alone
+        try:
+            assert arm.served is not None or "the viewer is not built" in (cell.rd / "serve.log").read_text()
+            version = subprocess.run(
+                [str(tmp_path / "rd" / "bin" / "loom"), "--version"], capture_output=True, text=True, check=True
+            )
+            assert version.stdout.startswith("loom 0.2")
+        finally:
+            arm.teardown(cell)
+        assert arm.served is None
+
+
+def test_runs_are_never_made_in_claude_code_s_own_temporary_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = load("run", monkeypatch)
+    said = run.unsafe_root(Path(f"/tmp/claude-{os.getuid()}/some-session/scratchpad/runs"))
+    assert said is not None and "reads none of the folder's instructions" in said
 
 
 def test_the_verdict_compares_like_with_like_and_wants_two_plain_runs(monkeypatch: pytest.MonkeyPatch) -> None:

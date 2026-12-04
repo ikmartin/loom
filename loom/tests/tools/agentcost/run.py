@@ -63,8 +63,13 @@ def project_dir(work: Path) -> Path:
 
 
 def unsafe_root(root: Path) -> str | None:
-    """Why `root` cannot hold runs, or None: inside a git work tree a paper could be committed, and below a CLAUDE.md or AGENTS.md every session would read it."""
+    """Why `root` cannot hold runs, or None: inside a git work tree a paper could be committed, below a CLAUDE.md or AGENTS.md every session would read it, and in Claude Code's own temporary folder, as a launching session's scratch is, no session reads the folder's own instructions, so an arm's rule would go unread."""
     p = root.resolve()
+    own = Path(f"/tmp/claude-{os.getuid()}").resolve()
+    if p == own or own in p.parents:
+        return (
+            f"{root} is in Claude Code's own temporary folder, where a session reads none of the folder's instructions"
+        )
     while not p.exists():
         p = p.parent
     if subprocess.run(["git", "-C", str(p), "rev-parse", "--is-inside-work-tree"], capture_output=True).returncode == 0:
