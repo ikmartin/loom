@@ -110,7 +110,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await expect(row(page, 's-cccccccc').locator('.acts button')).toHaveText(['Discard']);
 	await expect(row(page, 's-bbbbbbbb').locator('.acts button')).toHaveText(['Leave for an agent to redo', 'Discard']);
 	await expect(row(page, 'draft.tex:20')).toContainText('To-do');
-	await expect(row(page, 'lean:draft.tex:24').locator('.kind')).toHaveText('Its Lean, to confirm');
+	await expect(row(page, 'lean:draft.tex:24').locator('.kind')).toHaveText('Lean to confirm');
 	await expect(row(page, 'lean:draft.tex:24').locator('.gist')).toHaveText('Its Lean: G.acts');
 	await expect(review.locator('mjx-container:not([tabindex="-1"])')).toHaveCount(0); // a formula is no Tab stop, nor a display that scrolls
 

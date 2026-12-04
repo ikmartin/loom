@@ -1094,7 +1094,8 @@
 		box-shadow: var(--float-shadow);
 		font-size: 13px;
 	}
-	.cards :global(.card .actions) {
+	/* a card's buttons keep the width it had before a preview widened it, so they never move; a Lean card is wide from the first, so they span it */
+	.cards :global(.card:not(.confirm) .actions) {
 		max-width: calc(var(--base, 100%) - 22px);
 	}
 	.cards :global(.card .actions) {

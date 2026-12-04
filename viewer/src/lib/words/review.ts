@@ -61,7 +61,7 @@ export const review = {
 			suggestion: `Suggested edit · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
 			note: `Note · ${who(by)}`,
-			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Its Lean, to confirm',
+			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Lean to confirm',
 			gap: 'To-do'
 		})[kind] ?? kind,
 	/** What a record on a removed statement stood on. */

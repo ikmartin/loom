@@ -80,8 +80,7 @@
 	.unready {
 		color: var(--ink-faint);
 		font-size: 12px;
-	}
-	.confirm[data-state='formalized'] .said {
+	}	.confirm[data-state='formalized'] .said {
 		color: var(--state-accepted);
 	}
 	.confirm[data-state='stale'] .said {
