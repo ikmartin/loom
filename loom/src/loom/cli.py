@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, the MCP server offers these as its tools, and the modes and the orientation name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "note", "suggest", "lean", "lean check", "blueprint")
+AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint")
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
@@ -90,7 +90,7 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
 
     Beside it are the quilt's files: a PDF opens in the same reader, a Markdown or Org file as its page, rendered again on every save, and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
-    from loom import records
+    from loom import here, records
     from loom.serve import DEFAULT_PORT, VIEWER, Session, listen, say, unbuilt
     from loom.tex import Build
 
@@ -117,6 +117,7 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
     click.echo(f"loom serve: {url}  ({document or 'no document'}; Ctrl-C to stop)", err=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     session.start()
+    announced = here.announce(quilt, server.server_address[1])
     if open_browser:
         webbrowser.open(url)
     try:
@@ -124,8 +125,31 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
     except (KeyboardInterrupt, SystemExit):
         pass
     finally:
+        here.withdraw(announced)
         server.server_close()
         session.stop()
+
+
+@main.command("here")
+@click.option(
+    "--quilt",
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="The quilt's folder. Default: the current one.",
+)
+def here_(quilt: Path) -> None:
+    """Say where the person is reading in loom's viewer: the page, each result and proof in view by the head the PDF prints, with its file and lines, the words they selected with the source those came from, and a crop of the region, a PNG outside the quilt.
+
+    The viewer tells loom serve, which keeps it in memory alone and forgets it when it stops; nothing of it is written into the quilt. Exit 1 where nothing serves the quilt.
+    """
+    from loom import here
+
+    quilt = quilt.resolve()
+    got = here.ask(quilt, crop=True)
+    if got is None:
+        click.echo("Nothing serves this quilt, so loom cannot say where the person is reading: they read it in the viewer loom serve shows.", err=True)  # fmt: skip
+        sys.exit(1)
+    click.echo("\n".join(here.said(got, quilt)))
 
 
 @main.command()

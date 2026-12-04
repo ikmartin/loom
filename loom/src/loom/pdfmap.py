@@ -56,7 +56,7 @@ SIDE = 20.0
 Macros = Mapping[str, str | list[str | int]]
 
 #: pdfium is not safe to enter from two threads at once.
-_PDFIUM = threading.Lock()
+PDFIUM = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,7 @@ def pages(pdf: bytes) -> list[list[Word]]:
         Page `n` at index `n - 1`; a word is a run of characters between spaces and line breaks, its box the union of theirs; no pages for a PDF pdfium cannot read.
     """
     out: list[list[Word]] = []
-    with _PDFIUM:
+    with PDFIUM:
         try:
             doc = pdfium.PdfDocument(pdf)
         except pdfium.PdfiumError:

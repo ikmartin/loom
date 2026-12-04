@@ -1,10 +1,11 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, how each result's check stands, and how the Lean its `\\lean` names stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/checks` records the person's check of a result, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, discards a check found on no result or reopens one discarded, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds. A build that holds no policy, or no `index.html`, is answered at every path with a page, without script, that says to build the viewer.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, how each result's check stands, and how the Lean its `\\lean` names stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/checks` records the person's check of a result, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, discards a check found on no result or reopens one discarded, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion in its `X-Loom-Review` header (`loom.review`). A POST to `/api/here` says where the person is reading (`here.place`), held in memory alone, and `/api/here` reads it against the last good compile (`looking`) for a command or the viewer's own page, never for another site's. Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds. A build that holds no policy, or no `index.html`, is answered at every path with a page, without script, that says to build the viewer.
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import html
 import json
@@ -21,7 +22,21 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from loom import allow, checks, files, formal, markup, modes, pdfmap, records, review, texreport, texsource, waiting
+from loom import (
+    allow,
+    checks,
+    files,
+    formal,
+    here,
+    markup,
+    modes,
+    pdfmap,
+    records,
+    review,
+    texreport,
+    texsource,
+    waiting,
+)
 from loom import resolve as resolving
 from loom.tex import Build, Outcome
 
@@ -116,6 +131,17 @@ class Session:
         self._reviewed = 1
         self._stopped = False
         self._threads: list[threading.Thread] = []
+        self._place: tuple[dict[str, Any], float] | None = None
+
+    def tell(self, place: dict[str, Any]) -> None:
+        """Hold where the person is reading, as the viewer posts it (`here.place`): in memory alone, forgotten when the server stops."""
+        with self._cond:
+            self._place = (place, time.monotonic())
+
+    def told(self) -> tuple[dict[str, Any], float] | None:
+        """Where the person is reading and how many seconds ago the viewer said so; None before it has."""
+        with self._cond:
+            return None if self._place is None else (self._place[0], time.monotonic() - self._place[1])
 
     def start(self) -> None:
         """Show the last good PDF of an earlier session, if there is one, and compile now and on every save."""
@@ -360,6 +386,13 @@ def listen(
                 if place is None:
                     return self._send(HTTPStatus.NOT_FOUND, b"SyncTeX does not say", "text/plain")
                 return self._send(HTTPStatus.OK, json.dumps(place).encode(), "application/json")
+            if url.path == "/api/here":
+                # read by a command, which sends neither header, or by the person's own tab; never by another site's page
+                site, origin = self.headers.get("Sec-Fetch-Site", "none"), self.headers.get("Origin")
+                if site not in ("same-origin", "none") or origin not in (None, *(f"http://{h}" for h in hosts)):
+                    return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
+                body = looking(session, crop=query.get("crop") == "1")
+                return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
             if url.path.startswith("/api/"):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             policy = _policy(viewer)
@@ -381,7 +414,7 @@ def listen(
             ):
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
             path = urlsplit(self.path).path
-            if path not in ("/api/open", "/api/modes", SELECTION, REVIEW) and path not in RECORDS:
+            if path not in ("/api/open", "/api/modes", "/api/here", SELECTION, REVIEW) and path not in RECORDS:
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             try:
                 asked = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
@@ -393,6 +426,12 @@ def listen(
             if path in RECORDS or path == SELECTION:
                 status, answer = (record if path in RECORDS else selection)(session, path, asked)
                 return self._send(status, json.dumps(answer).encode(), "application/json")
+            if path == "/api/here":
+                try:
+                    session.tell(here.place(asked))
+                except (ValueError, KeyError, TypeError):
+                    return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
+                return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
             if path == "/api/modes":
                 body = json.dumps({"modes": modes.place(session.quilt)}).encode()
                 return self._send(HTTPStatus.OK, body, "application/json")
@@ -666,6 +705,57 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
         "quote": u.text[got.span[0] : got.span[1]] if got.span else "",
         "display": got.display,
     }
+
+
+def looking(session: Session, crop: bool = False) -> dict[str, Any]:
+    """`/api/here`: where the person is reading, as the viewer last said (`Session.told`), read against the last good compile.
+
+    `place` is None before a viewer has said; else it holds the view, a file open over the document and whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
+    """
+    build, told = session.build, session.told()
+    out: dict[str, Any] = {"quilt": str(session.quilt), "document": build.document if build else None, "place": None}
+    if told is None:
+        return out
+    place, age = told
+    said: dict[str, Any] = {k: place[k] for k in ("view", "opened", "verbatim")} | {"age": round(age)}
+    out["place"] = said
+    now = records.compiled(build.out, build.document) if build is not None else None
+    top, bottom, sel = place["top"], place["bottom"] or place["top"], place["selection"]
+    if place["view"] != "docs" or place["opened"] or place["verbatim"] or now is None or build is None or top is None:
+        return out
+    said["page"] = top["page"]
+    view = ((top["page"], -top["y"]), (bottom["page"], -bottom["y"]))
+    folder, seen = Path(build.document).parent.as_posix().removeprefix("."), []
+    for i, r in enumerate(now.results):
+        for key in (f"{i}", *(f"{i}/{k}" for k in range(len(r.proofs)))):
+            u = now.unit(key)
+            if u is None:
+                continue
+            at = r.report if u.proof is None else pdfmap.extent(now.report, u.file, u.begin, u.end)
+            if at is None or at.start is None:
+                continue
+            end = at.stop or at.start
+            if (at.start.page, -at.start.y) <= view[1] and (end.page, -end.y) >= view[0]:
+                seen.append(
+                    {"head": resolving.named(u), "file": resolving.shown(u.file, folder), "lines": [u.begin, u.end]}
+                )
+    said["seen"] = seen
+    if sel is not None:
+        status, got = selection(session, SELECTION, {"v": place["v"], **sel})
+        said["selection"] = {"text": sel["text"], "head": got.get("head", ""), "quote": got.get("quote", "")}
+        said["selection"] |= {"page": sel["page"]} if status == HTTPStatus.OK else {}
+    pdf = session.pdf()
+    if crop and pdf is not None:
+        if sel is not None:
+            block = now.report.block
+            left, right = (block[1], block[1] + block[2]) if len(block) > 2 else (0.0, 1e4)
+            page, box = sel["page"], (left - 12, sel["box"][1] - 24, right + 12, sel["box"][3] + 24)
+        else:
+            low = bottom["y"] if bottom["page"] == top["page"] else 0.0
+            page, box = top["page"], (0.0, max(low, top["y"] - 560), 1e4, top["y"])
+        png = here.crop(pdf[0], page, box)
+        out["crop"] = base64.b64encode(png).decode() if png else None
+    return out
 
 
 def outlines(path: Path | None) -> dict[str, Any]:
