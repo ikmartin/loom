@@ -195,6 +195,10 @@ def test_the_help_lists_the_person_s_commands_first_then_the_agent_s() -> None:
     listed = sorted(line.split()[0] for line in agent.splitlines() if line.strip())
     assert listed == sorted({c.split()[0] for c in AGENT_COMMANDS})
     assert {"serve", "add-modes"} <= {line.split()[0] for line in person.splitlines() if line.strip()}
+    # a group's own help, by each subcommand's whole path
+    done = CliRunner().invoke(main, ["lean", "--help"])
+    person, agent = done.stdout.split("Commands:\n")[1].split("An agent's commands:\n")
+    assert done.exit_code == 0 and person.split()[0] == "fetch" and agent.split()[0] == "check"
 
 
 @pytest.mark.parametrize(

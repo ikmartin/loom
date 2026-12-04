@@ -50,10 +50,12 @@ class _Group(click.Group):
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         listed = [(n, c) for n in self.list_commands(ctx) if (c := self.get_command(ctx, n)) and not c.hidden]
         width = formatter.width - 6 - max(len(n) for n, _ in listed)
+        group = "" if ctx.parent is None else f"{ctx.command.name} "
         for title, agents in (("Commands", False), ("An agent's commands", True)):
-            rows = [(n, c.get_short_help_str(width)) for n, c in listed if (n in AGENT_COMMANDS) == agents]
-            with formatter.section(title):
-                formatter.write_dl(rows)
+            rows = [(n, c.get_short_help_str(width)) for n, c in listed if (group + n in AGENT_COMMANDS) == agents]
+            if rows:  # a group may hold none of one kind
+                with formatter.section(title):
+                    formatter.write_dl(rows)
 
 
 @click.group(cls=_Group, context_settings={"help_option_names": ["-h", "--help"]})
