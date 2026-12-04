@@ -165,10 +165,10 @@
 		}
 	}
 
-	/** The review copy on screen in place of the paper, or the paper again. */
+	/** The review copy on screen in place of the paper, or the paper again; one that failed for the source as it stands says why. */
 	function toggleCopy(): void {
-		reviewSaid = null;
-		showing = !showing;
+		reviewSaid = failed && failed.basis === now?.review && !showing ? words.review.failed(failed.message) : null;
+		showing = !showing && !reviewSaid;
 		if (showing) void ensureCopy();
 	}
 
