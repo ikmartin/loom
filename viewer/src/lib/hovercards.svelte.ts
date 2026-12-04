@@ -1,7 +1,10 @@
-// Hover cards, v0.1's: one at a time, shown once the pointer has rested on its owner a moment, gone as soon as it leaves; `HoverCard.svelte` draws it. Focus shows it as a hover does, and its words are the owner's description, so a screen reader hears them at once.
+// Hover cards, v0.1's: one at a time, shown once the pointer has rested on its owner a moment, gone as soon as it leaves; `HoverCard.svelte` draws it. Once one has shown, the next owner the pointer reaches within `WARM` shows its card at once, so a row of controls is read by sweeping across it. Focus shows it as a hover does, and its words are the owner's description, so a screen reader hears them at once.
 
-/** How long the pointer rests on its owner before the card shows. */
+/** How long the pointer rests on an owner before its card shows, unless the owner gives its own; the reader's bar gives `QUICK`. */
 export const HOVER_DELAY = 600;
+export const QUICK = 250;
+/** Milliseconds after a card goes in which the next owner's shows at once. */
+export const WARM = 500;
 /** A card's width in pixels, which `HoverCard.svelte` draws it at; one under an owner near the window's right edge is kept inside it. */
 export const WIDTH = 300;
 
@@ -10,35 +13,51 @@ export type Placement = 'below' | 'beside';
 
 class HoverCards {
 	shown = $state<{ text: string; left: number; top: number } | null>(null);
+	#owner: HTMLElement | null = null;
 	#timer: ReturnType<typeof setTimeout> | null = null;
+	#warm = 0;
 
-	arm(owner: HTMLElement, text: string, place: Placement): void {
+	arm(owner: HTMLElement, text: string, place: Placement, delay = HOVER_DELAY): void {
 		this.disarm();
-		this.#timer = setTimeout(() => {
-			this.#timer = null;
-			const r = owner.getBoundingClientRect();
-			const column = owner.closest('.column')?.getBoundingClientRect();
-			this.shown =
-				place === 'below'
-					? { text, left: Math.max(8, Math.min(r.left - 8, window.innerWidth - WIDTH - 8)), top: r.bottom + 6 }
-					: { text, left: (column?.right ?? r.right) + 8, top: Math.max(8, r.top - 8) };
-		}, HOVER_DELAY);
+		this.#owner = owner;
+		this.#timer = setTimeout(
+			() => {
+				this.#timer = null;
+				if (!owner.isConnected) return;
+				const r = owner.getBoundingClientRect();
+				const column = owner.closest('.column')?.getBoundingClientRect();
+				this.shown =
+					place === 'below'
+						? { text, left: Math.max(8, Math.min(r.left - 8, window.innerWidth - WIDTH - 8)), top: r.bottom + 6 }
+						: { text, left: (column?.right ?? r.right) + 8, top: Math.max(8, r.top - 8) };
+			},
+			Date.now() < this.#warm ? 0 : delay
+		);
 	}
 
 	disarm(): void {
 		if (this.#timer) clearTimeout(this.#timer);
 		this.#timer = null;
-		this.shown = null;
+		this.#owner = null;
+		if (this.shown) {
+			this.#warm = Date.now() + WARM;
+			this.shown = null;
+		}
+	}
+
+	/** Take the card down where `owner` is the one showing it or about to, as when the owner leaves the page; after the update under way, since that may be what removes it. */
+	release(owner: HTMLElement): void {
+		if (this.#owner === owner) queueMicrotask(() => this.#owner === owner && this.disarm());
 	}
 }
 
 export const hovercards = new HoverCards();
 
-/** `use:hovercard={{ text, place }}`: the element's hover card. */
-export function hovercard(node: HTMLElement, params: { text: string; place?: Placement }) {
+/** `use:hovercard={{ text, place, delay }}`: the element's hover card. */
+export function hovercard(node: HTMLElement, params: { text: string; place?: Placement; delay?: number }) {
 	let current = params;
 	node.setAttribute('aria-description', params.text);
-	const arm = () => hovercards.arm(node, current.text, current.place ?? 'below');
+	const arm = () => hovercards.arm(node, current.text, current.place ?? 'below', current.delay);
 	const disarm = () => hovercards.disarm();
 	const events = [
 		['pointerenter', arm],
@@ -49,13 +68,13 @@ export function hovercard(node: HTMLElement, params: { text: string; place?: Pla
 	] as const;
 	for (const [name, fn] of events) node.addEventListener(name, fn);
 	return {
-		update(next: { text: string; place?: Placement }) {
+		update(next: { text: string; place?: Placement; delay?: number }) {
 			current = next;
 			node.setAttribute('aria-description', next.text);
 		},
 		destroy() {
 			for (const [name, fn] of events) node.removeEventListener(name, fn);
-			disarm();
+			hovercards.release(node);
 		}
 	};
 }
