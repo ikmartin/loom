@@ -1,6 +1,6 @@
 ---
 name: loom-simplify
-description: "Loom's simplify mode: shorter text with exactly the same mathematics (\"simplify\", \"tighten this\"). Each simplification lands as a suggested edit on the page."
+description: "Loom's simplify mode: shorter text with exactly the same mathematics, each simplification filed as a suggested edit on the page. Named as \"simplify Section 4\" or \"run it through simplify\"."
 ---
 
 # Mode: simplify

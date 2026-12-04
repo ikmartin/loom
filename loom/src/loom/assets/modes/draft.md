@@ -1,6 +1,6 @@
 ---
 name: loom-draft
-description: "Loom's draft mode: new mathematics or text from the person's plan or request (\"implement each example in section 8\", \"restate Section 7 for $M(X,\\tau)$, marking what still needs proof\"). Complete results written as LaTeX, gaps marked with \\todo."
+description: "Loom's draft mode: new mathematics or text from the person's plan, complete results written as LaTeX and gaps marked with \\todo. Named as \"draft the examples of Section 8\" or \"run it through draft\"."
 ---
 
 # Mode: draft

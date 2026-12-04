@@ -1,6 +1,6 @@
 ---
 name: loom-audit
-description: "Loom's audit mode: what a result actually uses — which hypotheses are needed, whether a citation covers its use, whether a statement stands alone (\"what are the needed hypotheses on the target?\"). A load-bearing audit whose findings land as notes on the page."
+description: "Loom's audit mode: what a result actually uses — which hypotheses are needed, whether a citation covers its use, whether a statement stands alone — its findings filed as notes on the page. Named as \"audit Lemma 9\" or \"run it through audit\"."
 ---
 
 # Mode: audit

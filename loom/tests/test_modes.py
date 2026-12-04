@@ -34,8 +34,12 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
     front, body = text.split("---\n")[1:3]
     lines = front.splitlines()
     assert re.fullmatch(r"# loom wrote this skill \([0-9a-f]{12}\); .*", lines[0])
-    assert lines[1] == f"name: loom-{name}" and lines[2].startswith("description: ") and len(lines) == 3
-    assert len(json.loads(lines[2].removeprefix("description: "))) > 80  # a double-quoted YAML string
+    assert lines[1] == f"name: loom-{name}" and lines[2].startswith("description: ") and len(lines) == 4
+    described = json.loads(lines[2].removeprefix("description: "))  # a double-quoted YAML string
+    when = json.loads(lines[3].removeprefix("when_to_use: "))
+    # Claude Code matches a request against both, joined, so a mode starts on its name and never on what it does
+    assert len(described) > 80 and len(described + when) < 1536 and "Named as" in described
+    assert when.startswith("Start it only when the person names it") and f"/loom-{name};" in when
     named = set(re.findall(r"\bloom ([a-z][a-z-]*)", body))
     assert named and named <= {c.split()[0] for c in AGENT_COMMANDS} <= set(main.commands)
     assert not [word for word in V01 if word in text.lower()]

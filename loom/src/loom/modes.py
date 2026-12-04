@@ -1,11 +1,12 @@
 """Loom's modes and its orientation, shipped with it and placed in a quilt, on the person's word, as files Claude Code reads: each mode a skill, `.claude/skills/loom-NAME/SKILL.md`, and the orientation a rule read in every session, `.claude/rules/loom.md`, so no file of the person's, a root `CLAUDE.md` among them, gets a line of loom's.
 
-A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`); the orientation is `assets/orientation.md`, the size of a CLAUDE.md file. Each carries a digest of what loom wrote, so placing them again brings up to date only a file nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new` or `loom.md.new`.
+A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it, and a `when_to_use` added here, which starts it only when the person names it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`); the orientation is `assets/orientation.md`, the size of a CLAUDE.md file. Each carries a digest of what loom wrote, so placing them again brings up to date only a file nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new` or `loom.md.new`.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -25,6 +26,8 @@ _MARK = "# loom wrote this skill ({}); once you edit it, loom leaves it as you l
 _MARKED = re.compile(r"# loom wrote this skill \(([0-9a-f]{12})\);.*\n")
 #: A block of the catalogue, `- [name] what it holds`.
 _BLOCK = re.compile(r"^- \[([a-z-]+)\] ", re.M)
+#: When Claude Code may start a mode, written into each skill's front matter, which Claude Code appends to its description in the listing it matches requests against.
+_WHEN = "Start it only when the person names it, in their words or as /loom-{}; never because a request resembles what it does. A request that names no mode is done without one."
 
 
 def skill(name: str) -> str:
@@ -38,7 +41,7 @@ def skill(name: str) -> str:
     Returns
     -------
     str
-        The mode's text, what every mode shares and the blocks it names, its front matter carrying the digest of the rest.
+        The mode's text, what every mode shares and the blocks it names, its front matter carrying the digest of the rest and `when_to_use`, which starts it only when the person names it.
 
     Raises
     ------
@@ -55,6 +58,8 @@ def skill(name: str) -> str:
     if listed is None:
         raise KeyError(f"the {name} mode names blocks the catalogue lacks: {', '.join(sorted(named - set(blocks)))}")
     heading = "## Blocks\n\nWrite each block under a heading with its name in brackets, `## [name]`.\n\n"
+    when = f"when_to_use: {json.dumps(_WHEN.format(name))}\n---\n"  # a JSON string is a YAML double-quoted one
+    mode = mode.replace("\n---\n", "\n" + when, 1)
     text = f"{mode.rstrip()}\n\n{shared.rstrip()}\n\n{heading}" + "\n".join(listed) + "\n"
     return text.replace("---\n", "---\n" + _MARK.format(_digest(text)) + "\n", 1)
 

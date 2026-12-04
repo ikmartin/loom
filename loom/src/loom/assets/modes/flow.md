@@ -1,6 +1,6 @@
 ---
 name: loom-flow
-description: "Loom's flow mode: reading order and clarity for a named reader, with the same mathematics (\"edit for clarity and flow\", \"write it so it is clear to me\"). Sentence changes land as suggested edits on the page, structural ones as notes."
+description: "Loom's flow mode: reading order and clarity for a named reader, with the same mathematics; sentence changes filed as suggested edits on the page, structural ones as notes. Named as \"a flow pass on Section 2\" or \"run it through flow\"."
 ---
 
 # Mode: flow

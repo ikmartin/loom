@@ -1,6 +1,6 @@
 ---
 name: loom-quick
-description: "Loom's quick mode: a question asked in passing whose answer is worth finding again — a definition recalled, a step explained, a constant checked (\"what is $W_\\chi$ a subscheme of?\"). A short answer, checked once against the source."
+description: "Loom's quick mode: a short answer, checked once against the source, to a question asked in passing whose answer is worth finding again. Named as \"quick: …\" or \"in quick mode\"."
 ---
 
 # Mode: quick

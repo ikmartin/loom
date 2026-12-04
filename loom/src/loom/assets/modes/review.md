@@ -1,6 +1,6 @@
 ---
 name: loom-review
-description: "Loom's review mode: improving the person's text before someone else reads it — errors, citations, wording and clarity, every finding graded, drop-in text for each (\"review this section\", \"provide annotations on the document text\"). Findings land as notes and suggested edits on the page."
+description: "Loom's review mode: the person's text improved before someone else reads it — errors, citations, wording and clarity, every finding graded with drop-in text — filed as notes and suggested edits on the page. Named as \"review Section 3\" or \"run it through review\"."
 ---
 
 # Mode: review

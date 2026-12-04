@@ -1,6 +1,6 @@
 ---
 name: loom-ingest
-description: "Loom's ingest mode: taking in a paper from its LaTeX source — its main results and novelty, the hardest part of the proof, the key definitions and lemmas with their locations, the dependency flow, and a plan that rebuilds the proofs (\"ingest this paper\", LaTeX source given inside [ingest])."
+description: "Loom's ingest mode: taking in a paper from its LaTeX source — its main results and novelty, the hardest part of the proof, the key definitions and lemmas with their locations, the dependency flow, and a plan that rebuilds the proofs. Named as \"ingest this paper\", or by LaTeX source given inside [ingest]."
 ---
 
 # Mode: ingest

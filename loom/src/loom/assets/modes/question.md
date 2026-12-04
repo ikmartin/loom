@@ -1,6 +1,6 @@
 ---
 name: loom-question
-description: "Loom's question mode: a question that wants understanding — definitions, examples, edge cases, what breaks without a hypothesis (\"how does the procedure change if a type is fixed first?\"). A thorough answer built from definitions and computed cases."
+description: "Loom's question mode: a thorough answer, built from definitions and computed cases, to a question that wants understanding — definitions, examples, edge cases, what breaks without a hypothesis. Named as \"in question mode: …\" or \"run it through question\"."
 ---
 
 # Mode: question

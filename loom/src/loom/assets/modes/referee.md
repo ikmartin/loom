@@ -1,6 +1,6 @@
 ---
 name: loom-referee
-description: "Loom's referee mode: whether the person's mathematics is right, before anyone relies on it — new or changed mathematics, a computation to check (\"run it through referee\", \"referee Section 2\"). A hostile review whose findings land as notes on the page."
+description: "Loom's referee mode: a hostile review of whether the person's mathematics is right before anyone relies on it, its findings filed as notes on the page. Named as \"referee Section 2\" or \"run it through referee\"."
 ---
 
 # Mode: referee

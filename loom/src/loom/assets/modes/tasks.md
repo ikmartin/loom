@@ -1,6 +1,6 @@
 ---
 name: loom-tasks
-description: "Loom's tasks mode: what the person left for an agent in loom's Review, such as a suggested edit whose words changed since it was filed, which they asked an agent to redo (\"do the tasks I left you in loom\")."
+description: "Loom's tasks mode: what the person left for an agent in loom's Review, such as a suggested edit whose words changed since it was filed, which they asked an agent to redo. Named as \"do the tasks I left you in loom\"."
 ---
 
 # Mode: tasks

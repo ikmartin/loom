@@ -287,7 +287,7 @@ def suggest(
 def add_modes(quilt: Path) -> None:
     """Place loom's modes in a quilt as skills its agents read, in .claude/skills, and its orientation, .claude/rules/loom.md, which Claude Code reads in every session there; or bring them up to date.
 
-    The modes are referee, review, simplify, flow, audit, question, quick, draft, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one when you ask for it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as notes and suggested edits on the page. The orientation tells an agent, in a few lines, which of loom's commands it may run and where its findings go; no file of yours, CLAUDE.md among them, is touched. A file of these you have edited is yours: it is kept as you left it, and loom's text is written beside it with .new added to its name.
+    The modes are referee, review, simplify, flow, audit, question, quick, draft, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one only when you name it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as notes and suggested edits on the page. The orientation tells an agent, in a few lines, which of loom's commands it may run and where its findings go; no file of yours, CLAUDE.md among them, is touched. A file of these you have edited is yours: it is kept as you left it, and loom's text is written beside it with .new added to its name.
     """
     from loom import modes
 
