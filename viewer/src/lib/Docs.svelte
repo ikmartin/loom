@@ -43,8 +43,9 @@
 	import { docs as words } from './words/docs';
 	import { stepZoom } from './zoom';
 
-	/** Milliseconds the pointer rests on a mark before its card shows, and is away from both before it goes. */
-	const DWELL = 120;
+	/** Milliseconds the pointer rests on a mark before its card shows (on a result's name, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes. */
+	const DWELL = 80;
+	const NAMED = 300;
 	const GRACE = 300;
 	/** A card's widest, in pixels, and a suggestion's while it shows its preview, wide enough to read the text block at about the size it prints. */
 	const CARD = 380;
@@ -393,7 +394,7 @@
 		const hit = pointedAt(e);
 		if (hit === hovered) return void clearTimeout(hovering);
 		clearTimeout(hovering);
-		hovering = setTimeout(() => (hovered = hit), hit ? DWELL : GRACE);
+		hovering = setTimeout(() => (hovered = hit), hit ? (hit.startsWith('check:') ? NAMED : DWELL) : GRACE);
 	}
 
 	function stay(): void {
