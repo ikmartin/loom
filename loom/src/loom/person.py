@@ -35,6 +35,10 @@ CHOICES: dict[tuple[str, str], tuple[str, ...]] = {
 ZOOM = (0.25, 5.0)
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+#: A leader as the viewer writes it: Ctrl, Alt, ⌘ and Shift in that order, one of the first three at least, then a key by its letter, digit or mark in lower case, else by its code (`F5`, `ArrowLeft`).
+_LEADER = re.compile(
+    r"(?=(?:Ctrl|Alt|⌘)-)(?:Ctrl-)?(?:Alt-)?(?:⌘-)?(?:Shift-)?(?:[a-z0-9;',./\\\[\]=`-]|Space|[A-Z]\w+)"
+)
 #: A value on one line: a basic or literal string, or a bare word or number.
 _SCALAR = r'"(?:[^"\\\n]|\\.)*"|\'[^\'\n]*\'|[^\s#]+'
 _TABLE = re.compile(r"(?m)^[ \t]*\[")
@@ -47,10 +51,10 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Read:
-    """The person's settings, each table's keys filled in from `DEFAULTS`, and each line of the file loom passed over, in the person's words."""
+    """The person's settings, each table's keys filled in from `DEFAULTS`, and what of the file loom passed over: each by the table it concerns ('' for the file whole) and in the person's words."""
 
     settings: dict[str, dict[str, Any]]
-    problems: list[str]
+    problems: list[tuple[str, str]]
 
 
 _READ: dict[Path, tuple[tuple[int, int] | None, Read]] = {}
@@ -91,6 +95,8 @@ def why_not(table: str, key: str, value: Any) -> str | None:
         return f"is one of {', '.join(json.dumps(c) for c in choices)}"
     if isinstance(value, str) and _CONTROL.search(value):
         return "holds no control character"
+    if (table, key) == ("reader", "leader") and not _LEADER.fullmatch(value):
+        return 'is a chord holding Ctrl, Alt or ⌘, as Settings writes it, such as "Ctrl-l"'
     return None
 
 
@@ -103,6 +109,7 @@ def read() -> Read:
         Every setting, a default where the file holds none or holds one loom cannot use, which `problems` names; a file that does not read as TOML gives the defaults and says so.
     """
     p, now = path(), stamp()
+    problems: list[tuple[str, str]]
     kept = _READ.get(p)
     if kept is not None and kept[0] == now:
         return kept[1]
@@ -111,16 +118,16 @@ def read() -> Read:
         data = tomllib.loads(p.read_text(encoding="utf-8")) if now is not None else {}
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as unread:
         data = {}
-        problems.append(f"{shown()} does not read ({unread}); loom uses its defaults and writes nothing there")
+        problems.append(("", f"{shown()} does not read ({unread}); loom uses its defaults and writes nothing there"))
     for table, keys in DEFAULTS.items():
         held = data.get(table, {})
         if not isinstance(held, dict):
-            problems.append(f"{table} is not a table; ignored")
+            problems.append((table, f"{table} is not a table; ignored"))
             continue
         for key in (k for k in keys if k in held):
             why = why_not(table, key, held[key])
             if why:
-                problems.append(f"{table}.{key} {why}; ignored")
+                problems.append((table, f"{table}.{key} {why}; ignored"))
             else:
                 settings[table][key] = held[key]
     out = Read(settings, problems)

@@ -609,8 +609,9 @@ def shown(session: Session) -> dict[str, Any]:
 
 
 def mine(read: person.Read) -> dict[str, Any]:
-    """The person's settings as `/api/settings` gives them: where they are kept, each setting, and what of the file loom passed over."""
-    return {"where": person.shown(), "settings": read.settings, "problems": read.problems}
+    """The person's settings as `/api/settings` gives them: where they are kept, each setting, and what of the file loom passed over, each with the table it concerns ('' for the file whole)."""
+    problems = [{"table": table, "said": said} for table, said in read.problems]
+    return {"where": person.shown(), "settings": read.settings, "problems": problems}
 
 
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
