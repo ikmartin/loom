@@ -205,7 +205,7 @@ export const docs = {
 	review: {
 		building: 'Compiling the review copy…',
 		name: (document: string) => `Review copy of ${document}`,
-		band: 'Review copy, not the paper: pending suggestions in red; your files are unchanged.',
+		band: 'Review copy, not the paper: pending suggestions in red.',
 		back: 'Back to the paper',
 		failed: (message: string) => `No review copy: ${message}`,
 		dropped: 'The review copy was closed: the source or the suggestions changed since. Ask for it again to see them as they stand.',

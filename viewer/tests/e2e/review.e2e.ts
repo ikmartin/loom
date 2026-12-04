@@ -47,7 +47,10 @@ test('the review copy takes the paper’s place by the bar or the leader, banded
 	await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
 	// a line high: what it left out is counted, and opens to a sentence each
 	expect((await band.boundingBox())!.height).toBeLessThan(64);
-	await band.getByText('1 left out').click();
+	await page.setViewportSize({ width: 540, height: 760 });
+	await expect.poll(async () => (await band.boundingBox())!.height).toBeLessThan(64);
+	await page.setViewportSize({ width: 1000, height: 800 });
+	await band.getByRole('button', { name: /^1 left out/ }).click();
 	await expect(band.locator(`li[data-record="${stale.id}"]`)).toHaveText('Lemma 1: the edit “over” → “above” is left out: its words have changed since it was filed.');
 
 	await band.getByRole('button', { name: 'Back to the paper' }).click();

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The band over the review copy, a line high: it says the copy is not the paper, takes the person back to the paper in one click, and counts the suggestions the copy shows without red or leaves out, which open to a sentence each, its old and new words typeset.
+	// The band over the review copy, a line or two high: it says the copy is not the paper, takes the person back to the paper in one click, and counts the suggestions the copy shows without red or leaves out, a count that opens to a sentence each, its old and new words typeset.
 	import type { Reviewed } from './api';
 	import Tex from './Tex.svelte';
 	import { docs } from './words/docs';
@@ -11,16 +11,17 @@
 
 	let { said, named, onback }: { said: Reviewed; named: (id: string) => Named | null; onback: () => void } = $props();
 	const apart = $derived([...said.unmarked.map((id) => ({ id, why: 'unmarked', message: '' })), ...said.left]);
+	let open = $state(false);
 </script>
 
 <section class="review-band" aria-label={words.band}>
 	<p>
 		<strong>{words.band}</strong>
+		{#if apart.length}<button class="aside" aria-expanded={open} onclick={() => (open = !open)}>{words.apart(said.unmarked.length, said.left.length)} {open ? '▴' : '▾'}</button>{/if}
 		<button class="back" onclick={onback}>{words.back}</button>
 	</p>
-	{#if apart.length}
-		<details>
-			<summary>{words.apart(said.unmarked.length, said.left.length)}</summary>
+	{#if apart.length && open}
+		<div>
 			<ul>
 				{#each apart as a (a.id)}
 					{@const n = named(a.id)}
@@ -29,7 +30,7 @@
 					</li>
 				{/each}
 			</ul>
-		</details>
+		</div>
 	{/if}
 </section>
 
@@ -61,10 +62,14 @@
 		cursor: pointer;
 		white-space: nowrap;
 	}
-	summary {
-		margin-top: 2px;
+	.aside {
+		padding: 3px 4px;
+		font: inherit;
 		color: var(--ink-soft);
+		background: none;
+		border: 0;
 		cursor: pointer;
+		white-space: nowrap;
 	}
 	ul {
 		max-height: 30vh;
