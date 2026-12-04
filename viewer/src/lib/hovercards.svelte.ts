@@ -49,7 +49,12 @@ class HoverCards {
 		}
 	}
 
-	/** Take the card down where `owner` is the one showing it or about to, as when the owner leaves the page; after the update under way, since that may be what removes it. */
+	/** Take the card down where `owner` is the one showing it or about to, so an owner the pointer leaves never takes down another's, as a control does that a window opening over it leaves. */
+	leave(owner: HTMLElement): void {
+		if (this.#owner === owner) this.disarm();
+	}
+
+	/** `leave`, after the update under way, since that may be what removes the owner: as when it leaves the page, or a focused field is blurred by its window closing. */
 	release(owner: HTMLElement): void {
 		if (this.#owner === owner) queueMicrotask(() => this.#owner === owner && this.disarm());
 	}
@@ -66,8 +71,8 @@ export function hovercard(node: HTMLElement, params: { text: string; place?: Pla
 	const events = [
 		['pointerenter', arm],
 		['focus', arm],
-		['pointerleave', disarm],
-		['blur', disarm],
+		['pointerleave', () => hovercards.leave(node)],
+		['blur', () => hovercards.release(node)],
 		['click', disarm]
 	] as const;
 	for (const [name, fn] of events) node.addEventListener(name, fn);

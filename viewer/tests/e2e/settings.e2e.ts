@@ -148,3 +148,24 @@ test('the settings follow their file: a change from another tab shows once loom 
 	await page.keyboard.press('Alt+j');
 	await expect(page.getByRole('dialog', { name: 'commands after the leader' })).toContainText('Alt-j');
 });
+
+test('a name typed and left by a click outside or Escape is saved, and closing the window over the field throws nothing, however often it opens', async ({ page }) => {
+	const server = await stand(page);
+	const gear = page.getByRole('button', { name: 'Settings' });
+	const name = window(page).getByRole('textbox', { name: 'Your name' });
+	await gear.click();
+	await page.mouse.click(1350, 500);
+	await expect(window(page)).toBeHidden();
+	await gear.click();
+	await name.fill('Ada O');
+	// its hover card up, as focus brings it, while the field goes with the window
+	await expect(page.getByRole('tooltip')).toContainText('Type your name');
+	await page.mouse.click(1350, 500);
+	await expect(window(page)).toBeHidden();
+	await expect.poll(() => server.settings().author.name).toBe('Ada O');
+	await gear.click();
+	await name.fill('Ada Lovelace');
+	await page.keyboard.press('Escape');
+	await expect(window(page)).toBeHidden();
+	await expect.poll(() => server.settings().author.name).toBe('Ada Lovelace');
+});
