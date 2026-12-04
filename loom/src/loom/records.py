@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from loom import anchoring, door, texreport, texsource
+from loom import anchoring, door, person, texreport, texsource
 
 #: The log of notes, quilt-relative.
 NOTES = Path(".loom") / "notes.jsonl"
@@ -44,6 +44,10 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
 }
 #: The one field an event may leave out: a suggestion filed to redo another names that one here.
 REDOES = "redoes"
+#: Who the person is in an event's `by`, whatever their name.
+PERSON = "person"
+#: The field any event may add beside `by`: the person's name, where they have given one (`signed`).
+NAME = "name"
 #: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
 UNIT = "unit"
 #: What each event that changes a record sets on it; `reopened` sets `resolved` on a note.
@@ -97,6 +101,7 @@ class Note:
     body: str
     resolved: bool = False
     decided: str = ""
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -117,6 +122,7 @@ class Suggestion:
     redoes: str = ""
     redone: str = ""
     decided: str = ""
+    name: str = ""
 
     @property
     def pending(self) -> bool:
@@ -248,7 +254,7 @@ def read(quilt: Path) -> Records:
             try:
                 e = json.loads(line)
                 fields = EVENTS[log].get(str(e.get("event"))) if isinstance(e, dict) else None
-                extra = {REDOES} if log == SUGGESTIONS and e.get("event") == "filed" else set()
+                extra = {NAME, REDOES} if log == SUGGESTIONS and e.get("event") == "filed" else {NAME}
                 extra |= {UNIT} if log == SUGGESTIONS and e.get("event") == "kept" else set()
                 if fields is None or not set(fields) <= set(e) <= {*fields, *extra}:
                     raise ValueError("an unknown event or field")
@@ -267,12 +273,14 @@ def read(quilt: Path) -> Records:
                     on = On(**{**e["on"], **({"section": tuple(e["on"]["section"])} if "section" in e["on"] else {})})
                     if log == NOTES:
                         span = tuple(e["span"]) if e["span"] is not None else None
-                        out.notes[rid] = Note(rid, e["time"], e["by"], e["document"], on, e["quote"], span, e["body"])
+                        note = Note(rid, e["time"], e["by"], e["document"], on, e["quote"], span, e["body"])
+                        out.notes[rid] = replace(note, name=str(e.get(NAME, "")))
                     else:
                         out.suggestions[rid] = Suggestion(
                             rid, e["time"], e["by"], e["document"], on, e["old"], e["new"], e["at"], e["body"]
                         )
-                        out.suggestions[rid] = replace(out.suggestions[rid], redoes=str(e.get(REDOES, "")))
+                        redoes, name = str(e.get(REDOES, "")), str(e.get(NAME, ""))
+                        out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name)
                 elif rid in held:
                     if UNIT in e:
                         if not (
@@ -745,7 +753,16 @@ def _file(
 
 def _event(rid: str, event: str, by: str, act: str | None = None) -> dict[str, Any]:
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
-    return {"id": rid, "event": event, "time": stamp, "by": by, **({"act": act} if act is not None else {})}
+    return {"id": rid, "event": event, "time": stamp, **signed(by), **({"act": act} if act is not None else {})}
+
+
+def signed(by: str) -> dict[str, str]:
+    """An event's `by`, and beside it the person's name where `by` is the person and they have given one.
+
+    Every event the person files or acts by carries it, read from their own settings at that moment (`person.name`); an agent's and loom's carry `by` alone.
+    """
+    name = person.name() if by == PERSON else ""
+    return {"by": by, **({NAME: name} if name else {})}
 
 
 def _unit(at: Compiled, key: str) -> Unit:

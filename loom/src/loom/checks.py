@@ -123,7 +123,8 @@ def _replay(quilt: Path) -> tuple[list[Check], dict[str, tuple[Check, str, str]]
     for n, line in enumerate(lines, 1):
         try:
             e = json.loads(line)
-            if not isinstance(e, dict) or set(e) | ({"texts"} if e["event"] == "checked" else set()) != set(
+            given = set(e) - {records.NAME} if isinstance(e, dict) else set()
+            if not given or given | ({"texts"} if e["event"] == "checked" else set()) != set(
                 EVENTS.get(e["event"], ())
             ):
                 raise ValueError("an unknown event or field")
@@ -209,7 +210,7 @@ def check(
     with door.lock(quilt):
         made = door.draw("c", {c.id for c in read(quilt)[0]})
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
-        entry = {"id": made, "event": "checked", "time": stamp, "by": by, "document": document, "on": on}
+        entry = {"id": made, "event": "checked", "time": stamp, **records.signed(by), "document": document, "on": on}
         door.append(quilt / CHECKS, {**entry, "statement": statement, "proof": proof, "uses": pinned, "texts": texts})
     return next(c for c in read(quilt)[0] if c.id == made)
 
@@ -280,7 +281,7 @@ def discard(
             why = "is discarded already" if gone else "stands on a result again" if stands else "is not one loom holds"
             raise records.Refused("not-lost", f"this check {why}; only a check whose result is gone is discarded")
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
-        door.append(quilt / CHECKS, {"id": id, "event": "discarded", "time": stamp, "by": by})
+        door.append(quilt / CHECKS, {"id": id, "event": "discarded", "time": stamp, **records.signed(by)})
 
 
 def withdraw(quilt: Path, id: str, *, by: str) -> None:
@@ -304,7 +305,7 @@ def withdraw(quilt: Path, id: str, *, by: str) -> None:
         if id not in {c.id for c in read(quilt)[0]}:
             raise records.Refused("no-such-record", "loom holds no such check to withdraw")
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
-        door.append(quilt / CHECKS, {"id": id, "event": "withdrawn", "time": stamp, "by": by})
+        door.append(quilt / CHECKS, {"id": id, "event": "withdrawn", "time": stamp, **records.signed(by)})
 
 
 def reopen(quilt: Path, id: str, *, by: str) -> None:
@@ -328,7 +329,7 @@ def reopen(quilt: Path, id: str, *, by: str) -> None:
         if id not in {c.id for c, _ in discarded(quilt)}:
             raise records.Refused("not-now", "this check is not discarded, so there is nothing to reopen")
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
-        door.append(quilt / CHECKS, {"id": id, "event": "reopened", "time": stamp, "by": by})
+        door.append(quilt / CHECKS, {"id": id, "event": "reopened", "time": stamp, **records.signed(by)})
 
 
 def found(quilt: Path, document: str, results: list[texsource.Result], report: texreport.Report) -> dict[str, int]:

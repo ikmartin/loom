@@ -531,3 +531,42 @@ def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_
         server.shutdown()
         server.server_close()
         session.stop()
+
+
+def test_what_the_person_files_or_acts_on_carries_their_name_beside_by_and_an_agent_s_does_not(q: Quilt) -> None:
+    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session.start()
+    server = listen(session, q.root, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    own = f"http://127.0.0.1:{port}"
+
+    def post(path: str, body: dict[str, object]) -> dict[str, object]:
+        status, answer = _post(port, path, json.dumps(body).encode(), own)
+        assert status in (200, 201), answer
+        return json.loads(answer) if answer else {}
+
+    try:
+        reported = q.now().results[0].report
+        assert reported is not None
+        unnamed = post("/api/notes", {"v": 1, "result": reported.id, "body": "Before my name."})["id"]
+        post("/api/settings", {"author": {"name": "Ada Lovelace"}})
+        note = post("/api/notes", {"v": 1, "result": reported.id, "quote": "an even cycle", "body": "Why?"})["id"]
+        post("/api/resolve", {"id": note})
+        agent = records.file_note(q.root, "main.tex", q.now(), "0", "An agent's.", by="agent").id
+        lines = [json.loads(line) for line in (q.root / records.NOTES).read_text().splitlines()]
+        assert [(e["id"], e["event"], e["by"], e.get("name")) for e in lines] == [
+            (unnamed, "filed", "person", None),
+            (note, "filed", "person", "Ada Lovelace"),
+            (note, "resolved", "person", "Ada Lovelace"),
+            (agent, "filed", "agent", None),
+        ]
+        logs = records.read(q.root)
+        assert logs.problems == [] and logs.notes[note].name == "Ada Lovelace" and logs.notes[agent].name == ""
+        post("/api/reopen", {"id": note})
+        shown = {n["id"]: (n["by"], n["name"]) for n in json.loads(_get(port, "/api/records?v=1")[2])["notes"]}
+        assert shown == {unnamed: ("person", ""), note: ("person", "Ada Lovelace"), agent: ("agent", "")}
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()

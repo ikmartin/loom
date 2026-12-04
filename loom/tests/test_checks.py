@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import needs_tex
-from loom import checks, records, texsource
+from loom import checks, person, records, texsource
 from loom.records import Refused
 from loom.serve import Session, listen
 from loom.tex import Build
@@ -66,6 +66,19 @@ def test_a_check_is_one_line_pinning_its_statement_its_proof_and_each_result_it_
     assert (s.state, s.check, s.changed) == ("current", c, ())
     assert s.said().endswith(": current, nothing it pins has changed") and "verif" not in s.said()
     assert standing(q, 2).state == "none" and q.main.read_text() == SOURCE
+
+
+def test_a_check_the_person_makes_once_they_have_given_their_name_carries_it_and_reads_as_any_other(q: Quilt) -> None:
+    person.save({"author": {"name": "Ada"}})
+    c = check(q)
+    assert checks.read(q.root) == ([c], [])
+    checks.withdraw(q.root, c.id, by="person")
+    events = [json.loads(line) for line in (q.root / checks.CHECKS).read_text().splitlines()]
+    assert [(e["event"], e["by"], e[records.NAME]) for e in events] == [
+        ("checked", "person", "Ada"),
+        ("withdrawn", "person", "Ada"),
+    ]
+    assert checks.read(q.root) == ([], [])
 
 
 @pytest.mark.parametrize(

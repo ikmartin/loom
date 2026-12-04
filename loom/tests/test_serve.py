@@ -15,6 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import needs_tex
+from loom import person
 from loom.cli import main
 from loom.serve import Session, listen, outlines, unbuilt
 from loom.tex import Build, Outcome
@@ -330,6 +331,43 @@ def test_a_file_added_to_the_quilt_raises_the_files_version(tmp_path: Path, star
     (build.quilt / "notes.md").write_text("new", encoding="utf-8")
     later = _until(session, lambda s: s["files"] > first["files"])
     assert later["pdf"] == 1 and build.compiles == 1
+
+
+def test_the_person_s_settings_are_read_and_written_from_their_own_page_and_the_file_list_follows_them(
+    tmp_path: Path, started: Any
+) -> None:
+    """`/api/settings` gives the person's settings and where they are kept; a POST from the viewer's own page writes them into their file, raising `settings` in the state, and one loom cannot write is refused with why; the files listed follow what they hide."""
+    session, build = started([GOOD])
+    (build.quilt / "CLAUDE.md").write_text("instructions", encoding="utf-8")
+    (build.quilt / "main.aux").write_text("aux", encoding="utf-8")
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    own = f"http://127.0.0.1:{port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def listed() -> set[str]:
+        return {f["path"] for f in json.loads(_get(port, "/api/files")[2])["files"]}
+
+    try:
+        first = _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
+        said = json.loads(_get(port, "/api/settings")[2])
+        assert said == {"where": "~/.config/loom/config.toml", "settings": person.DEFAULTS, "problems": []}
+        assert "CLAUDE.md" in listed() and "main.aux" not in listed()
+
+        change = json.dumps({"files": {"hide_aux": False, "hide_agent_config": True}}).encode()
+        assert _post(port, "/api/settings", change, "http://attacker.example")[0] == 403
+        status, body = _post(port, "/api/settings", change, own)
+        assert status == 200 and json.loads(body)["settings"]["files"] == {"hide_aux": False, "hide_agent_config": True}
+        assert person.path().read_text(encoding="utf-8") == "[files]\nhide_aux = false\nhide_agent_config = true\n"
+        assert "CLAUDE.md" not in listed() and "main.aux" in listed()
+        _until(session, lambda s: s["settings"] > first["settings"])
+
+        status, body = _post(port, "/api/settings", b'{"appearance": {"theme": "sepia"}}', own)
+        assert status == 409 and "appearance.theme is one of" in json.loads(body)["message"]
+        assert json.loads(_get(port, "/api/settings")[2])["settings"]["appearance"]["theme"] == "auto"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_the_outlines_place_each_result_in_pdf_points(tmp_path: Path) -> None:
