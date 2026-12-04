@@ -75,7 +75,7 @@
 
 {#if note}
 	<div class="card note" role="dialog" tabindex="-1" aria-label={words.opened} data-record={note.id} {style} bind:clientHeight={height} {onpointerenter} {onpointerleave}>
-		{@render head(words.by(note.by, note.time))}
+		{@render head(words.by(note.name || note.by, note.time))}
 		{#if note.body}<p><Tex tex={note.body} /></p>{/if}
 		{#if note.quote && note.quote !== note.now}
 			<p class="was"><span class="label">{words.originally}</span> <Tex tex={note.quote} /></p>
@@ -93,7 +93,7 @@
 {:else if suggestion}
 	{@const stale = !done && suggestion.state === 'stale'}
 	<div class="card suggestion" class:stale role="dialog" tabindex="-1" aria-label={words.card} data-record={suggestion.id} {style} bind:clientHeight={height} {onpointerenter} {onpointerleave}>
-		{@render head(`${words.suggestion} · ${suggestion.by}`)}
+		{@render head(`${words.suggestion} · ${suggestion.name || suggestion.by}`)}
 		<p class="edit"><Tex html={changed(fragment(suggestion.old), fragment(suggestion.new), ui.names, 6)} /></p>
 		{#if suggestion.body}<p class="why"><Tex tex={suggestion.body} /></p>{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}

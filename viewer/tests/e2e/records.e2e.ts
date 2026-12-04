@@ -9,7 +9,7 @@ const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', 
 /** Where the stand-in's line of text prints on its page: 40 pt Helvetica at (72, 600). */
 const words: [number, number, number, number, number] = [1, 72, 590, 300, 640];
 
-type Spot = { id: string; by: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; boxes: [number, number, number, number, number][] };
+type Spot = { id: string; by: string; name?: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; boxes: [number, number, number, number, number][] };
 
 /** Where the stand-in says a selection came from: Lemma 1's first words. */
 const inLemma = { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 18], quote: 'Let \\(\\cX\\) be a', display: false };
@@ -27,7 +27,7 @@ async function keeping(page: Page, suggestions: (Spot & { old: string; new: stri
 		if (path === '/api/selection') return route.fulfill({ json: picked });
 		if (path === '/api/notes') {
 			const result = (body.result as number | null) ?? null;
-			notes.push({ id: 'n-aaaaaaaa', by: 'person', time: '2026-12-02T10:00:00+00:00', body: String(body.body), state: 'placed', result, span: [0, 18], now: String(body.quote), boxes: [words], quote: String(body.quote) });
+			notes.push({ id: 'n-aaaaaaaa', by: 'person', name: 'Ada Lovelace', time: '2026-12-02T10:00:00+00:00', body: String(body.body), state: 'placed', result, span: [0, 18], now: String(body.quote), boxes: [words], quote: String(body.quote) });
 			return route.fulfill({ status: 201, json: { id: 'n-aaaaaaaa' } });
 		}
 		const s = suggestions.find((x) => x.id === body.id) as ((typeof suggestions)[number] & { made?: boolean }) | undefined;
@@ -124,6 +124,8 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	const opened = page.getByRole('dialog', { name: 'note' });
 	await page.mouse.move(placed.box.x + 20, placed.box.y + placed.box.height / 2);
 	await expect(opened).toContainText('Is X algebraic?');
+	// filed by the person, it names them as their settings do
+	await expect(opened.locator('header')).toContainText('Ada Lovelace · 2026-12-02');
 	const card = (await opened.boundingBox())!;
 	expect(overlaps(card, (await noteMark(page)).box)).toBe(false);
 	expect(overlaps(card, (await page.locator('.page[data-page="1"]').boundingBox())!)).toBe(true);
