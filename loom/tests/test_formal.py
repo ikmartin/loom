@@ -15,7 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import needs_tex
-from loom import formal, lean, records, resolve, serve, texreport
+from loom import confirmations, formal, lean, records, resolve, serve, texreport, texsource
 from loom.cli import main
 from loom.tex import Build
 from test_lean import ELAN, _project, needs_lean
@@ -57,7 +57,7 @@ def test_a_result_s_lean_status_is_lean_s_latest_verdict_on_each_name_and_whethe
     q = Quilt(tmp_path, HAND)
     results = q.now().results
     assert [formal.declarations(r) for r in results] == [["A.one", "A.two"], []]
-    assert formal.status(q.root, results) == {0: ["the quilt has no Lean project in lean/ to hold A.one, A.two"]}
+    assert formal.status(q.root, results) == {0: ["the quilt has no Lean project in lean/ to hold A.one", "the quilt has no Lean project in lean/ to hold A.two"]}  # fmt: skip
     _project(q.root / "lean", "a", "A", "theorem A.one : 1 = 1 := rfl\n")
     ran(q.root, [{"name": "A.one", "verdict": "accepted"}])
     assert formal.status(q.root, results)[0] == [
@@ -73,27 +73,30 @@ def test_a_result_s_lean_status_is_lean_s_latest_verdict_on_each_name_and_whethe
     ]
     assert not [w for w in said if "verif" in w.lower()]
     shown = serve.shown(serve.Session(Served(q)))  # type: ignore[arg-type]
-    assert shown["lean"] == [{"result": results[0].report.id, "said": said}]  # type: ignore[union-attr]
+    (confirming,) = shown["confirmations"]
+    assert confirming["result"] == results[0].report.id and [d["said"] for d in confirming["lean"]] == said  # type: ignore[union-attr]
+    assert [d["text"] for d in confirming["lean"]] == ["theorem A.one : 1 = 1", "theorem A.two : 2 = 2"]
 
 
 def test_leanok_waits_on_the_person_s_confirmation_and_a_proof_s_on_lean_accepting_every_name_now(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     q = Quilt(tmp_path, HAND)
-    results = q.now().results
+    results, report = q.now().results, q.now().report
     _project(q.root / "lean", "a", "A", "theorem A.one : 1 = 1 := rfl\n")
     ran(q.root, [{"name": "A.one", "verdict": "accepted"}, {"name": "A.two", "verdict": "accepted"}])
-    assert formal.marks(q.root, "main.tex", results) == [(False, False), (False, False)]  # none confirmed
-    monkeypatch.setattr(formal, "confirmed", lambda quilt, document, results, i: True)
-    assert formal.marks(q.root, "main.tex", results) == [
+    assert formal.marks(q.root, "main.tex", results, report) == [(False, False), (False, False)]  # none confirmed
+    confirmations.confirm(q.root, "main.tex", q.now(), results, 0, by="person")
+    assert formal.confirmed(q.root, "main.tex", results, report, 0)
+    assert formal.marks(q.root, "main.tex", results, report) == [
         (True, True),
         (False, False),
     ]  # a result naming no Lean has none
     ran(q.root, [{"name": "A.two", "verdict": "sorry", "axioms": ["sorryAx"], "beyond": ["sorryAx"]}])
-    assert formal.marks(q.root, "main.tex", results)[0] == (True, False)
+    assert formal.marks(q.root, "main.tex", results, report)[0] == (True, False)
     ran(q.root, [{"name": "A.two", "verdict": "accepted"}])
     (q.root / "lean" / "A.lean").write_text("theorem A.one : 1 = 1 := rfl -- edited\n")
-    assert formal.marks(q.root, "main.tex", results)[0] == (True, False)
+    assert formal.marks(q.root, "main.tex", results, report)[0] == (True, False)
 
 
 def pdflatex(folder: Path, stem: str) -> bool:
@@ -177,7 +180,7 @@ def test_a_paper_that_defines_them_or_uses_neither_is_offered_nothing(tmp_path: 
 
 @needs_tex
 def test_the_blueprint_holds_each_result_with_its_label_uses_and_lean_and_no_leanok_until_confirmed(
-    paper: tuple[Path, Build], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    paper: tuple[Path, Build], tmp_path: Path
 ) -> None:
     quilt, build = paper
     paper_bytes = (quilt / "paper.tex").read_bytes()
@@ -203,10 +206,14 @@ def test_the_blueprint_holds_each_result_with_its_label_uses_and_lean_and_no_lea
     assert "\\providecommand{\\Hom}{}\\renewcommand{\\Hom}{\\operatorname{Hom}}" in common
     assert (quilt / "paper.tex").read_bytes() == paper_bytes
 
-    # confirmed, with Lean accepting every name the theorem gives: \leanok on statements; on proofs where Lean accepted all
+    # both confirmed, Lean accepting every name but one the theorem gives: \leanok on statements; on proofs where Lean accepted all
     _project(quilt / "lean", "small", "Small", SMALL)
-    ran(quilt, [{"name": "Small.two", "verdict": "accepted"}, {"name": "Small.four", "verdict": "accepted"}])
-    monkeypatch.setattr(formal, "confirmed", lambda quilt, document, results, i: bool(formal.declarations(results[i])))
+    ran(quilt, [{"name": "Small.two", "verdict": "accepted"}, {"name": "Small.four", "verdict": "accepted"}, {"name": "Small.gone", "verdict": "sorry"}])  # fmt: skip
+    at = records.compiled(build.out, "paper.tex")
+    assert at is not None
+    now = texsource.read(quilt / "paper.tex", at.report, build.sources)
+    for i in (0, 1):
+        confirmations.confirm(quilt, "paper.tex", at, now, i, by="person")
     (src / "web.tex").write_text(web.replace("\\title", "\\home{https://example.org}\n\\title"))
     done = formal.blueprint(quilt, "paper.tex", tmp_path / "project")
     assert done.marks == [(True, True), (True, False), (False, False)] and "web.tex" in done.kept
@@ -274,7 +281,7 @@ def test_resolve_says_each_result_s_lean_status_after_a_check_and_not_current_af
     assert resolved("Lemma 1")[-1] == "no Lean check has read Small.two; loom lean check Small.two reads it"
     assert CliRunner().invoke(main, ["lean", "check", "--quilt", str(quilt)]).exit_code == 0
     said = resolved("Theorem 2")
-    assert said[1] == "Lean, for the 2 declarations its \\lean names (the person has not confirmed that they state what it states):"  # fmt: skip
+    assert said[:2] == ["the person's confirmation: none, so nothing says that its Lean states what it states", "Lean, for the 2 declarations its \\lean names:"]  # fmt: skip
     assert said[2].startswith("Lean accepted Small.four, resting on no axiom (incremental check of ") and said[2].endswith(", current)")  # fmt: skip
     assert said[3] == "no Lean check has read Small.gone; loom lean check Small.gone reads it"
     with open(quilt / "lean" / "Small.lean", "a", encoding="utf-8") as f:

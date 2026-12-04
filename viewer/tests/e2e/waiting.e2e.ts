@@ -22,9 +22,9 @@ function items(): Item[] {
 		{ kind: 'suggestion', id: 's-aaaaaaaa', record: 's-aaaaaaaa', state: 'placed', by: 'agent', time: T, span: at('a field'), old: 'a field', new: 'a field \\(k\\)', body: 'Name it, as in Lemma~\\ref{stack}.', now: 'a field', ...where },
 		{ kind: 'suggestion', id: 's-bbbbbbbb', record: 's-bbbbbbbb', state: 'stale', by: 'agent', time: T, span: null, old: 'over k', new: 'over \\(k\\)', body: '', made: false, ...where },
 		{ kind: 'suggestion', id: 's-cccccccc', record: 's-cccccccc', state: 'stale', by: 'agent', time: T, span: null, old: 'e_T(E_0)', new: 'e_T(E^0)', body: '', made: true, ...where },
-		{ kind: 'check', id: 'c-aaaaaaaa', state: 'stale', time: T, result: 2, head: 'Theorem 2', text: 'Every \\(X\\) has a point.', span: null, proofs: ['By Lemma~\\ref{stack}.'], file: 'draft.tex', lines: [10, 14], at: { page: 1, y: 500 }, changed: ['Lemma 1, which it uses, changed'], gaps: [], parts: [{ part: 'Lemma 1', was: 'Let \\(X\\) be a stack.', now: 'Let \\(X\\) be a scheme.' }] },
+		{ kind: 'confirmation', id: 'c-aaaaaaaa', state: 'stale', time: T, result: 2, head: 'Theorem 2', text: 'Every \\(X\\) has a point, by Lemma~\\ref{stack}. \\lean{X.point}', span: null, proofs: [], file: 'draft.tex', lines: [10, 14], at: { page: 1, y: 500 }, changed: ['Lemma 1, which it uses, changed'], gaps: [], lean: [{ name: 'X.point', said: 'Lean accepted X.point, resting on no axiom (incremental check of 2026-12-02, current)', text: 'theorem point (X : Stack) : Nonempty X', uses: [] }], unready: '', parts: [{ part: 'Lemma 1', was: 'Let \\(X\\) be a stack.', now: 'Let \\(X\\) be a scheme.' }] },
 		{ kind: 'gap', id: 'draft.tex:20', state: 'blocked', time: null, result: 3, head: 'Lemma 3', text: 'A gap.\\todo{fill this}', span: null, proofs: [], file: 'draft.tex', lines: [20, 22], at: null, changed: [], gaps: [{ file: 'draft.tex', line: 21, text: 'fill this' }] },
-		{ kind: 'check', id: 'c-bbbbbbbb', state: 'lost', time: T, head: 'Remark 2.7', text: 'An empty remark.', span: null, proofs: [], file: '', lines: null, at: null, gone: { env: 'remark', label: '' } }
+		{ kind: 'confirmation', id: 'lean:draft.tex:24', state: 'unconfirmed', time: null, result: 4, head: 'Lemma 4', text: 'Every \\(G\\) acts. \\lean{G.acts}', span: null, proofs: [], file: 'draft.tex', lines: [24, 26], at: null, changed: [], gaps: [], lean: [{ name: 'G.acts', said: 'no Lean check has read G.acts; loom lean check G.acts reads it', text: '', uses: [] }], unready: 'Lean has not read G.acts as lean/ stands now; ask an agent to run loom lean check, then confirm' }
 	];
 }
 
@@ -39,10 +39,10 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: state.pdf, items: list, decided } }));
 	await page.route('**/api/records*', (route: Route) => {
 		if (Number(new URL(route.request().url()).searchParams.get('v')) !== state.pdf) return route.fulfill({ status: 409, body: 'a newer PDF replaced it' });
-		return route.fulfill({ json: { notes: notes(), suggestions: edits(), checks: [], problems: [] } });
+		return route.fulfill({ json: { notes: notes(), suggestions: edits(), confirmations: [], problems: [] } });
 	});
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
-	await page.route('**/api/{resolve,reopen,discard,redo,drop,keep,undo,checks,withdraw}', (route: Route) => {
+	await page.route('**/api/{resolve,reopen,discard,redo,drop,keep,undo,confirm,withdraw}', (route: Route) => {
 		const path = new URL(route.request().url()).pathname;
 		const body = route.request().postDataJSON() as Record<string, unknown>;
 		(sent[path] ??= []).push(body);
@@ -55,11 +55,11 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 		else if (path === '/api/drop') list[i] = { ...list[i], kind: 'suggestion', id: String(list[i].record) };
 		else if (i >= 0) {
 			const [gone] = list.splice(i, 1);
-			const done = { '/api/resolve': 'resolved', '/api/keep': 'kept', '/api/discard': 'discarded', '/api/checks': 'checked' }[path];
+			const done = { '/api/resolve': 'resolved', '/api/keep': 'kept', '/api/discard': 'discarded', '/api/confirm': 'confirmed' }[path];
 			if (done) decided.unshift({ ...gone, done, decided: T });
 		}
 		server.next({ records: ++state.records });
-		const made = path === '/api/redo' ? 't-aaaaaaaa' : path === '/api/checks' ? 'c-cccccccc' : undefined;
+		const made = path === '/api/redo' ? 't-aaaaaaaa' : path === '/api/confirm' ? 'c-cccccccc' : undefined;
 		return route.fulfill({ status: made ? 201 : 200, json: made ? { id: made } : {} });
 	});
 	/** What an agent does meanwhile: the list changed, and the records' version moved on. */
@@ -102,7 +102,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 
 	const review = page.getByRole('region', { name: 'Review' });
-	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggested edits, 1 note, 2 checks and 1 to-do.');
+	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggested edits, 1 note, 2 confirmations and 1 to-do.');
 	expect(await review.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id))).toEqual(items().map((i) => i.id));
 	await expect(row(page, 'n-aaaaaaaa').locator('.gist strong')).toHaveText('Question.');
 	await expect(row(page, 's-aaaaaaaa').locator('.gist ins mjx-container')).toBeAttached(); // an insertion: nothing struck
@@ -110,14 +110,15 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await expect(row(page, 's-cccccccc').locator('.acts button')).toHaveText(['Discard']);
 	await expect(row(page, 's-bbbbbbbb').locator('.acts button')).toHaveText(['Leave for an agent to redo', 'Discard']);
 	await expect(row(page, 'draft.tex:20')).toContainText('To-do');
-	await expect(row(page, 'c-bbbbbbbb')).toContainText('Remark 2.7, no longer in the document');
+	await expect(row(page, 'lean:draft.tex:24').locator('.kind')).toHaveText('Its Lean, to confirm');
+	await expect(row(page, 'lean:draft.tex:24').locator('.gist')).toHaveText('Its Lean: G.acts');
 	await expect(review.locator('mjx-container:not([tabindex="-1"])')).toHaveCount(0); // a formula is no Tab stop, nor a display that scrolls
 
 	// the column: its label, Everything, the kinds by name, a rule, what waits for an agent, and Decided at its foot, each with a hover card
 	const queues = page.getByRole('region', { name: 'Waiting for you' });
 	expect(await queues.getByRole('button').evaluateAll((els) => els.map((e) => e.textContent))).toEqual([
 		'Everything7',
-		'Checks to redo or discard2',
+		'Confirmations to make or renew2',
 		'Notes to resolve1',
 		'Suggestions to keep or discard3',
 		'To-dos to finish1',
@@ -126,9 +127,9 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	]);
 	await queues.getByRole('button', { name: /Waiting for an agent/ }).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Work you asked of an agent that none has finished. Nothing here needs you.');
-	await queues.getByRole('button', { name: /Checks to redo/ }).click();
+	await queues.getByRole('button', { name: /Confirmations to make/ }).click();
 	await expect(review.locator('.item')).toHaveCount(2);
-	await expect(review.locator('.only')).toHaveText('Showing checks to redo or discard.');
+	await expect(review.locator('.only')).toHaveText('Showing confirmations to make or renew.');
 	await queues.getByRole('button', { name: /Everything/ }).click();
 
 	// a note opens to its whole words first, then what it stands on with its words marked, the gist gone
@@ -146,13 +147,20 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await expect(row(page, 's-aaaaaaaa').locator('.source ins mjx-container')).toBeAttached();
 	await expect(row(page, 's-aaaaaaaa')).toContainText('Name it, as in Lemma 1.');
 
-	// a stale check: at rest "Check again…" opens it, to what was checked, what changed, marked, and the question
-	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Check again…' }).click();
+	// a stale confirmation: at rest "Confirm…" opens it, to what was confirmed, what changed, marked, the statement beside its Lean, and the question
+	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Confirm…' }).click();
 	const story = row(page, 'c-aaaaaaaa');
-	await expect(story.locator('h3')).toHaveText(['You checked Theorem 2 on 2026-12-02.', 'What changed since', 'Does Theorem 2 still hold as it reads now?']);
+	await expect(story.locator('h3')).toHaveText(['You confirmed the Lean of Theorem 2 on 2026-12-02.', 'What changed since', 'Does its Lean still state what Theorem 2 states?']);
 	await expect(story.locator('.source del')).toHaveText('stack.');
 	await expect(story.locator('.source ins')).toHaveText('scheme.');
-	await expect(story.getByRole('button', { name: 'Check again', exact: true })).toBeVisible();
+	await expect(story.getByRole('region', { name: 'The paper' })).toContainText('Every');
+	await expect(story.getByRole('region', { name: 'Lean' }).locator('pre')).toHaveText('theorem point (X : Stack) : Nonempty X');
+	await expect(story.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+	// an unmade one whose Lean no Lean check has read yet: Confirm waits, saying why
+	await row(page, 'lean:draft.tex:24').getByRole('button', { name: 'Confirm…' }).click();
+	await expect(row(page, 'lean:draft.tex:24')).toContainText('ask an agent to run loom lean check, then confirm');
+	await expect(row(page, 'lean:draft.tex:24').getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
+	await row(page, 'lean:draft.tex:24').getByRole('button', { name: 'Hide what it stands on' }).click();
 	await row(page, 'draft.tex:20').getByRole('button', { name: 'Show what it stands on' }).click();
 	await expect(row(page, 'draft.tex:20').locator('.source mark.todo')).toHaveText('fill this'); // a \todo marked in place
 	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' }).click();
@@ -191,7 +199,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await expect(row(page, 'n-aaaaaaaa')).toContainText('Resolved.');
 	expect([await top(page, 'n-aaaaaaaa'), await top(page, 's-aaaaaaaa')]).toEqual(y);
 	expect(sent['/api/resolve']).toEqual([{ id: 'n-aaaaaaaa' }]);
-	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggested edits, 2 checks and 1 to-do.');
+	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggested edits, 2 confirmations and 1 to-do.');
 	await act('n-aaaaaaaa', 'Reopen');
 	await expect(row(page, 'n-aaaaaaaa').getByRole('button', { name: 'Resolve' })).toBeVisible();
 
@@ -224,17 +232,14 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await act('t-aaaaaaaa', 'Drop');
 	expect(sent['/api/drop']).toEqual([{ id: 't-aaaaaaaa' }]);
 
-	// a stale check checked again, then withdrawn: the new check is the one taken back
-	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Check again…' }).click();
-	await act('c-aaaaaaaa', 'Check again');
-	expect(sent['/api/checks']).toEqual([{ v: 2, result: 2 }]);
-	await expect(row(page, 'c-aaaaaaaa')).toContainText('Checked.');
-	await expect(row(page, 'c-aaaaaaaa').locator('.kind')).toHaveText('Your check');
+	// a stale confirmation made again, then withdrawn: the new confirmation is the one taken back
+	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Confirm…' }).click();
+	await act('c-aaaaaaaa', 'Confirm');
+	expect(sent['/api/confirm']).toEqual([{ v: 2, result: 2 }]);
+	await expect(row(page, 'c-aaaaaaaa')).toContainText('Confirmed.');
+	await expect(row(page, 'c-aaaaaaaa').locator('.kind')).toHaveText('Your confirmation of its Lean');
 	await act('c-aaaaaaaa', 'Withdraw');
 	expect(sent['/api/withdraw']).toEqual([{ id: 'c-cccccccc' }]);
-	await act('c-bbbbbbbb', 'Discard');
-	await expect(row(page, 'c-bbbbbbbb')).toContainText('Discarded.');
-	await expect(row(page, 'c-bbbbbbbb').getByRole('button', { name: 'Undo', exact: true })).toBeVisible(); // a discarded check is reopened too
 
 	// what was decided, taken back from the column's foot after leaving Review
 	await act('n-aaaaaaaa', 'Resolve');
@@ -257,7 +262,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	expect(errors).toEqual([]);
 });
 
-test('a row decided beside one decided before the list was read again holds its place with the act taking it back under the pointer, a row the logs moved on from offers nothing, and an opened check is checked again from within', async ({ page }) => {
+test('a row decided beside one decided before the list was read again holds its place with the act taking it back under the pointer, a row the logs moved on from offers nothing, and an opened confirmation is made again from within', async ({ page }) => {
 	const { errors, stand, views } = await open(page);
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 	const order = () => page.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id));
@@ -284,9 +289,9 @@ test('a row decided beside one decided before the list was read again holds its 
 	await expect(row(page, 's-dddddddd')).toContainText('redone by an agent');
 	expect(await top(page, 's-dddddddd')).toBe(slot);
 
-	// an opened stale check offers Check again within it alone
-	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Check again…' }).click();
+	// an opened stale confirmation offers Confirm within it alone
+	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Confirm…' }).click();
 	await expect(row(page, 'c-aaaaaaaa').locator('.row .acts button')).toHaveCount(0);
-	await expect(row(page, 'c-aaaaaaaa').locator('.body').getByRole('button', { name: 'Check again', exact: true })).toBeVisible();
+	await expect(row(page, 'c-aaaaaaaa').locator('.body').getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
 	expect(errors).toEqual([]);
 });

@@ -473,7 +473,7 @@ def _probe(p: Project, mods: list[str], names: tuple[str, ...], replay: bool) ->
 
 
 def _verdicts(found: dict[str, Any], names: tuple[str, ...], failed: bool) -> list[dict[str, Any]]:
-    """A row for each declaration asked, or each of the project's own where none was: its statement's hash, its axioms, those beyond `STANDARD`, and Lean's verdict."""
+    """A row for each declaration asked, or each of the project's own where none was: its statement's hash, the project's own declarations its statement names with their modules (`means`), its axioms, those beyond `STANDARD`, and Lean's verdict."""
     decls = {d["name"]: d for d in found["declarations"]}
     statements = _statements(decls)
     replayed = found["replay"] is None or found["replay"].get("exit") == 0
@@ -485,7 +485,8 @@ def _verdicts(found: dict[str, Any], names: tuple[str, ...], failed: bool) -> li
             continue
         beyond = [a for a in d["axioms"] if a not in STANDARD]
         verdict = "rejected" if not replayed else "sorry" if "sorryAx" in beyond else "axioms" if beyond else "accepted"
-        row = {"name": name, "module": d["module"], "kind": d["kind"], "statement": statements[name]}
+        means = {n: decls[n]["module"] for n in d["means"] if n in decls}
+        row = {"name": name, "module": d["module"], "kind": d["kind"], "statement": statements[name], "means": means}
         rows.append({**row, "axioms": d["axioms"], "beyond": beyond, "verdict": verdict})
     return rows
 

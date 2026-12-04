@@ -1,4 +1,4 @@
-// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and its check's glyph in the margin) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
+// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and, where its `\lean` names its Lean, its confirmation's glyph in the margin) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
@@ -340,7 +340,7 @@ export class PdfPages {
 	}
 }
 
-/** Place each result of `report` on its pages, in fractions of a page so a new width keeps them in place: its outline, unseen until the reader shows it, and by its head's line its check's glyph, a button that opens the check, in the right margin until the page is drawn and `clearOfInk` moves it clear of the paper's ink. */
+/** Place each result of `report` on its pages, in fractions of a page so a new width keeps them in place: its outline, unseen until the reader shows it, and by its head's line a glyph, a button that opens its Lean and the person's confirmation of it, unseen until `paint` finds it has any, in the right margin until the page is drawn and `clearOfInk` moves it clear of the paper's ink. */
 function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	if (!report?.block) return;
 	for (const r of report.results) {
@@ -398,17 +398,17 @@ function clearOfInk(el: HTMLElement, canvas: HTMLCanvasElement, ratio: number): 
 	}
 }
 
-/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how its check stands, ○ where it has none. */
+/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how the person's confirmation of its Lean stands, `none` for a result whose `\lean` names none. */
 function paint(records: Records | null, report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	for (const el of els) for (const m of el.querySelectorAll('.mark')) m.remove();
 	for (const el of els)
 		for (const glyph of el.querySelectorAll<HTMLElement>('.glyph')) {
 			const id = Number(glyph.dataset.result);
-			const state = records?.checks?.find((c) => c.result === id)?.state ?? 'none';
+			const state = records?.confirmations?.find((c) => c.result === id)?.state ?? 'none';
 			const r = report?.results.find((x) => x.id === id);
-			glyph.dataset.check = state;
-			glyph.textContent = docs.checks.glyphs[state];
-			glyph.setAttribute('aria-label', docs.checks.glyph(r?.printed || r?.env || '', state));
+			glyph.dataset.state = state;
+			glyph.textContent = docs.confirmations.glyphs[state] ?? '';
+			glyph.setAttribute('aria-label', docs.confirmations.glyph(r?.printed || r?.env || '', state));
 		}
 	for (const m of marksOf(records, report)) {
 		const v = sizes[m.page - 1];

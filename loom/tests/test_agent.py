@@ -1,4 +1,4 @@
-"""An agent's commands: `loom note` and `loom suggest` file on the words of a result, a proof or the prose that `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit, or checks a result.
+"""An agent's commands: `loom note` and `loom suggest` file on the words of a result, a proof or the prose that `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit, or confirms a result's Lean.
 
 The compiles are written by hand where `tex.Build` keeps them, as `test_records.Quilt` writes them, so the commands find them as they find a compile `loom serve` made.
 """
@@ -14,10 +14,12 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import checks, cli, records, resolve
+from loom import cli, confirmations, records, resolve
 from loom.cli import AGENT, AGENT_COMMANDS, main
 from loom.serve import Session, listen
 from loom.tex import Build
+from test_formal import ran
+from test_lean import _project
 from test_records import LEMMA, PROSE, SOURCE, Quilt, Served
 from test_resolve import document
 from test_serve import _post
@@ -301,36 +303,37 @@ def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
     assert q.main.read_bytes() == before
 
 
-def test_an_agent_cannot_check_a_result_by_any_route_whatever_name_it_declares_and_reads_the_person_s_check(
+def test_an_agent_cannot_confirm_a_result_s_lean_by_any_route_whatever_name_it_declares_and_reads_the_person_s(
     served: tuple[Quilt, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     q, port = served
     own = f"http://127.0.0.1:{port}"
+    q.edit(LEMMA, LEMMA + " \\lean{G.cycle}")
+    q.compile()
+    _project(q.root / "lean", "g", "G", "theorem G.cycle : True := trivial\n")
+    ran(q.root, [{"name": "G.cycle", "module": "G", "verdict": "accepted"}])
     monkeypatch.setenv("CLAUDECODE", "1")
     lemma = q.now().results[0].report.id  # type: ignore[union-attr]
     for verb in ("check", "checked", "confirm"):
         code, _, err = run(q, verb, "Lemma 1")
         assert code == 2 and f"No such command '{verb}'" in err
-    assert run(q, "resolve", "Lemma 1", "--check")[0] == 2
+    assert run(q, "resolve", "Lemma 1", "--confirm")[0] == 2
     for command in AGENT_COMMANDS:
-        run(q, command, "Lemma 1", "--says", "checked")
+        run(q, command, "Lemma 1", "--says", "confirmed")
     for how in FORGED:
         for name in DECLARED:
             origin = own if how["origin"] == "own" else how["origin"]
             body = json.dumps({"v": 1, "result": lemma, **name}).encode()
-            assert _post(port, "/api/checks", body, origin, site=how["site"])[0] == 403, (how, name)
-    assert not (q.root / checks.CHECKS).exists()
-    assert run(q, "resolve", "Lemma 1")[1].split("\n")[4] == "  the person's check: none"
-    assert _post(port, "/api/checks", json.dumps({"v": 1, "result": lemma}).encode(), own)[0] == 201  # the person
-    (made,) = logged(q, checks.CHECKS)
+            assert _post(port, "/api/confirm", body, origin, site=how["site"])[0] == 403, (how, name)
+    assert not (q.root / confirmations.CONFIRMATIONS).exists()
+    assert run(q, "resolve", "Lemma 1")[1].split("\n")[4].startswith("  the person's confirmation: none")
+    assert _post(port, "/api/confirm", json.dumps({"v": 1, "result": lemma}).encode(), own)[0] == 201  # the person
+    (made,) = logged(q, confirmations.CONFIRMATIONS)
     said = run(q, "resolve", "Lemma 1")[1].split("\n")[4]
-    assert (
-        made["by"] == "person"
-        and said == f"  the person's check of {checks.day(str(made['time']))}: current, nothing it pins has changed"
-    )
-    q.edit("Count the vertices", "Count the edges")
-    assert run(q, "resolve", "cycle")[1].split("\n")[4].endswith(": stale, since its proof changed")
-    assert logged(q, checks.CHECKS) == [made]
+    assert made["by"] == "person" and said.startswith(f"  the person's confirmation of {confirmations.day(str(made['time']))}: current")  # fmt: skip
+    q.edit("contains an even cycle", "contains a cycle")
+    assert run(q, "resolve", "cycle")[1].split("\n")[4].endswith(": stale, since its statement changed")
+    assert logged(q, confirmations.CONFIRMATIONS) == [made]
 
 
 def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_whatever_name_it_declares(
@@ -342,7 +345,7 @@ def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_
     run(q, "note", "Lemma 1", "--says", "Why even?")
     run(q, "suggest", "Lemma 1", "--old", "an even cycle", "--new", "a cycle")
     nid, sid = str(logged(q, records.NOTES)[0]["id"]), str(logged(q, records.SUGGESTIONS)[0]["id"])
-    logs = [records.NOTES, records.SUGGESTIONS, records.TASKS, checks.CHECKS]
+    logs = [records.NOTES, records.SUGGESTIONS, records.TASKS, confirmations.CONFIRMATIONS]
     before = q.main.read_bytes(), [logged(q, log) for log in logs]
     for verb in ("discard", "dismiss", "reopen", "drop", "close", "done", "redo", "ask", "accept", "withdraw"):
         for rid in (nid, sid, "c-aaaaaaaa", "t-aaaaaaaa"):

@@ -7,7 +7,7 @@
 	import { ui } from './ui.svelte';
 	import { review as words, type Queue } from './words/review';
 
-	/** A row acted on, by the id of the row of the list it covers: the item it shows (an edit left for an agent shows its task), the ids of its neighbours on screen then, what was done (null once taken back, until the list holds it again), the act pressed and those after it, whose places the act taking it back holds, and what the act made (a check's id). */
+	/** A row acted on, by the id of the row of the list it covers: the item it shows (an edit left for an agent shows its task), the ids of its neighbours on screen then, what was done (null once taken back, until the list holds it again), the act pressed and those after it, whose places the act taking it back holds, and what the act made (a confirmation's id). */
 	type Pin = { item: Item; before: string | null; after: string | null; done: string | null; pressed: string; trail: string[]; made?: string };
 
 	let { now, connected }: { now: State | null; connected: boolean } = $props();
@@ -111,7 +111,7 @@
 			redo: ['/api/redo', { id: record }],
 			drop: ['/api/drop', { id }],
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
-			check: ['/api/checks', { v: list?.pdf, result: item.result }]
+			confirm: ['/api/confirm', { v: list?.pdf, result: item.result }]
 		}[what] as [string, object];
 		busy = id;
 		const answer = await send(path, body);
@@ -119,7 +119,7 @@
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return;
 		const at = all.findIndex((i) => i.id === id);
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', check: 'checked', redo: 'asked', drop: 'dropped', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', confirm: 'confirmed', redo: 'asked', drop: 'dropped', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
 		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' ? { ...item, kind: 'suggestion', id: record } : item;

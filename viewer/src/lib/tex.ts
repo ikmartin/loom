@@ -186,12 +186,12 @@ export function fragment(tex: string, math?: boolean): string {
 	return (math ?? looks) ? `\\(${tex}\\)` : tex;
 }
 
-/** HTML for a fragment of LaTeX: escaped, comments and labels dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own. */
+/** HTML for a fragment of LaTeX: escaped, comments, labels and what prints nothing (`\lean`, `\uses`) dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own. */
 export function prose(tex: string, names: Names = {}): string {
 	const one = (kind: string, key: string) => (kind === 'eq' ? `(${names.refs?.[key] ?? key})` : (kind && names.heads?.[key]) || names.refs?.[key] || key);
 	let out = tex
 		.replace(/(?<!\\)%[^\n]*/g, '')
-		.replace(/\\label\{[^{}]*\}/g, '')
+		.replace(/\\(?:label|lean|uses)\{[^{}]*\}/g, '')
 		.replace(/\\(?:noindent|smallskip|medskip|bigskip)(?![A-Za-z])\s*/g, '')
 		.replace(/\\todo(?:\[[^\]]*\])?\{([^{}]*)\}/g, (_, text: string) => TODO + (text || '…') + TODO_END)
 		.replace(/\\href\{[^{}]*\}\{([^{}]*)\}|\\url\{([^{}]*)\}/g, (_, text?: string, url?: string) => text ?? url ?? '')

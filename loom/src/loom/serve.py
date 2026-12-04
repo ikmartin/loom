@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it), that of the person's own settings (`settings`, raised when their file changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, how each result's check stands, and how the Lean its `\\lean` names stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/checks` records the person's check of a result, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, discards a check found on no result or reopens one discarded, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). `/api/settings` is the person's own settings, where they are kept and what of that file loom passed over, and a POST to it with `{table: {key: value}}` writes those (`loom.person`), answering the same, or 409 with why. The file tree lists LaTeX's files and the agents' config files as those settings say. A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion and where each applied one prints in its `X-Loom-Review` header (`loom.review`). A POST to `/api/here` says where the person is reading (`here.place`), held in memory alone, and `/api/here` reads it against the last good compile (`looking`) for a command or the viewer's own page, never for another site's. Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds. A build that holds no policy, or no `index.html`, is answered at every path with a page, without script, that says to build the viewer.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it), that of the person's own settings (`settings`, raised when their file changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's notes and suggestions, where each stands on the last good PDF and where its words print there, and, for each result whose `\\lean` names its Lean, that Lean beside its statement with Lean's verdict and how the person's confirmation of it stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/notes` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/confirm` records the person's confirmation that a result's Lean states what it states, to `/api/redo` asks an agent to redo a stale suggestion, and to one of `ACTS` resolves or reopens a note, discards or reopens a suggestion, withdraws a confirmation, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). `/api/settings` is the person's own settings, where they are kept and what of that file loom passed over, and a POST to it with `{table: {key: value}}` writes those (`loom.person`), answering the same, or 409 with why. The file tree lists LaTeX's files and the agents' config files as those settings say. A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion and where each applied one prints in its `X-Loom-Review` header (`loom.review`). A POST to `/api/here` says where the person is reading (`here.place`), held in memory alone, and `/api/here` reads it against the last good compile (`looking`) for a command or the viewer's own page, never for another site's. Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds. A build that holds no policy, or no `index.html`, is answered at every path with a page, without script, that says to build the viewer.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from loom import (
     allow,
-    checks,
+    confirmations,
     files,
     formal,
     here,
@@ -49,7 +49,7 @@ WAIT = 25.0
 POLL = 0.2
 #: Seconds between two looks at the quilt's files for one added, removed or renamed.
 LOOK = 1.0
-#: The POSTs of the person's acts on a record, a check or a task, each with the event it appends (`records.act`); `/api/discard` takes a suggestion or a lost check, `/api/reopen` a discarded check too, `/api/redo` asks an agent to redo a stale suggestion.
+#: The POSTs of the person's acts on a record, a confirmation or a task, each with the event it appends (`records.act`); `/api/withdraw` takes back a confirmation, `/api/redo` asks an agent to redo a stale suggestion.
 ACTS = {
     "/api/resolve": "resolved",
     "/api/reopen": "reopened",
@@ -57,10 +57,10 @@ ACTS = {
     "/api/drop": "dropped",
     "/api/withdraw": "withdrawn",
 }
-#: The POSTs that file, keep and undo records, check a result, and act on what waits.
-RECORDS = ("/api/notes", "/api/suggestions", "/api/keep", "/api/undo", "/api/checks", "/api/redo", *ACTS)
+#: The POSTs that file, keep and undo records, confirm a result's Lean, and act on what waits.
+RECORDS = ("/api/notes", "/api/suggestions", "/api/keep", "/api/undo", "/api/confirm", "/api/redo", *ACTS)
 #: The logs whose change the viewer hears of as a new version of the records.
-LOGS = (records.NOTES, records.SUGGESTIONS, records.TASKS, checks.CHECKS)
+LOGS = (records.NOTES, records.SUGGESTIONS, records.TASKS, confirmations.CONFIRMATIONS)
 #: The POST that maps a selection on the PDF to its source, writing nothing.
 SELECTION = "/api/selection"
 #: The POST that compiles the review copy and answers with its PDF (`loom.review`).
@@ -554,10 +554,10 @@ def unbuilt(viewer: Path) -> str | None:
 
 
 def shown(session: Session) -> dict[str, Any]:
-    """The document's open notes and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result with a check or a gap, by its id, as `checks.standings` finds it against the source as it stands; each result whose `\\lean` names its Lean, with how that Lean stands (`formal.status`); and each log line that did not read."""
+    """The document's open notes and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); and each log line that did not read."""
     build = session.build
     if build is None:
-        return {"notes": [], "suggestions": [], "checks": [], "lean": [], "problems": []}
+        return {"notes": [], "suggestions": [], "confirmations": [], "problems": []}
     now, spots = records.place(build.quilt, build.document, build.out)
     logs = records.read(build.quilt)
     page = session.page()
@@ -594,19 +594,13 @@ def shown(session: Session) -> dict[str, Any]:
             made = u is not None and spots[s.id].state == "stale" and s.made(u.text)
             task = t.id if (t := logs.asked(s.id)) else None
             suggestions.append({**said, **where(s.id, bool(s.kept)), "task": task, "made": made})
-    checked: list[dict[str, Any]] = []
-    leaned: list[dict[str, Any]] = []
+    confirmed: list[dict[str, Any]] = []
     if now is not None:
         current = texsource.read(build.quilt / build.document, now.report, build.out / ".sources")
-        for i, st in checks.standings(build.quilt, build.document, current, now.report)[0].items():
+        for i, said in confirmations.shown(build.quilt, build.document, current, now.report).items():
             if (reported := current[i].report) is not None:
-                c, gaps = st.check, [vars(g) for g in st.gaps]
-                pins = {"id": c.id if c else None, "time": c.time if c else None, "changed": list(st.changed)}
-                checked.append({"result": reported.id, "state": st.state, **pins, "gaps": gaps})
-        for i, lines in formal.status(build.quilt, current).items():
-            if (reported := current[i].report) is not None:
-                leaned.append({"result": reported.id, "said": lines})
-    return {"notes": notes, "suggestions": suggestions, "checks": checked, "lean": leaned, "problems": logs.problems}
+                confirmed.append({"result": reported.id, **said})
+    return {"notes": notes, "suggestions": suggestions, "confirmations": confirmed, "problems": logs.problems}
 
 
 def mine(read: person.Read) -> dict[str, Any]:
@@ -629,7 +623,7 @@ def dressed(page: bytes) -> bytes:
 
 
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result checked as its source stands, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`); or one of `ACTS` on the record, task, or lost or discarded check `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
+    """A POST to one of `RECORDS`, as the person: a note or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result's Lean confirmed as both stand, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`); or one of `ACTS` on the record, task or confirmation `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
     build = session.build
     if build is None:
         return HTTPStatus.CONFLICT, {"error": "no-document", "message": "this quilt has no document to file on"}
@@ -642,18 +636,8 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
         if path == "/api/redo":
             task = records.ask(build.quilt, build.document, build.out, str(asked["id"]), by=PERSON)
             return HTTPStatus.CREATED, {"id": task}
-        if path == "/api/discard" and str(asked["id"]).startswith("c-"):
-            now = records.compiled(build.out, build.document)
-            if now is None:
-                raise records.Refused("no-compile", f"no compile of {build.document} has made a PDF yet")
-            current = texsource.read(build.quilt / build.document, now.report, build.out / ".sources")
-            checks.discard(build.quilt, build.document, current, now.report, str(asked["id"]), by=PERSON)
-            return HTTPStatus.OK, {}
         if path == "/api/withdraw":
-            checks.withdraw(build.quilt, str(asked["id"]), by=PERSON)
-            return HTTPStatus.OK, {}
-        if path == "/api/reopen" and str(asked["id"]).startswith("c-"):
-            checks.reopen(build.quilt, str(asked["id"]), by=PERSON)
+            confirmations.withdraw(build.quilt, str(asked["id"]), by=PERSON)
             return HTTPStatus.OK, {}
         if path in ACTS:
             records.act(build.quilt, str(asked["id"]), ACTS[path], by=PERSON)
@@ -664,16 +648,15 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
                 "error": "stale-pdf",
                 "message": "a newer PDF replaced the one this was filed on",
             }
-        if path == "/api/checks":
+        if path == "/api/confirm":
             current = texsource.read(build.quilt / build.document, now.report, build.out / ".sources")
             i = next((k for k, r in enumerate(current) if r.report is not None and r.report.id == asked["result"]), -1)
             if i < 0:
                 raise records.Refused("no-such-result", "the last good compile has no such result")
             if current[i].state == "changed":
-                raise records.Refused(
-                    "changed", "it has changed since the PDF you see; check it once that save compiles"
-                )
-            return HTTPStatus.CREATED, {"id": checks.check(build.quilt, build.document, now, current, i, by=PERSON).id}
+                raise records.Refused("changed", "it has changed since the PDF you see; confirm it once that save compiles")  # fmt: skip
+            made = confirmations.confirm(build.quilt, build.document, now, current, i, by=PERSON)
+            return HTTPStatus.CREATED, {"id": made.id}
         i = next((k for k, r in enumerate(now.results) if r.report is not None and r.report.id == asked["result"]), -1)
         unit = f"{i}" if asked.get("proof") is None else f"{i}/{int(asked['proof'])}"
         if asked.get("paragraph") is not None:

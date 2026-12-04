@@ -195,7 +195,7 @@ def describe(
     report: texreport.Report,
     root: Path,
     folder: str = "",
-    check: str = "",
+    confirmation: str = "",
     lean: Sequence[str] = (),
 ) -> str:
     """What the command prints for one result.
@@ -212,21 +212,26 @@ def describe(
         The document's folder, whose files give the result's source.
     folder : str, default ''
         That folder relative to the quilt, so files are named as the quilt has them.
-    check : str, default ''
-        How the person's check of it stands (`checks.Standing.said`); '' leaves it out.
+    confirmation : str, default ''
+        The person's confirmation of its Lean (`confirmations.Status.said`); '' leaves it out.
     lean : sequence of str, default ()
-        How the Lean its `\\lean` names stands, a line each, under the check.
+        How the Lean its `\\lean` names stands, a line each, under the confirmation.
 
     Returns
     -------
     str
-        Its head, place, labels, proofs, state, check and Lean; its source; then what it uses, what it cites and what uses it.
+        Its head, place, labels, proofs, state, confirmation and Lean; its source; then what it uses, what it cites and what uses it.
     """
     holder, order = holders(results, report), {id(r): i for i, r in enumerate(results)}
     lines = [f"{title(result)}, {shown(result.file, folder)} lines {result.begin}–{result.end}"]
     lines += [f"  label {key}" for key in result.labels]
     lines += [f"  proof {shown(p.file, folder)} lines {p.begin}–{p.end}" for p in result.proofs]
-    lines += [f"  {_STATES[result.state]}", *([f"  {check}"] if check else []), *(f"  {x}" for x in lean), ""]
+    lines += [
+        f"  {_STATES[result.state]}",
+        *([f"  {confirmation}"] if confirmation else []),
+        *(f"  {x}" for x in lean),
+        "",
+    ]
     text = (root / result.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines += [*text[result.begin - 1 : result.end], ""]
     uses: dict[int, tuple[Result, set[str]]] = {}

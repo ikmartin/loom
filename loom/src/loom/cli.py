@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
-#: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
+#: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
 AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint", "mcp")
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
@@ -86,7 +86,7 @@ def main() -> None:
 def serve(quilt: Path, document: str | None, port: int | None, open_browser: bool, viewer: Path | None) -> None:
     r"""Show a quilt's main document as its PDF, compiled again on every save, and its notes, until interrupted.
 
-    The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. Your check of a result opens from the page's right margin by its first line, where a faint ○ shows while the pointer is over a result you have not checked: Check records that you checked it, and from then on a glyph there says whether your check still stands (✓), has gone stale since an edit to it, its proof or a result it uses (↻), or waits on a \todo in it (!). A quilt with no document shows its files alone.
+    The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while the pointer is over it and you have not confirmed that its Lean states what it states, which Confirm records; ◐ once you have, while Lean has not accepted its proof on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses or the Lean statement changed since you confirmed it; and ! while a \todo stands in its statement. A quilt with no document shows its files alone.
 
     Beside it are the quilt's files: a PDF opens in the same reader, a Markdown or Org file as its page, rendered again on every save, and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
@@ -164,9 +164,9 @@ def here_(quilt: Path) -> None:
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     r"""Show the result of the main document that WHAT names, what it uses and what uses it; or the section or paragraph of prose it names.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile, how the person's check of it stands (current, stale with what changed, blocked by a \todo, or none), for each Lean declaration its \lean names Lean's latest verdict from loom lean check and whether lean/ has changed since, the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person checks a result, in loom's viewer.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer.
     """
-    from loom import checks, formal, texreport, texsource
+    from loom import confirmations, formal, texreport, texsource
     from loom import resolve as resolving
     from loom.tex import Build
 
@@ -189,14 +189,13 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         click.echo(resolving.refusal(query, named, document, folder), err=True)
         sys.exit(2)
     at = next(i for i, r in enumerate(results) if r is named[0])
-    standing = checks.standings(quilt, document, results, report)[0].get(at, checks.Standing("none"))
+    status = confirmations.statuses(quilt, document, results, report).get(at)
     lean = formal.status(quilt, results).get(at, [])
     if lean:
-        n, sure = len(formal.declarations(named[0])), formal.confirmed(quilt, document, results, at)
-        said = "the person confirmed that they state what it states" if sure else "the person has not confirmed that they state what it states"  # fmt: skip
-        lean = [f"Lean, for the {n} declaration{'s' if n != 1 else ''} its \\lean names ({said}):", *(f"  {x}" for x in lean)]  # fmt: skip
+        n = len(formal.declarations(named[0]))
+        lean = [f"Lean, for the {n} declaration{'s' if n != 1 else ''} its \\lean names:", *(f"  {x}" for x in lean)]
     root = (quilt / document).parent
-    click.echo(resolving.describe(named[0], results, report, root, folder, standing.said(), lean))
+    click.echo(resolving.describe(named[0], results, report, root, folder, status.said() if status else "", lean))
 
 
 @main.command()

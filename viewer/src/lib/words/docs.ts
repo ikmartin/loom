@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, the review copy and a suggestion's preview from it, checks, and ⌘K's box.
+// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, and ⌘K's box.
 
 /** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
 export function day(time: string): string {
@@ -103,8 +103,8 @@ export const docs = {
 		/** The marks' item, by what it will do, and its hover card. */
 		hideMarks: 'Hide marks',
 		showMarks: 'Show marks',
-		hideMarksHint: (keys: string) => `Hide the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (${keys}). Notes and suggestions still open from the reader’s arrows.`,
-		showMarksHint: (keys: string) => `Show the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (${keys})`,
+		hideMarksHint: (keys: string) => `Hide the marks of notes and suggestions on their words, and the Lean glyphs in the margin (${keys}). Notes and suggestions still open from the reader’s arrows.`,
+		showMarksHint: (keys: string) => `Show the marks of notes and suggestions on their words, and the Lean glyphs in the margin (${keys})`,
 		/** Hover text of Rendered where a file has no rendered page. */
 		sourceOnly: 'This .tex file is not part of the document, so it has no PDF.',
 		/** The leader's command, by what it would show. */
@@ -225,26 +225,32 @@ export const docs = {
 				breaks: `is left out: its new text breaks the compile (${message.split('\n')[0]}).`
 			})[why] ?? `is left out: ${message}`
 	},
-	/** The person's check of a result: its glyph in the margin by the result's first line (○, shown only while the pointer is over the result, where it has none), the glyph's accessible name, and its card over the page. */
-	checks: {
-		glyphs: { current: '✓', stale: '↻', blocked: '!', none: '○' } as Record<string, string>,
-		glyph: (printed: string, state: string) => `${printed}: ${{ current: 'checked', stale: 'check stale', blocked: 'blocked by a \\todo' }[state] ?? 'not checked'}`,
-		card: 'your check',
-		/** Over how the Lean its \lean names stands, under the person's check. */
-		lean: 'Lean',
+	/** A result whose \lean names its Lean: its glyph in the margin by the result's first line (○, shown only while the pointer is over the result, until the person confirms that its Lean states what it states), the glyph's accessible name, and its card over the page, its statement beside its Lean (`LeanBeside`). */
+	confirmations: {
+		glyphs: { unconfirmed: '○', confirmed: '◐', formalized: '✓', stale: '↻', blocked: '!' } as Record<string, string>,
+		glyph: (printed: string, state: string) =>
+			`${printed}: ${({ confirmed: 'Lean confirmed, its proof not yet accepted', formalized: 'Lean confirmed, its proof accepted', stale: 'Lean confirmation stale', blocked: 'blocked by a \\todo' } as Record<string, string>)[state] ?? 'Lean not confirmed'}`,
+		card: 'Lean confirmation',
 		said: (state: string, time: string | null) =>
 			({
-				current: `You checked this on ${day(time ?? '')}. Nothing in it, its proof or what it uses has changed since.`,
-				stale: `You checked this on ${day(time ?? '')}. Since then:`,
-				blocked: time ? `You checked this on ${day(time)}. A \\todo stands in it now:` : 'A \\todo stands in it, so it cannot be checked:'
-			})[state] ?? 'You have not checked this.',
-		/** Each \todo that blocks a check, by where it stands. */
+				unconfirmed: 'You have not confirmed that its Lean states what it states.',
+				confirmed: `You confirmed on ${day(time ?? '')} that its Lean states what it states. Lean has not accepted its proof on its standard axioms in a check of lean/ as it stands.`,
+				formalized: `You confirmed on ${day(time ?? '')} that its Lean states what it states, and Lean accepted its proof on its standard axioms.`,
+				stale: `You confirmed its Lean on ${day(time ?? '')}. Since then:`,
+				blocked: time ? `You confirmed its Lean on ${day(time)}. A \\todo stands in its statement now:` : 'A \\todo stands in its statement, so its Lean cannot be confirmed:'
+			})[state] ?? '',
+		/** Each \todo that blocks a confirmation, by where it stands. */
 		todo: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
-		check: 'Check',
-		again: 'Check again',
-		/** Hover text of Check: what it records. */
-		checkHint: 'Record that you checked this result: its statement, its proof and what it uses, as they stand now',
-		refused: (code: string | undefined, message: string | undefined) => (code === 'stale-pdf' ? 'A newer PDF replaced this one; check again.' : (message ?? 'loom serve did not answer.'))
+		/** The two sides, and what stands over each of the project's own declarations a Lean statement names, or for a declaration lean/ does not hold. */
+		paper: 'The paper',
+		lean: 'Lean',
+		uses: (name: string) => `It uses ${name}:`,
+		unwritten: (name: string) => `lean/ holds no ${name}`,
+		confirm: 'Confirm',
+		again: 'Confirm again',
+		/** Hover text of Confirm: what it records. */
+		confirmHint: 'Record that the Lean states what the statement states, as both stand now. A change to the statement, to a result it uses or to the Lean statement makes it stale; a change to a proof does not.',
+		refused: (code: string | undefined, message: string | undefined) => (code === 'stale-pdf' ? 'A newer PDF replaced this one; confirm again.' : (message ?? 'loom serve did not answer.'))
 	},
 	jump: {
 		/** ⌘K's box: its accessible name, its field's and the field's placeholder. */

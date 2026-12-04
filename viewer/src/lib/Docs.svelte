@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its check's card is open. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from. Nothing stands in a column beside the page: each note and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by a result's first line, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's check of it stands (✓ current, ↻ stale, ! blocked by a \todo) and opens its check the same way; an unchecked result shows a faint ○ there while the pointer is over it, whose card checks it. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from. Nothing stands in a column beside the page: each note and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed shows a faint ○ there while the pointer is over it. A result naming no Lean has no glyph. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -22,7 +22,7 @@
 		type State,
 		type Suggestion
 	} from './api';
-	import CheckCard from './CheckCard.svelte';
+	import ConfirmCard from './ConfirmCard.svelte';
 	import Composer from './Composer.svelte';
 	import { float, rectOf, type Rect } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -47,11 +47,11 @@
 	import { preload } from './mathjax';
 	import { stepZoom } from './zoom';
 
-	/** Milliseconds the pointer rests on a mark before its card shows (on a check's glyph, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes; away from a result before its ○ goes, `GRACE` too. */
+	/** Milliseconds the pointer rests on a mark before its card shows (on a Lean glyph, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes; away from a result before its ○ goes, `GRACE` too. */
 	const DWELL = 80;
 	const NAMED = 300;
 	const GRACE = 300;
-	/** A card's widest, in pixels, as rendered text's width in Settings sets it; one showing its preview widens to the text block at the page's scale, as far as the view allows. */
+	/** A card's widest, in pixels, as rendered text's width in Settings sets it; one showing its preview, or a result's Lean beside its statement, widens to the text block at the page's scale, as far as the view allows. */
 	const CARD = $derived(CARDS[mine.settings.appearance.width]);
 	/** Milliseconds after which a request for the review copy still unanswered is taken for lost, and a press asks again. */
 	const STALLED = 45_000;
@@ -70,11 +70,11 @@
 	let composing = $state.raw<{ picked: Picked; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected } | null>(null);
 	/** Raised as the document scrolls, so where the person reads is told again. */
 	let scrolled = $state(0);
-	/** The card held open (a record's id, or `check:` and a result's id in the report), and the one the pointer rests on, which shows in its place while it does. */
+	/** The card held open (a record's id, or `lean:` and a result's id in the report), and the one the pointer rests on, which shows in its place while it does. */
 	let held = $state<string | null>(null);
 	let hovered = $state<string | null>(null);
 	let hovering: ReturnType<typeof setTimeout> | undefined;
-	/** The result the pointer is over, whose ○ shows where it has no check; it goes only `GRACE` after the pointer left (`leaving`), so it does not flicker between the result's lines or on the way to the ○. */
+	/** The result the pointer is over, whose ○ shows where its Lean is not yet confirmed; it goes only `GRACE` after the pointer left (`leaving`), so it does not flicker between the result's lines or on the way to the ○. */
 	let over = $state<number | null>(null);
 	let leaving: ReturnType<typeof setTimeout> | undefined;
 	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it places it again. */
@@ -82,7 +82,7 @@
 	let previewing = $state<string | null>(null);
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
-	let checkRefused = $state<string | null>(null);
+	let confirmRefused = $state<string | null>(null);
 	/** Where the card on screen stands: placed when it shows, again once its height is first known, then fixed at its top left, growing down; `room` is how wide the view lets it grow, `up` whether it stands above its words. */
 	let cardAt = $state<{ id: string; left: number; top: number; room: number; settled: boolean; up: boolean } | null>(null);
 	let pages = $state.raw<PdfPages | null>(null);
@@ -259,7 +259,7 @@
 			pages = new PdfPages(
 				scroller,
 				(version, got) => {
-					if (version !== shown && held?.startsWith('check:')) held = null;
+					if (version !== shown && held?.startsWith('lean:')) held = null;
 					shown = version;
 					results = got?.results ?? [];
 					outlined = got;
@@ -296,7 +296,7 @@
 		file?.setZoom(z);
 	});
 
-	// a save asks for the records again, so a check reads stale or blocked as the source stands even while the PDF does not change or the save does not compile; so does any change to the logs, an act in Review or an agent's note
+	// a save asks for the records again, so a confirmation reads stale or blocked as the source stands even while the PDF does not change or the save does not compile; so does any change to the logs, an act in Review or an agent's note
 	$effect(() => {
 		void [saved, now?.records];
 		untrack(() => void refresh());
@@ -371,7 +371,7 @@
 	const card = $derived.by(() => {
 		const id = hovered ?? held;
 		if (!id) return null;
-		if (id.startsWith('check:')) return { id, check: Number(id.slice(6)) };
+		if (id.startsWith('lean:')) return { id, confirming: Number(id.slice(5)) };
 		const was = decided.get(id);
 		if (was) return { id, note: was.note ?? null, suggestion: was.suggestion ?? null, done: was.done };
 		const note = recs?.notes.find((n) => n.id === id);
@@ -381,8 +381,8 @@
 
 	/** Where a card's words stand on the pages, in their pixels: a record's marks, or a result's statement on its head's page. */
 	function rectFor(id: string): Rect | null {
-		if (id.startsWith('check:')) {
-			const r = results.find((x) => x.id === Number(id.slice(6)));
+		if (id.startsWith('lean:')) {
+			const r = results.find((x) => x.id === Number(id.slice(5)));
 			return r && outlined?.block ? rectOf(boxes(r, outlined.block), geometry) : null;
 		}
 		return rectOf(decided.get(id)?.marks ?? marks.filter((m) => m.id === id), geometry);
@@ -411,12 +411,12 @@
 		if (px && cardAt && !cardAt.settled) cardAt = place(cardAt.id, px, true);
 	}
 
-	/** The card's width: its own, or, previewing, the text block at the page's scale, as far as the view lets it grow. */
+	/** The card's width: its own, or, previewing or a result's Lean beside its statement, the text block at the page's scale, as far as the view lets it grow. */
 	const cardWidth = $derived.by(() => {
 		if (!cardAt) return CARD;
 		const base = Math.min(CARD, cardAt.room);
 		const block = outlined?.block;
-		return previewing === cardAt.id && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
+		return (previewing === cardAt.id || cardAt.id.startsWith('lean:')) && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
 	});
 
 	// a suggestion's card asks for the review copy its preview crops, so a press of Preview compiles nothing
@@ -433,10 +433,10 @@
 		return hits[0]?.el ?? null;
 	}
 
-	/** The record or check under the pointer: the check's glyph it is on, or the smallest mark it is in; null for neither. */
+	/** The record or Lean under the pointer: the Lean glyph it is on, or the smallest mark it is in; null for neither. */
 	function pointedAt(e: PointerEvent): string | null {
 		const glyph = (e.target as HTMLElement).closest<HTMLElement>('.glyph');
-		return glyph ? `check:${glyph.dataset.result}` : under(e, '.mark')?.dataset.record || null;
+		return glyph ? `lean:${glyph.dataset.result}` : under(e, '.mark')?.dataset.record || null;
 	}
 
 	/** The result the pointer is over: the smallest whose glyph's cell, shown or not, or whose outline taken whole, the band between its pieces across a page break with it, holds the pointer; null for none. */
@@ -468,7 +468,7 @@
 		const hit = pointedAt(e);
 		if (hit === hovered) return void clearTimeout(hovering);
 		clearTimeout(hovering);
-		hovering = setTimeout(() => (hovered = hit), hit ? (hit.startsWith('check:') ? NAMED : DWELL) : GRACE);
+		hovering = setTimeout(() => (hovered = hit), hit ? (hit.startsWith('lean:') ? NAMED : DWELL) : GRACE);
 	}
 
 	function stay(): void {
@@ -481,10 +481,10 @@
 		overResult(null);
 	}
 
-	// a result's outline shows while its check's card is open, its ○ while the pointer is over it or that card is open; again on each new layout of the pages
+	// a result's outline shows while its Lean's card is open, its ○ while the pointer is over it or that card is open; again on each new layout of the pages
 	$effect(() => {
 		void geometry;
-		const open = card?.check ?? null;
+		const open = card?.confirming ?? null;
 		for (const el of scroller.querySelectorAll<HTMLElement>('.outline')) el.classList.toggle('open', Number(el.dataset.result) === open);
 		for (const el of scroller.querySelectorAll<HTMLElement>('.glyph')) el.classList.toggle('over', [open, over].includes(Number(el.dataset.result)));
 	});
@@ -532,19 +532,19 @@
 		tell({ view: ui.view, opened: ui.opened, verbatim, v: shown, top: edges?.top ?? null, bottom: edges?.bottom ?? null, selection: edges ? (composing?.sel ?? null) : null });
 	});
 
-	/** A click on a mark, or on a check's glyph in the margin, holds its card; a click elsewhere on the pages lets it go. */
+	/** A click on a mark, or on a Lean glyph in the margin, holds its card; a click elsewhere on the pages lets it go. */
 	function clicked(e: MouseEvent): void {
 		if (overlay.contains(e.target as Node) || !window.getSelection()?.isCollapsed) return;
 		clearTimeout(hovering);
 		held = pointedAt(e as PointerEvent);
 		hovered = null;
-		checkRefused = null;
+		confirmRefused = null;
 	}
 
 	/** The record last held, which the arrows step from while its words are in view, its card closed or not. */
 	let cursor: string | null = null;
 	$effect(() => {
-		if (held && !held.startsWith('check:')) cursor = held;
+		if (held && !held.startsWith('lean:')) cursor = held;
 	});
 
 	/** Hold the next or the previous record's card, in the paper's order, scrolled to its words: from the one held, or last held while its words are in view, else from the place the reader is at. */
@@ -600,12 +600,12 @@
 		if (previewing === id) previewing = null;
 	}
 
-	/** Check the result whose check is open, as its source stands. */
-	async function check(result: number): Promise<void> {
-		busy = `check:${result}`;
-		const answer = await send('/api/checks', { v: shown, result });
+	/** Confirm that the Lean of the result whose card is open states what it states, as both stand. */
+	async function confirm(result: number): Promise<void> {
+		busy = `lean:${result}`;
+		const answer = await send('/api/confirm', { v: shown, result });
 		busy = null;
-		checkRefused = answer.ok ? null : words.checks.refused(answer.body.error, answer.body.message);
+		confirmRefused = answer.ok ? null : words.confirmations.refused(answer.body.error, answer.body.message);
 		if (answer.ok) await refresh();
 	}
 
@@ -717,22 +717,24 @@
 			>
 				{#if card && cardAt}
 					{@const style = placed(cardAt, cardWidth)}
-					{#if card.check !== undefined}
-						{@const id = card.check}
-						<CheckCard
-							printed={results.find((r) => r.id === id)?.printed ?? ''}
-							checked={recs?.checks?.find((x) => x.result === id) ?? null}
-							lean={recs?.lean?.find((x) => x.result === id)?.said ?? []}
-							busy={busy === card.id}
-							refused={checkRefused}
-							{style}
-							place={cardAt.up ? 'above' : 'below'}
-							onheight={measured}
-							oncheck={() => check(id)}
-							onclose={close}
-							onpointerenter={stay}
-							onpointerleave={leave}
-						/>
+					{#if card.confirming !== undefined}
+						{@const id = card.confirming}
+						{@const confirmation = recs?.confirmations?.find((x) => x.result === id)}
+						{#if confirmation}
+							<ConfirmCard
+								printed={results.find((r) => r.id === id)?.printed ?? ''}
+								{confirmation}
+								busy={busy === card.id}
+								refused={confirmRefused}
+								{style}
+								place={cardAt.up ? 'above' : 'below'}
+								onheight={measured}
+								onconfirm={() => confirm(id)}
+								onclose={close}
+								onpointerenter={stay}
+								onpointerleave={leave}
+							/>
+						{/if}
 					{:else}
 						{@const id = card.id}
 						<RecordCard
@@ -922,7 +924,7 @@
 	.reader.under {
 		visibility: hidden;
 	}
-	/* a result's outline, unseen at rest: it flashes once ⌘K lands on it (`found`), and holds that look while its check's card is open (`open`) */
+	/* a result's outline, unseen at rest: it flashes once ⌘K lands on it (`found`), and holds that look while its Lean's card is open (`open`) */
 	.reader :global(.outline) {
 		position: absolute;
 		border: 1px solid transparent;
@@ -950,7 +952,7 @@
 			background: var(--outline-found-wash);
 		}
 	}
-	/* a check's glyph in a margin, centred on its result's first line, over the page's text so a click reaches it: a 28-pixel target placed clear of the paper's ink (set on it as the page is drawn), on a backing of the page's colour where both margins are inked; the glyph the paper's body type at its zoom, from 12 to 20 pixels; an unchecked result's faint ○ only while the pointer is over it; none while the marks are hidden */
+	/* a Lean glyph in a margin, centred on its result's first line, over the page's text so a click reaches it: a 28-pixel target placed clear of the paper's ink (set on it as the page is drawn), on a backing of the page's colour where both margins are inked; the glyph the paper's body type at its zoom, from 12 to 20 pixels; ◐ in the page's ink; one not yet confirmed a faint ○ only while the pointer is over it; none on a result naming no Lean, and none while the marks are hidden */
 	.reader :global(.glyph) {
 		position: absolute;
 		z-index: 2;
@@ -972,20 +974,27 @@
 	.reader :global(.glyph:hover) {
 		background-image: linear-gradient(var(--neutral-wash), var(--neutral-wash));
 	}
-	.reader :global(.glyph[data-check='current']) {
+	.reader :global(.glyph[data-state='formalized']) {
 		color: var(--state-accepted);
 	}
-	.reader :global(.glyph[data-check='stale']) {
+	.reader :global(.glyph[data-state='stale']) {
 		color: var(--state-stale);
 	}
-	.reader :global(.glyph[data-check='blocked']) {
+	.reader :global(.glyph[data-state='blocked']) {
 		color: var(--state-incomplete);
 	}
-	.reader :global(.glyph[data-check='none']) {
+	.reader :global(.glyph[data-state='confirmed']) {
+		color: var(--ink-soft);
+	}
+	.reader :global(.glyph[data-state='unconfirmed']) {
 		font-weight: 400;
 		opacity: 0.75;
 	}
-	.reader :global(.glyph[data-check='none']:not(.over)),
+	.reader :global(.glyph:not([data-state])),
+	.reader :global(.glyph[data-state='none']) {
+		display: none;
+	}
+	.reader :global(.glyph[data-state='unconfirmed']:not(.over)),
 	.reader.unmarked :global(.glyph) {
 		visibility: hidden;
 	}

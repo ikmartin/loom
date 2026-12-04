@@ -44,7 +44,7 @@ describe('a result’s outline', () => {
 	});
 });
 
-describe('a check’s glyph', () => {
+describe('a Lean glyph', () => {
 	it('stands beside the outline’s edges, level with the middle of the head’s line, on the head’s page', () => {
 		const r = result(1, 'Theorem 2', [1, 200], [3, 650]);
 		const { left, right } = boxes(r, block)[0];

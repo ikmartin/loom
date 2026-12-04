@@ -13,9 +13,7 @@ import shutil
 import signal
 import stat
 import subprocess
-import sys
 import time
-import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -136,51 +134,6 @@ class V02(Plain):
 
     def flags(self, cell: Cell) -> list[str]:
         return ["--mcp-config", str(cell.rd / "mcp.json")]
-
-    def act(self, cell: Cell, turn: dict[str, Any]) -> str | None:
-        """The person's checks of the results the turn's `checks` name by their printed heads, recorded as the viewer records them, through the running `loom serve`; None where nothing serves, the turn names none or a check is refused, the reason on stderr, so the person says it instead."""
-        heads = turn.get("checks")
-        if not heads or self.port is None:
-            return None
-        try:
-            made = [f"{head} ({self.check(head)})" for head in heads]
-        except (OSError, ValueError, LookupError) as e:
-            print(f"{cell.rd.name}: {turn['name']} not recorded through loom serve, said instead: {e}", file=sys.stderr)
-            return None
-        return "checked through loom serve: " + ", ".join(made)
-
-    def check(self, head: str) -> str:
-        """Record the person's check of the result whose head the PDF prints as `head`, a POST to `/api/checks` as the viewer's page sends it, and give the check's id; a save not yet compiled is waited for, up to `SERVE_WAIT` seconds."""
-        end = time.monotonic() + SERVE_WAIT
-        while time.monotonic() < end:
-            state = self._call("/api/state")[1]
-            status, report = (0, {}) if state["compiling"] or not state["pdf"] else self._call(f"/api/report?v={state['pdf']}")  # fmt: skip
-            if status == 200:
-                ids = [r["id"] for r in report["results"] if r["printed"] == head]
-                if not ids:
-                    raise LookupError(f"the PDF prints no {head}")
-                status, said = self._call("/api/checks", {"v": state["pdf"], "result": ids[0]})
-                if status == 201:
-                    return str(said["id"])
-                if said.get("error") not in ("changed", "stale-pdf"):  # anything but a save still compiling
-                    raise ValueError(f"{head}: {said.get('message') or status}")
-            time.sleep(1)
-        raise TimeoutError(f"{head}: the saved paper did not compile within {SERVE_WAIT} s")
-
-    def _call(self, path: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
-        """GET `path` from the running server, or POST `body` there with the headers a browser sets on the viewer's own page; the status and the JSON answered, {} for none."""
-        own = f"http://127.0.0.1:{self.port}"
-        sent = {"Content-Type": "application/json", "Origin": own, "Sec-Fetch-Site": "same-origin"}
-        data = None if body is None else json.dumps(body).encode()
-        try:
-            with urllib.request.urlopen(urllib.request.Request(own + path, data, sent if data else {}), timeout=30) as got:  # fmt: skip
-                status, raw = got.status, got.read()
-        except urllib.error.HTTPError as e:
-            status, raw = e.code, e.read()
-        try:
-            return status, json.loads(raw)
-        except ValueError:
-            return status, {}
 
     def teardown(self, cell: Cell) -> None:
         if self.served is not None and self.served.poll() is None:

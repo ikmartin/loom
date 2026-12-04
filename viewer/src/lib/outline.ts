@@ -1,4 +1,4 @@
-// Each result's outline on the pages it covers, from where TeX placed its head and its end: a box across the text block from just above the head's baseline to just below the end, cut at each page break; and where its check's glyph stands, in a margin by its head's line, clear of the paper's ink.
+// Each result's outline on the pages it covers, from where TeX placed its head and its end: a box across the text block from just above the head's baseline to just below the end, cut at each page break; and where its Lean glyph stands, in a margin by its head's line, clear of the paper's ink.
 
 import type { Block, Result } from './api';
 
@@ -6,7 +6,7 @@ import type { Block, Result } from './api';
 export const ABOVE = 10;
 export const BELOW = 3;
 export const SIDE = 4;
-/** Points from a head's baseline up to the middle of its line, where a check's glyph is centred. */
+/** Points from a head's baseline up to the middle of its line, where a Lean glyph is centred. */
 export const LINE = 3;
 
 /** One page's piece of an outline, in PDF points from the page's lower left: `first` holds the head, `last` the end. */
@@ -37,7 +37,7 @@ export function boxes(r: Result, block: Block): Box[] {
 	return out;
 }
 
-/** Where `r`'s check glyph stands, in PDF points from its page's lower left: beside the outline's edges (`left`, `right`), level with the middle of the head's line. */
+/** Where `r`'s Lean glyph stands, in PDF points from its page's lower left: beside the outline's edges (`left`, `right`), level with the middle of the head's line. */
 export function glyphAt(r: Result, block: Block): { page: number; left: number; right: number; y: number } {
 	return { page: r.start.page, left: block.left - SIDE, right: block.left + block.width + SIDE, y: r.start.y + LINE };
 }

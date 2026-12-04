@@ -1,6 +1,6 @@
 """A paper's link to its Lean, how that Lean stands, and the leanblueprint blueprint loom exports from the paper.
 
-A result names the declarations that formalize it by `\\lean{A, B}` in its statement, as leanblueprint writes it; where the mention stands names the result, so no label is needed. Its Lean status is Lean's latest verdict on each of them (`lean.latest`), in the Lean check's words, with whether lean/ is still as that check read it (`status`). A paper that uses `\\lean` or `\\uses` without defining either compiles in loom, whose hooks define them as no-ops and say so in TeX's report, and loom offers the paper their definitions as a suggested edit on its preamble (`offer`), which the person keeps or leaves. The blueprint (`blueprint`) is a standard leanblueprint `blueprint/src/`, its content written afresh from the paper on each run, its `\\leanok` set from loom's records alone (`marks`), never from the paper.
+A result names the declarations that formalize it by `\\lean{A, B}` in its statement, as leanblueprint writes it; where the mention stands names the result, so no label is needed. Its Lean status is Lean's latest verdict on each of them (`lean.latest`), in the Lean check's words, with whether lean/ is still as that check read it (`status`); the person reads each beside the statement as lean/ writes it (`shown`), to confirm that it says what the paper says (`loom.confirmations`). A paper that uses `\\lean` or `\\uses` without defining either compiles in loom, whose hooks define them as no-ops and say so in TeX's report, and loom offers the paper their definitions as a suggested edit on its preamble (`offer`), which the person keeps or leaves. The blueprint (`blueprint`) is a standard leanblueprint `blueprint/src/`, its content written afresh from the paper on each run, its `\\leanok` set from loom's records alone (`marks`), never from the paper.
 """
 
 from __future__ import annotations
@@ -53,6 +53,9 @@ DERIVED = ("content.tex", "macros/common.tex")
 #: Packages the blueprint's pages load already, or that would clash there or need what they lack.
 _SETTLED = {"amsmath", "amssymb", "amsthm", "mathtools", "hyperref", "cleveref", "geometry", "fullpage", "fontenc", "inputenc", "babel", "microtype", "lmodern", "fontspec", "unicode-math", "mathpazo", "mathptmx", "fourier", "times", "newtxtext", "newtxmath", "libertine", "biblatex", "natbib", "amsrefs", "todonotes", "showkeys", "bookmark", "blueprint", "expl3"}  # fmt: skip
 _PACKAGE = re.compile(r"\\usepackage\s*(\[[^\]]*\])?\s*\{([^{}]*)\}")
+#: A Lean declaration's first line, its indent, keyword and name, after any attribute and modifier; and a namespace or section opened or closed.
+_DECLARATION = re.compile(r"(\s*)(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|nonrec|partial|unsafe)\s+)*(theorem|lemma|def|abbrev|instance|structure|class|inductive|axiom|opaque)\s+([^\s:({\[⦃]+)")  # fmt: skip
+_SCOPE = re.compile(r"\s*(namespace|section|end)\b[ \t]*(\S*)")
 
 
 class Refused(Exception):
@@ -74,8 +77,37 @@ def declarations(r: Result) -> list[str]:
     return list(dict.fromkeys(k for m in r.mentions if m.kind == "lean" for k in m.keys))
 
 
+def shown(quilt: Path, results: Sequence[Result]) -> dict[int, list[dict[str, Any]]]:
+    """Each result's Lean as the person reads it beside its statement: each declaration its `\\lean` names, with Lean's latest verdict and the Lean as lean/ writes it.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    results : sequence of texsource.Result
+        The document's results.
+
+    Returns
+    -------
+    dict of int to list of dict
+        By the result's index, for each one whose `\\lean` names any declaration, one dict per declaration: `name`; `said`, Lean's latest verdict in the Lean check's words with that check's speed and date and whether it is current, lean/ unchanged since, or that no check has read it, or that the quilt has no Lean project; `text`, its statement as lean/ writes it (`written`), '' where no check has placed it; and `uses`, each of the project's own declarations that statement names, by `name` and `text`.
+    """
+    named = {i: names for i, r in enumerate(results) if (names := declarations(r))}
+    held = (quilt / lean.LEAN).is_dir()
+    rows = {r["name"]: r for r in lean.latest(quilt)} if named and held else {}
+    out: dict[int, list[dict[str, Any]]] = {}
+    for i, names in named.items():
+        out[i] = []
+        for n in names:
+            row = rows.get(n, {})
+            said = _said(n, row or None) if held else f"the quilt has no Lean project in {lean.LEAN}/ to hold {n}"
+            uses = [{"name": u, "text": written(quilt, u, m)} for u, m in row.get("means", {}).items()]
+            out[i].append({"name": n, "said": said, "text": written(quilt, n, row.get("module", "")), "uses": uses})
+    return out
+
+
 def status(quilt: Path, results: Sequence[Result]) -> dict[int, list[str]]:
-    """Each result's Lean status, as `loom resolve` prints it and Docs shows it beside the person's check.
+    """Each result's Lean status, as `loom resolve` prints it under the person's confirmation: Lean's verdict on each declaration its `\\lean` names, a line each (`shown`'s `said`).
 
     Parameters
     ----------
@@ -87,17 +119,61 @@ def status(quilt: Path, results: Sequence[Result]) -> dict[int, list[str]]:
     Returns
     -------
     dict of int to list of str
-        By the result's index, for each one whose `\\lean` names any declaration: a line for each, Lean's latest verdict in the Lean check's words with that check's speed and date and whether it is current, lean/ unchanged since; or that no check has read it; or one line where the quilt has no Lean project.
     """
-    named = {i: names for i, r in enumerate(results) if (names := declarations(r))}
-    if named and not (quilt / lean.LEAN).is_dir():
-        return {i: [f"the quilt has no Lean project in {lean.LEAN}/ to hold {', '.join(n)}"] for i, n in named.items()}
-    rows = {r["name"]: r for r in lean.latest(quilt)} if named else {}
-    return {i: [_said(n, rows.get(n)) for n in names] for i, names in named.items()}
+    return {i: [d["said"] for d in got] for i, got in shown(quilt, results).items()}
 
 
-def confirmed(quilt: Path, document: str, results: Sequence[Result], i: int) -> bool:
-    """Whether the person has confirmed that the Lean statements result `i` names say what its statement says: what a statement's `\\leanok` rests on, and a proof's with Lean's verdict.
+def written(quilt: Path, name: str, module: str = "") -> str:
+    """A declaration as lean/ writes it: a theorem's, a lemma's, an axiom's or an instance's statement up to its `:=`, any other whole; '' where lean/ does not hold it.
+
+    It is looked for in `module`'s file, then in each of the project's own files. Each namespace opened before it is followed, so `Small.two` is found as `theorem two` inside `namespace Small`. It starts at its keyword: its docstring, attributes and modifiers (`protected`, `noncomputable`) are left out, as are the section's variables.
+    """
+    folder = quilt / lean.LEAN
+    first = [(folder / Path(*module.split("."))).with_suffix(".lean")] if module else []
+    rest = sorted(f for f in folder.rglob("*.lean") if ".lake" not in f.relative_to(folder).parts) if folder.is_dir() else []  # fmt: skip
+    for file in dict.fromkeys([*first, *rest]):
+        try:
+            found = _written(file.read_text(encoding="utf-8").split("\n"), name)
+        except (OSError, ValueError):
+            continue
+        if found:
+            return found
+    return ""
+
+
+def _written(lines: list[str], name: str) -> str:
+    """Declaration `name` as `lines` of a Lean file write it, as `written` gives it; '' where they do not."""
+    spaces: list[list[str]] = []
+    for k, line in enumerate(lines):
+        if scope := _SCOPE.match(line):
+            if scope[1] == "end":
+                spaces = spaces[:-1]
+            else:
+                spaces.append(scope[2].split(".") if scope[1] == "namespace" and scope[2] else [])
+            continue
+        d = _DECLARATION.match(line)
+        rooted = d is not None and d[3].startswith("_root_.")
+        if d is None or name != (d[3][7:] if rooted else ".".join([*(p for s in spaces for p in s), d[3]])):
+            continue
+        indent = len(d[1])
+        end = next((j for j in range(k + 1, len(lines)) if not lines[j].strip() or (len(lines[j]) - len(lines[j].lstrip()) <= indent and not lines[j].lstrip().startswith(("|", "where", "deriving")))), len(lines))  # fmt: skip
+        text = "\n".join([line[d.start(2) :], *lines[k + 1 : end]]).rstrip()
+        return _statement(text) if d[2] in ("theorem", "lemma", "axiom", "instance") else text
+    return ""
+
+
+def _statement(text: str) -> str:
+    """A declaration's text up to its first `:=` outside every bracket, trailing space left out."""
+    depth = 0
+    for k, ch in enumerate(text):
+        depth += 1 if ch in "([{⟨⦃" else -1 if ch in ")]}⟩⦄" else 0
+        if depth == 0 and text.startswith(":=", k):
+            return text[:k].rstrip()
+    return text
+
+
+def confirmed(quilt: Path, document: str, results: list[Result], report: texreport.Report, i: int) -> bool:
+    """Whether the person's confirmation that the Lean statements result `i` names say what its statement says stands now: what a statement's `\\leanok` rests on, and a proof's with Lean's verdict.
 
     Parameters
     ----------
@@ -105,20 +181,21 @@ def confirmed(quilt: Path, document: str, results: Sequence[Result], i: int) -> 
         The quilt's folder.
     document : str
         The main document, quilt-relative.
-    results : sequence of texsource.Result
+    results : list of texsource.Result
         The document's results as its source stands now.
+    report : texreport.Report
+        The last good compile's report.
     i : int
         The result, its index among `results`.
 
     Returns
     -------
     bool
-        False for every result: loom records no confirmation yet.
     """
-    return False
+    return marks(quilt, document, results, report)[i][0]
 
 
-def marks(quilt: Path, document: str, results: Sequence[Result]) -> list[tuple[bool, bool]]:
+def marks(quilt: Path, document: str, results: list[Result], report: texreport.Report) -> list[tuple[bool, bool]]:
     """Where the blueprint sets `\\leanok` for each result, from loom's records alone.
 
     Parameters
@@ -127,22 +204,20 @@ def marks(quilt: Path, document: str, results: Sequence[Result]) -> list[tuple[b
         The quilt's folder.
     document : str
         The main document, quilt-relative.
-    results : sequence of texsource.Result
+    results : list of texsource.Result
         The document's results as its source stands now.
+    report : texreport.Report
+        The last good compile's report.
 
     Returns
     -------
     list of (bool, bool)
-        For each result, on its statement and on its proof: the statement's once its `\\lean` names a declaration and the person has confirmed it (`confirmed`); the proof's once, besides, Lean accepted every declaration it names on Lean's standard axioms alone, in a check of lean/ as it stands.
+        For each result, on its statement and on its proof: the statement's once its `\\lean` names a declaration and the person's confirmation of it stands (`confirmations.statuses`); the proof's once, besides, Lean accepted every declaration it names on Lean's standard axioms alone, in a check of lean/ as it stands.
     """
-    rows = {r["name"]: r for r in lean.latest(quilt)} if (quilt / lean.LEAN).is_dir() else {}
-    out = []
-    for i, r in enumerate(results):
-        names = declarations(r)
-        stated = bool(names) and confirmed(quilt, document, results, i)
-        accepted = all(n in rows and rows[n]["verdict"] == "accepted" and rows[n]["current"] for n in names)
-        out.append((stated, stated and accepted))
-    return out
+    from loom import confirmations
+
+    got = confirmations.statuses(quilt, document, results, report)
+    return [(s.state in ("confirmed", "formalized"), s.state == "formalized") if (s := got.get(i)) else (False, False) for i in range(len(results))]  # fmt: skip
 
 
 def offer(quilt: Path, document: str, out: Path) -> records.Suggestion | None:
@@ -232,7 +307,7 @@ def blueprint(quilt: Path, document: str, to: Path | None = None) -> Blueprint:
             f"{src / clash[0]} is read by the compile of {document}, and the blueprint never touches the paper"
         )
     now = records.current(quilt, document, build.out, at)
-    results, marked = now.results, marks(quilt, document, now.results)
+    results, marked = now.results, marks(quilt, document, now.results, now.report)
     spans = [(r.file, *r.span) for r in results] + [(p.file, *p.span) for r in results for p in r.proofs]
     top = [i for i, r in enumerate(results) if not any(f == r.file and a < r.span[0] < b for f, a, b in spans)]
     envs: dict[str, str] = {}

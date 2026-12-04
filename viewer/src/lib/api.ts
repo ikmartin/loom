@@ -4,7 +4,7 @@ import type { Names } from './tex';
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its notes, suggestions, tasks and checks, that of the person's own settings, and that of the source and suggestions a review copy stands for. */
+/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its notes, suggestions, tasks and confirmations, that of the person's own settings, and that of the source and suggestions a review copy stands for. */
 export type State = {
 	version: number;
 	document: string | null;
@@ -140,13 +140,13 @@ type Spot = { id: string; by: string; name?: string; time: string; body: string;
 export type Note = Spot & { quote: string };
 /** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
 export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };
-/** How the person's check of a result stands, by the result's id in `/api/report`: `current`, `stale` with what `changed` since, or `blocked` by each `\todo` in it (`gaps`), checked or not; `id` and `time` are the check's, null where there is none. */
-export type Checked = { result: number; state: 'current' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; gaps: { file: string; line: number; text: string }[] };
-/** `/api/records`: the document's notes and suggestions on one PDF, and each result with a check or a gap. */
-/** How the Lean a result's `\lean` names stands: a line for each declaration, in the Lean check's words. */
-export type Leaned = { result: number; said: string[] };
+/** A declaration a result's `\lean` names: Lean's latest verdict on it, in the Lean check's words; its statement as lean/ writes it ('' where lean/ does not hold it); and each of the project's own declarations that statement names. */
+export type Declared = { name: string; said: string; text: string; uses: { name: string; text: string }[] };
+/** A result whose `\lean` names its Lean, by its id in `/api/report`: how the person's confirmation that the Lean states what it states stands (`unconfirmed`; `confirmed`, Lean not yet accepting its proof on its standard axioms; `formalized`; `stale` with what `changed` since; or `blocked` by each `\todo` in its statement, `todos`), the confirmation's `id` and `time` (null for none), why Confirm would be refused now (`unready`, '' for not), its statement's source and its Lean. */
+export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' | 'formalized' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; todos: Gap[]; unready: string; statement: string; lean: Declared[] };
 
-export type Records = { notes: Note[]; suggestions: Suggestion[]; checks?: Checked[]; lean?: Leaned[]; problems: string[] };
+/** `/api/records`: the document's notes and suggestions on one PDF, and each result whose `\lean` names its Lean. */
+export type Records = { notes: Note[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[] };
 
 /** The records of PDF `version`; throws once a newer compile has replaced it. */
 export async function records(version: number, get: typeof fetch = fetch): Promise<Records> {
@@ -155,12 +155,12 @@ export async function records(version: number, get: typeof fetch = fetch): Promi
 	return (await res.json()) as Records;
 }
 
-/** A `\todo` that blocks a result: its file, line and words. */
+/** A `\todo` in a result: its file, line and words. */
 export type Gap = { file: string; line: number; text: string };
 
-/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A note carries its quote and words, an edit (and a task) its old and new text and why, a check what changed since it was made, a gap or a check its result's id in `/api/report` and its proofs' source. */
+/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A note carries its quote and words, an edit (and a task) its old and new text and why, a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a gap or a confirmation its result's id in `/api/report`, and a gap its proofs' source. */
 export type Item = {
-	kind: 'suggestion' | 'task' | 'note' | 'check' | 'gap';
+	kind: 'suggestion' | 'task' | 'note' | 'confirmation' | 'gap';
 	id: string;
 	state: string;
 	head: string;
@@ -181,7 +181,9 @@ export type Item = {
 	proofs?: string[];
 	changed?: string[];
 	gaps?: Gap[];
-	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale check's changed `parts`; a decided one's `done` and when (`decided`). */
+	lean?: Declared[];
+	unready?: string;
+	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;
 	redoes?: string;

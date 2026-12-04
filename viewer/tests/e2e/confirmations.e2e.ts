@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by a result's first line says how its check stands (✓ current, ↻ stale after an edit, ! blocked by a \todo) and opens it over the page below the statement, its outline held while the card is open; an unchecked result shows a faint ○ there only while the pointer is over it, whose card checks it; and View ▾ hides the glyphs with the marks.
+// A result's Lean and the person's confirmation of it, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the confirmations the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by the first line of a result whose \lean names its Lean says how the confirmation stands (◐ confirmed while Lean has not accepted the proof, ✓ confirmed and accepted, ↻ stale after an edit, ! blocked by a \todo in the statement) and opens the statement beside its Lean over the page below it, its outline held while the card is open; one not yet confirmed shows a faint ○ there only while the pointer is over it, whose card confirms it; a result naming no Lean has no glyph; and View ▾ hides the glyphs with the marks.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -10,22 +10,27 @@ const theorem = { ...lemma, id: 2, env: 'theorem', printed: 'Theorem 2', number:
 const report = { block, results: [lemma, theorem] };
 const TIME = '2026-12-02T10:00:00+00:00';
 const UNSEEN = 'rgba(0, 0, 0, 0)';
+const SAID = 'Lean accepted G.cubic, resting on no axiom (incremental check of 2026-12-02, current)';
+const LEAN = [{ name: 'G.cubic', said: SAID, text: 'theorem cubic : Cubic 3', uses: [{ name: 'G.Cubic', text: 'def Cubic (n : Nat) : Prop := n = 3' }] }];
 
-type Checked = { result: number; state: string; id: string | null; time: string | null; changed: string[]; gaps: { file: string; line: number; text: string }[] };
+type Confirmation = { result: number; state: string; id: string | null; time: string | null; changed: string[]; todos: { file: string; line: number; text: string }[]; unready: string; statement: string; lean: typeof LEAN };
 
-/** The stand-in's checks, which the test changes as an edit would, and the POSTs to `/api/checks`. */
-async function checking(page: Page) {
-	const kept: { checks: Checked[]; sent: Record<string, unknown>[] } = { checks: [], sent: [] };
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], checks: kept.checks, problems: [] } }));
-	await page.route('**/api/checks', (route: Route) => {
+/** Result `result`'s Lean, as `/api/records` gives it, unconfirmed unless `more` says otherwise. */
+const leaned = (result: number, more: Partial<Confirmation> = {}): Confirmation => ({ result, state: 'unconfirmed', id: null, time: null, changed: [], todos: [], unready: '', statement: 'A cubic graph has a cycle. \\lean{G.cubic}', lean: LEAN, ...more });
+
+/** The stand-in's confirmations, which the test changes as an edit or a Lean check would, and the POSTs to `/api/confirm`. */
+async function confirming(page: Page, results: number[] = [1]) {
+	const kept: { confirmations: Confirmation[]; sent: Record<string, unknown>[] } = { confirmations: results.map((r) => leaned(r)), sent: [] };
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations: kept.confirmations, problems: [] } }));
+	await page.route('**/api/confirm', (route: Route) => {
 		kept.sent.push(route.request().postDataJSON() as Record<string, unknown>);
-		kept.checks = [{ result: 1, state: 'current', id: 'c-aaaaaaaa', time: TIME, changed: [], gaps: [] }];
+		kept.confirmations = kept.confirmations.map((c) => (c.result === 1 ? { ...c, state: 'formalized', id: 'c-aaaaaaaa', time: TIME } : c));
 		return route.fulfill({ status: 201, json: { id: 'c-aaaaaaaa' } });
 	});
 	return kept;
 }
 
-/** Result `id`'s glyph, with the pointer first over the middle of its statement, so an unchecked one's ○ shows. */
+/** Result `id`'s glyph, with the pointer first over the middle of its statement, so an unconfirmed one's ○ shows. */
 async function glyphOf(page: Page, id: number) {
 	const at = (await page.locator(`.outline[data-result="${id}"]`).boundingBox())!;
 	await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -34,9 +39,9 @@ async function glyphOf(page: Page, id: number) {
 
 const border = (page: Page, id: number) => page.locator(`.outline[data-result="${id}"]`).evaluate((el) => getComputedStyle(el).borderTopColor);
 
-test('a check opens from its glyph in the margin: a faint ○ while the pointer is over an unchecked result, then ✓, ↻ after an edit and ! for a \\todo; the outline shows only while its card is open', async ({ page }) => {
+test('a result’s Lean opens from its glyph in the margin: a faint ○ while the pointer is over it unconfirmed, ✓ once confirmed and accepted, ◐ while Lean has not accepted its proof, ↻ after an edit and ! for a \\todo; a result naming no Lean has none', async ({ page }) => {
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'three']) }, { 1: report, 2: report });
-	const kept = await checking(page);
+	const kept = await confirming(page);
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 
@@ -54,6 +59,7 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	await page.mouse.move(at.x + 40, at.y + 6);
 	await expect(lemmas).toBeVisible();
 	await expect(lemmas).toHaveText('○');
+	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean not confirmed');
 	await lemmas.evaluate((el) => {
 		const w = window as unknown as { gone: number };
 		w.gone = 0;
@@ -79,33 +85,37 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	expect(Math.abs(place.line)).toBeLessThan(1.5);
 	expect(Math.abs(place.font)).toBeLessThan(0.1);
 
-	// resting on the ○ opens its card, and the result's outline shows as the found flash draws it, held while the card is open
-	const card = page.getByRole('group', { name: 'your check' });
+	// resting on the ○ opens its card, the statement beside its Lean, and the result's outline shows as the found flash draws it, held while the card is open
+	const card = page.getByRole('group', { name: 'Lean confirmation' });
 	await expect(card).toContainText('Lemma 1');
-	await expect(card).toContainText('You have not checked this.');
+	await expect(card).toContainText('You have not confirmed that its Lean states what it states.');
+	await expect(card.getByRole('region', { name: 'The paper' })).toHaveText(/^The paper\s*A cubic graph has a cycle\.\s*$/);
+	const lean = card.getByRole('region', { name: 'Lean' });
+	await expect(lean.locator('pre')).toHaveText(['theorem cubic : Cubic 3', 'def Cubic (n : Nat) : Prop := n = 3']);
+	await expect(lean).toContainText('It uses G.Cubic:');
+	await expect(lean).toContainText(SAID);
 	await expect(outline).toHaveClass(/open/);
 	expect(await border(page, 1)).toBe('rgb(58, 123, 213)');
-	await expect(page.locator('.outline[data-result="2"]')).not.toHaveClass(/open/);
 	await lemmas.click();
-	// the card stands over the page below the statement, which keeps its width
+	// the card stands over the page below the statement, as wide as the text block
 	const below = () =>
 		page.evaluate(() => {
 			const outline = document.querySelector('.outline[data-result="1"]')!.getBoundingClientRect();
 			const sheet = document.querySelector('.page[data-page="1"]')!.getBoundingClientRect();
-			const card = document.querySelector('[aria-label="your check"]')!.getBoundingClientRect();
-			return card.top >= outline.bottom && card.left < sheet.right;
+			const card = document.querySelector('[aria-label="Lean confirmation"]')!.getBoundingClientRect();
+			return card.top >= outline.bottom && card.left < sheet.right && card.width > 400;
 		});
 	await expect.poll(below).toBe(true);
-	const button = card.getByRole('button', { name: 'Check' });
+	const button = card.getByRole('button', { name: 'Confirm' });
 	expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(22);
 	await button.click();
-	await expect(card).toContainText('You checked this on 2026-12-02. Nothing in it, its proof or what it uses has changed since.');
+	await expect(card).toContainText('You confirmed on 2026-12-02 that its Lean states what it states, and Lean accepted its proof on its standard axioms.');
 	expect(kept.sent).toEqual([{ v: 1, result: 1 }]);
-	await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Confirm again' })).toBeVisible();
 	await expect(lemmas).toHaveText('✓');
-	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: checked');
+	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean confirmed, its proof accepted');
 
-	// closed, the outline goes; the ✓ stays with the pointer away, and an unchecked result's ○ goes once the pointer leaves it
+	// closed, the outline goes and the ✓ stays; a result naming no Lean shows nothing, the pointer over it or not
 	await page.mouse.move(5, 5);
 	await page.keyboard.press('Escape');
 	await expect(card).not.toBeAttached();
@@ -113,35 +123,42 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	expect(await border(page, 1)).toBe(UNSEEN);
 	await expect(lemmas).toBeVisible();
 	const theorems = await glyphOf(page, 2);
-	await expect(theorems).toHaveText('○');
-	await expect(theorems).toBeVisible();
-	await page.mouse.move(5, 5);
 	await expect(theorems).toBeHidden();
-	await expect(lemmas).toBeVisible();
+	await page.waitForTimeout(400);
+	await expect(card).not.toBeAttached();
 
-	// an edit to a result it uses: a new PDF, on which the check reads stale and says what changed
-	kept.checks = [{ ...kept.checks[0], state: 'stale', changed: ['Theorem 2, which it uses, changed'] }];
+	// a Lean check that has not accepted its proof: ◐ at rest
+	kept.confirmations = [{ ...kept.confirmations[0], state: 'confirmed' }];
 	server.next({ pdf: 2, pages: 2 });
 	await expect(page.locator('.sheet[data-pdf="2"]')).toBeAttached();
-	await expect(lemmas).toHaveText('↻');
-	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: check stale');
-	await expect(card).not.toBeAttached();
+	await expect(lemmas).toHaveText('◐');
+	await page.mouse.move(5, 5);
+	await expect(lemmas).toBeVisible();
+	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean confirmed, its proof not yet accepted');
 	await lemmas.click();
-	await expect(card).toContainText('You checked this on 2026-12-02. Since then:');
-	await expect(card.locator('li')).toHaveText(['Theorem 2, which it uses, changed']);
-	await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible();
+	await expect(card).toContainText('Lean has not accepted its proof on its standard axioms in a check of lean/ as it stands.');
 	await page.keyboard.press('Escape');
 
-	// a \todo saved in the theorem, which does not compile: no new PDF, and the theorem's ! shows at rest, its card with no Check
-	kept.checks = [...kept.checks, { result: 2, state: 'blocked', id: null, time: null, changed: [], gaps: [{ file: 'draft.tex', line: 12, text: '' }] }];
-	server.next({ pages: 3, last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'draft.tex', line: 12 } });
-	await expect(theorems).toHaveText('!');
-	await expect(theorems).toBeVisible();
-	await expect(theorems).toHaveAttribute('aria-label', 'Theorem 2: blocked by a \\todo');
-	await theorems.click();
-	await expect(card).toContainText('A \\todo stands in it, so it cannot be checked:');
-	await expect(card.locator('li')).toHaveText(['\\todo at draft.tex line 12']);
-	await expect(card.getByRole('button', { name: /Check/ })).toHaveCount(0);
+	// an edit to a result its statement uses: stale, saying what changed
+	kept.confirmations = [{ ...kept.confirmations[0], state: 'stale', changed: ['Theorem 2, which it uses, changed'] }];
+	server.next({ pages: 3 });
+	await expect(lemmas).toHaveText('↻');
+	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean confirmation stale');
+	await lemmas.click();
+	await expect(card).toContainText('You confirmed its Lean on 2026-12-02. Since then:');
+	await expect(card.locator('li')).toHaveText(['Theorem 2, which it uses, changed']);
+	await expect(card.getByRole('button', { name: 'Confirm again' })).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// a \todo saved in its statement, which does not compile: no new PDF, and its ! shows at rest, its card with no Confirm
+	kept.confirmations = [{ ...kept.confirmations[0], state: 'blocked', changed: [], todos: [{ file: 'draft.tex', line: 5, text: '' }] }];
+	server.next({ pages: 4, last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'draft.tex', line: 5 } });
+	await expect(lemmas).toHaveText('!');
+	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: blocked by a \\todo');
+	await lemmas.click();
+	await expect(card).toContainText('You confirmed its Lean on 2026-12-02. A \\todo stands in its statement now:');
+	await expect(card.locator('li')).toHaveText(['\\todo at draft.tex line 5']);
+	await expect(card.getByRole('button', { name: /Confirm/ })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(card).not.toBeAttached();
 
@@ -149,18 +166,41 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	await page.getByRole('button', { name: 'View', exact: true }).click();
 	await page.getByRole('menuitem', { name: /^Hide marks/ }).click();
 	await expect(lemmas).toBeHidden();
-	await expect(theorems).toBeHidden();
 	await page.keyboard.press('Control+l');
 	await page.keyboard.press('m');
 	await expect(lemmas).toBeVisible();
-	await expect(theorems).toBeVisible();
-	await expect(page.locator('body')).not.toContainText(/verif|standing/i);
+	await expect(page.locator('body')).not.toContainText(/verif|standing|\bgap\b/i);
+});
+
+test('the statement and its Lean stand side by side where the card has room and one above the other where it has not, and Confirm waits, saying why, until Lean has read the Lean as it stands', async ({ page }) => {
+	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report });
+	const kept = await confirming(page);
+	const why = 'Lean has not read G.cubic as lean/ stands now; ask an agent to run loom lean check, then confirm';
+	kept.confirmations = [leaned(1, { unready: why })];
+	const sides = () =>
+		page.evaluate(() => {
+			const [paper, lean] = [...document.querySelectorAll('[aria-label="Lean confirmation"] section')].map((s) => s.getBoundingClientRect());
+			return { beside: Math.abs(paper.top - lean.top) < 1 && lean.left >= paper.right, under: lean.top >= paper.bottom };
+		});
+	for (const [width, beside] of [
+		[1440, true],
+		[720, false]
+	] as const) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto('/');
+		await (await glyphOf(page, 1)).click();
+		const card = page.getByRole('group', { name: 'Lean confirmation' });
+		await expect(card).toContainText(why);
+		await expect(card.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+		await expect.poll(sides).toEqual({ beside, under: !beside });
+	}
+	expect(kept.sent).toEqual([]);
 });
 
 test('the ○ counts its own cell and the band between a result’s pieces across a page break as the result, so it never goes on the way', async ({ page }) => {
 	const across = { ...lemma, id: 3, printed: 'Theorem 3', start: { page: 1, x: 72, y: 200 }, stop: { page: 2, x: 300, y: 650 } };
 	await serve(page, { 1: pdf(['one', 'two']) }, { 1: { block, results: [lemma, across] } });
-	await checking(page);
+	await confirming(page, [1, 3]);
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 	const ring = page.locator('.glyph[data-result="1"]');
@@ -175,6 +215,7 @@ test('the ○ counts its own cell and the band between a result’s pieces acros
 	const gone = () => page.evaluate(() => (window as unknown as { gone: number }).gone);
 
 	// straight into the ○'s own cell from the margin, never crossing the statement
+	await expect(ring).toHaveAttribute('data-state', 'unconfirmed');
 	const cell = (await ring.boundingBox())!;
 	await page.mouse.move(cell.x + cell.width + 30, cell.y - 60);
 	await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2, { steps: 4 });
@@ -203,13 +244,13 @@ test('the ○ counts its own cell and the band between a result’s pieces acros
 	await expect(page.locator('.glyph[data-result="3"]')).toHaveClass(/over/);
 });
 
-test('the hover cards inside a check card open away from its result, below a card under it and above a card over it', async ({ page }) => {
+test('the hover cards inside a Lean card open away from its result, below a card under it and above a card over it', async ({ page }) => {
 	const low = { ...lemma, id: 3, printed: 'Lemma 3', start: { page: 1, x: 72, y: 220 }, stop: { page: 1, x: 300, y: 170 } };
 	await serve(page, { 1: pdf(['one', 'two']) }, { 1: { block, results: [lemma, low] } });
-	await checking(page);
+	await confirming(page, [1, 3]);
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
-	const card = page.getByRole('group', { name: 'your check' });
+	const card = page.getByRole('group', { name: 'Lean confirmation' });
 	const tip = page.getByRole('tooltip');
 	/** Whether the hover card of the card's `name` button stands clear of result `id`'s outline, on the side away from it. */
 	const away = async (id: number, name: RegExp) => {
@@ -225,7 +266,7 @@ test('the hover cards inside a check card open away from its result, below a car
 	// the lemma near the view's top: its card below it, the hover cards below their buttons
 	await (await glyphOf(page, 1)).click();
 	await expect(card).toContainText('Lemma 1');
-	expect(await away(1, /^Check/)).toBe(true);
+	expect(await away(1, /^Confirm/)).toBe(true);
 	expect(await away(1, /^Close/)).toBe(true);
 	await page.keyboard.press('Escape');
 
@@ -238,34 +279,8 @@ test('the hover cards inside a check card open away from its result, below a car
 	await expect(card).toContainText('Lemma 3');
 	const [c, o] = [(await card.boundingBox())!, (await page.locator('.outline[data-result="3"]').boundingBox())!];
 	expect(c.y + c.height).toBeLessThanOrEqual(o.y);
-	expect(await away(3, /^Check/)).toBe(true);
+	expect(await away(3, /^Confirm/)).toBe(true);
 	expect(await away(3, /^Close/)).toBe(true);
-});
-
-test("a result whose \\lean names its Lean shows how that Lean stands, quietly, under the person's check", async ({ page }) => {
-	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report });
-	const said = ['Lean accepted Small.two, resting on no axiom (incremental check of 2026-12-02, not current: lean/ changed since)', 'no Lean check has read Small.gone; loom lean check Small.gone reads it'];
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], checks: [], lean: [{ result: 1, said }], problems: [] } }));
-	await page.setViewportSize({ width: 1280, height: 800 });
-	await page.goto('/');
-
-	await (await glyphOf(page, 1)).click();
-	const card = page.getByRole('group', { name: 'your check' });
-	await expect(card).toContainText('You have not checked this.');
-	const lean = card.getByRole('region', { name: 'Lean' });
-	await expect(lean.locator('li')).toHaveText(said);
-	// under the person's check and its button, measured in one step since the card is placed anew once it has its height
-	const below = () =>
-		page.evaluate(() => {
-			const card = document.querySelector('[aria-label="your check"]')!;
-			return card.querySelector('.lean')!.getBoundingClientRect().top >= card.querySelector('button.primary')!.getBoundingClientRect().bottom;
-		});
-	await expect.poll(below).toBe(true);
-
-	await page.keyboard.press('Escape');
-	await (await glyphOf(page, 2)).click();
-	await expect(card).toBeVisible();
-	await expect(card.getByRole('region', { name: 'Lean' })).toHaveCount(0);
 });
 
 test('a glyph never covers the paper’s ink: past a note in the right margin, else in the left margin by the head, else on a backing; and it is the body type at the zoom, from 12 to 20 pixels', async ({ page }) => {
@@ -275,8 +290,8 @@ test('a glyph never covers the paper’s ink: past a note in the right margin, e
 	const notes: [number, number][][] = [[[548, 580]], [[548, 612]], [[0, 66], [548, 612]]];
 	const drawn = Object.fromEntries(notes.map((boxes, i) => [i, fill(...boxes)]));
 	await serve(page, { 1: pdf(['one', 'two', 'three'], drawn) }, { 1: { block, results: [at(1), at(2), at(3)] } });
-	const checks = [1, 2, 3].map((result) => ({ result, state: 'current', id: `c-${result}`, time: TIME, changed: [], gaps: [] }));
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], checks, problems: [] } }));
+	const confirmations = [1, 2, 3].map((result) => leaned(result, { state: 'formalized', id: `c-${result}`, time: TIME }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations, problems: [] } }));
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 

@@ -1,6 +1,6 @@
 """What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
-An item is a pending suggestion; an open note, an agent's or the person's own; a check gone stale, or found on no result (`lost`); a result a `\\todo` blocks (a `gap`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`); a lost check, the head and text it pinned. Formalizations and digests to check would be further kinds.
+An item is a pending suggestion; an open note, an agent's or the person's own; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `gap`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from loom import checks, pdfmap, records, resolve, texsource
+from loom import confirmations, formal, pdfmap, records, resolve, texsource
 
 #: How far back the person's decisions are listed to be taken back.
 RECENT = timedelta(days=7)
@@ -32,7 +32,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `note`, `check`, `gap`, `task`), its `id` (a task's, else the record's or check's; a gap's is its file and line), `state` (a record's spot, or `stale`, `lost`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a stale check the `parts` that changed. Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `checked`) and `decided`, when, a check named by its result's number now where it stands on one, and a lost check discarded as it was. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `note`, `confirmation`, `gap`, `task`), its `id` (a task's, else the record's or confirmation's; a gap's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation its result's `lean` (`formal.shown`) and why Confirm waits (`unready`), and a stale one the `parts` that changed. Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
     """
     now, spots = records.place(quilt, document, out)
     if now is None:
@@ -76,55 +76,41 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
         elif s.document == document and (s.kept or s.discarded) and s.decided >= since:
             decided.append({**on(s), "done": "kept" if s.kept else "discarded", "decided": s.decided})
     current = texsource.read(quilt / document, now.report, out / ".sources")
-    standing, lost = checks.standings(quilt, document, current, now.report)
-    for i, st in standing.items():
+
+    def result(i: int, proofs: bool) -> dict[str, Any]:
         r = current[i]
-        if st.state not in ("stale", "blocked"):
-            continue
         start = r.report.start if r.report is not None else None
-        stale = st.state == "stale" and st.check is not None
-        item: dict[str, Any] = {"kind": "check" if stale else "gap", "state": st.state, "place": -1, "span": None}
-        item |= {
-            "id": st.check.id if stale and st.check else f"{r.file}:{r.begin}",
-            "result": r.report.id if r.report else None,
+        made: dict[str, Any] = {"result": r.report.id if r.report else None, "head": resolve.title(r), "text": r.text}
+        made |= {
+            "proofs": [p.text for p in r.proofs] if proofs else [],
+            "span": None,
+            "time": None,
+            "changed": [],
+            "place": -1,
         }
-        item |= {
-            "head": resolve.title(r),
-            "text": r.text,
-            "proofs": [p.text for p in r.proofs],
-            "gaps": [vars(g) for g in st.gaps],
-        }
-        item |= {
-            "file": resolve.shown(r.file, folder),
-            "lines": [r.begin, r.end],
-            "time": st.check.time if st.check else None,
-        }
-        item |= {"at": {"page": start.page, "y": start.y} if start else None, "changed": list(st.changed)}
-        if stale and st.check:
-            item["parts"] = checks.changes(quilt, document, current, now.report, i, st.check)
+        at = {"page": start.page, "y": start.y} if start else None
+        return {**made, "file": resolve.shown(r.file, folder), "lines": [r.begin, r.end], "at": at}
+
+    for i, got in confirmations.todos(quilt, document, current, now.report).items():
+        r = current[i]
+        items.append({**result(i, True), "kind": "gap", "id": f"{r.file}:{r.begin}", "state": "blocked", "gaps": [vars(t) for t in got]})  # fmt: skip
+    leans = formal.shown(quilt, current)
+    for i, st in confirmations.statuses(quilt, document, current, now.report).items():
+        if st.state not in ("unconfirmed", "stale"):
+            continue
+        c, r = st.confirmation, current[i]
+        item = {**result(i, False), "kind": "confirmation", "id": c.id if c else f"lean:{r.file}:{r.begin}"}
+        item |= {"state": st.state, "time": c.time if c else None, "changed": list(st.changed), "gaps": []}
+        item |= {"lean": leans[i], "unready": st.unready}
+        if c and st.state == "stale":
+            item["parts"] = confirmations.changes(quilt, document, current, now.report, i, c)
         items.append(item)
-    for c in lost:
-        kept = {
-            "head": c.texts.get("head", ""),
-            "text": c.texts.get("statement", ""),
-            "proofs": [c.texts.get("proof", "")],
-        }
-        gone = {"gone": {"env": c.on.env, "label": c.on.label}}
-        items.append(
-            {"kind": "check", "id": c.id, "state": "lost", "time": c.time, **_NOWHERE, **kept, **gone, "place": -1}
-        )
-    found = checks.found(quilt, document, current, now.report)
-    for c in checks.read(quilt)[0]:
+    found = confirmations.found(quilt, document, current, now.report)
+    for c in confirmations.read(quilt)[0]:
         if c.document == document and c.by == "person" and c.time >= since:
             head = resolve.title(current[found[c.id]]) if c.id in found else c.texts.get("head", c.on.env)
-            done = {"kind": "check", "id": c.id, "state": "checked", "done": "checked", "decided": c.time, "place": -1}
-            decided.append({**done, **_NOWHERE, "head": head, "text": c.texts.get("statement", "")})
-    for c, time in checks.discarded(quilt):
-        if c.document == document and time >= since:
-            done = {"kind": "check", "id": c.id, "state": "lost", "done": "discarded", "decided": time, "place": -1}
-            decided.append(
-                {**done, **_NOWHERE, "head": c.texts.get("head", c.on.env), "text": c.texts.get("statement", "")}
-            )
+            done = {"kind": "confirmation", "id": c.id, "state": "confirmed", "done": "confirmed", "decided": c.time}
+            decided.append({**done, **_NOWHERE, "head": head, "text": c.texts.get("statement", ""), "place": -1})
     return sorted(items, key=_order), sorted(decided, key=lambda d: d["decided"], reverse=True)
 
 

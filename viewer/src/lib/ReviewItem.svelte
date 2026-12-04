@@ -1,21 +1,22 @@
 <script lang="ts" module>
 	import type { Item } from './api';
 
-	/** The acts a row offers at its right while it waits: none on a stale check opened, whose acts are in what it opens to. */
+	/** The acts a row offers at its right while it waits: none on a confirmation opened, whose act is in what it opens to. */
 	export function offered(item: Item, open: boolean): string[] {
 		if (item.kind === 'note') return ['resolve'];
 		if (item.kind === 'task') return ['drop'];
-		if (item.kind === 'check') return item.state === 'lost' ? ['discard'] : open ? [] : ['open'];
+		if (item.kind === 'confirmation') return open ? [] : ['open'];
 		if (item.kind !== 'suggestion') return [];
 		return item.state === 'placed' ? ['keep', 'discard'] : item.state === 'stale' && !item.made ? ['redo', 'discard'] : ['discard'];
 	}
 
 	/** What takes each act back, by what was done. */
-	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', resolved: 'reopen', checked: 'withdraw', asked: 'drop', dropped: 'redo' };
+	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', resolved: 'reopen', confirmed: 'withdraw', asked: 'drop', dropped: 'redo' };
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a note's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a stale check as a narrative, what was checked and when, what changed since part by part, and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why.
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a note's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part, and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why.
+	import LeanBeside from './LeanBeside.svelte';
 	import { changed, fragment, inMath } from './tex';
 	import Tex from './Tex.svelte';
 	import { ui } from './ui.svelte';
@@ -50,11 +51,11 @@
 	} = $props();
 
 	const edit = $derived(item.kind === 'suggestion' || item.kind === 'task');
-	const checked = $derived(item.kind === 'check' && item.state === 'stale');
+	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
 	const back = $derived(INVERSE[done ?? ''] ?? '');
 	/** An edit's words, set as a formula where they were cut from one. */
 	const alone = (tex: string) => fragment(tex, item.span ? inMath(item.text, item.span[0]) : undefined);
-	const head = $derived(item.head ? (item.state === 'lost' ? words.was(item.head) : item.head) : item.gone ? words.gone(item.gone.env, item.gone.label) : '');
+	const head = $derived(item.head || (item.gone ? words.gone(item.gone.env, item.gone.label) : ''));
 </script>
 
 {#snippet undo(a: string)}
@@ -75,8 +76,8 @@
 				<span class="said" role="status">{moved}</span>
 			{:else if done}
 				{#if words.done[done]}<span class="said">{words.done[done]}</span>{/if}
-				{#if back && !(open && checked)}{@render undo(back)}{/if}
-				{#each back && !(open && checked) ? trail : [] as t (t)}<span class="slot" aria-hidden="true">{words.acts[t]}</span>{/each}
+				{#if back && !(open && confirming)}{@render undo(back)}{/if}
+				{#each back && !(open && confirming) ? trail : [] as t (t)}<span class="slot" aria-hidden="true">{words.acts[t]}</span>{/each}
 			{:else}
 				{#each offered(item, open) as a (a)}
 					<button title={words.hints[a]} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : onact(a))}>{words.acts[a]}</button>
@@ -92,10 +93,10 @@
 				<Tex tex={item.body || item.quote || ''} />
 			{:else if item.kind === 'gap'}
 				<Tex tex={(item.gaps ?? []).map(words.todo).join('; ')} />
-			{:else if item.state === 'checked'}
+			{:else if item.state === 'confirmed'}
 				<Tex tex={item.text} />
 			{:else}
-				{item.state === 'lost' ? words.lost : words.since(item.changed ?? [])}
+				{item.state === 'stale' ? words.since(item.changed ?? []) : words.declared((item.lean ?? []).map((d) => d.name))}
 			{/if}
 		</div>
 	{/if}
@@ -106,23 +107,22 @@
 				<div class="said-whole"><Tex tex={item.body || ''} /></div>
 				{#if item.quote && item.quote !== item.now}<p><span class="label">{words.filedOn}</span> <Tex tex={alone(item.quote)} /></p>{/if}
 			{/if}
-			{#if checked}
-				<h3>{words.story.checked(item.head, item.time ?? '')}</h3>
-				<h3>{words.story.changed}</h3>
-				{#each item.parts ?? [] as p, k (k)}
-					<p class="label">{words.story.part(p.part)}</p>
-					<div class="source">
-						{#if p.was === null}{words.story.unkept}{:else if !p.now}{words.story.gone}{:else}<Tex html={changed(p.was, p.now, ui.names)} />{/if}
-					</div>
-				{/each}
-				<details>
-					<summary>{words.story.now(item.head)}</summary>
-					<div class="source"><Tex tex={item.text} /></div>
-					{#each item.proofs ?? [] as p, k (k)}<div class="source proof"><span class="label">{words.proof}.</span> <Tex tex={p} /></div>{/each}
-				</details>
-				<h3>{words.story.asks(item.head)}</h3>
+			{#if confirming}
+				{#if item.state === 'stale'}
+					<h3>{words.story.confirmed(item.head, item.time ?? '')}</h3>
+					<h3>{words.story.changed}</h3>
+					{#each item.parts ?? [] as p, k (k)}
+						<p class="label">{words.story.part(p.part)}</p>
+						<div class="source">
+							{#if !p.now}{words.story.gone}{:else if p.part.startsWith('lean:')}{#if p.was}<pre class="was">{p.was}</pre>{/if}<pre>{p.now}</pre>{:else}<Tex html={changed(p.was ?? '', p.now, ui.names)} />{/if}
+						</div>
+					{/each}
+				{/if}
+				<LeanBeside statement={item.text} lean={item.lean ?? []} />
+				{#if item.unready}<p class="said">{item.unready}</p>{/if}
+				{#if item.state === 'stale'}<h3>{words.story.asks(item.head)}</h3>{/if}
 				<div class="acts">
-					{#if done === 'checked'}{@render undo('withdraw')}{:else if !done && !moved}<button class="primary" title={words.hints.check} disabled={busy} onclick={() => onact('check')}>{words.acts.check}</button>{/if}
+					{#if done === 'confirmed'}{@render undo('withdraw')}{:else if !done && !moved}<button class="primary" title={words.hints.confirm} disabled={busy || !!item.unready} onclick={() => onact('confirm')}>{words.acts.confirm}</button>{/if}
 				</div>
 			{:else if item.text}
 				<div class="source"><Tex tex={item.text} span={item.span} insert={edit && item.state === 'placed' ? item.new : undefined} /></div>
@@ -134,7 +134,6 @@
 			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : words.removed}</p>{/if}
 			{#if item.kind === 'task'}<p class="said">{words.task}</p>{/if}
 			{#if item.kind === 'gap'}<p class="said">{words.fill}</p>{/if}
-			{#if item.state === 'lost'}<p class="said">{words.lost}</p>{/if}
 			<p class="where">
 				{#if item.lines}{words.lines(item.file, item.lines)}{/if}
 				{#if item.at && document}<button class="see" title={words.seeHint} onclick={onsee}>{words.see(document)}</button>{/if}
@@ -259,16 +258,17 @@
 		border: 1px solid var(--rule);
 		border-radius: var(--rad-control);
 	}
+	.source pre {
+		margin: 0;
+		font: 12px/1.45 var(--mono);
+		white-space: pre-wrap;
+	}
+	.source pre.was {
+		color: var(--ink-faint);
+		text-decoration: line-through;
+	}
 	.proof {
 		margin-top: 6px;
-	}
-	details {
-		margin-top: 8px;
-	}
-	summary {
-		cursor: pointer;
-		color: var(--ink-soft);
-		font-size: 12.5px;
 	}
 	.body p {
 		margin: 6px 0;
