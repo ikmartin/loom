@@ -160,7 +160,11 @@ def test_loom_resolve_without_a_compile_says_to_serve_the_quilt_and_writes_nothi
 ) -> None:
     q = fresh(DOCS / "amsart.tex", tmp_path / "q", "amsart")
     code, _, err = run(q, "Theorem", "A")
-    assert code == 1 and err == f"Error: no compile of amsart.tex has reported its results yet: run loom serve {q}\n"
+    assert (
+        code == 1
+        and err
+        == "Error: no compile of amsart.tex has reported its results yet: loom serve compiles it on each save, and the person runs it\n"
+    )
     assert not any(isolated_home.iterdir()) and sorted(p.name for p in q.iterdir()) == ["amsart.tex"]
 
 

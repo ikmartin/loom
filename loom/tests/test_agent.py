@@ -177,7 +177,8 @@ def test_a_result_no_compile_has_read_and_a_quilt_never_compiled_are_refused(q: 
     code, _, err = run(bare, "note", "Lemma 1", "--says", "x")
     assert (
         code == 1
-        and err == f"Error: no compile of main.tex has reported its results yet: run loom serve {bare.root.resolve()}\n"
+        and err
+        == "Error: no compile of main.tex has reported its results yet: loom serve compiles it on each save, and the person runs it\n"
     )
 
 
@@ -189,8 +190,35 @@ def test_only_one_text_is_read_from_stdin(q: Quilt) -> None:
 def test_the_help_lists_the_person_s_commands_first_then_the_agent_s() -> None:
     said = CliRunner().invoke(main, ["--help"]).stdout
     person, agent = said.split("Commands:\n")[1].split("An agent's commands:\n")
-    assert sorted(line.split()[0] for line in agent.splitlines() if line.strip()) == sorted(AGENT_COMMANDS)
+    listed = sorted(line.split()[0] for line in agent.splitlines() if line.strip())
+    assert listed == sorted({c.split()[0] for c in AGENT_COMMANDS})
     assert {"serve", "add-modes"} <= {line.split()[0] for line in person.splitlines() if line.strip()}
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["serve", "/no/such/quilt"],
+        ["add-modes", "/no/such/quilt"],
+        ["lean", "fetch", "--quilt", "/no/such"],
+        ["serve", "--help"],
+    ],
+)
+def test_under_an_agent_marker_a_command_outside_the_table_refuses_before_reading_anything(
+    words: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unmarked = CliRunner().invoke(main, words)
+    assert "is set, as an agent's client sets it" not in unmarked.output
+    monkeypatch.setenv("CURSOR_AGENT", "1")
+    done = CliRunner().invoke(main, words)
+    path = " ".join(w for w in words if not w.startswith(("/", "-")))
+    assert (
+        done.exit_code == 2 and done.stdout == "" and "CURSOR_AGENT is set, as an agent's client sets it" in done.stderr
+    )
+    assert f"Ask the person to run loom {path}; an agent runs loom resolve, note, suggest" in done.stderr
+    for command in AGENT_COMMANDS:  # the table's own run, and fail on the missing quilt instead
+        got = CliRunner().invoke(main, [*command.split(), "--quilt", "/no/such", "x"][: 4 if "lean" in command else 5])
+        assert "as an agent's client sets it" not in got.output and "/no/such" in got.output
 
 
 def test_no_string_in_loom_turned_a_tex_command_into_a_control_character() -> None:
@@ -244,7 +272,7 @@ def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
     for verb in ("keep", "undo", "accept"):
         code, _, err = run(q, verb, sid)
         assert code == 2 and f"No such command '{verb}'" in err
-    assert set(AGENT_COMMANDS) <= set(main.commands) and not {"keep", "undo"} & set(main.commands)
+    assert {c.split()[0] for c in AGENT_COMMANDS} <= set(main.commands) and not {"keep", "undo"} & set(main.commands)
     for command in ("note", "suggest"):
         assert run(q, command, "Lemma 1", "--as", "person", "--says", "x")[0] == 2  # no name is taken
 

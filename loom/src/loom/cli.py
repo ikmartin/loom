@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import signal
 import sys
@@ -18,8 +19,10 @@ if TYPE_CHECKING:
 
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
-#: The commands an agent may run; the modes name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "note", "suggest", "lean", "blueprint")
+#: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, the MCP server offers these as its tools, and the modes and the orientation name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
+AGENT_COMMANDS = ("resolve", "note", "suggest", "lean", "lean check", "blueprint")
+#: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
+_PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
 AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI")
 #: Who a record filed by a command is by: an agent, whoever runs it; the person files in the viewer.
@@ -27,7 +30,22 @@ AGENT = "agent"
 
 
 class _Group(click.Group):
-    """The command group, whose help lists the person's commands first and then those an agent may run (K6)."""
+    """A command group whose commands outside `AGENT_COMMANDS` refuse under an agent marker, before anything is read; the top one's help lists the person's commands first and then those an agent may run (K6)."""
+
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        name, cmd, rest = super().resolve_command(ctx, args)
+        path = str(cmd and (cmd.name if ctx.parent is None else f"{ctx.command.name} {cmd.name}"))
+        marked = [m for m in AGENT_MARKERS if os.environ.get(m)]
+        if cmd is not None and marked and path not in AGENT_COMMANDS:
+            why = _PERSONS.get(path, f"loom {path} is the person's to run")
+            *some, last = AGENT_COMMANDS
+            _say(
+                f"{why}, and {marked[0]} is set, as an agent's client sets it",
+                f"Ask the person to run loom {path}; an agent runs loom {', '.join(some)} or {last}",
+            )
+        return name, cmd, rest
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         listed = [(n, c) for n in self.list_commands(ctx) if (c := self.get_command(ctx, n)) and not c.hidden]
@@ -132,7 +150,9 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     document = _document(quilt, document)
     build = Build(quilt, document)
     if not build.report.is_file() or not (build.sources / Path(document).name).is_file():
-        raise click.ClickException(f"no compile of {document} has reported its results yet: run loom serve {quilt}")
+        raise click.ClickException(
+            f"no compile of {document} has reported its results yet: loom serve compiles it on each save, and the person runs it"
+        )
     report = texreport.read(build.report)
     results = texsource.read(quilt / document, report, build.sources)
     query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
@@ -310,7 +330,7 @@ def _lean_quilt(quilt: Path | None) -> Path:
     return Path(quilt or (parent.params.get("quilt") if parent else None) or ".").resolve()
 
 
-@main.group(invoke_without_command=True)
+@main.group(cls=_Group, invoke_without_command=True)
 @click.option(
     "--quilt",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
@@ -389,13 +409,8 @@ def lean_fetch(quilt: Path | None) -> None:
 
     The person's command: the network is theirs to allow, so an agent asks them to run it, and under an agent's marker it refuses. Lake runs inside the sandbox with the network open for this act alone, writing only lean/.lake and Mathlib's cache folder; the manifest is never rewritten, so no revision it does not pin is fetched. loom lean check never fetches.
     """
-    import os
-
     from loom import lean as leaning
 
-    marked = [m for m in AGENT_MARKERS if os.environ.get(m)]
-    if marked:
-        _say(f"fetching uses the network, which is the person's to allow, and {marked[0]} is set, as an agent's client sets it", "Ask the person to run loom lean fetch")  # fmt: skip
     try:
         got = leaning.fetch(_lean_quilt(quilt), say=lambda step: click.echo(f"loom lean: {step}", err=True))
     except leaning.Refused as no:
@@ -427,7 +442,9 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
     build = Build(quilt, document)
     at = records.compiled(build.out, document)
     if at is None:
-        raise click.ClickException(f"no compile of {document} has reported its results yet: run loom serve {quilt}")
+        raise click.ClickException(
+            f"no compile of {document} has reported its results yet: loom serve compiles it on each save, and the person runs it"
+        )
     now = records.current(quilt, document, build.out, at)
     query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
     named = resolving.find(now.results, at.report, query, folder)

@@ -37,7 +37,7 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
     assert lines[1] == f"name: loom-{name}" and lines[2].startswith("description: ") and len(lines) == 3
     assert len(json.loads(lines[2].removeprefix("description: "))) > 80  # a double-quoted YAML string
     named = set(re.findall(r"\bloom ([a-z][a-z-]*)", body))
-    assert named and named <= set(AGENT_COMMANDS) <= set(main.commands)
+    assert named and named <= {c.split()[0] for c in AGENT_COMMANDS} <= set(main.commands)
     assert not [word for word in V01 if word in text.lower()]
     assert "keep" in text and "no command does any of" in text  # a person's act appears only as one the agent cannot do
 

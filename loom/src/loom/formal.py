@@ -222,7 +222,9 @@ def blueprint(quilt: Path, document: str, to: Path | None = None) -> Blueprint:
     build = tex.Build(quilt, document)
     at = records.compiled(build.out, document)
     if at is None:
-        raise Refused(f"no compile of {document} has reported its results yet: run loom serve {quilt}")
+        raise Refused(
+            f"no compile of {document} has reported its results yet: loom serve compiles it on each save, and the person runs it"
+        )
     src, inputs = (to or build.folder / "export").resolve() / "blueprint" / "src", sorted(build.inputs())
     read = {(quilt / f).resolve() for f in inputs}
     if clash := [n for n in [*DERIVED, *_FILES] if (src / n).resolve() in read]:
