@@ -45,7 +45,9 @@ def ran(quilt: Path, rows: list[dict[str, object]]) -> None:
     base = {"module": "Small", "kind": "theorem", "statement": "sha256:x", "axioms": [], "beyond": []}
     entry = {"id": f"l-{'abcdefgh'[len(lean.read(quilt)[0])] * 8}", "event": "ran", "time": "2026-12-02T10:00:00+00:00", "by": "loom", "speed": "incremental"}  # fmt: skip
     entry |= {"toolchain": "leanprover/lean4:v4.36.0", "dependencies": lean.dependencies(folder), "sources": lean._sources(folder)}  # fmt: skip
-    entry |= {"build": 0, "replay": None, "errors": [], "declarations": [{**base, **r} for r in rows]}
+    # a declaration Lean did not build, or could not find, has its name and verdict alone, as `lean._verdicts` writes it
+    built = [{**base, **r} if r.get("verdict") not in ("missing", "failed") else r for r in rows]
+    entry |= {"build": 0, "replay": None, "errors": [], "declarations": built}
     (quilt / lean.LOG).parent.mkdir(exist_ok=True)
     with open(quilt / lean.LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps({k: entry[k] for k in lean.FIELDS}) + "\n")
@@ -62,7 +64,7 @@ def test_a_result_s_lean_status_is_lean_s_latest_verdict_on_each_name_and_whethe
     ran(q.root, [{"name": "A.one", "verdict": "accepted"}])
     assert formal.status(q.root, results)[0] == [
         "Lean accepted A.one, resting on no axiom (incremental check of 2026-12-02, current)",
-        "no Lean check has read A.two; loom lean check A.two reads it",
+        "lean/ holds no A.two for a Lean check to read",
     ]
     ran(q.root, [{"name": "A.two", "verdict": "missing"}])
     (q.root / "lean" / "A.lean").write_text("theorem A.one : 1 = 1 := rfl\ntheorem A.two : 2 = 2 := rfl\n")
@@ -283,7 +285,7 @@ def test_resolve_says_each_result_s_lean_status_after_a_check_and_not_current_af
     said = resolved("Theorem 2")
     assert said[:2] == ["the person's confirmation: none, so nothing says that its Lean states what it states", "Lean, for the 2 declarations its \\lean names:"]  # fmt: skip
     assert said[2].startswith("Lean accepted Small.four, resting on no axiom (incremental check of ") and said[2].endswith(", current)")  # fmt: skip
-    assert said[3] == "no Lean check has read Small.gone; loom lean check Small.gone reads it"
+    assert said[3] == "lean/ holds no Small.gone for a Lean check to read"
     with open(quilt / "lean" / "Small.lean", "a", encoding="utf-8") as f:
         f.write("theorem Small.six : 3 + 3 = 6 := rfl\n")
     assert resolved("Lemma 1")[-1].endswith(", not current: lean/ changed since)")

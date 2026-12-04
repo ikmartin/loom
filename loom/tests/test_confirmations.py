@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import confirmations, formal, lean, texsource
+from loom import confirmations, formal, lean, texsource, waiting
 from loom.cli import main
 from loom.records import Refused
 from loom.serve import Session, listen
@@ -32,9 +32,11 @@ SOURCE = (
     "\\begin{proof}\nIts minimum degree is three, and Lemma~\\ref{other} is not needed.\n\\end{proof}\n"  # 17-19
     "\\begin{lemma}\nA tree on n vertices has n minus one edges. \\lean{G.tree}\n\\end{lemma}\n"  # 20-22
     "\\begin{proof}\nInduct on n.\n\\end{proof}\n"  # 23-25
+    "\\begin{lemma}\\label{cubic}\nA graph is cubic when every vertex has degree three. \\lean{G.Cubic}\n\\end{lemma}\n"  # 26-28
     "\\end{document}\n"
 )
-MAIN, PLAIN = 3, 4
+#: The main lemma, which Lemma 6 defines what it is about for Lean alone; an unlabelled lemma; and Lemma 6, whose Lean no check has read on its own.
+MAIN, PLAIN, DEFINED = 3, 4, 5
 LEAN = "namespace G\n\ndef Cubic (n : Nat) : Prop := n = 3\n\ntheorem cubic : Cubic 3 := rfl\n\nend G\n\ntheorem G.tree : True := trivial\n"
 
 
@@ -47,10 +49,13 @@ def q(tmp_path: Path) -> Quilt:
     return q
 
 
-def lean_ran(q: Quilt, cubic: str = "h1") -> None:
-    """A Lean check accepting both declarations, as lean/ stands, G.cubic's statement hashed as `cubic`."""
-    means = {"G.Cubic": "G"}
-    ran(q.root, [{"name": "G.cubic", "module": "G", "statement": cubic, "means": means, "verdict": "accepted"}, {"name": "G.tree", "module": "G", "statement": "t1", "verdict": "accepted"}])  # fmt: skip
+def lean_ran(q: Quilt, cubic: str = "h1", defined: str = "c1", alone: bool = False) -> None:
+    """A Lean check as lean/ stands, accepting G.cubic, whose own statement hashes as `cubic` and names G.Cubic, whose own hashes as `defined`, and G.tree; and G.Cubic itself where `alone`."""
+    means = {"G.Cubic": {"module": "G", "statement": defined}}
+    rows = [{"name": "G.cubic", "module": "G", "statement": cubic + defined, "own": cubic, "means": means, "verdict": "accepted"}]  # fmt: skip
+    rows += [{"name": "G.tree", "module": "G", "statement": "t1", "own": "t1", "means": {}, "verdict": "accepted"}]
+    rows += [{"name": "G.Cubic", "module": "G", "kind": "def", "statement": defined, "own": defined, "means": {}, "verdict": "accepted"}] if alone else []  # fmt: skip
+    ran(q.root, rows)
 
 
 def current(q: Quilt) -> list[texsource.Result]:
@@ -67,15 +72,16 @@ def status(q: Quilt, i: int = MAIN) -> confirmations.Status:
 
 
 def test_a_confirmation_pins_its_statement_what_the_statement_uses_and_each_lean_statement(q: Quilt) -> None:
-    assert status(q).state == "unconfirmed" and set(confirmations.statuses(q.root, "main.tex", current(q), q.now().report)) == {MAIN, PLAIN}  # fmt: skip
+    assert status(q).state == "unconfirmed" and set(confirmations.statuses(q.root, "main.tex", current(q), q.now().report)) == {MAIN, PLAIN, DEFINED}  # fmt: skip
     c = confirm(q)
     (line,) = (q.root / confirmations.CONFIRMATIONS).read_text().splitlines()
     e = json.loads(line)
     assert tuple(e) == confirmations.FIELDS and e["id"] == c.id and c.id.startswith("c-") and e["by"] == "person"
-    assert e["on"]["label"] == "main" and e["statement"] and e["lean"] == {"G.cubic": "h1"}
-    # what its statement uses, through another, and not what its proof uses
-    assert {k: v["head"] for k, v in e["uses"].items()} == {"base": "Lemma 2", "girth": "Lemma 1"}
+    assert e["on"]["label"] == "main" and e["statement"] and e["lean"] == {"G.cubic": "h1"} and e["meant"] == {"G.Cubic": "c1"}  # fmt: skip
+    # what its statement uses, through another and through its Lean alone, and not what its proof uses
+    assert {k: v["head"] for k, v in e["uses"].items()} == {"base": "Lemma 2", "cubic": "Lemma 6", "girth": "Lemma 1"}
     assert e["texts"]["lean"] == {"G.cubic": "theorem cubic : Cubic 3"}
+    assert e["texts"]["meant"] == {"G.Cubic": "def Cubic (n : Nat) : Prop := n = 3"}
     s = status(q)
     assert (s.state, s.confirmation, s.changed) == ("formalized", c, ())
     assert s.said().endswith(": current, and Lean accepted every declaration on its standard axioms in a check of lean/ as it stands")  # fmt: skip
@@ -90,7 +96,12 @@ def test_a_confirmation_pins_its_statement_what_the_statement_uses_and_each_lean
             "Every graph of minimum degree three",
             "Lemma 2, which it uses, changed",
         ),  # fmt: skip
-        ("A graph with no cycle is a forest.", "A graph with no cycle is a tree.", "Lemma 1, which it uses, changed"),
+        (
+            "A graph with no cycle is a forest.",
+            "A graph with no cycle is a tree.",
+            "Lemma 1, which Lemma 2 uses, changed",
+        ),
+        ("every vertex has degree three", "every vertex has degree at most three", "Lemma 6, which it uses, changed"),
         ("A cubic graph has a cycle,", "A cubic graph has two cycles,", "its statement changed"),
         ("\\lean{G.cubic}", "\\lean{G.cubic, G.tree}", "its \\lean now names G.tree"),
     ],
@@ -114,9 +125,48 @@ def test_a_changed_lean_statement_stales_it_and_review_shows_it_then_and_now(q: 
     s = status(q)
     assert s.state == "stale" and s.changed == ("Lean's G.cubic changed",)
     (part,) = confirmations.changes(q.root, "main.tex", current(q), q.now().report, MAIN, s.confirmation)  # type: ignore[arg-type]
-    assert part == {"part": "lean:G.cubic", "was": "theorem cubic : Cubic 3", "now": "theorem cubic : Cubic (2 + 1)"}
+    assert part == {"kind": "lean", "name": "G.cubic", "via": "", "was": "theorem cubic : Cubic 3", "now": "theorem cubic : Cubic (2 + 1)"}  # fmt: skip
     ran(q.root, [{"name": "G.cubic", "verdict": "missing"}])
     assert status(q).changed == ("Lean's G.cubic is gone",)
+
+
+def test_a_changed_definition_its_lean_statement_names_stales_it_naming_that_definition_and_showing_its_change(
+    q: Quilt,
+) -> None:
+    confirm(q)
+    (q.root / "lean/G.lean").write_text(LEAN.replace("n = 3", "n = 1 + 2"))
+    lean_ran(q, defined="c2")
+    s = status(q)
+    assert s.state == "stale" and s.changed == (
+        "Lean's G.Cubic, which it uses, changed",
+    )  # not G.cubic, whose own statement is as it was
+    (part,) = confirmations.changes(q.root, "main.tex", current(q), q.now().report, MAIN, s.confirmation)  # type: ignore[arg-type]
+    assert part == {"kind": "meant", "name": "G.Cubic", "via": "", "was": "def Cubic (n : Nat) : Prop := n = 3", "now": "def Cubic (n : Nat) : Prop := n = 1 + 2"}  # fmt: skip
+
+
+def test_a_lean_lean_does_not_hold_waits_on_an_agent_saying_so_and_only_the_card_says_it(q: Quilt) -> None:
+    assert (status(q, DEFINED).waits, status(q, DEFINED).unready) == ("unread", "Lean has not read G.Cubic as lean/ stands now; ask an agent to run loom lean check, then confirm")  # fmt: skip
+    q.edit("\\lean{G.Cubic}", "\\lean{G.even_sq}")
+    said = "lean/ holds no G.even_sq; an agent writes it"
+    assert (status(q, DEFINED).waits, status(q, DEFINED).unready) == ("missing", said)
+    ran(q.root, [{"name": "G.even_sq", "verdict": "missing"}])  # and once a check has looked for it by name
+    assert status(q, DEFINED).unready == said
+    with pytest.raises(Refused, match=said) as no:
+        confirm(q, DEFINED)
+    assert no.value.code == "missing"
+    # Review lists neither: only an agent's act moves them
+    assert [i["head"] for i in waiting.listed(q.root, "main.tex", q.out)[0] if i["kind"] == "confirmation"] == ["Lemma 4", "Lemma 5"]  # fmt: skip
+
+
+def test_a_definition_s_lean_states_no_proof_and_the_blueprint_uses_what_only_lean_names(tmp_path: Path) -> None:
+    q = Quilt(tmp_path, SOURCE, out=Build(tmp_path / "quilt", "main.tex").out)
+    _project(q.root / "lean", "g", "G", LEAN)
+    lean_ran(q, alone=True)
+    said = confirmations.shown(q.root, "main.tex", current(q), q.now().report)
+    assert (said[DEFINED]["proof"], said[MAIN]["proof"]) == (False, True)
+    assert [u["head"] for u in said[MAIN]["uses"]] == ["Lemma 2", "Lemma 6", "Lemma 1"]
+    content = (formal.blueprint(q.root, "main.tex", tmp_path / "bp").src / "content.tex").read_text()
+    assert "\\begin{lemma}\\uses{base, cubic}\\label{main}" in content
 
 
 @pytest.mark.parametrize(
@@ -131,7 +181,7 @@ def test_a_changed_lean_statement_stales_it_and_review_shows_it_then_and_now(q: 
             "A cubic graph has a cycle, by Lemma~\\ref{base}. % as Lemma 2 gives",
             "A cubic\n  graph has   a cycle, by Lemma~\\ref{base}.  % edited",
         ),  # fmt: skip
-        ("\\begin{lemma}\\label{main}", "\\begin{lemma}\\label{main}\\label{cubic}"),
+        ("\\begin{lemma}\\label{main}", "\\begin{lemma}\\label{main}\\label{cubic3}"),
         ("is not needed.\n", "is not needed.\\todo{tidy}\n"),
     ],
 )
@@ -145,7 +195,8 @@ def test_a_proof_an_unrelated_edit_a_reflow_a_comment_or_a_label_leaves_it_curre
 
 def test_lean_s_verdict_on_the_proof_decides_between_confirmed_and_formalized(q: Quilt) -> None:
     confirm(q)
-    ran(q.root, [{"name": "G.cubic", "statement": "h1", "verdict": "sorry", "axioms": ["sorryAx"], "beyond": ["sorryAx"]}])  # fmt: skip
+    means = {"G.Cubic": {"module": "G", "statement": "c1"}}
+    ran(q.root, [{"name": "G.cubic", "statement": "h1c1", "own": "h1", "means": means, "verdict": "sorry", "axioms": ["sorryAx"], "beyond": ["sorryAx"]}])  # fmt: skip
     s = status(q)
     assert s.state == "confirmed" and s.said().endswith("Lean has not accepted every declaration on its standard axioms in a check of lean/ as it stands")  # fmt: skip
     assert formal.marks(q.root, "main.tex", current(q), q.now().report)[MAIN] == (True, False)
@@ -241,6 +292,7 @@ def test_a_lean_check_raises_the_records_version_so_the_page_shows_its_verdict_a
     session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
     session.start()
     try:
+        time.sleep(0.3)  # the watcher has taken its first look at the logs
         version = session.state()["records"]
         lean_ran(q, cubic="h2")
         deadline = time.monotonic() + 5
@@ -265,14 +317,16 @@ def test_the_person_confirms_from_the_viewer_s_page_and_sees_it_go_stale_after_a
     try:
         lemma = q.now().results[MAIN].report.id  # type: ignore[union-attr]
         got = listed()[lemma]
-        assert set(listed()) == {lemma, lemma + 1} and got["state"] == "unconfirmed" and got["unready"] == ""
+        assert set(listed()) == {lemma, lemma + 1, lemma + 2} and got["state"] == "unconfirmed" and got["unready"] == ""
         assert got["statement"] == current(q)[MAIN].text
         assert got["lean"] == [{"name": "G.cubic", "said": "Lean accepted G.cubic, resting on no axiom (incremental check of 2026-12-02, current)", "text": "theorem cubic : Cubic 3", "uses": [{"name": "G.Cubic", "text": "def Cubic (n : Nat) : Prop := n = 3"}]}]  # fmt: skip
+        assert [u["head"] for u in got["uses"]] == ["Lemma 2", "Lemma 6", "Lemma 1"] and got["parts"] == []  # type: ignore[index]
         status, made = _post(port, "/api/confirm", json.dumps({"v": 1, "result": lemma}).encode(), own)
         assert status == 201 and listed()[lemma]["id"] == json.loads(made)["id"]
         assert listed()[lemma]["state"] == "formalized"
         q.edit("Every finite graph of minimum degree three", "Every graph of minimum degree three")
         assert listed()[lemma]["changed"] == ["Lemma 2, which it uses, changed"]
+        assert [p["name"] for p in listed()[lemma]["parts"]] == ["Lemma 2"]  # type: ignore[index]
         q.edit("Induct on n.", "Induct on n.\\todo{}")  # in a proof: no confirmation waits on it
         assert listed()[lemma + 1]["state"] == "unconfirmed"
         q.edit("has n minus one edges.", "has n minus one edges.\\todo{}")
@@ -313,5 +367,5 @@ def test_a_real_check_stales_it_once_a_definition_its_lean_statement_names_chang
     (q.root / "lean/G.lean").write_text(LEAN.replace("n = 3", "n = 1 + 2"))  # a definition its statement names
     lean.check(q.root)
     s = status(q)
-    assert s.state == "stale" and s.changed == ("Lean's G.cubic changed",)
+    assert s.state == "stale" and s.changed == ("Lean's G.Cubic, which it uses, changed",)
     assert formal.marks(q.root, "main.tex", current(q), q.now().report)[MAIN] == (False, False)

@@ -9,10 +9,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from loom import confirmations, formal, pdfmap, records, resolve, texsource
+from loom import confirmations, pdfmap, records, resolve, texsource
 
 #: How far back the person's decisions are listed to be taken back.
 RECENT = timedelta(days=7)
+#: Why Confirm waits where only an agent's act moves it: a declaration lean/ lacks, or Lean has not read as it stands (`confirmations.Status.waits`).
+AGENTS = ("missing", "unread")
 #: Where an item on nothing now stands.
 _NOWHERE: dict[str, Any] = {"head": "", "text": "", "span": None, "file": "", "lines": None, "at": None}
 
@@ -32,7 +34,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `note`, `confirmation`, `gap`, `task`), its `id` (a task's, else the record's or confirmation's; a gap's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation its result's `lean` (`formal.shown`) and why Confirm waits (`unready`), and a stale one the `parts` that changed. Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `note`, `confirmation`, `gap`, `task`), its `id` (a task's, else the record's or confirmation's; a gap's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`). Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
     """
     now, spots = records.place(quilt, document, out)
     if now is None:
@@ -94,17 +96,11 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     for i, got in confirmations.todos(quilt, document, current, now.report).items():
         r = current[i]
         items.append({**result(i, True), "kind": "gap", "id": f"{r.file}:{r.begin}", "state": "blocked", "gaps": [vars(t) for t in got]})  # fmt: skip
-    leans = formal.shown(quilt, current)
-    for i, st in confirmations.statuses(quilt, document, current, now.report).items():
-        if st.state not in ("unconfirmed", "stale"):
-            continue
-        c, r = st.confirmation, current[i]
-        item = {**result(i, False), "kind": "confirmation", "id": c.id if c else f"lean:{r.file}:{r.begin}"}
-        item |= {"state": st.state, "time": c.time if c else None, "changed": list(st.changed), "gaps": []}
-        item |= {"lean": leans[i], "unready": st.unready}
-        if c and st.state == "stale":
-            item["parts"] = confirmations.changes(quilt, document, current, now.report, i, c)
-        items.append(item)
+    for i, said in confirmations.shown(quilt, document, current, now.report).items():
+        # one never made that waits on an agent, its Lean unwritten or unread, is the card's to say, not the person's to act on
+        if said["state"] == "stale" or (said["state"] == "unconfirmed" and said["waits"] not in AGENTS):
+            r, made = current[i], {k: said[k] for k in ("state", "time", "changed", "lean", "unready", "uses", "parts", "proof")}  # fmt: skip
+            items.append({**result(i, False), **made, "kind": "confirmation", "id": said["id"] or f"lean:{r.file}:{r.begin}", "gaps": []})  # fmt: skip
     found = confirmations.found(quilt, document, current, now.report)
     for c in confirmations.read(quilt)[0]:
         if c.document == document and c.by == "person" and c.time >= since:

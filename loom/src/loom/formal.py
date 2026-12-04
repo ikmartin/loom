@@ -90,19 +90,39 @@ def shown(quilt: Path, results: Sequence[Result]) -> dict[int, list[dict[str, An
     Returns
     -------
     dict of int to list of dict
-        By the result's index, for each one whose `\\lean` names any declaration, one dict per declaration: `name`; `said`, Lean's latest verdict in the Lean check's words with that check's speed and date and whether it is current, lean/ unchanged since, or that no check has read it, or that the quilt has no Lean project; `text`, its statement as lean/ writes it (`written`), '' where no check has placed it; and `uses`, each of the project's own declarations that statement names, by `name` and `text`.
+        By the result's index, for each one whose `\\lean` names any declaration, one dict per declaration: `name`; `said`, Lean's latest verdict in the Lean check's words with that check's speed and date and whether it is current, lean/ unchanged since, or that no check has read it, or, where none has and lean/ does not hold it, that it does not, or that the quilt has no Lean project; `text`, its statement as lean/ writes it (`written`), '' where no check has placed it; and `uses`, each of the project's own declarations that statement names, by `name` and `text`.
     """
     named = {i: names for i, r in enumerate(results) if (names := declarations(r))}
     held = (quilt / lean.LEAN).is_dir()
     rows = {r["name"]: r for r in lean.latest(quilt)} if named and held else {}
+    built = {r["name"]: r for r in lean.latest(quilt, built=True)} if named and held else {}
     out: dict[int, list[dict[str, Any]]] = {}
     for i, names in named.items():
         out[i] = []
         for n in names:
-            row = rows.get(n, {})
+            row, text = rows.get(n, {}), written(quilt, n, rows.get(n, {}).get("module", ""))
             said = _said(n, row or None) if held else f"the quilt has no Lean project in {lean.LEAN}/ to hold {n}"
-            uses = [{"name": u, "text": written(quilt, u, m)} for u, m in row.get("means", {}).items()]
-            out[i].append({"name": n, "said": said, "text": written(quilt, n, row.get("module", "")), "uses": uses})
+            said = f"lean/ holds no {n} for a Lean check to read" if held and not row and not text else said
+            means = built.get(n, {}).get("means", {})
+            uses = [{"name": u, "text": written(quilt, u, m["module"])} for u, m in means.items()]
+            out[i].append({"name": n, "said": said, "text": text, "uses": uses})
+    return out
+
+
+def implied(results: Sequence[Result], rows: dict[str, dict[str, Any]]) -> dict[int, list[int]]:
+    """Each result's uses that only its Lean knows: the other results whose `\\lean` names a declaration its own Lean statements name, by Lean's latest check.
+
+    Papers seldom `\\ref` the definitions a statement uses, and Lean knows them exactly. `rows` are `lean.latest`'s by name, those of checks that built each declaration (`built`); a declaration two results name stands for neither. Keyed by the result's index, the results it uses in the order Lean names them.
+    """
+    owner: dict[str, int | None] = {}
+    for k, r in enumerate(results):
+        for n in declarations(r):
+            owner[n] = k if n not in owner else None
+    out: dict[int, list[int]] = {}
+    for i, r in enumerate(results):
+        meant = [u for n in declarations(r) for u in rows.get(n, {}).get("means", {})]
+        if got := [j for u in meant if (j := owner.get(u)) is not None and j != i]:
+            out[i] = list(dict.fromkeys(got))
     return out
 
 
@@ -328,7 +348,9 @@ def blueprint(quilt: Path, document: str, to: Path | None = None) -> Blueprint:
     named = preamble[title : _group(preamble, title)] if _group(preamble, title) > 0 else f"{{{document}}}"
     pages = {n: t.replace("THMS", "+".join(envs)).replace("PACKAGES", packages).replace("TITLE", named) for n, t in _FILES.items()}  # fmt: skip
     kept = []
-    for name, text in {"content.tex": _content(document, now, top, marked, resolve.holders(results, at.report)), "macros/common.tex": "".join(common), **pages}.items():  # fmt: skip
+    built = {r["name"]: r for r in lean.latest(quilt, built=True)} if (quilt / lean.LEAN).is_dir() else {}
+    known = implied(results, built)
+    for name, text in {"content.tex": _content(document, now, top, marked, resolve.holders(results, at.report), known), "macros/common.tex": "".join(common), **pages}.items():  # fmt: skip
         if name not in DERIVED and (src / name).exists():
             kept.append(name)
             continue
@@ -345,15 +367,17 @@ def _content(
     top: list[int],
     marked: list[tuple[bool, bool]],
     holder: Callable[[str], Result | None],
+    known: dict[int, list[int]],
 ) -> str:
-    """The blueprint's `content.tex`: the paper's headings and its results not inside another, in reading order, each with its proofs after it; a result's `\\label` (one made from its fingerprint where it has none), its `\\uses` from what its statement and each proof use, and `\\leanok` where `marked` sets it."""
+    """The blueprint's `content.tex`: the paper's headings and its results not inside another, in reading order, each with its proofs after it; a result's `\\label` (one made from its fingerprint where it has none), its `\\uses` from what its statement and each proof use, the statement's with what only its Lean names (`known`, from `implied`), and `\\leanok` where `marked` sets it."""
     results, prose = now.results, now.prose
     labels = {i: r.label or f"loom:{r.fingerprint}" for i, r in enumerate(results) if r.label or i in top}
     index = {id(r): i for i, r in enumerate(results)}
 
-    def uses(i: int, mentions: Sequence[Mention]) -> str:
+    def uses(i: int, mentions: Sequence[Mention], lean: Sequence[int] = ()) -> str:
         own = {k for m in mentions if m.kind == "uses" for k in m.keys}
         named = [index[id(t)] for m in mentions if m.kind in USES for k in m.keys if (t := holder(k)) is not None]
+        named += lean
         keys = [labels[j] for j in dict.fromkeys(named) if j != i and j in labels and labels[j] not in own]
         return f"\\uses{{{', '.join(keys)}}}" if keys else ""
 
@@ -365,7 +389,11 @@ def _content(
             out.append(f"\n\\{h.name}{{{h.title}}}" + (f"\\label{{{h.label}}}" if h.label else "") + "\n")
             continue
         r, (stated, proved) = results[n], marked[n]
-        lead = ("" if r.label else f"\\label{{{labels[n]}}}") + uses(n, r.mentions) + ("\\leanok" if stated else "")
+        lead = (
+            ("" if r.label else f"\\label{{{labels[n]}}}")
+            + uses(n, r.mentions, known.get(n, ()))
+            + ("\\leanok" if stated else "")
+        )
         out.append("\n" + _environment(r.env, r.text, lead))
         out += [_environment("proof", p.text, uses(n, p.mentions) + ("\\leanok" if proved else "")) for p in r.proofs]
         out += ["\\begin{proof}\\leanok\\end{proof}\n"] if proved and not r.proofs else []

@@ -94,13 +94,13 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
     )
     assert str(note["text"])[slice(*note["span"])] == "minimum degree three"  # type: ignore[misc]
     assert (edit["old"], edit["new"], edit["record"]) == ("has a cycle", "has an even cycle", edit["id"])
-    assert check["changed"] == ["Lemma 2, which it uses, changed", "Lemma 1, which it uses, changed"] and check["proofs"] == []  # fmt: skip
+    assert check["changed"] == ["Lemma 2, which it uses, changed", "Lemma 1, which Lemma 2 uses, changed"] and check["proofs"] == []  # fmt: skip
     assert check["lean"][0]["text"] == "theorem cubic : Cubic 3" and check["unready"] == ""  # type: ignore[index]
     assert gap["gaps"] == [{"file": "main.tex", "line": 21, "text": "base"}] and gap["id"] == "main.tex:17"
     assert plain["changed"] == ["its statement changed"] and plain["id"] != gap["id"]
     assert gone["gone"] == {"env": "lemma", "label": "other"} and gone["quote"] == "at most five"
     # a stale confirmation says what changed, each part as confirmed and as it stands
-    assert [(p["part"], p["was"], p["now"]) for p in check["parts"]] == [  # type: ignore[attr-defined]
+    assert [(p["name"], p["was"], p["now"]) for p in check["parts"]] == [  # type: ignore[attr-defined]
         (
             "Lemma 2",
             "\\label{base}\nEvery finite graph of minimum degree three has a cycle, which is no forest by Lemma~\\ref{girth}.\n",
@@ -113,6 +113,7 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
         ),
     ]
     assert items[0]["made"] is False and items[0]["place"] == 27  # where its old words stood
+    assert [p["via"] for p in check["parts"]] == ["", "Lemma 2"]  # type: ignore[index]
     assert q.main.read_bytes() == before
 
 

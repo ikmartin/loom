@@ -168,13 +168,15 @@ def read(quilt: Path) -> tuple[list[dict[str, Any]], list[str]]:
     return list(out.values()), problems
 
 
-def latest(quilt: Path) -> list[dict[str, Any]]:
+def latest(quilt: Path, built: bool = False) -> list[dict[str, Any]]:
     """Lean's latest verdict on each declaration loom has read, by name, each row with its record's `id`, `time` and `speed`, and `current`: whether the project's sources and what it pins are as that record read them (P3: computed, never stored).
 
     Parameters
     ----------
     quilt : Path
         The quilt's folder.
+    built : bool, default False
+        Only rows of checks in which Lean built the declaration, so read its statement: what it states and names as Lean last knew it, which a failed build or a missing name does not erase.
 
     Returns
     -------
@@ -187,7 +189,7 @@ def latest(quilt: Path) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for r in results:
         current = now == (r["sources"], r["dependencies"]["hash"])
-        for d in r["declarations"]:
+        for d in (d for d in r["declarations"] if not built or "statement" in d):
             rows[d["name"]] = {**d, "id": r["id"], "time": r["time"], "speed": r["speed"], "current": current}
     return [rows[n] for n in sorted(rows)]
 
@@ -473,7 +475,7 @@ def _probe(p: Project, mods: list[str], names: tuple[str, ...], replay: bool) ->
 
 
 def _verdicts(found: dict[str, Any], names: tuple[str, ...], failed: bool) -> list[dict[str, Any]]:
-    """A row for each declaration asked, or each of the project's own where none was: its statement's hash, the project's own declarations its statement names with their modules (`means`), its axioms, those beyond `STANDARD`, and Lean's verdict."""
+    """A row for each declaration asked, or each of the project's own where none was: its statement's hash with the statements it names folded in (`statement`) and alone (`own`), the project's own declarations its statement names, and those theirs name, in turn, each with its module and its own statement's hash (`means`), its axioms, those beyond `STANDARD`, and Lean's verdict."""
     decls = {d["name"]: d for d in found["declarations"]}
     statements = _statements(decls)
     replayed = found["replay"] is None or found["replay"].get("exit") == 0
@@ -485,10 +487,24 @@ def _verdicts(found: dict[str, Any], names: tuple[str, ...], failed: bool) -> li
             continue
         beyond = [a for a in d["axioms"] if a not in STANDARD]
         verdict = "rejected" if not replayed else "sorry" if "sorryAx" in beyond else "axioms" if beyond else "accepted"
-        means = {n: decls[n]["module"] for n in d["means"] if n in decls}
-        row = {"name": name, "module": d["module"], "kind": d["kind"], "statement": statements[name], "means": means}
-        rows.append({**row, "axioms": d["axioms"], "beyond": beyond, "verdict": verdict})
+        means = {
+            n: {"module": decls[n]["module"], "statement": _hash(decls[n]["statement"])} for n in _meant(decls, name)
+        }
+        row = {"name": name, "module": d["module"], "kind": d["kind"], "statement": statements[name]}
+        row |= {"own": _hash(d["statement"]), "means": means, "axioms": d["axioms"], "beyond": beyond}
+        rows.append({**row, "verdict": verdict})
     return rows
+
+
+def _meant(decls: dict[str, dict[str, Any]], name: str) -> list[str]:
+    """The project's own declarations `name`'s statement names, then those their statements name, in turn; one Lean made for another is followed and not listed."""
+    seen, queue = [name], [name]
+    while queue:
+        for n in decls[queue.pop(0)]["means"]:
+            if n in decls and n not in seen:
+                seen.append(n)
+                queue.append(n)
+    return [n for n in seen[1:] if not decls[n]["internal"]]
 
 
 def _statements(decls: dict[str, dict[str, Any]]) -> dict[str, str]:
