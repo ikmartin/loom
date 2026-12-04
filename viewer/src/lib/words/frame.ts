@@ -60,7 +60,7 @@ export const frame = {
 		/** Beside the current view's name in the list. */
 		here: 'here'
 	},
-	/** The gear at the column's head and the panel it opens: the leader, and what the reader keeps. */
+	/** The gear at the column's head, and Settings › Reader: the leader, and what the reader keeps. */
 	settings: {
 		open: 'Settings',
 		/** The gear's hover card. */

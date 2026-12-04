@@ -1,4 +1,4 @@
-// Settings' words: its window, its sections and every setting's name, what it does and each choice's hover card. The leader's own words, and the reader's marks, zoom and review copy, are the frame's (`frame.settings`), which the gear's panel said before the window.
+// Settings' words: its window, its sections and every setting's name, what it does and each choice's hover card. The leader's own words, and the reader's marks, zoom and review copy, are the frame's (`frame.settings`).
 
 /** Settings' sections, in the order the window lists them. */
 export const SECTIONS = ['profile', 'appearance', 'files', 'reader'] as const;
