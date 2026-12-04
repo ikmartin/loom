@@ -415,7 +415,8 @@ def listen(
             if not file.is_file() or not file.is_relative_to(viewer):
                 file = viewer / "index.html"
             kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-            self._send(HTTPStatus.OK, file.read_bytes(), kind, {"Content-Security-Policy": policy})
+            served = dressed(file.read_bytes()) if file == viewer / "index.html" else file.read_bytes()
+            self._send(HTTPStatus.OK, served, kind, {"Content-Security-Policy": policy})
 
         def do_POST(self) -> None:
             if (
@@ -612,6 +613,19 @@ def mine(read: person.Read) -> dict[str, Any]:
     """The person's settings as `/api/settings` gives them: where they are kept, each setting, and what of the file loom passed over, each with the table it concerns ('' for the file whole)."""
     problems = [{"table": table, "said": said} for table, said in read.problems]
     return {"where": person.shown(), "settings": read.settings, "problems": problems}
+
+
+def dressed(page: bytes) -> bytes:
+    """The viewer's `index.html` in the person's colours from its first paint: their theme, and their dark pages under the dark theme, as attributes on `<html>`, with the colour scheme the browser paints before any stylesheet; no script could set them sooner under the content policy.
+
+    The values are `person.CHOICES`'s, so nothing the file holds reaches the page unchecked.
+    """
+    look = person.read().settings["appearance"]
+    theme, dark = look["theme"], look["theme"] == "dark" and look["dark_pages"]
+    said = (f' data-theme="{theme}"' if theme != "auto" else "") + (' data-pages="dark"' if dark else "")
+    scheme = f'<meta name="color-scheme" content="{"light dark" if theme == "auto" else theme}">'
+    page = re.sub(rb"<html\b", b"<html" + said.encode(), page, count=1)
+    return re.sub(rb"<head>", b"<head>" + scheme.encode(), page, count=1)
 
 
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:

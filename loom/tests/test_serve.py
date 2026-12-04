@@ -247,6 +247,36 @@ def test_every_file_of_the_viewer_is_served_with_the_content_policy_its_build_wr
         server.server_close()
 
 
+def test_the_viewer_s_page_is_served_in_the_person_s_theme_so_its_first_paint_is_theirs(tmp_path: Path) -> None:
+    """`<html>` carries the theme the person chose, and dark pages under Dark alone, and the head the colour scheme the browser paints before any stylesheet; Auto leaves the theme to the computer. Under the same content policy, since the page's script is untouched."""
+    viewer = tmp_path / "viewer"
+    viewer.mkdir()
+    policy = "default-src 'none'; script-src 'self' 'sha256-abc='"
+    (viewer / "index.html").write_text(
+        f'<!doctype html>\n<html lang="en">\n\t<head>\n<meta http-equiv="content-security-policy" content="{policy}"></head><body></body></html>',
+        encoding="utf-8",
+    )
+    server = listen(Session(None, quilt=tmp_path), viewer, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def head() -> str:
+        return _get(port, "/")[2].decode().split("<meta http-equiv")[0]
+
+    try:
+        assert head() == '<!doctype html>\n<html lang="en">\n\t<head><meta name="color-scheme" content="light dark">\n'
+        person.save({"appearance": {"theme": "dark", "dark_pages": True}})
+        assert head().startswith('<!doctype html>\n<html data-theme="dark" data-pages="dark" lang="en">')
+        assert '<meta name="color-scheme" content="dark">' in head()
+        person.save({"appearance": {"theme": "light"}})
+        assert head().startswith('<!doctype html>\n<html data-theme="light" lang="en">')
+        assert _get(port, "/somewhere")[2].decode().startswith('<!doctype html>\n<html data-theme="light"')
+        assert _get(port, "/")[1]["Content-Security-Policy"] == f"{policy}; frame-ancestors 'none'"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_the_report_is_served_with_its_pdf_and_a_superseded_version_is_refused(tmp_path: Path, started: Any) -> None:
     """`/api/report` gives the results of the PDF `/api/pdf` serves; asked with `?v=` of a version a newer compile replaced, both answer 409, so a PDF and a report fetched apart are of one compile."""
     session, build = started([GOOD, GOOD])
