@@ -234,6 +234,14 @@ test('words in the prose outside every result file a note on their paragraph, na
 	const box = page.getByRole('dialog', { name: 'note or suggestion on the selection' });
 	await expect(box).toContainText('Subsection 3.1 (Euler classes)');
 	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toBeEnabled();
+	// the kind chosen is drawn pressed
+	await expect(box.getByRole('button', { name: 'Note' })).toHaveAttribute('aria-pressed', 'true');
+	await box.getByRole('button', { name: 'Suggest an edit' }).click();
+	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toHaveAttribute('aria-pressed', 'true');
+	await expect(box.getByRole('button', { name: 'Note' })).toHaveAttribute('aria-pressed', 'false');
+	const [on, off] = await Promise.all(['Suggest an edit', 'Note'].map((name) => box.getByRole('button', { name }).evaluate((el) => getComputedStyle(el).backgroundColor)));
+	expect(on).not.toBe(off);
+	await box.getByRole('button', { name: 'Note' }).click();
 	await page.keyboard.type('Which letters?');
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();

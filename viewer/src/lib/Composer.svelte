@@ -48,8 +48,8 @@
 		</header>
 		{#if picked.quote}<pre class="source">{picked.quote}</pre>{/if}
 		<div class="kinds">
-			<button class:on={kind === 'note'} onclick={() => (kind = 'note')}>{words.note}</button>
-			<button class:on={kind === 'suggestion'} onclick={() => (kind = 'suggestion')} disabled={!picked.quote}>{words.suggest}</button>
+			<button aria-pressed={kind === 'note'} onclick={() => (kind = 'note')}>{words.note}</button>
+			<button aria-pressed={kind === 'suggestion'} onclick={() => (kind = 'suggestion')} disabled={!picked.quote}>{words.suggest}</button>
 		</div>
 		{#if kind === 'note'}
 			<textarea bind:this={field} bind:value={note} aria-label={words.noteField} placeholder={words.noteField} rows="3"></textarea>
@@ -92,7 +92,8 @@
 		gap: var(--gap-hair);
 		margin: 6px 0;
 	}
-	.composer .kinds button.on {
+	/* the kind chosen drawn pressed, as Settings draws a choice; `.card` again, to outweigh the cards' own buttons */
+	.composer.card .kinds button[aria-pressed='true'] {
 		background: var(--link-wash);
 		border-color: var(--link);
 	}
