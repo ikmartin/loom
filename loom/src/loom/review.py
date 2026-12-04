@@ -55,14 +55,14 @@ def shade(k: int) -> tuple[int, int]:
 
 @dataclass
 class Review:
-    """A review copy: its `pdf`, None where no compile made one, with why in `failed`; the suggestions applied in `red` and `unmarked`, in the order they stand, each one left out with a code (Keep's, `overlaps` or `breaks`) and its words, and where each applied one prints (`at`): its page and the top and bottom of its words, in PDF points from the page's foot."""
+    """A review copy: its `pdf`, None where no compile made one, with why in `failed`; the suggestions applied in `red` and `unmarked`, in the order they stand, each one left out with a code (Keep's, `overlaps` or `breaks`) and its words, and where each applied one prints (`at`): its page, then the top and bottom of its words and, where its glyphs are found, their left and right edges, in PDF points from the page's lower left."""
 
     pdf: bytes | None
     red: list[str] = field(default_factory=list)
     unmarked: list[str] = field(default_factory=list)
     left: dict[str, tuple[str, str]] = field(default_factory=dict)
     failed: str = ""
-    at: dict[str, tuple[int, float, float]] = field(default_factory=dict)
+    at: dict[str, tuple[float, ...]] = field(default_factory=dict)
 
 
 def folder(main: Build) -> Path:
@@ -171,16 +171,26 @@ def _where(
     lines: dict[str, tuple[str, int, int]],
     tints: dict[str, tuple[int, int]],
     folder: Path,
-) -> dict[str, tuple[int, float, float]]:
-    """Where each new text prints on the copy, by suggestion: the first page holding its glyphs in its shade, and their top and bottom there; for one without them, the first page SyncTeX sets its lines on and their top and bottom; one found by neither is left out."""
+) -> dict[str, tuple[float, ...]]:
+    """Where each new text prints on the copy, by suggestion: the first page holding its glyphs in its shade, and their top, bottom, left and right there; for one without them, the first page SyncTeX sets its lines on and their top and bottom; one found by neither is left out."""
     shaded = _shaded(pdf)
     report = texreport.read(copy.report)
-    out: dict[str, tuple[int, float, float]] = {}
+    out: dict[str, tuple[float, ...]] = {}
     for record, (rel, first, last) in lines.items():
         found = shaded.get(tints[record])
         if found:
             page = min(found)
-            out[record] = (page, round(max(b[3] for b in found[page]), 1), round(min(b[1] for b in found[page]), 1))
+            on = found[page]
+            out[record] = tuple(
+                round(v, 1)
+                for v in (
+                    page,
+                    max(b[3] for b in on),
+                    min(b[1] for b in on),
+                    min(b[0] for b in on),
+                    max(b[2] for b in on),
+                )
+            )
         elif (got := report.extent(os.path.relpath(rel, folder), first, last)) is not None:
             top, bottom = got
             low = bottom.y if bottom.page == top.page else top.y

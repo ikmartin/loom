@@ -61,9 +61,9 @@ def red(pdf: bytes) -> str:
     return "".join(out)
 
 
-def red_between(pdf: bytes, at: tuple[int, float, float]) -> str:
+def red_between(pdf: bytes, at: tuple[float, ...]) -> str:
     """The characters `pdf` fills in red on page `at[0]` whose middle lies between `at[1]` and `at[2]`, its top and bottom."""
-    page = pdfium.PdfDocument(pdf)[at[0] - 1].get_textpage()
+    page = pdfium.PdfDocument(pdf)[int(at[0]) - 1].get_textpage()
     r, g, b, a = (ctypes.c_uint() for _ in range(4))
     out = []
     for i in range(page.count_chars()):
@@ -176,6 +176,7 @@ def test_each_pending_suggestion_is_red_on_a_copy_and_what_cannot_be_shown_is_sa
     assert all(w in red_between(made.pdf, made.at[paragraph]) for w in ("closes", "Then"))
     page, top, bottom = made.at[unmarked]
     assert page == 1 and top - bottom < 40
+    assert len(made.at[display]) == 5 and made.at[display][3] < made.at[display][4]
 
 
 @needs_tex
