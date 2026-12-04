@@ -47,9 +47,6 @@ export const docs = {
 		zoom: 'Zoom',
 		zoomHint: 'The zoom. Type a percentage and press Enter; it is kept until you fit the pages to the width again.',
 		fit: (keys: string) => `Fit the pages to the pane’s width (${keys})`,
-		/** The eye: whether notes and suggestions are marked on their words, and checks' glyphs in the margin. */
-		hideMarks: (keys: string) => `Hide the marks of notes and suggestions, and your checks’ glyphs in the margin (${keys}). Notes and suggestions still open from the arrows beside it.`,
-		showMarks: (keys: string) => `Show the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (${keys})`,
 		/** The stepper over notes and suggestions in the paper's order, each held open in turn. */
 		previous: (keys: string) => `Previous note or suggestion, its card held open (${keys})`,
 		next: (keys: string) => `Next note or suggestion, its card held open (${keys})`,
@@ -92,16 +89,22 @@ export const docs = {
 				breaks: `No preview: its new text breaks the compile (${message.split('\n')[0]}).`
 			})[why] ?? `No preview: ${message}`
 	},
-	/** The view menu in the pane's head, and the leader's command that switches between its two choices. */
+	/** The view menu in the pane's head, the leader's command that switches between its two choices, and the item beneath them that hides or shows the marks. */
 	view: {
 		menu: 'View',
-		/** The menu's hover card. */
-		hover: (keys: string) => `The page as it prints, or the file as it is written, at the same place (${keys})`,
+		/** The menu's hover card, naming the marks where the paper on screen has them (`marks`, the leader's keys). */
+		hover: (keys: string, marks: string | null) =>
+			`The page as it prints, or the file as it is written, at the same place (${keys})${marks ? `; and the marks on the paper shown or hidden (${marks})` : ''}`,
 		rendered: 'Rendered',
 		verbatim: 'Verbatim',
 		/** Hover text of each choice: what it shows. */
 		renderedHint: 'The page as it prints: the PDF, or the note rendered',
 		verbatimHint: 'The file as it is written',
+		/** The marks' item, by what it will do, and its hover card. */
+		hideMarks: 'Hide marks',
+		showMarks: 'Show marks',
+		hideMarksHint: (keys: string) => `Hide the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (${keys}). Notes and suggestions still open from the reader’s arrows.`,
+		showMarksHint: (keys: string) => `Show the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (${keys})`,
 		/** Hover text of Rendered where a file has no rendered page. */
 		sourceOnly: 'This .tex file is not part of the document, so it has no PDF.',
 		/** The leader's command, by what it would show. */

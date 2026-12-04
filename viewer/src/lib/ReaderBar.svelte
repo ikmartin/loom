@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The reader's controls, quiet in the pane's head: the page and its stepper, the zoom with fit to width, the stepper over notes and suggestions, the marks shown or hidden, and the review copy in place of the paper or beside it. Each has a hover card naming the leader's keys that do the same, the first quick and the next at once as the pointer sweeps the bar. As many as fit the bar's width show, measured, in the order `FIRST` gives, the rest in the menu its ⋯ opens; a control is drawn pressed or greyed rather than taken away, so nothing in the bar moves when one is pressed. A typed page or zoom is taken on Enter or on leaving the box, and put back on Escape.
+	// The reader's controls, quiet in the pane's head: the page and its stepper, the zoom with fit to width, the stepper over notes and suggestions, and the review copy in place of the paper or beside it. Each has a hover card naming the leader's keys that do the same, the first quick and the next at once as the pointer sweeps the bar. As many as fit the bar's width show, measured, in the order `FIRST` gives, the rest in the menu its ⋯ opens; a control is drawn pressed or greyed rather than taken away, so nothing in the bar moves when one is pressed. A typed page or zoom is taken on Enter or on leaving the box, and put back on Escape.
 	import type { ComponentProps } from 'svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
@@ -10,10 +10,10 @@
 	import { percent, stepZoom } from './zoom';
 
 	const words = docs.bar;
-	type Group = 'page' | 'zoom' | 'steps' | 'marks' | 'copy';
+	type Group = 'page' | 'zoom' | 'steps' | 'copy';
 	/** The groups left to right, and the order they keep their place in the bar as it narrows. */
-	const ORDER: Group[] = ['page', 'zoom', 'steps', 'marks', 'copy'];
-	const FIRST: Group[] = ['page', 'copy', 'marks', 'steps', 'zoom'];
+	const ORDER: Group[] = ['page', 'zoom', 'steps', 'copy'];
+	const FIRST: Group[] = ['page', 'copy', 'steps', 'zoom'];
 	/** Pixels between two groups. */
 	const GAP = 8;
 
@@ -28,7 +28,7 @@
 	}: {
 		/** Where the reader is in the PDF on screen; null hides the page and the zoom. */
 		view: Reading | null;
-		/** The stepper over notes and suggestions: the one held open, counted from 1 (0 for none), of how many, and whether it is greyed (`off`, the paper not on screen); null hides it and the marks. */
+		/** The stepper over notes and suggestions: the one held open, counted from 1 (0 for none), of how many, and whether it is greyed (`off`, the paper not on screen); null hides it. */
 		steps?: { at: number; count: number; off?: boolean } | null;
 		/** The review copy's toggle: greyed with no suggestion pending (`none`), off, compiling or on; null hides it. */
 		copy?: 'none' | 'off' | 'busy' | 'on' | null;
@@ -46,9 +46,9 @@
 	let zoomText = $state('');
 	let editing = $state<'page' | 'zoom' | null>(null);
 	let room = $state(0);
-	let widths = $state<Record<Group | 'more', number>>({ page: 0, zoom: 0, steps: 0, marks: 0, copy: 0, more: 0 });
+	let widths = $state<Record<Group | 'more', number>>({ page: 0, zoom: 0, steps: 0, copy: 0, more: 0 });
 	const keys = (c: DocsCommand) => `${describe(ui.leader)} ${KEYS[c]}`;
-	const present = $derived(ORDER.filter((g) => ((g === 'page' || g === 'zoom') && view) || ((g === 'steps' || g === 'marks') && steps) || (g === 'copy' && copy)));
+	const present = $derived(ORDER.filter((g) => ((g === 'page' || g === 'zoom') && view) || (g === 'steps' && steps) || (g === 'copy' && copy)));
 
 	/** The groups the bar shows: as many as fit its width in the order of `FIRST`, room kept for the ⋯ while any is left out; the page always. */
 	const shown = $derived.by(() => {
@@ -156,10 +156,6 @@
 			{@render control('left', words.previous(keys('previous')), () => onstep(-1), { off: !steps.count || steps.off })}
 			<span class="count" class:off={steps.off}><Icon name="note" size={13} />{steps.at ? `${steps.at} / ${steps.count}` : steps.count}</span>
 			{@render control('right', words.next(keys('next')), () => onstep(1), { off: !steps.count || steps.off })}
-		</span>
-	{:else if g === 'marks' && steps}
-		<span class="group">
-			{@render control(ui.marks ? 'eye' : 'eye-off', ui.marks ? words.hideMarks(keys('marks')) : words.showMarks(keys('marks')), () => ui.showMarks(!ui.marks), { on: !ui.marks })}
 		</span>
 	{:else if g === 'copy' && copy}
 		<span class="group">

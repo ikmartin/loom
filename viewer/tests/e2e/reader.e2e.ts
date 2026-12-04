@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The reader's bar in Docs' head, against a stand-in for `loom serve` (`stand-in.ts`): the page and its stepper, the zoom and fit to width, the stepper over notes and suggestions and the marks shown or hidden, each by pointer and by the leader, with a quick hover card each; as many controls as fit, the rest behind ⋯, and none moving when one is pressed or a compile runs; the zoom and the marks kept in Settings behind a gear, which the leader opens with the column folded; and at each width the pages take the pane less its margins, the column starting folded where open it would crowd them.
+// The reader's bar in Docs' head, against a stand-in for `loom serve` (`stand-in.ts`): the page and its stepper, the zoom and fit to width, the stepper over notes and suggestions, each by pointer and by the leader, and the marks shown or hidden from View ▾, with a quick hover card each; as many controls as fit, the rest behind ⋯, and none moving when one is pressed or a compile runs; the zoom and the marks kept in Settings behind a gear, which the leader opens with the column folded; and at each width the pages take the pane less its margins, the column starting folded where open it would crowd them.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -44,7 +44,7 @@ const boxes = (page: Page) =>
 				.map((el) => {
 					const r = el.getBoundingClientRect();
 					const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').split(' (')[0].replace(/ ▾$/, '');
-					return [name.replace(/^(The paper and its review copy side by side|The review copy alone again).*/, 'beside').replace(/^(The review copy|Back to the paper).*/, 'copy').replace(/^(Hide|Show) the marks.*/, 'marks'), [r.x, r.y, r.width, r.height]];
+					return [name.replace(/^(The paper and its review copy side by side|The review copy alone again).*/, 'beside').replace(/^(The review copy|Back to the paper).*/, 'copy'), [r.x, r.y, r.width, r.height]];
 				})
 		)
 	);
@@ -162,13 +162,24 @@ test('the zoom and fit to width work by pointer and by the leader, a step from f
 	await expect.poll(async () => (await measured(page)).aside).toBe(0);
 });
 
-test('the marks hide and show by the eye, the leader and Settings, and the arrows hold each card in turn from where the reader is', async ({ page }) => {
+test('the marks hide and show from View ▾, the leader and Settings, and the arrows hold each card in turn from where the reader is', async ({ page }) => {
 	await open(page, 1280, 800);
 	const marks = page.locator('.reader.pages .mark.note');
-	const eye = bar(page).getByRole('button', { name: /marks of notes and suggestions/ });
 	await expect(marks.first()).toBeVisible();
-	await eye.click();
+	// no eye in the bar: an item beneath Rendered and Verbatim, saying what it will do, with its keys and a hover card
+	await expect(bar(page).getByRole('button', { name: /marks/i })).toHaveCount(0);
+	const view = page.getByRole('button', { name: 'View', exact: true });
+	await view.click();
+	const items = page.getByRole('menu', { name: 'View' }).locator('button');
+	await expect(items).toHaveText(['✓Rendered', 'Verbatim', 'Hide marksCtrl-l m']);
+	await items.nth(2).hover();
+	await expect(page.getByRole('tooltip')).toContainText('Hide the marks of notes and suggestions on their words, and your checks’ glyphs in the margin (Ctrl-l m)');
+	await items.nth(2).click();
+	await expect(page.getByRole('menu', { name: 'View' })).toBeHidden();
 	await expect(marks.first()).toBeHidden();
+	await view.click();
+	await expect(page.getByRole('menuitem', { name: /^Show marks/ })).toBeVisible();
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('Control+l');
 	await page.keyboard.press('m');
 	await expect(marks.first()).toBeVisible();
@@ -220,7 +231,7 @@ test('nothing in the bar moves when a control is pressed or while a compile runs
 		route.fulfill({ body: pdf(lines), contentType: 'application/pdf', headers: { 'X-Loom-Review': JSON.stringify({ basis: 1, red: ['s-aaaaaaaa'], unmarked: [], left: [], at: {} }) } })
 	);
 	const at = await boxes(page);
-	expect(Object.keys(at)).toEqual(expect.arrayContaining(['Previous page', 'Page', 'Zoom', 'Fit the pages to the pane’s width', 'marks', 'copy', 'beside', 'View']));
+	expect(Object.keys(at)).toEqual(expect.arrayContaining(['Previous page', 'Page', 'Zoom', 'Fit the pages to the pane’s width', 'copy', 'beside', 'View']));
 	const same = async () => {
 		const now = await boxes(page);
 		for (const [name, box] of Object.entries(at)) expect(now[name], name).toEqual(box);
@@ -229,7 +240,7 @@ test('nothing in the bar moves when a control is pressed or while a compile runs
 	await expect(page.locator('header .status')).toHaveText('compiling');
 	await same();
 	server.next({ compiling: false });
-	for (const name of [/^The review copy/, /side by side/, /review copy alone/, /^Back to the paper/, /^Hide the marks/, /^Show the marks/, /^Zoom in/, /^Fit the pages/, /^Next note/]) {
+	for (const name of [/^The review copy/, /side by side/, /review copy alone/, /^Back to the paper/, /^Zoom in/, /^Fit the pages/, /^Next note/]) {
 		await bar(page).getByRole('button', { name }).click();
 		await page.mouse.move(5, 5);
 		await same();

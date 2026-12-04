@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The gear at the column's head and its panel: the leader key, recorded from the next chord pressed, and what the reader's bar keeps (whether the marks show, the zoom, the review copy's place), each changed here as there. The panel closes on Escape or a click outside it.
+	// The gear at the column's head and its panel: the leader key, recorded from the next chord pressed, and what the reader keeps (whether the marks show, as View ▾ sets it; the zoom and the review copy's place, as the bar does), each changed here as there. The panel closes on Escape or a click outside it.
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { chordOf, DEFAULT_LEADER, describe, KEYS, onlyModifier } from './leader';

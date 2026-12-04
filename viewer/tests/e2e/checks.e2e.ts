@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by a result's first line says how its check stands (✓ current, ↻ stale after an edit, ! blocked by a gap) and opens it over the page below the statement, its outline held while the card is open; an unchecked result shows a faint ○ there only while the pointer is over it, whose card checks it; and hiding the marks hides the glyphs.
+// The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by a result's first line says how its check stands (✓ current, ↻ stale after an edit, ! blocked by a gap) and opens it over the page below the statement, its outline held while the card is open; an unchecked result shows a faint ○ there only while the pointer is over it, whose card checks it; and View ▾ hides the glyphs with the marks.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -145,8 +145,9 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	await page.keyboard.press('Escape');
 	await expect(card).not.toBeAttached();
 
-	// hiding the marks hides the glyphs, and the leader shows them again
-	await page.getByRole('toolbar', { name: 'reader' }).getByRole('button', { name: /^Hide the marks/ }).click();
+	// View ▾ hides the glyphs with the marks, and the leader shows them again
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	await page.getByRole('menuitem', { name: /^Hide marks/ }).click();
 	await expect(lemmas).toBeHidden();
 	await expect(theorems).toBeHidden();
 	await page.keyboard.press('Control+l');

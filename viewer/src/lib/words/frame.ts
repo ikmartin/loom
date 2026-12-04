@@ -60,7 +60,7 @@ export const frame = {
 		/** Beside the current view's name in the list. */
 		here: 'here'
 	},
-	/** The gear at the column's head and the panel it opens: the leader, and what the reader's bar keeps. */
+	/** The gear at the column's head and the panel it opens: the leader, and what the reader keeps. */
 	settings: {
 		open: 'Settings',
 		/** The gear's hover card. */
@@ -75,11 +75,11 @@ export const frame = {
 		taken: '⌘K goes to a result; choose another key.',
 		/** The button that puts back the leader loom starts with. */
 		reset: (key: string) => `Back to ${key}`,
-		/** Whether notes and suggestions are marked on the pages, as the reader's eye sets it. */
+		/** Whether notes, suggestions and checks are marked on the pages, as View ▾ sets it. */
 		marks: 'Marks on the page',
 		shown: 'Shown',
 		hidden: 'Hidden',
-		marksHint: 'Notes and suggestions marked on their words, their cards opening on hover. Hidden, the cards still open from the reader’s arrows.',
+		marksHint: 'Notes and suggestions marked on their words, and your checks’ glyphs in the margin, their cards opening on hover. Hidden, the cards of notes and suggestions still open from the reader’s arrows.',
 		/** The reader's zoom, as its bar leaves it. */
 		zoom: 'Zoom',
 		fit: 'Fit to width',
