@@ -1,0 +1,206 @@
+"""The person's own settings, on their computer for every quilt: `config.toml` in loom's folder of `$XDG_CONFIG_HOME`, else of `~/.config`, read and written by `loom serve` for the viewer's Settings and read by any command.
+
+Each setting is a key of a table (`DEFAULTS`); one the file does not hold is its default, and one it holds of the wrong kind is its default too, said as a problem. Settings writes one key at a time (`save`), line by line, so the person's comments, order and other tables survive: a key's value in place, a new line at the end of its table, or a new table at the end of the file; a layout that edit would misread (a dotted key, an inline table, a value over several lines) is refused rather than rewritten. A file that is a link is written where it leads.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import tempfile
+import threading
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+#: Every setting, by its table and key, with its default.
+DEFAULTS: dict[str, dict[str, Any]] = {
+    "author": {"name": ""},
+    "appearance": {"theme": "auto", "typeface": "serif", "size": "medium", "width": "medium", "dark_pages": False},
+    "files": {"hide_aux": True, "hide_agent_config": False},
+    "reader": {"leader": "Ctrl-l", "marks": True, "zoom": "fit", "review_copy": "in place"},
+}
+#: The values a setting may take, where they are few.
+CHOICES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("appearance", "theme"): ("auto", "light", "dark"),
+    ("appearance", "typeface"): ("serif", "sans"),
+    ("appearance", "size"): ("small", "medium", "large"),
+    ("appearance", "width"): ("narrow", "medium", "wide"),
+    ("reader", "review_copy"): ("in place", "beside"),
+}
+#: The reader's zoom, smallest and largest, as the viewer bounds it; else `fit`.
+ZOOM = (0.25, 5.0)
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+#: A value on one line: a basic or literal string, or a bare word or number.
+_SCALAR = r'"(?:[^"\\\n]|\\.)*"|\'[^\'\n]*\'|[^\s#]+'
+_TABLE = re.compile(r"(?m)^[ \t]*\[")
+_WRITING = threading.Lock()
+
+
+class Refused(Exception):
+    """A change loom will not write, in the person's words; nothing was written."""
+
+
+@dataclass(frozen=True)
+class Read:
+    """The person's settings, each table's keys filled in from `DEFAULTS`, and each line of the file loom passed over, in the person's words."""
+
+    settings: dict[str, dict[str, Any]]
+    problems: list[str]
+
+
+_READ: dict[Path, tuple[tuple[int, int] | None, Read]] = {}
+
+
+def path() -> Path:
+    """The person's config file, which need not exist."""
+    base = os.environ.get("XDG_CONFIG_HOME")
+    return (Path(base) if base else Path.home() / ".config") / "loom" / "config.toml"
+
+
+def shown() -> str:
+    """`path` as the person reads it: under their home folder as `~/…`."""
+    p, home = path(), Path.home()
+    return f"~/{p.relative_to(home).as_posix()}" if p.is_relative_to(home) else str(p)
+
+
+def stamp() -> tuple[int, int] | None:
+    """The file's time and size, a change in which is a change of the settings; None where there is none."""
+    try:
+        st = path().stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def why_not(table: str, key: str, value: Any) -> str | None:
+    """Why `value` cannot be `table.key`, said after its name; None where it can."""
+    if key not in DEFAULTS.get(table, {}):
+        return "is no setting of loom's"
+    if (table, key) == ("reader", "zoom"):
+        number = type(value) in (int, float) and ZOOM[0] <= value <= ZOOM[1]
+        return None if value == "fit" or number else f'is "fit" or a zoom from {ZOOM[0]} to {ZOOM[1]:g}'
+    default, choices = DEFAULTS[table][key], CHOICES.get((table, key))
+    if type(value) is not type(default):
+        return "is true or false" if isinstance(default, bool) else "is a string"
+    if choices and value not in choices:
+        return f"is one of {', '.join(json.dumps(c) for c in choices)}"
+    if isinstance(value, str) and _CONTROL.search(value):
+        return "holds no control character"
+    return None
+
+
+def read() -> Read:
+    """The person's settings as their file holds them now, read again only when it changes.
+
+    Returns
+    -------
+    Read
+        Every setting, a default where the file holds none or holds one loom cannot use, which `problems` names; a file that does not read as TOML gives the defaults and says so.
+    """
+    p, now = path(), stamp()
+    kept = _READ.get(p)
+    if kept is not None and kept[0] == now:
+        return kept[1]
+    settings, problems = copy.deepcopy(DEFAULTS), []
+    try:
+        data = tomllib.loads(p.read_text(encoding="utf-8")) if now is not None else {}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as unread:
+        data = {}
+        problems.append(f"{shown()} does not read ({unread}); loom uses its defaults and writes nothing there")
+    for table, keys in DEFAULTS.items():
+        held = data.get(table, {})
+        if not isinstance(held, dict):
+            problems.append(f"{table} is not a table; ignored")
+            continue
+        for key in (k for k in keys if k in held):
+            why = why_not(table, key, held[key])
+            if why:
+                problems.append(f"{table}.{key} {why}; ignored")
+            else:
+                settings[table][key] = held[key]
+    out = Read(settings, problems)
+    _READ[p] = (now, out)
+    return out
+
+
+def name() -> str:
+    """The person's name, `[author] name`; '' where they have not given one."""
+    return str(read().settings["author"]["name"]).strip()
+
+
+def save(changes: dict[str, dict[str, Any]]) -> Read:
+    """Write `changes` into the person's config file, every other line of it as it was.
+
+    Parameters
+    ----------
+    changes : dict
+        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a name is kept without the spaces around it.
+
+    Returns
+    -------
+    Read
+        The settings as the file now holds them.
+
+    Raises
+    ------
+    Refused
+        A setting loom has not, a value it cannot be, or a file whose layout the edit would misread; nothing is written.
+    """
+    with _WRITING:
+        p = Path(os.path.realpath(path()))
+        try:
+            original = p.read_text(encoding="utf-8") if p.exists() else ""
+            expected = tomllib.loads(original)
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as unread:
+            raise Refused(f"{shown()} does not read ({unread}); fix it, and Settings can change it again") from None
+        text = original
+        for table, keys in changes.items():
+            if not isinstance(keys, dict) or not isinstance(expected.setdefault(table, {}), dict):
+                raise Refused(f"{table} is not a table of settings")
+            for key, value in keys.items():
+                value = value.strip() if (table, key) == ("author", "name") and isinstance(value, str) else value
+                why = why_not(table, key, value)
+                if why:
+                    raise Refused(f"{table}.{key} {why}")
+                text, expected[table][key] = _edit(text, table, key, value), value
+        try:
+            same = tomllib.loads(text) == expected
+        except tomllib.TOMLDecodeError:
+            same = False
+        if not same:
+            raise Refused(f"{shown()} is laid out so loom cannot change it line by line; change it there")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(dir=p.parent, prefix=".config.", suffix=".toml")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(text)
+            if original:
+                os.chmod(temporary, p.stat().st_mode & 0o777)
+            os.replace(temporary, p)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+    return read()
+
+
+def _edit(text: str, table: str, key: str, value: Any) -> str:
+    """`text` with `table.key` set to `value`: its value in place, else a line at the end of its table, else a new table at the end.
+
+    Only a value on one line is replaced, its trailing comment kept; `save` parses the result, so a layout this misreads is refused there.
+    """
+    said = json.dumps(value, ensure_ascii=False)
+    head = re.search(rf"(?m)^[ \t]*\[[ \t]*{re.escape(table)}[ \t]*\][ \t]*(?:#.*)?$", text)
+    if head is None:
+        return (text.rstrip() + "\n\n" if text.strip() else "") + f"[{table}]\n{key} = {said}\n"
+    after = _TABLE.search(text, head.end())
+    end = after.start() if after else len(text)
+    found = re.compile(rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=[ \t]*({_SCALAR})").search(text, head.end(), end)
+    if found:
+        return text[: found.start(1)] + said + text[found.end(1) :]
+    cut = head.end() + len(text[head.end() : end].rstrip())
+    out = f"{text[:cut]}\n{key} = {said}{text[cut:]}"
+    return out if out.endswith("\n") else out + "\n"
