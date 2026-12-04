@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A result's name in the margin says how the person's check of it stands, where it has one or a gap, and opens its check beside the page, where Check records one. Where suggestions wait, the pane's head asks for the review copy, the paper compiled with each applied in red, which opens over the document where it stands, framed and banded as not the paper, until the person goes back to the paper or the source or the suggestions change. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads.
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it, each result TeX reported outlined on it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from; at rest each note marks its words and each pending suggestion its card beside the page, and a note opens beside the page, never on its words. A result's name in the margin says how the person's check of it stands, where it has one or a gap, and opens its check beside the page, where Check records one. Where suggestions wait, the pane's head asks for the review copy, the paper compiled with each applied in red, which opens over the document where it stands, framed and banded as not the paper, until the person goes back to the paper or the source or the suggestions change. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
 	import { onMount, tick, untrack } from 'svelte';
 	import {
 		fileUrl,
@@ -22,6 +22,7 @@
 	} from './api';
 	import CheckCard from './CheckCard.svelte';
 	import Composer from './Composer.svelte';
+	import { tell, type Selected } from './here';
 	import { describe } from './leader';
 	import Jump from './Jump.svelte';
 	import { anchorOf, stack } from './marks';
@@ -50,8 +51,10 @@
 	let outlined = $state.raw<Report | null>(null);
 	let geometry = $state.raw<Geometry | null>(null);
 	let recs = $state.raw<Records | null>(null);
-	/** The selection being filed on: what it maps to, its page, and its lines' boxes in the column's pixels, kept marked while the box that files it has the focus. */
-	let composing = $state.raw<{ picked: Picked; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[] } | null>(null);
+	/** The selection being filed on: what it maps to, its page, its lines' boxes in the column's pixels, kept marked while the box that files it has the focus, and the words as the server is told of them (`sel`). */
+	let composing = $state.raw<{ picked: Picked; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected } | null>(null);
+	/** Raised as the document scrolls, so where the person reads is told again. */
+	let scrolled = $state(0);
 	let opened = $state<string | null>(null);
 	/** The result, by its id in the report, whose check is open beside the page; closed by a new PDF, whose ids may name other results. */
 	let checking = $state<number | null>(null);
@@ -305,9 +308,18 @@
 		const dx = scroller.scrollLeft - view.left;
 		const dy = scroller.scrollTop - view.top;
 		const lines = [...range.getClientRects()].filter((q) => q.width > 1).map((q) => ({ left: q.left + dx, top: q.top + dy, width: q.width, height: q.height }));
+		const foot = geometry.pages[n - 1].points[1];
+		const box: Selected['box'] = [(r.left - at.left) / scale, foot - (r.bottom - at.top) / scale, (r.right - at.left) / scale, foot - (r.top - at.top) / scale];
 		opened = null;
-		composing = { picked: answer.body as unknown as Picked, page: n, top: r.top + dy, bottom: r.bottom + dy, lines };
+		composing = { picked: answer.body as unknown as Picked, page: n, top: r.top + dy, bottom: r.bottom + dy, lines, sel: { page: n, x, y, text, box: box.map((v) => Math.round(v * 10) / 10) as Selected['box'] } };
 	}
+
+	// where the person reads, told to the server for an agent to ask: the view, a file open over the document, its source or its PDF, the edges of the view and the selected words
+	$effect(() => {
+		void scrolled;
+		const edges = kind === 'document' && !verbatim && ui.view === 'docs' ? untrack(() => pages?.view()) : null;
+		tell({ view: ui.view, opened: ui.opened, verbatim, v: shown, top: edges?.top ?? null, bottom: edges?.bottom ?? null, selection: edges ? (composing?.sel ?? null) : null });
+	});
 
 	/** A click on a note's words, or on the tab beside a result a note stands on whole, opens it, and one on a result's name in the margin opens its check; a click elsewhere on the pages closes them. */
 	function clicked(e: MouseEvent): void {
@@ -412,7 +424,7 @@
 		<p class="unrendered" role="note">{reviewSaid}</p>
 	{/if}
 	<div class="view" class:review={kind === 'review'}>
-		<div class="reader pages" class:under={kind !== 'document' || verbatim} bind:this={scroller} onpointerup={selected} onclick={clicked} role="presentation">
+		<div class="reader pages" class:under={kind !== 'document' || verbatim} bind:this={scroller} onpointerup={selected} onclick={clicked} onscroll={() => scrolled++} role="presentation">
 			<div class="cards" bind:this={overlay}>
 				{#each cards as c (c.id + (c.kept ? ':kept' : ''))}
 					{#if c.check !== undefined}

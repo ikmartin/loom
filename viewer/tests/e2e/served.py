@@ -1,6 +1,6 @@
 """The real `loom serve` for the end-to-end tests that need its own headers (`served.e2e.ts`): `uv run --project ../loom python tests/e2e/served.py PORT`, from `viewer/`.
 
-It serves a copy of the built viewer with `probe.html` beside it, on a scratch quilt holding a note with a formula and a PDF, with HOME and the XDG folders inside the same scratch folder, so nothing of the person's is read or written.
+It serves a copy of the built viewer with `probe.html` beside it, on a scratch quilt holding a note with a formula and a PDF, with HOME and the XDG folders inside the same scratch folder, so nothing of the person's is read or written, and with no agent marker, since the person runs loom serve.
 """
 
 import os
@@ -47,7 +47,10 @@ quilt = scratch / "quilt"
 (quilt / "notes/a.md").write_text("# A note\n\nIts formula is $x^2 + y^2$.\n", encoding="utf-8")
 (quilt / "plan.pdf").write_bytes(pdf(["one", "two"]))
 
-from loom.cli import main  # noqa: E402 -- after HOME and the XDG folders are the scratch ones
+from loom.cli import AGENT_MARKERS, main  # noqa: E402 -- after HOME and the XDG folders are the scratch ones
+
+for marker in AGENT_MARKERS:  # the tests may be run by an agent; this loom serve is the stand-in person's, on a scratch HOME and quilt
+    os.environ.pop(marker, None)
 
 sys.argv = ["loom", "serve", str(quilt), "--port", sys.argv[1], "--viewer", str(viewer)]
 try:

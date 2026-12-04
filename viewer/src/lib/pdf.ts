@@ -118,11 +118,25 @@ export class PdfPages {
 
 	/** The point at the view's place (`MARGIN` below its top): its page, counted from 1, and its height in PDF points from the page's foot; null with no PDF on screen. */
 	here(): { page: number; y: number } | null {
+		return this.at(this.scroller.scrollTop + PLACE);
+	}
+
+	/** The points at the top and the foot of the view; null with no PDF on screen. */
+	view(): { top: { page: number; y: number }; bottom: { page: number; y: number } } | null {
+		const top = this.at(this.scroller.scrollTop);
+		const bottom = this.at(this.scroller.scrollTop + this.scroller.clientHeight);
+		return top && bottom ? { top, bottom } : null;
+	}
+
+	/** The point `px` pixels down the column, on the page at or above it, within its height. */
+	private at(px: number): { page: number; y: number } | null {
 		const shown = this.shown;
 		if (!shown) return null;
-		const { page, fraction } = placeAt(this.scroller.scrollTop + PLACE, shown.tops, shown.heights);
+		const { page, fraction } = placeAt(px, shown.tops, shown.heights);
 		const size = shown.sizes[page];
-		return size ? { page: page + 1, y: size.convertToPdfPoint(0, Math.max(0, fraction) * size.height)[1] } : null;
+		if (!size) return null;
+		const down = Math.min(1, Math.max(0, fraction)) * size.height;
+		return { page: page + 1, y: Math.round(size.convertToPdfPoint(0, down)[1] * 10) / 10 };
 	}
 
 	/** Scroll the point at height `y` of `page` to the view's place; false with no such page on screen. */
