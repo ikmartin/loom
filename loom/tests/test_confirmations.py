@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -234,6 +235,20 @@ def test_the_lean_statement_is_read_as_lean_writes_it_inside_its_namespaces(tmp_
 
 
 # ---------------------------------------------------------------- through the viewer's server
+
+
+def test_a_lean_check_raises_the_records_version_so_the_page_shows_its_verdict_at_once(q: Quilt) -> None:
+    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session.start()
+    try:
+        version = session.state()["records"]
+        lean_ran(q, cubic="h2")
+        deadline = time.monotonic() + 5
+        while session.state()["records"] == version and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert session.state()["records"] > version
+    finally:
+        session.stop()
 
 
 def test_the_person_confirms_from_the_viewer_s_page_and_sees_it_go_stale_after_an_edit(q: Quilt) -> None:

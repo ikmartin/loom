@@ -28,6 +28,7 @@ from loom import (
     files,
     formal,
     here,
+    lean,
     markup,
     modes,
     pdfmap,
@@ -59,8 +60,8 @@ ACTS = {
 }
 #: The POSTs that file, keep and undo records, confirm a result's Lean, and act on what waits.
 RECORDS = ("/api/notes", "/api/suggestions", "/api/keep", "/api/undo", "/api/confirm", "/api/redo", *ACTS)
-#: The logs whose change the viewer hears of as a new version of the records.
-LOGS = (records.NOTES, records.SUGGESTIONS, records.TASKS, confirmations.CONFIRMATIONS)
+#: The logs whose change the viewer hears of as a new version of the records, Lean's among them, since its verdicts show beside the confirmations.
+LOGS = (records.NOTES, records.SUGGESTIONS, records.TASKS, confirmations.CONFIRMATIONS, lean.LOG)
 #: The POST that maps a selection on the PDF to its source, writing nothing.
 SELECTION = "/api/selection"
 #: The POST that compiles the review copy and answers with its PDF (`loom.review`).
