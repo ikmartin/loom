@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
-#: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, the MCP server offers these as its tools, and the modes and the orientation name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint")
+#: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a check are the person's, in the viewer, and no command performs any of them.
+AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint", "mcp")
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
@@ -338,6 +338,18 @@ def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
         click.echo(f"Kept as they were: {', '.join(done.kept)}.")
     if done.unlisted:
         click.echo(f"web.tex's thms= leaves out {', '.join(done.unlisted)}, so leanblueprint's graph does not hold them; add them there.")  # fmt: skip
+
+
+@main.command()
+@click.argument("quilt", default=".", type=click.Path(exists=True, file_okay=False, path_type=Path))
+def mcp(quilt: Path) -> None:
+    """Offer an agent's client the agent's commands as MCP tools over stdio, for QUILT, until the client closes the connection.
+
+    Each tool is the command of its name, loom_note for loom note and loom_lean_check for loom lean check, its options its arguments; it runs in the quilt under an agent's marker, and loom here's crop comes back as an image. A client starts it where the person has told it of loom, as Claude Code does after claude mcp add loom -- loom mcp, run in the quilt's folder: its default scope keeps that to the folder, in Claude Code's own settings, and nothing in the quilt names it.
+    """
+    from loom import mcp as serving
+
+    serving.serve(quilt.resolve())
 
 
 _QUILT = click.option(

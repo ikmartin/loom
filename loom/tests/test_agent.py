@@ -217,7 +217,8 @@ def test_under_an_agent_marker_a_command_outside_the_table_refuses_before_readin
     )
     assert f"Ask the person to run loom {path}; an agent runs loom resolve, note, suggest" in done.stderr
     for command in AGENT_COMMANDS:  # the table's own run, and fail on the missing quilt instead
-        got = CliRunner().invoke(main, [*command.split(), "--quilt", "/no/such", "x"][: 4 if "lean" in command else 5])
+        words = [*command.split(), "--quilt", "/no/such", "x"][: 4 if "lean" in command else 5]
+        got = CliRunner().invoke(main, ["mcp", "/no/such"] if command == "mcp" else words)
         assert "as an agent's client sets it" not in got.output and "/no/such" in got.output
 
 
