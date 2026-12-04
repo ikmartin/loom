@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A result's check, over the page by its statement: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no gap blocks it; under it, quietly, how the Lean its \lean names stands, in the Lean check's words.
+	// A result's check, over the page by its statement: how the person's check of it stands (none; current; stale, with what changed since; or blocked, with each \todo's file and line), and Check, or Check again, while no \todo blocks it; under it, quietly, how the Lean its \lean names stands, in the Lean check's words.
 	import type { Checked } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
@@ -49,7 +49,7 @@
 	<p class="said">{words.said(standing, checked?.time ?? null)}</p>
 	{#if checked && (standing === 'stale' || standing === 'blocked')}
 		<ul>
-			{#each standing === 'stale' ? checked.changed : checked.gaps.map(words.gap) as line (line)}<li>{line}</li>{/each}
+			{#each standing === 'stale' ? checked.changed : checked.gaps.map(words.todo) as line (line)}<li>{line}</li>{/each}
 		</ul>
 	{/if}
 	{#if refused}<p class="refused">{refused}</p>{/if}

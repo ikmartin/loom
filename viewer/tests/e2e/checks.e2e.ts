@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by a result's first line says how its check stands (✓ current, ↻ stale after an edit, ! blocked by a gap) and opens it over the page below the statement, its outline held while the card is open; an unchecked result shows a faint ○ there only while the pointer is over it, whose card checks it; and View ▾ hides the glyphs with the marks.
+// The person's check of a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the checks the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by a result's first line says how its check stands (✓ current, ↻ stale after an edit, ! blocked by a \todo) and opens it over the page below the statement, its outline held while the card is open; an unchecked result shows a faint ○ there only while the pointer is over it, whose card checks it; and View ▾ hides the glyphs with the marks.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -34,7 +34,7 @@ async function glyphOf(page: Page, id: number) {
 
 const border = (page: Page, id: number) => page.locator(`.outline[data-result="${id}"]`).evaluate((el) => getComputedStyle(el).borderTopColor);
 
-test('a check opens from its glyph in the margin: a faint ○ while the pointer is over an unchecked result, then ✓, ↻ after an edit and ! for a gap; the outline shows only while its card is open', async ({ page }) => {
+test('a check opens from its glyph in the margin: a faint ○ while the pointer is over an unchecked result, then ✓, ↻ after an edit and ! for a \\todo; the outline shows only while its card is open', async ({ page }) => {
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'three']) }, { 1: report, 2: report });
 	const kept = await checking(page);
 	await page.setViewportSize({ width: 1280, height: 800 });
@@ -137,9 +137,9 @@ test('a check opens from its glyph in the margin: a faint ○ while the pointer 
 	server.next({ pages: 3, last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'draft.tex', line: 12 } });
 	await expect(theorems).toHaveText('!');
 	await expect(theorems).toBeVisible();
-	await expect(theorems).toHaveAttribute('aria-label', 'Theorem 2: blocked by a gap');
+	await expect(theorems).toHaveAttribute('aria-label', 'Theorem 2: blocked by a \\todo');
 	await theorems.click();
-	await expect(card).toContainText('A gap stands in it, so it cannot be checked:');
+	await expect(card).toContainText('A \\todo stands in it, so it cannot be checked:');
 	await expect(card.locator('li')).toHaveText(['\\todo at draft.tex line 12']);
 	await expect(card.getByRole('button', { name: /Check/ })).toHaveCount(0);
 	await page.keyboard.press('Escape');

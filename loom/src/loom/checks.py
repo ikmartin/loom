@@ -190,7 +190,9 @@ def check(
     doc = _Doc(quilt, document, results, at.report)
     r = results[i]
     if gaps := doc.gaps(i):
-        raise records.Refused("blocked", f"{_head(r)} has a gap, so it cannot be checked: " + "; ".join(map(str, gaps)))
+        raise records.Refused(
+            "blocked", f"{_head(r)} cannot be checked while a \\todo stands in it: " + "; ".join(map(str, gaps))
+        )
     statement, proof, uses, conflicted = doc.pins(i)
     if r.label and len(doc.carriers[r.label]) > 1:
         conflicted.insert(0, r.label)

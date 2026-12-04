@@ -116,7 +116,9 @@ def test_a_todo_blocks_it_a_new_check_is_refused_naming_its_line_and_once_it_is_
     assert s.state == "blocked" and s.check == made
     assert s.gaps == (checks.Gap("main.tex", 17, "check the degree"),)
     assert s.said().endswith(": blocked by a gap, \\todo at main.tex line 17")
-    with pytest.raises(Refused, match="Lemma 4 has a gap, so it cannot be checked: \\\\todo at main.tex line 17") as no:
+    with pytest.raises(
+        Refused, match="Lemma 4 cannot be checked while a \\\\todo stands in it: \\\\todo at main.tex line 17"
+    ) as no:
         check(q)
     assert no.value.code == "blocked" and len(checks.read(q.root)[0]) == 1
     assert standing(q, PLAIN).state == "none"

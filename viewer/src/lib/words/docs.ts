@@ -228,7 +228,7 @@ export const docs = {
 	/** The person's check of a result: its glyph in the margin by the result's first line (○, shown only while the pointer is over the result, where it has none), the glyph's accessible name, and its card over the page. */
 	checks: {
 		glyphs: { current: '✓', stale: '↻', blocked: '!', none: '○' } as Record<string, string>,
-		glyph: (printed: string, state: string) => `${printed}: ${{ current: 'checked', stale: 'check stale', blocked: 'blocked by a gap' }[state] ?? 'not checked'}`,
+		glyph: (printed: string, state: string) => `${printed}: ${{ current: 'checked', stale: 'check stale', blocked: 'blocked by a \\todo' }[state] ?? 'not checked'}`,
 		card: 'your check',
 		/** Over how the Lean its \lean names stands, under the person's check. */
 		lean: 'Lean',
@@ -236,9 +236,10 @@ export const docs = {
 			({
 				current: `You checked this on ${day(time ?? '')}. Nothing in it, its proof or what it uses has changed since.`,
 				stale: `You checked this on ${day(time ?? '')}. Since then:`,
-				blocked: time ? `You checked this on ${day(time)}. A gap stands in it now:` : 'A gap stands in it, so it cannot be checked:'
+				blocked: time ? `You checked this on ${day(time)}. A \\todo stands in it now:` : 'A \\todo stands in it, so it cannot be checked:'
 			})[state] ?? 'You have not checked this.',
-		gap: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
+		/** Each \todo that blocks a check, by where it stands. */
+		todo: (g: { file: string; line: number; text: string }) => `\\todo at ${g.file} line ${g.line}${g.text ? `: ${g.text}` : ''}`,
 		check: 'Check',
 		again: 'Check again',
 		/** Hover text of Check: what it records. */

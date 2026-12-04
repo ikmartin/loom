@@ -24,7 +24,7 @@ export const frame = {
 		review: {
 			name: 'Review',
 			/** Hover card on the view name Review. */
-			hover: 'One list of what waits for your decision: suggested edits to keep or discard, notes to resolve, checks gone stale, gaps, and edits you asked an agent to redo. Each opens in place to show what it stands on, and is decided there.'
+			hover: 'One list of what waits for your decision: suggested edits to keep or discard, notes to resolve, checks gone stale, each \\todo in a result, and edits you asked an agent to redo. Each opens in place to show what it stands on, and is decided there.'
 		}
 	},
 	/** A view with nothing in it yet: what it will hold, then that this version of loom does not have it. */
