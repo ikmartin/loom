@@ -263,7 +263,7 @@ class Player:
             if kind == "say":
                 self.say(sess, turn["text"], tag, rec, env)
             elif kind == "act":
-                done = self.arm.act(self.cell, turn["name"])
+                done = self.arm.act(self.cell, turn)
                 if done is not None:
                     rec.update({"name": turn["name"], "surface": "arm", "did": done})
                 elif turn.get("say_fallback"):

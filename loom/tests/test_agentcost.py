@@ -5,12 +5,21 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from click.testing import CliRunner
+
+from loom import checks
+from loom.cli import main
+from loom.serve import Session, listen
+from loom.tex import Build
+from test_records import SOURCE, Quilt, Served
 
 TOOLS = Path(__file__).resolve().parent / "tools" / "agentcost"
 FAKE = Path(__file__).resolve().parent / "fake_claude.py"
@@ -223,6 +232,39 @@ def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_its_mode
         finally:
             arm.teardown(cell)
         assert arm.served is None
+
+
+def test_v02_records_the_person_s_checks_through_the_running_server_as_the_viewer_does_and_loom_resolve_reports_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arms = load("arms", monkeypatch)
+    q = Quilt(tmp_path, SOURCE, out=Build(tmp_path / "quilt", "main.tex").out)
+    # where TeX set each head, which the viewer's outlines, and so the results it can check, are drawn from
+    placed = "".join(f"pos|b|{n}|1|100|{900 - 100 * n}\n" for n in (1, 2, 3))
+    with (q.out / "main.loom").open("a") as report:
+        report.write("page|52099153|7225344|28420915|7225344|39321600\n" + placed)
+    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session.start()
+    server = listen(session, q.root, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    cell = arms.Cell("A", "v02", "1", tmp_path / "rd", tmp_path)
+    turn = {"type": "act", "name": "checked-3-1", "checks": ["Lemma 3", "Lemma 1"], "say_fallback": "I checked them."}
+    try:
+        arm = arms.V02()
+        assert arm.act(cell, turn) is None  # nothing serves: the person says it
+        arm.port = server.server_address[1]
+        assert arm.act(cell, {**turn, "checks": ["Lemma 9"]}) is None  # a head the PDF does not print: said instead
+        did = arm.act(cell, turn)
+        assert re.fullmatch(r"checked through loom serve: Lemma 3 \(c-\w+\), Lemma 1 \(c-\w+\)", did or "")
+        made, _ = checks.read(q.root)
+        assert [(c.by, c.on.statement) for c in made] == [("person", 2), ("person", 0)]
+        resolved = CliRunner().invoke(main, ["resolve", "--quilt", str(q.root), "Lemma 3"]).stdout
+        assert re.search(r"the person's check of [^:]+: current, nothing it pins has changed", resolved)
+        assert arms.Plain().act(cell, turn) is None  # plain has no surface: the person says it
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()
 
 
 def test_runs_are_never_made_in_claude_code_s_own_temporary_folder(monkeypatch: pytest.MonkeyPatch) -> None:
