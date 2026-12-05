@@ -44,7 +44,8 @@ test('the review copy takes the paper’s place by the bar or the leader, banded
 	await expect(band).toBeVisible();
 	expect(asked).toEqual(['POST']);
 	// the copy stands where the paper stood, the band over its top rather than pushing it
-	const copyAt = () => page.locator('.reader.file .page[data-page="1"]').boundingBox().then((b) => b!.y);
+	// NaN until the copy's page is laid out, so the poll waits for it rather than failing on a box not there yet
+	const copyAt = () => page.locator('.reader.file .page[data-page="1"]').boundingBox().then((b) => b?.y ?? Number.NaN);
 	await expect.poll(copyAt).toBeCloseTo(paperAt, 0);
 	await expect(page.locator('header .name')).toHaveText('Review copy of draft.tex');
 	await expect(page.locator('.reader.file .page')).toHaveCount(2);
