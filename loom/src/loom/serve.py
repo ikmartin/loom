@@ -974,7 +974,7 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
             "error": "stale-pdf",
             "message": "a newer PDF replaced the one this was selected on",
         }
-    got = pdfmap.pick(now.results, now.report, page, x, y, text, read[2], now.prose.paragraphs)
+    got = pdfmap.pick(now.results, now.report, page, x, y, text, read[2], now.prose.paragraphs, read[1])
     u = now.unit(got.statement) if got is not None else None
     if got is None or u is None:
         nothing = {"result": None, "proof": None, "paragraph": None, "head": ""}

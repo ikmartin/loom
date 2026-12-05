@@ -177,14 +177,17 @@ def test_a_selection_maps_to_whole_latex_in_the_result_that_holds_it(out: Path) 
 
 def test_a_selection_begun_or_ended_inside_a_word_quotes_that_word_s_source(out: Path) -> None:
     now = compiled(out)
+    words = pdfmap.pages((out / "main.pdf").read_bytes())
     for start, end, after, want in (
         ("inimum", "inimum", "", "minimum"),  # from inside a word to its end
         ("minim", "minim", "", "minimum"),  # from a word's start to inside it
         ("inimu", "inimu", "", "minimum"),  # within one word
         ("ite", "gra", "", "finite graph"),  # from inside one word into the next
         ("nit", "s", "its u", "unit section"),  # never a formula's letter elsewhere, `\(e:S\to G\)` for the "s"
+        ("tion", "tion", "an ac", "action"),  # the end of "section" too, on the same line of source: where each prints
     ):
-        assert quote(now, pdfmap.pick(now.results, now.report, 1, *selected(out, start, end, after))) == want
+        got = pdfmap.pick(now.results, now.report, 1, *selected(out, start, end, after), words=words)
+        assert quote(now, got) == want
 
 
 def test_a_selection_matching_nothing_falls_back_to_its_result_and_one_outside_every_result_to_none(out: Path) -> None:
@@ -271,6 +274,9 @@ def test_the_server_maps_a_selection_and_draws_each_record_on_its_words(out: Pat
         status, got = post("/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text})
         assert status == 200 and (got["result"], got["quote"], got["display"]) == (1, "an even cycle", False)
         assert post("/api/selection", {"v": 2, "page": 1, "x": x, "y": y, "text": text})[1]["error"] == "stale-pdf"
+        # part of a word ending two words of one line of source, told apart by where each prints
+        tx, ty, tion = selected(out, "tion", "tion", "an ac")
+        assert post("/api/selection", {"v": 1, "page": 1, "x": tx, "y": ty, "text": tion})[1]["quote"] == "action"
         assert post("/api/selection", {"v": 1, "page": 1})[0] == 400
         assert (
             post("/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text}, "http://elsewhere.test")[0] == 403

@@ -1,6 +1,6 @@
 """Between a compiled PDF and its source: a selection on the page mapped to the LaTeX it came from, and a span of a result's LaTeX found again among the page's words.
 
-Each page's words and their boxes are read with pypdfium2 (`pages`). Both directions compare tokens: words, numbers and symbols as a PDF's text carries them, a control sequence as the glyph it prints (`\\to` as →) or as nothing (`\\mathcal`, a brace, the key of a label, reference or citation), so mathematics matches where its glyphs read as its source and is passed over where they do not. A selection is aligned against the source of the result it stands in, or of the proof or paragraph of prose SyncTeX's line stands in, by a local alignment, a word it begins or ends inside matched as part of a token and taken whole, a tie between equal runs broken by that line, and grown to whole formulas and references (`pick`); a span is drawn on the words its tokens align with and every glyph between them (`boxes`), within its result's extent or the lines SyncTeX sets its proof's or paragraph's on (`extent`). Nothing here reads mathematics from the PDF's text: what is kept is always the source.
+Each page's words and their boxes are read with pypdfium2 (`pages`). Both directions compare tokens: words, numbers and symbols as a PDF's text carries them, a control sequence as the glyph it prints (`\\to` as →) or as nothing (`\\mathcal`, a brace, the key of a label, reference or citation), so mathematics matches where its glyphs read as its source and is passed over where they do not. A selection is aligned against the source of the result it stands in, or of the proof or paragraph of prose SyncTeX's line stands in, by a local alignment, a word it begins or ends inside matched as part of a token and taken whole, a tie between equal runs broken by that line and then by where each prints, and grown to whole formulas and references (`pick`); a span is drawn on the words its tokens align with and every glyph between them (`boxes`), within its result's extent or the lines SyncTeX sets its proof's or paragraph's on (`extent`). Nothing here reads mathematics from the PDF's text: what is kept is always the source.
 """
 
 from __future__ import annotations
@@ -176,6 +176,7 @@ def pick(
     text: str,
     macros: Macros | None = None,
     prose: Sequence[texsource.Paragraph] = (),
+    words: list[list[Word]] | None = None,
 ) -> Picked | None:
     """Where a selection on the PDF came from in the source.
 
@@ -195,11 +196,13 @@ def pick(
         The paper's own macros (`markup.macros`), each without arguments read as what it prints.
     prose : sequence of texsource.Paragraph, default ()
         The paragraphs of the same compile (`texsource.prose`).
+    words : list of list of Word, optional
+        The PDF's words (`pages`), which tell apart equal runs on one line of source by where each prints.
 
     Returns
     -------
     Picked or None
-        The innermost result holding the point, else the proof or paragraph whose lines hold SyncTeX's line for it, and the span of its text the selection maps to: the best run of its tokens holding at least half of the selection's tokens that its text holds anywhere, a word the selection begins or ends inside held by the token it is part of and taken whole, nearest SyncTeX's line where several are equal, grown to whole formulas and references, to a whole display it touches and over a citation its brackets show it took; failing a run, the display SyncTeX's line stands in, else the one citation or reference on that line, else the unit whole. None where nothing holds the point.
+        The innermost result holding the point, else the proof or paragraph whose lines hold SyncTeX's line for it, and the span of its text the selection maps to: the best run of its tokens holding at least half of the selection's tokens that its text holds anywhere, a word the selection begins or ends inside held by the token it is part of and taken whole, nearest SyncTeX's line where several are equal and then printed nearest the point, grown to whole formulas and references, to a whole display it touches and over a citation its brackets show it took; failing a run, the display SyncTeX's line stands in, else the one citation or reference on that line, else the unit whole. None where nothing holds the point.
     """
     paper = report.block[0] if report.block else 0.0
     top = paper - report.block[3] if len(report.block) >= 5 else paper
@@ -244,7 +247,15 @@ def pick(
         # a word the selection cut, which the run holds as part of a token, asks no more
         asked = [q for k, q in enumerate(query) if q in known and k not in cuts]
         if 2 * sum(q in held or (q == "!" and "→" in held) for q in asked) >= len(asked):
-            first, last = min(runs, key=lambda r: abs(line_of(target[r[0]][1]) - line) if line is not None else 0)
+            far = {r: abs(line_of(target[r[0]][1]) - line) if line is not None else 0 for r in runs}
+            tied = [r for r in runs if far[r] == min(far.values())]
+            at = res.report if hits else extent(report, file, begin, line_of(len(source)))
+            if len(tied) > 1 and words is not None and at is not None:  # on one line of source: where each prints
+                inside = region(at, report.block, words)
+                lined = _paired(clean, words, inside, macros)
+                spots = {r: _drawn((target[r[0]][1], target[r[1]][2]), words, inside, lined) for r in tied}
+                tied.sort(key=lambda r: min((_away(q, page, x, y) for q in spots[r]), default=float("inf")))
+            first, last = tied[0]
             a, b = target[first][1], target[last][2]
             for m in _COMMAND.finditer(clean):  # a citation the selection's brackets show it took, beside the run
                 if m[0].startswith("\\cite") and (
@@ -292,10 +303,26 @@ def boxes(
     list of (int, float, float, float, float)
         Page, left, bottom, right and top in PDF points, one box for each line the words stand on, sub- and superscripts with their line: the words from the first the span's tokens align with to the last, or, where none of them align, the words between the aligned tokens either side, those words themselves where nothing stands between; none where no token either side aligns.
     """
+    return _drawn(span, words, held, _paired(text, words, held, macros))
+
+
+#: A unit's tokens that print, the page's tokens in its extent each with the index in `held` of its word, and the pairs of the two that align.
+_Paired = tuple[list[tuple[str | None, int, int]], list[tuple[str, int]], list[tuple[int, int]]]
+
+
+def _paired(text: str, words: list[list[Word]], held: Sequence[tuple[int, int]], macros: Macros | None) -> _Paired:
+    """A unit's text aligned with the words of its extent, as `boxes` draws a span on them; made once where `pick` draws several."""
     source = [t for t in tokens(text, macros) if t[0] is not None]
     page_tokens = [(tok, n) for n, (p, i) in enumerate(held) for tok in printed(words[p - 1][i].text)]
     matcher = SequenceMatcher(None, [t for t, _, _ in source], [t for t, _ in page_tokens], autojunk=False)
-    pairs = [(a + d, b + d) for a, b, size in matcher.get_matching_blocks() for d in range(size)]
+    return source, page_tokens, [(a + d, b + d) for a, b, size in matcher.get_matching_blocks() for d in range(size)]
+
+
+def _drawn(
+    span: tuple[int, int], words: list[list[Word]], held: Sequence[tuple[int, int]], paired: _Paired
+) -> list[tuple[int, float, float, float, float]]:
+    """`boxes` for one span, given its unit's alignment (`_paired`)."""
+    source, page_tokens, pairs = paired
     a, b = span
     inside = [page_tokens[j][1] for i, j in pairs if a <= source[i][1] and source[i][2] <= b]
     if inside:
@@ -411,6 +438,12 @@ def _norm(tok: str) -> str | None:
         return _SYMBOLS.get(tok[1:]) if tok[1:2].isalpha() else (tok[1] if tok[1] in "%&$#_{}" else None)
     bare = "".join(c for c in unicodedata.normalize("NFKD", tok) if not unicodedata.combining(c))
     return unicodedata.normalize("NFKC", bare).lower().translate(_PLAIN) or None
+
+
+def _away(box: tuple[int, float, float, float, float], page: int, x: float, y: float) -> float:
+    """How far a point on `page` stands from a box `boxes` gives; infinite on another page."""
+    p, left, bottom, right, top = box
+    return float("inf") if p != page else max(left - x, 0.0, x - right) + max(bottom - y, 0.0, y - top)
 
 
 def _beside(
