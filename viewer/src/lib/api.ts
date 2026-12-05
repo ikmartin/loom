@@ -193,6 +193,9 @@ export type Item = {
 	uses?: Used[];
 	unready?: string;
 	proof?: boolean;
+	/** A library's task: what it asks of an agent, and of which work, by its entry's fields. */
+	asks?: 'digest' | 'stubs';
+	work?: { id: string; key: string; title: string; author: string; year: string };
 	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;

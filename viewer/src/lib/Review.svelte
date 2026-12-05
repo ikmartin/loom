@@ -19,6 +19,8 @@
 	let busy = $state<string | null>(null);
 	let refused = $state.raw<Record<string, string>>({});
 	let seeing = $state<{ page: number; y: number } | null>(null);
+	/** How many of the tasks waiting for an agent are the library's. */
+	let works = $state(0);
 	let section: HTMLElement;
 
 	const queueOf = (i: Item): Queue => (i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
@@ -39,10 +41,11 @@
 		const n: Partial<Record<Queue, number>> = { decided: got.decided.length };
 		for (const i of got.items) n[queueOf(i)] = (n[queueOf(i)] ?? 0) + 1;
 		ui.counts = { ...n, all: got.items.filter((i) => mine(queueOf(i))).length };
+		works = got.items.filter((i) => i.asks).length;
 	}
 
-	/** Whether a pin shows a row waiting, its own acts live: one taken back, an edit left for an agent, a task dropped. */
-	const live = (pin: Pin) => pin.done === null || pin.done === 'asked' || pin.done === 'dropped';
+	/** Whether a pin shows a row waiting, its own acts live: one taken back, an edit left for an agent, a task to redo an edit dropped; a library's task dropped is done with. */
+	const live = (pin: Pin) => pin.done === null || pin.done === 'asked' || (pin.done === 'dropped' && !pin.item.asks);
 
 	// the list read is shown once the pointer is off the rows; a pin showing a row waiting is let go, the list saying how it stands, and an undone Keep once the list places it
 	$effect(() => {
@@ -125,7 +128,7 @@
 		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
-		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' ? { ...item, kind: 'suggestion', id: record } : item;
+		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : item;
 		const held = was?.done ? was : { pressed: what, trail: shown.includes(what) ? shown.slice(shown.indexOf(what) + 1) : [] };
 		const near = { before: was?.before ?? all[at - 1]?.id ?? null, after: was?.after ?? all[at + 1]?.id ?? null };
 		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made, queue: was?.queue ?? ui.queue });
@@ -155,7 +158,7 @@
 	<header>
 		<p class="whole">
 			<span class="yours">{!list ? words.loading : deciding ? words.decided(list.decided.length) : words.whole(ui.counts)}</span>
-			{#if list && !deciding && words.agents(ui.counts)}{' '}<span class="agents">{words.agents(ui.counts)}</span>{/if}
+			{#if list && !deciding && words.agents(ui.counts, works)}{' '}<span class="agents">{words.agents(ui.counts, works)}</span>{/if}
 		</p>
 		{#if ui.queue !== 'all' && !deciding}<p class="only">{words.only(words.queues[ui.queue])}</p>{/if}
 	</header>

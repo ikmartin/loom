@@ -15,12 +15,13 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why.
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent.
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
 	import { PLAIN, variantOf, vars } from './looks';
 	import { shared } from './quilt.svelte';
+	import { decode, short } from './library';
 	import { changed, fragment, inMath } from './tex';
 	import Tex from './Tex.svelte';
 	import { ui } from './ui.svelte';
@@ -54,15 +55,16 @@
 		onsee: () => void;
 	} = $props();
 
-	const edit = $derived(item.kind === 'suggestion' || item.kind === 'task');
+	const edit = $derived(item.kind === 'suggestion' || (item.kind === 'task' && !item.asks));
 	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
-	const back = $derived(INVERSE[done ?? ''] ?? '');
+	/** A library's task dropped is asked again from its work in the Library, not from here. */
+	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
 	/** An edit's words, set as a formula where they were cut from one. */
 	const alone = (tex: string) => fragment(tex, item.span ? inMath(item.text, item.span[0]) : undefined);
-	const head = $derived(item.head || (item.gone ? words.gone(item.gone.env, item.gone.label) : ''));
+	const head = $derived(item.work ? short({ ...item.work, authors: item.work.author }) : item.head || (item.gone ? words.gone(item.gone.env, item.gone.label) : ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
+	const said = $derived(item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
@@ -98,6 +100,8 @@
 		<div class="gist">
 			{#if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), ui.names, 4, 80)} />
+			{:else if item.work}
+				{decode(item.work.title)}
 			{:else if item.kind === 'comment'}
 				<Tex tex={item.body || item.quote || ''} />
 			{:else if item.kind === 'todo'}
@@ -136,7 +140,7 @@
 			{/if}
 			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex tex={item.body} /></p>{/if}
 			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : words.removed}</p>{/if}
-			{#if item.kind === 'task'}<p class="said">{words.task}</p>{/if}
+			{#if item.kind === 'task'}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
 			{#if item.kind === 'todo'}<p class="said">{words.fill}</p>{/if}
 			<p class="where">
 				{#if item.lines}{words.lines(item.file, item.lines)}{/if}

@@ -178,3 +178,28 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	await expect(kovac.getByRole('status')).toHaveText('An agent is asked this already.');
 	expect(posted.at(-1)).toEqual({ path: '/api/library/ask', body: { kind: 'digest', work: KOVAC.id } });
 });
+
+test('a library task waits in Review under Waiting for an agent, naming its work as the Library does, and Drop takes it back there', async ({ page }) => {
+	await serve(page, { 1: pdf(['one']) });
+	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations: [], problems: [] } }));
+	const task = { kind: 'task', id: 't-aaaaaaaa', state: 'open', asks: 'stubs', work: { id: OKAFOR.id, key: 'Oka22', title: 'Gadget {T}owers', author: OKAFOR.authors, year: '2022' }, by: 'person', time: '2026-12-05T09:00:00+00:00', head: '', text: '', span: null, file: '', lines: null, at: null, place: -1 };
+	let items = [task];
+	const dropped: unknown[] = [];
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: 1, items, decided: [] } }));
+	await page.route('**/api/drop', (route: Route) => (dropped.push(route.request().postDataJSON()), (items = []), route.fulfill({ json: {} })));
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/');
+	await views(page).getByRole('button', { name: 'Review', exact: true }).click();
+	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Waiting for an agent/ }).click();
+	const row = page.locator('.item[data-id="t-aaaaaaaa"]');
+	await expect(row).toContainText('Left for an agent: read its cited results');
+	await expect(row).toContainText('Okafor et al. 2022');
+	await expect(row).toContainText('Gadget Towers');
+	await expect(page.getByRole('region', { name: 'Review' })).toContainText('Waiting for an agent: 1 work to read.');
+	await row.getByRole('button', { name: 'Drop' }).click();
+	expect(dropped).toEqual([{ id: 't-aaaaaaaa' }]);
+	await expect(row).toContainText('Taken back from the agent.');
+	await expect(row).toContainText('Okafor et al. 2022');
+	expect(await current(page)).toBe('Review');
+});

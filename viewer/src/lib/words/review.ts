@@ -45,7 +45,14 @@ export const review = {
 		].filter((x): x is string => !!x);
 		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
-	agents: (n: Partial<Record<Queue, number>>) => (n.tasks ? `Waiting for an agent: ${count(n.tasks, 'edit to redo', 'edits to redo')}.` : ''),
+	agents: (n: Partial<Record<Queue, number>>, works = 0) => {
+		const edits = (n.tasks ?? 0) - works;
+		const all = [edits && count(edits, 'edit to redo', 'edits to redo'), works && count(works, 'work to read', 'works to read')].filter((x): x is string => !!x);
+		return all.length ? `Waiting for an agent: ${joined(all)}.` : '';
+	},
+	/** A library's task, by what it asks, in place of a row's kind; and what it says opened. */
+	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results' },
+	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
 	/** Atop the decided queue. */
 	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
 	/** Under the sentence, while a queue other than Everything is chosen, named as the column names it. */
