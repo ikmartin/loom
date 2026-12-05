@@ -84,6 +84,11 @@ def arxiv(entry: Entry) -> str:
     return ""
 
 
+def year(entry: Entry) -> str:
+    """The year an entry states: its `year`, else the year of biblatex's `date`; '' for neither."""
+    return entry.fields.get("year") or entry.fields.get("date", "")[:4]
+
+
 def _closing(text: str, at: int, open_: str) -> int:
     """Where the bracket opened at `at` closes, braces balanced inside; -1 where it never does."""
     depth = 0

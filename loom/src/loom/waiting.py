@@ -121,7 +121,13 @@ def _asked(quilt: Path) -> list[dict[str, Any]]:
         w = lib.nodes.get(t.record)
         e = (bib.read(w.body) or [bib.Entry("misc", "")])[0] if w is not None else bib.Entry("misc", "")
         if state == "open":
-            work = {"id": t.record, "key": e.key, **{k: e.fields.get(k, "") for k in ("title", "author", "year")}}
+            work = {
+                "id": t.record,
+                "key": e.key,
+                "title": e.fields.get("title", ""),
+                "author": e.fields.get("author", ""),
+                "year": bib.year(e),
+            }
             out.append({"kind": "task", "id": t.id, "state": "open", "asks": t.kind, "work": work, "by": t.by, "time": t.time, **_NOWHERE, "place": -1})  # fmt: skip
     return out
 

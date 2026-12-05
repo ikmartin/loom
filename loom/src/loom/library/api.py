@@ -112,7 +112,7 @@ def _summary(quilt: Path, lib: store.Library, w: node.Node, made: dict[str, tupl
         "cited_by_work": how == "extracted",
         "title": e.fields.get("title") or e.fields.get("note", ""),
         "authors": e.fields.get("author", ""),
-        "year": e.fields.get("year") or e.fields.get("date", "")[:4],
+        "year": bib.year(e),
         "arxiv": bib.arxiv(e),
         "pdf": w.pdf or None,
         "tex": bool(w.tex),

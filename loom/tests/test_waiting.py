@@ -320,7 +320,7 @@ def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_ve
 
 
 def test_a_library_task_waits_for_an_agent_last_naming_its_work_until_dropped(q: Review) -> None:
-    ref = Node("q-0001-ref", "reference", "@article{Smi24,\n  author = {Smith, Jane},\n  title = {Widgets},\n  year = {2024},\n}\n")  # fmt: skip
+    ref = Node("q-0001-ref", "reference", "@article{Smi24,\n  author = {Smith, Jane},\n  title = {Widgets},\n  date = {2024-03-01},\n}\n")  # fmt: skip
     store.write(q.root, [ref, Node("q-0002", "lemma", number="2.1", source=ref.id)], how="stub", by="loom")
     asked = tasks.ask(q.root, "stubs", ref.id, by="person", document="main.tex")
     last = q.listed()[-1]
