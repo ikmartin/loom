@@ -175,6 +175,38 @@ def test_a_line_loom_cannot_read_is_reported_and_an_id_filed_twice_is_neither_pl
         records.keep(q.root, "main.tex", q.out, s, by="person")
 
 
+def test_a_reply_is_one_line_in_its_record_s_log_its_thread_replayed_in_order_and_a_reply_to_nothing_is_reported(
+    q: Quilt,
+) -> None:
+    n, s = q.comment(), q.suggest()
+    assert records.reply(q.root, n, "Because $G$ is bipartite.", by="agent") == ""
+    assert records.reply(q.root, s, "Is it even?", by="person") == ""  # no agent spoke in it, so no task
+    assert not (q.root / records.TASKS).exists()
+    asked = records.reply(q.root, n, "Why bipartite?", by="person")  # an agent spoke in it: a task for one
+    assert (records.read(q.root).tasks[asked].kind, records.read(q.root).tasks[asked].record) == ("reply", n)
+    e = json.loads((q.root / records.COMMENTS).read_text().splitlines()[1])
+    assert (e["id"], e["event"], e["by"], e["body"]) == (n, "replied", "agent", "Because $G$ is bipartite.")
+    assert tuple(e) == records.EVENTS[records.COMMENTS]["replied"]
+    read = records.read(q.root)
+    assert [(r.by, r.body) for r in read.comments[n].thread] == [("agent", "Because $G$ is bipartite."), ("person", "Why bipartite?")]  # fmt: skip
+    assert [r.body for r in read.suggestions[s].thread] == ["Is it even?"] and records.last(
+        read.comments[n]
+    ) == "person"
+    for rid, body, code in ((n, " ", "says-nothing"), ("m-aaaaaaaa", "Why?", "no-such-record")):
+        with pytest.raises(Refused) as no:
+            records.reply(q.root, rid, body, by="agent")
+        assert no.value.code == code
+    records.act(q.root, n, "resolved", by="person")
+    with pytest.raises(Refused, match="^this comment is resolved, so no one would read a reply$"):
+        records.reply(q.root, n, "One more thing.", by="agent")
+    with open(q.root / records.COMMENTS, "a") as log:
+        log.write(json.dumps({"id": "m-aaaaaaaa", "event": "replied", "time": "t", "by": "agent", "body": "?"}) + "\n")
+    assert records.read(q.root).problems == [
+        ".loom/comments.jsonl line 5: replied on m-aaaaaaaa, which was never filed"
+    ]
+    assert q.main.read_text() == SOURCE
+
+
 def test_a_keep_whose_unit_is_not_two_fingerprints_is_reported_and_not_read(q: Quilt) -> None:
     s = q.suggest()
     log = q.root / records.SUGGESTIONS

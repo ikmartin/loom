@@ -1,10 +1,11 @@
 """What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
-An item is a pending suggestion; an open comment an agent filed, since the person's own never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names, a library's task (`library.tasks`) last, on its work. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
+An item is a pending suggestion; an open comment whose last word is an agent's, filed or replied, since one whose last word is the person's never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the record whose thread waits for an agent's answer, a library's task (`library.tasks`) last, on its work. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), a record's `variant` by its id ('' for none), its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`. Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), a record's `variant` by its id ('' for none) and its `thread` of replies, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`. Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
     """
     asked = _asked(quilt)
     now, spots = records.place(quilt, document, out)
@@ -56,6 +57,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
             made["made"] = r.pending and spot.state == "stale" and u is not None and r.made(u.text)
         place = span[0] if span else r.at if isinstance(r, records.Suggestion) else -1
         made |= {"id": r.id, "by": r.by, "variant": r.variant, "time": r.time, "state": spot.state, "place": place}
+        made["thread"] = [asdict(x) for x in r.thread]
         if u is None:
             return {**made, **_NOWHERE, "gone": {"env": r.on.env, "label": r.on.label}}
         res = u.result
@@ -68,14 +70,22 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
 
     items: list[dict[str, Any]] = []
     decided: list[dict[str, Any]] = []
+
+    def answer(r: records.Comment | records.Suggestion, t: records.Task) -> dict[str, Any]:
+        return {**on(r), "record": r.id, "kind": "task", "id": t.id, "asks": "reply", "asked": t.time}
+
     for n in logs.comments.values():
-        if n.document == document and not (n.resolved or n.deleted) and n.by != records.PERSON:
+        if n.document == document and (t := logs.answering(n.id)):
+            items.append(answer(n, t))
+        elif n.document == document and records.standing(n) and records.last(n) != records.PERSON:
             items.append(on(n))
         elif n.document == document and n.decided and n.decided >= since:
             decided.append({**on(n), "done": "deleted" if n.deleted else "resolved", "decided": n.decided})
     for s in logs.suggestions.values():
         task = logs.asked(s.id)
-        if s.document == document and s.pending:
+        if s.document == document and not task and (t := logs.answering(s.id)):
+            items.append(answer(s, t))
+        elif s.document == document and s.pending:
             items.append(
                 {**on(s), "record": s.id, **({"kind": "task", "id": task.id, "asked": task.time} if task else {})}
             )
