@@ -132,7 +132,7 @@ def test_a_work_digested_from_its_source_makes_exact_nodes_and_its_macros(tmp_pa
     (tmp_path / "src" / "widgets.tex").write_text(WORK)
     store.write(tmp_path, [REF, STUB], how="stub", by="loom")
     fetch.attach(tmp_path, REF.id, fetch.source(tmp_path / "src"), ".tar", by="person")
-    done = digest.digest(tmp_path, REF.id, by="person", compiled=tmp_path / "build")
+    done = digest.digest(tmp_path, REF.id, by="person")
     lib = store.load(tmp_path)
     by_number = {n.number: n for n in lib.of(REF.id) if n.kind == "statement"}
     prop, lemma, definition = by_number["1.3"], by_number["1.2"], by_number["1.1"]
@@ -157,6 +157,11 @@ def test_a_work_digested_from_its_source_makes_exact_nodes_and_its_macros(tmp_pa
     again = digest.digest(tmp_path, REF.id, by="person", scope="all", compiled=tmp_path / "build")
     assert again.waiting == {"Theorem 1.4": "it uses \\myref, which loom cannot read as a pointer"}
     assert store.load(tmp_path).nodes[lemma.id] == lemma and store.load(tmp_path).nodes[proof.id] == proof
+    # the first compile made the kept PDF, so its report places each result there; another PDF kept places none
+    block, at = digest.placed(lib, lib.nodes[REF.id])
+    assert len(block) == 5 and {n: (r.number, r.start.page if r.start else 0) for n, r in at.items()} == {definition.id: ("1.1", 1), lemma.id: ("1.2", 1), prop.id: ("1.3", 1)}  # fmt: skip
+    fetch.attach(tmp_path, REF.id, b"%PDF-1.5\nanother\n", ".pdf", by="person")
+    assert digest.placed(store.load(tmp_path), store.load(tmp_path).nodes[REF.id]) == ((), {})
 
 
 def test_a_stand_in_for_arxiv_is_taken_only_on_this_machine_s_own_address(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from loom.library import store
+from loom.library import api, store
 from loom.library.node import Node
 from loom.serve import Session, listen
 
@@ -53,18 +53,20 @@ def _ask(port: int, method: str, path: str, body: dict[str, Any] | None = None, 
 def test_the_works_a_work_s_results_and_a_node_with_its_neighbours_are_served(served: tuple[int, Path, Session]) -> None:  # fmt: skip
     port, _, _ = served
     status, got = _ask(port, "GET", "/api/library")
-    assert status == 200 and got["fetch"] is True and got["tasks"] == []
+    assert status == 200 and got["fetch"] is True and got["tasks"] == [] and got["cited"] == []
     (work,) = got["works"]
-    assert (work["key"], work["authors"], work["year"], work["arxiv"], work["results"], work["stubs"], work["pdf"]) == ("Smi24", "Smith, Jane", "2024", "2401.01234", 3, 1, False)  # fmt: skip
+    assert (work["key"], work["authors"], work["year"], work["arxiv"], work["results"], work["stubs"], work["pdf"]) == ("Smi24", "Smith, Jane", "2024", "2401.01234", 3, 1, None)  # fmt: skip
     status, got = _ask(port, "GET", "/api/library/work?id=q-0001-ref")
     assert [(n["number"], n["stub"], n.get("matches")) for n in got["nodes"]] == [("1.1", False, "extracted"), ("1.2", False, "unconfirmed"), ("1.10", True, None)]  # fmt: skip
+    # a work with no PDF its digest's compile made has no places on one
+    assert got["block"] is None and not any("start" in n for n in got["nodes"])
     status, got = _ask(port, "GET", "/api/library/node?id=q-0003")
     assert (got["head"], got["made"], got["file"]) == (
         "Lemma 1.2 of Smi24",
         "transcribed",
         ".loom/library/nodes/q-0003.tex",
     )
-    assert got["neighbours"]["uses"] == [{"id": "q-0002", "head": "Definition 1.1 of Smi24", "stub": False}]
+    assert got["neighbours"]["uses"] == [{"id": "q-0002", "head": "Definition 1.1 of Smi24", "stub": False, "work": REF.id, "number": "1.1"}]  # fmt: skip
     assert got["confirmations"]["matches"]["state"] == "unconfirmed" and got["hash"].startswith("sha256:")
     assert _ask(port, "GET", "/api/library/node?id=q-9999")[0] == 404
     status, got = _ask(port, "GET", "/api/library/search?q=bounded")
@@ -88,10 +90,19 @@ def test_the_person_confirms_a_node_attaches_a_pdf_and_asks_an_agent_from_the_vi
         time.sleep(0.05)
     assert session.state()["records"] > before
     got = _ask(port, "GET", "/api/library/node?id=q-0003")[1]["confirmations"]["matches"]
-    assert (got["state"], got["id"]) == ("confirmed", made["id"])
+    assert (got["state"], got["id"], got["lean"]) == ("confirmed", made["id"], [])
     assert _ask(port, "POST", "/api/library/attach", {"work": REF.id, "path": "paper.pdf"})[0] == 200
+    assert _ask(port, "GET", "/api/library")[1]["works"][0]["pdf"] == store.load(quilt).nodes[REF.id].pdf
     status, pdf = _ask(port, "GET", "/api/library/pdf?id=q-0001-ref")
     assert status == 200 and pdf == b"%PDF-1.5\nwidgets\n"
     status, asked = _ask(port, "POST", "/api/library/ask", {"kind": "stubs", "work": REF.id})
     assert status == 201 and _ask(port, "GET", "/api/library")[1]["tasks"][0]["id"] == asked["id"]
     assert _ask(port, "POST", "/api/library/digest", {"scope": "used"})[0] == 400
+
+
+def test_the_works_the_document_cites_are_named_by_their_reference(
+    served: tuple[int, Path, Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port, _, _ = served
+    monkeypatch.setattr(api, "_rests", lambda session, lib: [("main.tex", 3, LEMMA), ("main.tex", 9, REF)])
+    assert _ask(port, "GET", "/api/library")[1]["cited"] == [REF.id]

@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from loom import records, tex, texreport, texsource
+from loom import fence, records, tex, texreport, texsource
 from loom.library import bib, fetch, gather, macros, node, store
 from loom.library.node import Node
 
@@ -74,7 +74,7 @@ def digest(
         ref = store.load(quilt).nodes[work]
     folder = fetch.unpacked(quilt, ref.tex)
     main = _main(folder)
-    build = tex.Build(folder, main, folder=compiled or folder.parent / "build")
+    build = tex.Build(folder, main, folder=compiled or _built(ref.tex))
     outcome = build.compile()
     if not outcome.ok:
         raise records.Refused("compile", f"the work's source did not compile: {outcome.message}")
@@ -85,6 +85,42 @@ def digest(
         fetch.attach(quilt, work, build.pdf.read_bytes(), ".pdf", by=by)
     store.log(quilt, "digested", by, work=work, scope=scope, written=done.written, waiting=done.waiting)
     return done
+
+
+def placed(lib: store.Library, ref: Node) -> tuple[tuple[float, ...], dict[str, texreport.Result]]:
+    """Where TeX set each of a work's statements, stubs among them, on its kept PDF.
+
+    Read from the report of the compile the work's last digest ran, and only where that compile made the kept PDF, so a place is never one of another version's pages; a node is its result by its label, else by its kind and number.
+
+    Parameters
+    ----------
+    lib : store.Library
+        The library as it stands.
+    ref : Node
+        The work's reference.
+
+    Returns
+    -------
+    tuple of (tuple of float, dict of str to texreport.Result)
+        The report's text block, then each node's result by the node's id; both empty where the kept PDF is another.
+    """
+    if not (ref.tex and ref.pdf):
+        return (), {}
+    for path in sorted((_built(ref.tex) / "out").glob("*.loom")):
+        if path.with_suffix(".pdf").is_file() and node.digest(path.with_suffix(".pdf").read_bytes()) == ref.pdf:
+            report = texreport.read(path)
+            out = {}
+            for n in lib.of(ref.id):
+                hit = [r for r in report.results if r.start and ((n.label and n.label in r.labels) or (r.number and (taxon(r.name), r.number) == (n.taxon, n.number)))]  # fmt: skip
+                if n.kind == node.STATEMENT and hit:
+                    out[n.id] = hit[0]
+            return report.block, out
+    return (), {}
+
+
+def _built(tex_hash: str) -> Path:
+    """Where a source's digest compiles, in loom's cache beside its unpacked copy (`fetch.unpacked`)."""
+    return fence.cache_dir() / "library" / tex_hash.removeprefix("sha256:")[:16] / "build"
 
 
 def _main(folder: Path) -> str:
