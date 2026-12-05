@@ -8,10 +8,12 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
+from loom import records
 from loom.library import api, store
 from loom.library.node import Node
 from loom.serve import Session, listen
@@ -104,10 +106,52 @@ def test_the_works_the_document_cites_are_named_by_their_reference(
     served: tuple[int, Path, Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     port, quilt, _ = served
-    monkeypatch.setattr(api, "_rests", lambda session, lib: [("main.tex", 3, LEMMA), ("main.tex", 9, REF)])
+    cites = [("main.tex", 3, LEMMA), ("main.tex", 9, REF), ("main.tex", 12, STUB), ("main.tex", 14, STUB)]
+    monkeypatch.setattr(api, "_rests", lambda session, lib: (None, cites))
     store.write(quilt, [Node("q-0005-ref", "reference", "@online{Rom22,\n  date = {2022-07-04},\n}\n")], how="gathered", by="loom")  # fmt: skip
     store.write(quilt, [Node("q-0006-ref", "reference", "@misc{bf,\n  note = {K. Behrend, The cone.},\n}\n")], how="extracted", by="loom")  # fmt: skip
     got = _ask(port, "GET", "/api/library")[1]
     # biblatex's date gives the year where no year is written; a work a digest made from a paper's bibliography says so, titled by its note
     assert got["cited"] == [REF.id] and [w["year"] for w in got["works"]] == ["2024", "2022", ""]
     assert [(w["title"], w["cited_by_work"]) for w in got["works"][1:]] == [("", False), ("K. Behrend, The cone.", True)]  # fmt: skip
+    # of the results the document cites, those not read, each once however often it is cited
+    assert [w["cited_unread"] for w in got["works"]] == [1, 0, 0]
+
+
+def test_each_citation_names_the_result_or_proof_of_the_document_it_stands_in(monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    proof = SimpleNamespace(file="main.tex", begin=20, end=30)
+    lemma = SimpleNamespace(file="main.tex", begin=10, end=14, proofs=[proof])
+    monkeypatch.setattr(api.texsource, "read", lambda main, report, sources: [lemma])
+    monkeypatch.setattr(api.resolve, "title", lambda r: "Lemma 3.2")
+    session = SimpleNamespace(quilt=Path("q"), build=SimpleNamespace(document="main.tex", out=Path("out")))
+    lib = store.Library({n.id: n for n in (REF, DEF, LEMMA, STUB)}, {}, [])
+    rests = [("main.tex", 12, LEMMA), ("./main.tex", 25, STUB), ("main.tex", 40, DEF)]
+    got = api._within(session, cast(Any, "report"), rests, lib)
+    assert [x["within"] for x in got] == [{"result": "Lemma 3.2", "proof": False}, {"result": "Lemma 3.2", "proof": True}, None]  # fmt: skip
+
+
+def test_a_pdf_dropped_on_a_work_is_kept_as_its_pdf_and_anything_else_is_refused(
+    served: tuple[int, Path, Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port, quilt, _ = served
+
+    def drop(data: bytes, work: str = REF.id, site: str = "same-origin") -> tuple[int, Any]:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        headers = {"Host": f"127.0.0.1:{port}", "Origin": f"http://127.0.0.1:{port}", "Sec-Fetch-Site": site, "Content-Type": "application/pdf"}  # fmt: skip
+        conn.request("POST", f"/api/library/drop?work={work}", body=data, headers=headers)
+        res = conn.getresponse()
+        body = res.read()
+        got = json.loads(body) if body else None
+        conn.close()
+        return res.status, got
+
+    assert drop(b"%PDF-1.5\nwidgets\n", site="cross-site")[0] == 403
+    status, made = drop(b"%PDF-1.5\nwidgets\n")
+    assert status == 200 and store.load(quilt).nodes[REF.id].pdf == made["hash"]
+    assert store.document(quilt, made["hash"], ".pdf").read_bytes() == b"%PDF-1.5\nwidgets\n"
+    assert drop(b"<html>not a paper</html>") == (409, {"error": "not-pdf", "message": "this file is no PDF"})
+    assert drop(b"%PDF-1.5\n", work="q-9999-ref")[1]["error"] == "no-such-work"
+    with pytest.raises(records.Refused, match="no PDF"):  # a file of the quilt named .pdf is checked alike
+        api._pdf(b"GIF89a")
+    monkeypatch.setattr(api, "LARGEST", 8)
+    assert drop(b"%PDF-1.5\nwidgets\n") == (413, {"error": "too-large"})

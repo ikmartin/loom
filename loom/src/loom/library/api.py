@@ -1,21 +1,25 @@
 """What `loom serve` answers under `/api/library` for the Library view, as JSON unless said.
 
-GETs. `/api/library`: the works as a reference manager lists them (`work`), the works the main document's last good compile cites (`cited`), whether the person's settings allow fetching, the library's tasks and the files that did not read. `/api/library/work?id=W`: a work, its entry, its results in the paper's order with how each stands and, where its last digest's compile made its kept PDF, where TeX set each there (`start`, `stop`, and the text `block`), and what waited at its last digest. `/api/library/node?id=N`: a node, its header, body and hash, its file, how it was made, its neighbours, the person's confirmations of it and its work's macros. `/api/library/search?q=…&work=&taxon=&proofs=1`: the results that match. `/api/library/rests`: what the main document's last good compile cites in the library. `/api/library/pdf?id=W`: a work's kept PDF, served sandboxed.
+GETs. `/api/library`: the works as a reference manager lists them (`work`), the works the main document's last good compile cites (`cited`) and, on each work, how many of the results it cites there are not read (`cited_unread`), whether the person's settings allow fetching, the library's tasks and the files that did not read. `/api/library/work?id=W`: a work, its entry, its results in the paper's order with how each stands and, where its last digest's compile made its kept PDF, where TeX set each there (`start`, `stop`, and the text `block`), and what waited at its last digest. `/api/library/node?id=N`: a node, its header, body and hash, its file, how it was made, its neighbours, the person's confirmations of it and its work's macros. `/api/library/search?q=…&work=&taxon=&proofs=1`: the results that match. `/api/library/rests`: what the main document's last good compile cites in the library, each with the result or proof of the document it stands in (`within`). `/api/library/pdf?id=W`: a work's kept PDF, served sandboxed.
 
-POSTs, as the person. `/api/library/gather`: the references and stubs the last good compile calls for, as each compile makes them. `/api/library/digest` with `{work, scope}`, `scope` `used` or `all`: a digest, fetching the source where the work has none and the settings allow it. `/api/library/fetch` with `{work}`. `/api/library/attach` with `{work, path}`: a file the quilt lists kept as the work's PDF, or its TeX source. `/api/library/confirm` with `{node, kind, lean}` and `/api/library/withdraw` with `{id}`: the person's confirmations (`confirm`). `/api/library/ask` with `{kind, work}`: a task for an agent (`tasks`); `/api/drop` drops one. A refusal answers 404 or 409 with `{error, message}`.
+POSTs, as the person. `/api/library/gather`: the references and stubs the last good compile calls for, as each compile makes them. `/api/library/digest` with `{work, scope}`, `scope` `used` or `all`: a digest, fetching the source where the work has none and the settings allow it. `/api/library/fetch` with `{work}`. `/api/library/attach` with `{work, path}`: a file the quilt lists kept as the work's PDF, or its TeX source. `DROP`, `?work=W` with a PDF's bytes as its body (`serve` reads them, within `LARGEST`): that PDF kept as the work's. Either PDF is refused (`not-pdf`, `too-large`) unless its first bytes say it is one and it is within `LARGEST`. `/api/library/confirm` with `{node, kind, lean}` and `/api/library/withdraw` with `{id}`: the person's confirmations (`confirm`). `/api/library/ask` with `{kind, work}`: a task for an agent (`tasks`); `/api/drop` drops one. A refusal answers 404 or 409 with `{error, message}`.
 """
 
 from __future__ import annotations
 
 import json
+from collections import Counter
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from loom import person, records, texreport
+from loom import person, records, resolve, texreport, texsource
 from loom.library import bib, confirm, digest, fetch, find, gather, node, store, tasks
 
 PREFIX = "/api/library"
+#: The POST that gives a work a PDF dropped on it, its bytes as the body; and the largest it takes, in bytes.
+DROP = f"{PREFIX}/drop"
+LARGEST = 128 * 1024 * 1024
 #: What a PDF is served with, so that one opened by itself runs nothing as the viewer.
 SANDBOXED = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
 
@@ -24,10 +28,11 @@ def get(session: Any, path: str, query: dict[str, str]) -> tuple[HTTPStatus, byt
     """A GET under `PREFIX`: the status, the body, its type and any headers."""
     quilt, lib = session.quilt, store.load(session.quilt)
     if path == PREFIX:
-        made = store.written(quilt)
-        works = [_summary(quilt, lib, w, made) for w in lib.works()]
+        made, rests = store.written(quilt), _rests(session, lib)[1]
+        unread = Counter(n.source for n in {n.id: n for _, _, n in rests if n.stub}.values())
+        works = [{**_summary(quilt, lib, w, made), "cited_unread": unread[w.id]} for w in lib.works()]
         asked = [{"id": t.id, "kind": t.kind, "work": t.record, "time": t.time, "state": s} for t, s in tasks.standing(quilt)]  # fmt: skip
-        cited = sorted({n.id if n.kind == node.REFERENCE else n.source for _, _, n in _rests(session, lib)})
+        cited = sorted({n.id if n.kind == node.REFERENCE else n.source for _, _, n in rests})
         body: Any = {"works": works, "cited": cited, "fetch": person.read().settings["library"]["fetch"], "tasks": asked, "problems": lib.problems}  # fmt: skip
     elif path == f"{PREFIX}/pdf":
         w = lib.nodes.get(query.get("id", ""))
@@ -44,7 +49,7 @@ def get(session: Any, path: str, query: dict[str, str]) -> tuple[HTTPStatus, byt
         hits = find.search(lib, query.get("q", ""), work=query.get("work", ""), taxon=query.get("taxon", ""), proofs=query.get("proofs") == "1")  # fmt: skip
         body = {"hits": [{**_brief(lib, h.node), "where": h.where, "around": h.around} for h in hits]}
     elif path == f"{PREFIX}/rests":
-        body = {"rests": [{**_brief(lib, n), "file": f, "line": line} for f, line, n in _rests(session, lib)]}
+        body = {"rests": _within(session, *_rests(session, lib), lib)}
     else:
         return HTTPStatus.NOT_FOUND, b"", "text/plain", {}
     return HTTPStatus.OK, json.dumps(body).encode(), "application/json", {}
@@ -68,8 +73,10 @@ def post(session: Any, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, di
             if rel not in {f["path"] for f in session.listing()}:
                 raise records.Refused("no-such-file", f"{rel} is no file of the quilt")
             pdf = rel.lower().endswith(".pdf")
-            data = (quilt / rel).read_bytes() if pdf else fetch.source(quilt / rel)
+            data = _pdf((quilt / rel).read_bytes()) if pdf else fetch.source(quilt / rel)
             return HTTPStatus.OK, {"hash": fetch.attach(quilt, str(asked["work"]), data, ".pdf" if pdf else ".tar", by=by)}  # fmt: skip
+        if path == DROP:
+            return HTTPStatus.OK, {"hash": fetch.attach(quilt, str(asked["work"]), _pdf(asked["data"]), ".pdf", by=by)}
         if path == f"{PREFIX}/confirm":
             made = confirm.confirm(quilt, str(asked["node"]), str(asked["kind"]), by=by, decls=tuple(map(str, asked.get("lean", ()))))  # fmt: skip
             return HTTPStatus.CREATED, {"id": made.id}
@@ -89,11 +96,36 @@ def post(session: Any, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, di
         return HTTPStatus.BAD_REQUEST, {"error": "bad-request", "message": "the request lacks a field or holds one of the wrong kind"}  # fmt: skip
 
 
-def _rests(session: Any, lib: store.Library) -> list[tuple[str, int, node.Node]]:
-    """What the main document's last good compile cites in the library (`find.rests`); none before one."""
+def _pdf(data: bytes) -> bytes:
+    """`data`, where its first bytes say it is a PDF and it is within `LARGEST`; refused otherwise."""
+    if len(data) > LARGEST:
+        raise records.Refused("too-large", f"a work's PDF is at most {LARGEST >> 20} MB")
+    if not data.startswith(b"%PDF-"):
+        raise records.Refused("not-pdf", "this file is no PDF")
+    return data
+
+
+def _rests(session: Any, lib: store.Library) -> tuple[texreport.Report | None, list[tuple[str, int, node.Node]]]:
+    """The main document's last good compile's report, and what it cites in the library (`find.rests`); none before one."""
     build = session.build
     report = texreport.read(build.report) if build is not None and build.report.is_file() else None
-    return find.rests(session.quilt, report, lib) if report is not None else []
+    return report, find.rests(session.quilt, report, lib) if report is not None else []
+
+
+def _within(session: Any, report: texreport.Report | None, rests: list[tuple[str, int, node.Node]], lib: store.Library) -> list[dict[str, Any]]:  # fmt: skip
+    """Each citation `_rests` found, with the result of the document it stands in, or whose proof it stands in (`within`: its head and `proof`); None in prose."""
+    build, out = session.build, []
+    current = texsource.read(session.quilt / build.document, report, build.out / ".sources") if report and rests else []  # fmt: skip
+    for f, line, n in rests:
+        within = None
+        for r in current:
+            if texreport.same_file(f, r.file) and r.begin <= line <= r.end:
+                within = {"result": resolve.title(r), "proof": False}
+            for p in r.proofs:
+                if texreport.same_file(f, p.file) and p.begin <= line <= p.end:
+                    within = {"result": resolve.title(r), "proof": True}
+        out.append({**_brief(lib, n), "file": f, "line": line, "within": within})
+    return out
 
 
 def _brief(lib: store.Library, n: node.Node) -> dict[str, Any]:
