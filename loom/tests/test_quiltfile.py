@@ -84,8 +84,28 @@ def test_a_change_keeps_the_person_s_comments_and_order_and_a_deny_list_over_lin
         q, {"tex": {"engine": "xelatex", "main": "a.tex"}, "agents": {"deny": ["/notes/", "*.bib", "*.bib"]}}
     )
     assert (q / "quilt.toml").read_text(encoding="utf-8") == (
-        '# my quilt\n[agents]\n# keep them out of my notes\ndeny = ["/notes/", "*.bib"]\n\n[tex]\nengine = "xelatex"  # fastest\nmain = "a.tex"\n'
+        '# my quilt\n[agents]\n# keep them out of my notes\ndeny = [\n  "/notes/",  # mine\n  "*.bib",\n]\n\n[tex]\nengine = "xelatex"  # fastest\nmain = "a.tex"\n'
     )
+
+
+def test_a_click_in_the_tree_edits_a_deny_list_over_lines_entry_by_entry_and_a_list_on_one_line_stays_so(
+    tmp_path: Path,
+) -> None:
+    """Each entry's own comment survives: an entry added takes a line of its own, an entry removed takes only its line, and the last entry gains the comma it lacked; a list on one line stays on one line."""
+    by_hand = '[agents]\ndeny = [\n    "/a.tex",  # the plain draft is mine\n    "*.md"     # and every Markdown file\n]  # by hand\n'
+    q = _quilt(tmp_path, by_hand)
+    files = _listed(q)
+    quiltfile.toggle(q, "b", True, files)
+    assert (q / "quilt.toml").read_text(encoding="utf-8") == (
+        '[agents]\ndeny = [\n    "/a.tex",  # the plain draft is mine\n    "*.md",     # and every Markdown file\n    "/b/",\n]  # by hand\n'
+    )
+    quiltfile.toggle(q, "a.tex", False, files)
+    assert (q / "quilt.toml").read_text(encoding="utf-8") == (
+        '[agents]\ndeny = [\n    "*.md",     # and every Markdown file\n    "/b/",\n]  # by hand\n'
+    )
+    (q / "quilt.toml").write_text('[agents]\ndeny = ["/a.tex"]  # mine\n', encoding="utf-8")
+    quiltfile.toggle(q, "b", True, files)
+    assert (q / "quilt.toml").read_text(encoding="utf-8") == '[agents]\ndeny = ["/a.tex", "/b/"]  # mine\n'
 
 
 @pytest.mark.parametrize(

@@ -226,7 +226,7 @@ def write(
 def _edit(text: str, table: str, key: str, value: Any) -> str:
     """`text` with `table.key` set to `value`: its value in place, else a line at the end of its table, else a new table at the end.
 
-    A value in place is a string or word on one line, or an array over any lines, its trailing comment kept and a comment inside it lost; `write` parses the result, so a layout this misreads is refused there.
+    A value in place is a string or word on one line, or an array, its trailing comment kept; an array over several lines, one entry a line, keeps its lines and their comments, an entry it loses taking its line and one it gains a line of its own at its end (`_entries`). `write` parses the result, so a layout this misreads is refused there.
     """
     said = json.dumps(value, ensure_ascii=False)
     head = re.search(rf"(?m)^[ \t]*\[[ \t]*{re.escape(table)}[ \t]*\][ \t]*(?:#.*)?$", text)
@@ -237,10 +237,46 @@ def _edit(text: str, table: str, key: str, value: Any) -> str:
     found = re.compile(rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=[ \t]*").search(text, head.end(), end)
     stop = _end(text, found.end()) if found else -1
     if found and stop > 0:
-        return text[: found.end()] + said + text[stop:]
+        kept = _entries(text[found.end() : stop], value) if isinstance(value, list) else None
+        edited = text[: found.end()] + (kept or said) + text[stop:]
+        try:
+            right = tomllib.loads(edited).get(table, {}).get(key) == value
+        except tomllib.TOMLDecodeError:
+            right = False
+        return edited if right or kept is None else text[: found.end()] + said + text[stop:]
     cut = head.end() + len(text[head.end() : end].rstrip())
     out = f"{text[:cut]}\n{key} = {said}{text[cut:]}"
     return out if out.endswith("\n") else out + "\n"
+
+
+def _entries(array: str, value: list[Any]) -> str | None:
+    """`array`, written over several lines with one entry a line, made `value` line by line: each entry `value` drops loses its line, each it adds after the rest gains one of its own before the bracket, every other line and comment kept.
+
+    None where the array is on one line, a line holds two entries, or `value` reorders what it keeps; `_edit` then writes the array whole.
+    """
+    lines = array.split("\n")
+    entry = re.compile(rf"([ \t]*)({_STRING.pattern})([ \t]*,?)([ \t]*#.*)?")
+    if len(lines) < 3 or not re.fullmatch(r"\[[ \t]*(#.*)?", lines[0]) or not re.fullmatch(r"[ \t]*\]", lines[-1]):
+        return None
+    at: dict[Any, int] = {}
+    for i, line in enumerate(lines[1:-1], 1):
+        m = entry.fullmatch(line)
+        if m:
+            at[tomllib.loads(f"v = {m[2]}")["v"]] = i
+        elif line.strip() and not line.strip().startswith("#"):
+            return None
+    kept = [v for v in at if v in value]
+    if len(at) != sum(1 for line in lines[1:-1] if entry.fullmatch(line)) or value[: len(kept)] != kept:
+        return None
+    gone = {at[v] for v in at if v not in value}
+    out = [line for i, line in enumerate(lines) if i not in gone]
+    added = value[len(kept) :]
+    shown = [m for line in out if (m := entry.fullmatch(line))]
+    if added and shown and "," not in shown[-1][3]:  # the last entry kept gains the comma a new one needs
+        last = shown[-1]
+        out[out.index(last[0])] = f"{last[1]}{last[2]},{last[3]}{last[4] or ''}"
+    indent = shown[0][1] if shown else "  "
+    return "\n".join(out[:-1] + [f"{indent}{json.dumps(v, ensure_ascii=False)}," for v in added] + out[-1:])
 
 
 def _end(text: str, i: int) -> int:
