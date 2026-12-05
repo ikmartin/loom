@@ -41,15 +41,15 @@ export const review = {
 		const mine = [
 			n.suggestions && count(n.suggestions, 'suggestion', 'suggestions'),
 			n.comments && count(n.comments, 'comment', 'comments'),
-			n.confirmations && count(n.confirmations, 'confirmation', 'confirmations')
+			n.confirmations && `Lean to confirm on ${count(n.confirmations, 'result', 'results')}`
 		].filter((x): x is string => !!x);
 		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
 	agents: (n: Partial<Record<Queue, number>>) => (n.tasks ? `Waiting for an agent: ${count(n.tasks, 'edit to redo', 'edits to redo')}.` : ''),
 	/** Atop the decided queue. */
 	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
-	/** Under the sentence, while a queue other than Everything is chosen, its first word in lower case unless it is Lean's name. */
-	only: (queue: string) => `Showing ${queue.replace(/^(?!Lean\b)\S+/, (w) => w.toLowerCase())}.`,
+	/** Under the sentence, while a queue other than Everything is chosen, named as the column names it. */
+	only: (queue: string) => `Showing ${queue}.`,
 	/** Where the chosen queue holds nothing now. */
 	none: 'Nothing here waits now.',
 	/** The view's accessible name, and what shows before loom serve has answered. */
@@ -111,6 +111,8 @@ export const review = {
 		discard: 'Close it without changing the source',
 		resolve: 'Close the comment; its mark leaves the page',
 		delete: 'Delete the comment; Decided brings it back for seven days',
+		undo: 'Take it back: a kept edit comes back out of the source, and anything else waits for you again',
+		reopen: 'Open it again, to wait for you as before',
 		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
 		confirm: 'Record that its Lean states what the statement states, as both stand now',

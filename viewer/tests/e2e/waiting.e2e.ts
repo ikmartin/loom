@@ -102,9 +102,14 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 
 	const review = page.getByRole('region', { name: 'Review' });
-	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggestions, 1 comment and 2 confirmations.');
+	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggestions, 1 comment and Lean to confirm on 2 results.');
 	expect(await review.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id))).toEqual(items().filter((i) => i.kind !== 'todo').map((i) => i.id));
 	await expect(row(page, 'm-aaaaaaaa').locator('.gist strong')).toHaveText('Question.');
+	// a comment and a suggestion without a variant read as the page draws them: their kind's word in its plain look
+	await expect(row(page, 'm-aaaaaaaa').locator('.kind .look-sample')).toHaveText('Comment');
+	await expect(row(page, 'm-aaaaaaaa').locator('.kind .look-sample')).toHaveClass(/look-highlight/);
+	await expect(row(page, 's-aaaaaaaa').locator('.kind .look-sample')).toHaveText('Suggestion');
+	await expect(row(page, 's-aaaaaaaa').locator('.kind .look-sample')).toHaveClass(/look-underline/);
 	await expect(row(page, 's-aaaaaaaa').locator('.gist ins mjx-container')).toBeAttached(); // an insertion: nothing struck
 	await expect(row(page, 's-cccccccc')).toContainText('already made');
 	await expect(row(page, 's-cccccccc').locator('.acts button')).toHaveText(['Discard']);
@@ -203,7 +208,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await expect(row(page, 'm-aaaaaaaa')).toContainText('Resolved.');
 	expect([await top(page, 'm-aaaaaaaa'), await top(page, 's-aaaaaaaa')]).toEqual(y);
 	expect(sent['/api/resolve']).toEqual([{ id: 'm-aaaaaaaa' }]);
-	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggestions and 2 confirmations.');
+	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggestions and Lean to confirm on 2 results.');
 	await act('m-aaaaaaaa', 'Reopen');
 	await expect(row(page, 'm-aaaaaaaa').getByRole('button', { name: 'Resolve' })).toBeVisible();
 
@@ -256,6 +261,8 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Decided/ }).click();
 	await expect(page.locator('.whole')).toHaveText(/^Decided in the last seven days: \d items, newest first/);
 	await expect(row(page, 'm-aaaaaaaa')).toContainText('Deleted.');
+	await row(page, 'm-aaaaaaaa').getByRole('button', { name: 'Undo' }).hover();
+	await expect(page.getByRole('tooltip')).toContainText('Take it back');
 	await act('m-aaaaaaaa', 'Undo');
 	await expect(row(page, 'm-aaaaaaaa')).toContainText('Taken back.');
 	expect(sent['/api/reopen']).toEqual([{ id: 'm-aaaaaaaa' }, { id: 'm-aaaaaaaa' }]);

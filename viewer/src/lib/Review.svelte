@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it is one line, so no count it gives moves the rows. j and k move between rows.
+	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
 	import { tick, untrack } from 'svelte';
 	import { send, waiting, type Item, type State, type Waiting } from './api';
 	import Glance from './Glance.svelte';
@@ -153,7 +153,7 @@
 
 <section class="review" aria-label={words.name} bind:this={section}>
 	<header>
-		<p class="whole" title={deciding || !list ? undefined : `${words.whole(ui.counts)} ${words.agents(ui.counts)}`.trim()}>
+		<p class="whole">
 			<span class="yours">{!list ? words.loading : deciding ? words.decided(list.decided.length) : words.whole(ui.counts)}</span>
 			{#if list && !deciding && words.agents(ui.counts)}{' '}<span class="agents">{words.agents(ui.counts)}</span>{/if}
 		</p>
@@ -202,22 +202,19 @@
 		background: var(--paper);
 		border-bottom: 1px solid var(--rule);
 	}
-	/* one line whatever it counts, so no change of count moves the rows under the pointer */
+	/* wrapped where the pane is narrow, never clipped, and two lines tall whatever it counts, so a change of count that wraps it moves no row under the pointer */
 	.whole {
 		display: flex;
-		gap: 12px;
+		flex-wrap: wrap;
+		gap: 2px 12px;
 		align-items: baseline;
+		align-content: flex-start;
+		min-height: calc(2 * 1.45 * 14px + 2px);
 		margin: 0;
 		font-size: 14px;
-		white-space: nowrap;
-	}
-	.yours {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		line-height: 1.45;
 	}
 	.agents {
-		flex: none;
 		color: var(--ink-soft);
 		font-size: 12.5px;
 	}

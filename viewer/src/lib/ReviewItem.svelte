@@ -17,8 +17,9 @@
 <script lang="ts">
 	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why.
 	import Changes from './Changes.svelte';
+	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
-	import { variantOf, vars } from './looks';
+	import { PLAIN, variantOf, vars } from './looks';
 	import { shared } from './quilt.svelte';
 	import { changed, fragment, inMath } from './tex';
 	import Tex from './Tex.svelte';
@@ -62,10 +63,12 @@
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
 	const said = $derived(words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
+	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
+	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
 
 {#snippet undo(a: string)}
-	<button title={words.hints[a]} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
+	<button use:hovercard={{ text: words.hints[a], delay: QUICK }} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
 {/snippet}
 
 <article class="item" class:open class:done={!!done && done !== 'asked' && done !== 'dropped'} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
@@ -74,7 +77,7 @@
 			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
 		</button>
 		<button class="what" onclick={ontoggle} tabindex="-1">
-			<span class="kind">{#if variant && said.startsWith(variant.name)}<span class="look-sample look-{variant.style}" style={vars(variant)}>{variant.name}</span>{said.slice(variant.name.length)}{:else}{said}{/if}</span>
+			<span class="kind">{#if chip}<span class="look-sample look-{chip.look.style}" style={vars(chip.look)}>{chip.name}</span>{said.slice(chip.name.length)}{:else}{said}{/if}</span>
 			<span class="head">{head}</span>
 		</button>
 		<span class="acts">
@@ -86,7 +89,7 @@
 				{#each back && !(open && confirming) ? trail : [] as t (t)}<span class="slot" aria-hidden="true">{words.acts[t]}</span>{/each}
 			{:else}
 				{#each offered(item, open) as a (a)}
-					<button title={words.hints[a]} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : onact(a))}>{words.acts[a]}</button>
+					<button use:hovercard={{ text: words.hints[a], delay: QUICK }} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : onact(a))}>{words.acts[a]}</button>
 				{/each}
 			{/if}
 		</span>
@@ -123,7 +126,7 @@
 				{#if item.unready}<p class="said">{item.unready}</p>{/if}
 				{#if item.state === 'stale'}<h3>{words.story.asks(item.head)}</h3>{/if}
 				<div class="acts">
-					{#if done === 'confirmed'}{@render undo('withdraw')}{:else if !done && !moved}<button class="primary" title={words.hints.confirm} disabled={busy || !!item.unready} onclick={() => onact('confirm')}>{words.acts.confirm}</button>{/if}
+					{#if done === 'confirmed'}{@render undo('withdraw')}{:else if !done && !moved}<button class="primary" use:hovercard={{ text: words.hints.confirm, delay: QUICK }} disabled={busy || !!item.unready} onclick={() => onact('confirm')}>{words.acts.confirm}</button>{/if}
 				</div>
 			{:else if item.text}
 				<div class="source"><Tex tex={item.text} span={item.span} insert={edit && item.state === 'placed' ? item.new : undefined} /></div>
