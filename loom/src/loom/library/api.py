@@ -1,0 +1,159 @@
+"""What `loom serve` answers under `/api/library` for the Library view, as JSON unless said.
+
+GETs. `/api/library`: the works as a reference manager lists them (`work`), whether the person's settings allow fetching, the library's tasks and the files that did not read. `/api/library/work?id=W`: a work, its entry, its results in the paper's order with how each stands, and what waited at its last digest. `/api/library/node?id=N`: a node, its header, body and hash, its file, how it was made, its neighbours, the person's confirmations of it and its work's macros. `/api/library/search?q=…&work=&taxon=&proofs=1`: the results that match. `/api/library/rests`: what the main document's last good compile cites in the library. `/api/library/pdf?id=W`: a work's kept PDF, served sandboxed.
+
+POSTs, as the person. `/api/library/gather`: the references and stubs the last good compile calls for, as each compile makes them. `/api/library/digest` with `{work, scope}`, `scope` `used` or `all`: a digest, fetching the source where the work has none and the settings allow it. `/api/library/fetch` with `{work}`. `/api/library/attach` with `{work, path}`: a file the quilt lists kept as the work's PDF, or its TeX source. `/api/library/confirm` with `{node, kind, lean}` and `/api/library/withdraw` with `{id}`: the person's confirmations (`confirm`). `/api/library/ask` with `{kind, work}`: a task for an agent (`tasks`); `/api/drop` drops one. A refusal answers 404 or 409 with `{error, message}`.
+"""
+
+from __future__ import annotations
+
+import json
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any
+
+from loom import person, records, texreport
+from loom.library import bib, confirm, digest, fetch, find, gather, node, store, tasks
+
+PREFIX = "/api/library"
+#: What a PDF is served with, so that one opened by itself runs nothing as the viewer.
+SANDBOXED = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+
+
+def get(session: Any, path: str, query: dict[str, str]) -> tuple[HTTPStatus, bytes, str, dict[str, str]]:
+    """A GET under `PREFIX`: the status, the body, its type and any headers."""
+    quilt, lib = session.quilt, store.load(session.quilt)
+    if path == PREFIX:
+        works = [_summary(quilt, lib, w) for w in lib.works()]
+        asked = [{"id": t.id, "kind": t.kind, "work": t.record, "time": t.time, "state": s} for t, s in tasks.standing(quilt)]  # fmt: skip
+        body: Any = {"works": works, "fetch": person.read().settings["library"]["fetch"], "tasks": asked, "problems": lib.problems}  # fmt: skip
+    elif path == f"{PREFIX}/pdf":
+        w = lib.nodes.get(query.get("id", ""))
+        file = store.document(quilt, w.pdf, ".pdf") if w is not None and w.pdf else None
+        if file is None or not file.is_file():
+            return HTTPStatus.NOT_FOUND, b"no such PDF in the library", "text/plain", {}
+        return HTTPStatus.OK, file.read_bytes(), "application/pdf", SANDBOXED
+    elif path in (f"{PREFIX}/work", f"{PREFIX}/node"):
+        n = lib.nodes.get(query.get("id", ""))
+        if n is None or (path.endswith("work") and n.kind != node.REFERENCE):
+            return HTTPStatus.NOT_FOUND, b'{"error": "no-such-node"}', "application/json", {}
+        body = _work(quilt, lib, n) if path.endswith("work") else _node(quilt, lib, n)
+    elif path == f"{PREFIX}/search":
+        hits = find.search(lib, query.get("q", ""), work=query.get("work", ""), taxon=query.get("taxon", ""), proofs=query.get("proofs") == "1")  # fmt: skip
+        body = {"hits": [{**_brief(lib, h.node), "where": h.where, "around": h.around} for h in hits]}
+    elif path == f"{PREFIX}/rests":
+        build = session.build
+        report = texreport.read(build.report) if build is not None and build.report.is_file() else None
+        got = find.rests(quilt, report, lib) if report is not None else []
+        body = {"rests": [{**_brief(lib, n), "file": f, "line": line} for f, line, n in got]}
+    else:
+        return HTTPStatus.NOT_FOUND, b"", "text/plain", {}
+    return HTTPStatus.OK, json.dumps(body).encode(), "application/json", {}
+
+
+def post(session: Any, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
+    """A POST under `PREFIX`, as the person: the status and the answer."""
+    quilt, build, by = session.quilt, session.build, records.PERSON
+    try:
+        if path == f"{PREFIX}/gather":
+            if build is None:
+                raise records.Refused("no-document", "this quilt has no document whose citations make the library")
+            return HTTPStatus.OK, {"written": gather.gather(quilt, build.document, build.out)}
+        if path == f"{PREFIX}/digest":
+            done = digest.digest(quilt, str(asked["work"]), by=by, scope=str(asked.get("scope", "used")))
+            return HTTPStatus.OK, {"written": done.written, "waiting": done.waiting}
+        if path == f"{PREFIX}/fetch":
+            return HTTPStatus.OK, {"tex": fetch.fetch(quilt, str(asked["work"]), by=by)}
+        if path == f"{PREFIX}/attach":
+            rel = str(asked["path"])
+            if rel not in {f["path"] for f in session.listing()}:
+                raise records.Refused("no-such-file", f"{rel} is no file of the quilt")
+            pdf = rel.lower().endswith(".pdf")
+            data = (quilt / rel).read_bytes() if pdf else fetch.source(quilt / rel)
+            return HTTPStatus.OK, {"hash": fetch.attach(quilt, str(asked["work"]), data, ".pdf" if pdf else ".tar", by=by)}  # fmt: skip
+        if path == f"{PREFIX}/confirm":
+            made = confirm.confirm(quilt, str(asked["node"]), str(asked["kind"]), by=by, decls=tuple(map(str, asked.get("lean", ()))))  # fmt: skip
+            return HTTPStatus.CREATED, {"id": made.id}
+        if path == f"{PREFIX}/withdraw":
+            confirm.withdraw(quilt, str(asked["id"]), by=by)
+            return HTTPStatus.OK, {}
+        if path == f"{PREFIX}/ask":
+            document = build.document if build is not None else ""
+            return HTTPStatus.CREATED, {"id": tasks.ask(quilt, str(asked["kind"]), str(asked["work"]), by=by, document=document)}  # fmt: skip
+        return HTTPStatus.NOT_FOUND, {"error": "no-such-path", "message": f"loom serves no {path}"}
+    except records.Refused as no:
+        missing = no.code.startswith("no-such")
+        return HTTPStatus.NOT_FOUND if missing else HTTPStatus.CONFLICT, {"error": no.code, "message": str(no)}
+    except ValueError as no:
+        return HTTPStatus.CONFLICT, {"error": "unreadable", "message": str(no)}
+    except (KeyError, TypeError, OSError):
+        return HTTPStatus.BAD_REQUEST, {"error": "bad-request", "message": "the request lacks a field or holds one of the wrong kind"}  # fmt: skip
+
+
+def _brief(lib: store.Library, n: node.Node) -> dict[str, Any]:
+    return {"id": n.id, "head": find.head(n, lib), "stub": n.stub}
+
+
+def _summary(quilt: Path, lib: store.Library, w: node.Node) -> dict[str, Any]:
+    """A work as the list of works shows it."""
+    e = (bib.read(w.body) or [bib.Entry("misc", store.entry_key(w.body))])[0]
+    mine = [n for n in lib.of(w.id)]
+    digested = [str(x.get("time")) for x in store.events(quilt) if x.get("event") == "digested" and x.get("work") == w.id]  # fmt: skip
+    return {
+        "id": w.id,
+        "key": e.key,
+        "title": e.fields.get("title", ""),
+        "authors": e.fields.get("author", ""),
+        "year": e.fields.get("year", ""),
+        "arxiv": bib.arxiv(e),
+        "pdf": bool(w.pdf),
+        "tex": bool(w.tex),
+        "results": sum(n.kind == node.STATEMENT for n in mine),
+        "stubs": sum(n.stub for n in mine),
+        "proofs": sum(n.kind == node.PROOF for n in mine),
+        "digested": digested[-1] if digested else None,
+    }
+
+
+def _work(quilt: Path, lib: store.Library, w: node.Node) -> dict[str, Any]:
+    """A work with its entry and its results, each with how the person's confirmations stand on it."""
+    rows = []
+    for n in find.order(lib, w.id):
+        said = confirm.standing(quilt, lib, n.id) if not n.stub else {}
+        rows.append(
+            {
+                **_brief(lib, n),
+                **{k: getattr(n, k) for k in ("taxon", "number", "title", "label", "pages")},
+                "proofs": [p.id for p in find.neighbours(lib, n)["proofs"]],
+                **{kind: s.state for kind, s in said.items()},
+            }
+        )
+    last = [x for x in store.events(quilt) if x.get("event") == "digested" and x.get("work") == w.id]
+    return {**_summary(quilt, lib, w), "entry": w.body, "nodes": rows, "waiting": last[-1].get("waiting", {}) if last else {}}  # fmt: skip
+
+
+def _node(quilt: Path, lib: store.Library, n: node.Node) -> dict[str, Any]:
+    """A node with everything the Library's page of it shows."""
+    wrote = store.written(quilt).get(n.id)
+    macros = lib.nodes.get(n.source.removesuffix("-ref") + "-macros") if n.source else None
+    said = confirm.standing(quilt, lib, n.id) if n.kind in (node.STATEMENT, node.PROOF) and not n.stub else {}
+    return {
+        **_brief(lib, n),
+        "kind": n.kind,
+        "header": n.header(),
+        "body": n.body,
+        "hash": lib.hashes[n.id],
+        "file": (store.NODES / f"{n.id}{node.SUFFIX}").as_posix(),
+        "made": (wrote[1] if wrote[0] == lib.hashes[n.id] else "edited") if wrote else "another hand",
+        "neighbours": {k: [_brief(lib, x) for x in v] for k, v in find.neighbours(lib, n).items()},
+        "confirmations": {
+            k: {
+                "state": s.state,
+                "id": s.confirmation.id if s.confirmation else None,
+                "changed": list(s.changed),
+                "time": s.confirmation.time if s.confirmation else None,
+            }
+            for k, s in said.items()
+        },  # fmt: skip
+        "macros": {"id": macros.id, "body": macros.body} if macros else None,
+    }
