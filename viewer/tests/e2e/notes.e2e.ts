@@ -153,3 +153,39 @@ test('selected words start a note from the filing box, quoting their source, tit
 	await expect(page.locator(`.rendered[data-file="${WROTE}"]`)).toBeAttached();
 	expect(kept.sent.at(-1)).toEqual({ path: '/api/note', v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(X\\)', title: 'On X' });
 });
+
+test('Settings › Notes sends the new-note command to be set, saying that loom’s dialog waits, and Clear removes it; Documents names the notes folder', async ({ page }) => {
+	const server = await serve(page, { 1: pdf(['Let X be a stack']) }, { 1: report }, new Set(), listing);
+	await noting(page);
+	let answer: () => void = () => {};
+	let asked = 0;
+	await page.route('**/api/settings', async (route: Route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		await new Promise<void>((done) => ((answer = done), asked++)); // loom's dialog, outside the browser, until the person answers
+		return route.fallback();
+	});
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const settings = page.getByRole('dialog', { name: 'Settings' });
+	await settings.getByRole('navigation').getByRole('button', { name: 'Notes' }).click();
+	await expect(settings).toContainText('None set: loom writes each new note itself.');
+	await settings.getByRole('textbox', { name: 'New-note command' }).fill('ed {link}');
+	const set = settings.getByRole('button', { name: 'Set…' });
+	await set.hover();
+	await expect(page.getByRole('tooltip')).toContainText('loom asks you to confirm it in a dialog of its own, outside the browser');
+	const before = await set.boundingBox();
+	await set.click();
+	await expect(settings.getByRole('status')).toHaveText('Confirm in loom’s dialog…');
+	expect(await set.boundingBox()).toEqual(before);
+	await expect.poll(() => asked).toBe(1);
+	answer();
+	await expect(settings.getByRole('status')).toHaveText('Set: loom runs ed {link}');
+	expect(server.settings().notes).toEqual({ command: 'ed {link}' });
+	await settings.getByRole('button', { name: 'Clear' }).click();
+	await expect.poll(() => asked).toBe(2);
+	answer();
+	await expect(settings.getByRole('status')).toHaveText('None set: loom writes each new note itself.');
+	await settings.getByRole('navigation').getByRole('button', { name: 'Documents' }).click();
+	await expect(settings.getByRole('textbox', { name: 'Notes folder' })).toHaveValue('notes');
+});

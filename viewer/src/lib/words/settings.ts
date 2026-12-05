@@ -41,7 +41,7 @@ export const settings = {
 	fetch: 'Fetch TeX sources from arXiv',
 	fetchWhat: 'Where a work’s entry names an arXiv number, loom fetches its TeX source from arXiv to digest it exactly, when you or an agent digests that work. It fetches from arXiv only, and nothing else.',
 	fetchHint: (on: boolean) => (on ? 'Loom fetches a work’s TeX source from arXiv when it is digested. Click to stop it.' : 'Loom fetches nothing; a work is digested only from a source it already holds. Click to let it fetch from arXiv.'),
-	/** Notes' one setting: the field, Set… (and what it says while loom's dialog waits), Clear, and what is kept or why it was not. */
+	/** Notes' one setting: the field, Set…, Clear, and under them what is kept, that loom's dialog waits, or why the command was not set. */
 	command: 'New-note command',
 	commandWhat: 'Run when you choose New note, with no shell. Write `{link}`, `{quote}`, `{title}`, `{dir}` or `{quilt}` where each goes, or `{request}` for the path of a JSON file holding all five, which an editor that evaluates what it is given, such as `emacsclient -e`, must use. With none, loom writes the note in the quilt’s notes folder itself and opens it here.',
 	commandPlaceholder: 'emacsclient -n -e \'(my-new-note "{request}")\'',

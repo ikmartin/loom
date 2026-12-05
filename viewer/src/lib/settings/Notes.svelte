@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Notes: the person's new-note command, which loom runs with no shell when they choose New note. Set… sends it, and loom keeps it only once they choose Set in a dialog of its own outside the browser, which no page or agent can answer; the button says so while it waits, keeping its width. Clear removes it, asking nothing. Under them, on a line kept for it, what is set, or why it was not.
+	// Settings › Notes: the person's new-note command, which loom runs with no shell when they choose New note. Set… sends it, and loom keeps it only once they choose Set in a dialog of its own outside the browser, which no page or agent can answer. Clear removes it, asking nothing. Under them, on a line kept for it, what is set, that loom's dialog waits, or why the command was not set.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { mine } from '../mine.svelte';
 	import { settings as words } from '../words/settings';
@@ -20,7 +20,6 @@
 		why = await mine.command(to);
 		waiting = false;
 	}
-	const acts = [words.commandSet, words.commandWaiting];
 </script>
 
 <div class="card">
@@ -34,11 +33,11 @@
 		>
 			<input class="text mono" bind:value oninput={() => (why = '')} placeholder={words.commandPlaceholder} aria-label={words.command} spellcheck="false" autocomplete="off" use:hovercard={{ text: words.commandHint, delay: QUICK }} />
 			<button class="act" type="submit" disabled={waiting || value.trim() === kept} use:hovercard={{ text: words.commandSetHint, delay: QUICK }}>
-				{#each acts as label (label)}<span class:shown={label === (waiting ? words.commandWaiting : words.commandSet)}>{label}</span>{/each}
+				{words.commandSet}
 			</button>
 			<button class="act" type="button" disabled={waiting || !kept} use:hovercard={{ text: words.commandClearHint, delay: QUICK }} onclick={() => void set('')}>{words.commandClear}</button>
 		</form>
-		<p class="said" class:why role="status">{why || words.commandKept(kept)}</p>
+		<p class="said" class:why role="status">{waiting ? words.commandWaiting : why || words.commandKept(kept)}</p>
 	</Row>
 </div>
 
@@ -56,7 +55,6 @@
 		font-family: var(--mono);
 	}
 	.act {
-		display: inline-grid;
 		min-height: 30px;
 		padding: 4px 14px;
 		font: inherit;
@@ -66,14 +64,6 @@
 		border: 1px solid var(--rule-strong);
 		border-radius: 8px;
 		cursor: pointer;
-	}
-	/* Set…'s two words stacked in one cell, the one shown visible, so it keeps its width while the dialog waits */
-	.act > span {
-		grid-area: 1 / 1;
-		visibility: hidden;
-	}
-	.act > span.shown {
-		visibility: visible;
 	}
 	.act:disabled {
 		color: var(--ink-faint);
