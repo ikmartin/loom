@@ -123,12 +123,18 @@ def unpack(data: bytes, name: str) -> dict[str, bytes]:
     if not _tar(data):
         return _checked({name: data})
     files: dict[str, bytes] = {}
-    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+    total = 0
+    with tarfile.open(
+        fileobj=io.BytesIO(data), mode="r:"
+    ) as tar:  # uncompressed: a gzip is undone above, within bounds
         for m in tar:
             if m.isdir():
                 continue
             if not m.isreg():
                 raise ValueError(f"it holds {m.name}, which is a link or a device, not a file")
+            total += m.size
+            if total > TOTAL:
+                raise ValueError(f"it unpacks to over {TOTAL >> 20} MB")
             got = tar.extractfile(m)
             files[m.name] = got.read() if got else b""
             if len(files) > FILES:
@@ -175,7 +181,7 @@ def _checked(files: dict[str, bytes]) -> dict[str, bytes]:
 
 def _tar(data: bytes) -> bool:
     try:
-        with tarfile.open(fileobj=io.BytesIO(data)):
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:"):
             return True
     except tarfile.TarError:
         return False

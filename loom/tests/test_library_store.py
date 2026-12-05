@@ -48,8 +48,12 @@ def test_a_node_file_reads_and_writes_back_byte_for_byte() -> None:
         ("tq-00K3.tex", LEMMA.replace("schema = 1", "schema = 2")),
         ("tq-00K3.tex", LEMMA.replace("+++\nLet", "Let")),
         ("tq-00K3.node", LEMMA),
+        (
+            "tq-00A1-ref.tex",
+            '+++\nschema = 1\nid = "tq-00A1-ref"\ntaxon = "reference"\npdf = "../../../x"\n+++\n@misc{k,}\n',
+        ),
     ],
-    ids=["id", "taxon", "key", "schema", "fence", "suffix"],
+    ids=["id", "taxon", "key", "schema", "fence", "suffix", "hash"],
 )
 def test_a_file_failing_a_reading_check_is_unreadable(name: str, text: str) -> None:
     with pytest.raises(node.Unreadable):

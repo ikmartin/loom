@@ -173,6 +173,8 @@ def parse(data: bytes, name: str) -> Node:
         typed = isinstance(value, typ) and all(isinstance(v, str) for v in (value.values() if isinstance(value, dict) else value if isinstance(value, list) else [value]))  # fmt: skip
         if k not in kinds or not typed or not value:
             raise Unreadable(f"{name} has `{key}`, which a {k} node does not have, or not of its type, or empty")
+        if key in ("pdf", "tex") and not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+            raise Unreadable(f"{name}'s `{key}` is not `sha256:` and 64 hexadecimal digits")
     keys: dict[str, Any] = {key: tuple(v) if isinstance(v, list) else v for key, v in header.items()}
     return Node(node_id, taxon, rest[m.end() :], **keys)
 
