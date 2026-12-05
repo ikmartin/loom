@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The box that files a comment or a suggestion on a selection: it shows the LaTeX the selection maps to, which is what is kept, the variants of the kind chosen, each its name in its look with a hover card saying when to use it, the first chosen, and for a suggestion the new text as it will read. It stands below the selected words, never on them.
+	// The box that files a comment or a suggestion on a selection: it shows the LaTeX the selection maps to, which is what is kept, the variants of the kind chosen where it has two or more, each its name in its look with a hover card saying when to use it, the first chosen (a kind's one variant is filed with it unasked), and for a suggestion the new text as it will read. It stands below the selected words, never on them.
 	import { untrack } from 'svelte';
 	import type { Picked } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -58,7 +58,7 @@
 			<button aria-pressed={kind === 'comment'} use:hovercard={{ text: words.commentHint, delay: QUICK }} onclick={() => (kind = 'comment')}>{words.comment}</button>
 			<button aria-pressed={kind === 'suggestion'} use:hovercard={{ text: words.suggestHint, delay: QUICK }} onclick={() => (kind = 'suggestion')} disabled={!picked.quote}>{words.suggest}</button>
 		</div>
-		{#if variants.length}
+		{#if variants.length > 1}
 			<div class="variants" role="radiogroup" aria-label={words.variant}>
 				<span class="label" aria-hidden="true">{words.variantLabel}</span>
 				{#each variants as v (v.id)}
@@ -118,14 +118,9 @@
 		min-height: 28px;
 		padding: 0 6px;
 		font-size: 12.5px;
-		background: none;
-		border-color: transparent;
 	}
-	.composer.card .variants button[aria-checked='true'] {
-		border-color: var(--rule-strong);
-		background: var(--sheet);
-	}
-	/* the kind chosen drawn pressed, as Settings draws a choice; `.card` again, to outweigh the cards' own buttons */
+	/* the kind and the variant chosen drawn pressed, as Settings draws a choice; `.card` again, to outweigh the cards' own buttons */
+	.composer.card .variants button[aria-checked='true'],
 	.composer.card .kinds button[aria-pressed='true'] {
 		background: var(--link-wash);
 		border-color: var(--link);

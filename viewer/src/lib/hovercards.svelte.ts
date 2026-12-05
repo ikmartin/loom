@@ -77,9 +77,12 @@ export function hovercard(node: HTMLElement, params: { text: string; place?: Pla
 	] as const;
 	for (const [name, fn] of events) node.addEventListener(name, fn);
 	return {
+		/** New words; an owner the pointer is on shows them, as a control an act turned into another (Delete into Undo) says what it does now. */
 		update(next: { text: string; place?: Placement; delay?: number }) {
+			const changed = next.text !== current.text;
 			current = next;
 			node.setAttribute('aria-description', next.text);
+			if (changed && node.matches(':hover')) arm();
 		},
 		destroy() {
 			for (const [name, fn] of events) node.removeEventListener(name, fn);

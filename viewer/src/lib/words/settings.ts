@@ -113,7 +113,11 @@ export const settings = {
 		namePlaceholder: 'Its name, as Question',
 		nameHint: 'The variant’s name, shown when you file and on each mark’s card. Renaming keeps what carries it.',
 		remove: (name: string) => `Remove ${name}`,
-		removeHint: (kind: 'comment' | 'suggestion') => `Remove this variant. Each ${kind} that carries it is drawn in the plain look.`,
+		removeHint: (kind: 'comment' | 'suggestion') => `Remove this variant. Each ${kind} that carries it is drawn in the plain look; Undo brings it back while this page is open.`,
+		/** A variant removed, its row held until the page is left, and the Undo that gives it back. */
+		removed: 'Removed',
+		undo: 'Undo',
+		undoHint: 'Give this variant back, where it stood; what carries it is drawn in its look again.',
 		colour: 'Colour',
 		colours: { yellow: 'Yellow', orange: 'Orange', red: 'Red', pink: 'Pink', purple: 'Purple', blue: 'Blue', green: 'Green', grey: 'Grey' } as Record<string, string>,
 		style: 'Style',

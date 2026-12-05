@@ -1,9 +1,9 @@
 <script lang="ts">
-	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's: a comment (its words, its author, the words it was filed on where the page now differs) with Delete and Resolve; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. The preview opens under the acts, so they stay where they are; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
+	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. The preview opens under the acts, so they stay where they are; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
 	import type { Snippet } from 'svelte';
 	import type { Comment, Suggestion } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
-	import { variantOf, vars } from './looks';
+	import { PLAIN, variantOf, vars } from './looks';
 	import { shared } from './quilt.svelte';
 	import Icon from './Icon.svelte';
 	import { changed, fragment } from './tex';
@@ -68,10 +68,19 @@
 
 {#snippet head(kind: 'comment' | 'suggestion', id: string | undefined, text: string)}
 	{@const v = variantOf(kind, id, shared.settings.variants)}
+	{@const look = v ?? PLAIN[kind]}
 	<header>
-		<span>{#if v}<span class="look-sample look-{v.style}" style={vars(v)}>{v.name}</span>{:else}{kind === 'comment' ? words.comment : words.suggestion}{/if} · {text}</span>
+		<span><span class="look-sample look-{look.style}" style={vars(look)}>{v ? v.name : kind === 'comment' ? words.comment : words.suggestion}</span> · {text}</span>
 		<button class="icon-button" aria-label={words.close} use:hovercard={{ text: words.closeHint, place, delay: QUICK }} onclick={onclose}><Icon name="close" /></button>
 	</header>
+{/snippet}
+
+{#snippet slot(sizes: string[], shown: [string, string, (() => void) | undefined] | null)}
+	{#if shown}
+		<button class="slot" use:hovercard={{ text: shown[1], place, delay: QUICK }} onclick={shown[2]} disabled={busy}>{#each sizes as s (s)}<span class="sizer" aria-hidden="true">{s}</span>{/each}<span>{shown[0]}</span></button>
+	{:else}
+		<button class="slot gone" aria-hidden="true" tabindex="-1" disabled>{#each sizes as s (s)}<span class="sizer">{s}</span>{/each}</button>
+	{/if}
 {/snippet}
 
 {#snippet act(label: string, hint: string, onclick: (() => void) | undefined, primary = false)}
@@ -87,16 +96,9 @@
 		{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
 		<div class="actions">
-			{#if done === 'deleted'}
-				<span class="said">{words.deleted}</span>
-				{@render act(words.undo, words.undeleteHint, onreopen)}
-			{:else if done}
-				<span class="said">{words.resolved}</span>
-				{@render act(words.reopen, words.reopenHint, onreopen)}
-			{:else}
-				{@render act(words.delete, words.deleteHint, ondelete)}
-				{@render act(words.resolve, words.resolveHint, onresolve)}
-			{/if}
+			{#if done}<span class="said">{done === 'deleted' ? words.deleted : words.resolved}</span>{/if}
+			{@render slot([words.resolve, words.reopen], done === 'resolved' ? [words.reopen, words.reopenHint, onreopen] : done ? null : [words.resolve, words.resolveHint, onresolve])}
+			{@render slot([words.delete, words.undo], done === 'deleted' ? [words.undo, words.undeleteHint, onreopen] : done ? null : [words.delete, words.deleteHint, ondelete])}
 		</div>
 	</div>
 {:else if suggestion}
@@ -149,6 +151,18 @@
 	}
 	.actions .said {
 		margin-right: auto;
+	}
+	/* a comment's acts hold their places: each sized to the widest of its two words, the one not offered held empty */
+	.slot {
+		display: inline-grid;
+		justify-items: center;
+	}
+	.slot > span {
+		grid-area: 1 / 1;
+	}
+	.sizer,
+	.gone {
+		visibility: hidden;
 	}
 	.stale .edit {
 		color: var(--ink-soft);
