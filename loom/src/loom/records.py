@@ -137,7 +137,7 @@ class Suggestion:
 
 @dataclass(frozen=True)
 class Task:
-    """What the person asked of an agent: `kind` `redo`, to file the stale suggestion `record` again."""
+    """What the person asked of an agent: `kind` `redo`, to file the stale suggestion `record` again; `digest` or `stubs`, of the library's work `record` (`library.tasks`)."""
 
     id: str
     time: str
@@ -663,7 +663,7 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
             "resolved": isinstance(r, Note) and not r.resolved,
             "reopened": (isinstance(r, Note) and r.resolved) or (isinstance(r, Suggestion) and r.discarded),
             "discarded": isinstance(r, Suggestion) and r.pending,
-            "dropped": isinstance(r, Task) and logs.asked(r.record) is r,
+            "dropped": isinstance(r, Task) and (logs.asked(r.record) is r if r.kind == "redo" else not r.dropped),
         }
         if not applies.get(event):
             raise Refused("not-now", _not_now(r, logs))
