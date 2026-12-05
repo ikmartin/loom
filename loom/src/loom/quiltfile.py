@@ -1,0 +1,288 @@
+"""The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
+
+It holds the main document, the TeX engine, which a document's own `% !TEX program` line overrides, and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import tempfile
+import threading
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from loom import person
+
+#: The file, at the quilt's top.
+FILE = "quilt.toml"
+#: Every setting, by its table and key, with its default: no main document named, pdfLaTeX, no place denied beyond `ALWAYS`.
+DEFAULTS: dict[str, dict[str, Any]] = {"tex": {"main": "", "engine": "pdflatex"}, "agents": {"deny": []}}
+#: Each engine, by its name in the file and in `% !TEX program`, with the flag latexmk runs it by.
+ENGINES = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
+#: What no agent writes, whatever the list says: this file and loom's own folder.
+ALWAYS = (FILE, ".loom/")
+#: Claude Code's project permission file, quilt-relative, and loom's record of the rules it last wrote there, so a rule of the person's is never taken out.
+CLAUDE = Path(".claude") / "settings.json"
+RECORD = Path(".loom") / "claude-rules.json"
+#: A document's own engine, as TeXShop and TeXworks read it from its first lines.
+_PROGRAM = re.compile(r"^%\s*!\s*TEX\s+(?:TS-)?program\s*=\s*([A-Za-z]+)", re.I | re.M)
+#: Held from reading the deny list to writing Claude Code's file, so two clicks at once lose neither.
+_ACT = threading.RLock()
+
+
+@dataclass(frozen=True)
+class Pattern:
+    """One entry of `[agents] deny`, as `.gitignore` reads it: the text as written, its `body` without the `/` at either end and the regex that is, from the quilt's top where `anchored` (a `/` before or inside it), else at any depth; `directory` where it ends in `/` and so names a folder alone."""
+
+    text: str
+    body: str
+    anchored: bool
+    directory: bool
+    regex: re.Pattern[str]
+
+    def hits(self, rel: str, folder: bool = False) -> bool:
+        """Whether this entry keeps agents from the quilt-relative `rel` (a folder where `folder`): it names `rel`, or a folder `rel` is in."""
+        parts = rel.split("/")
+        for i in range(1, len(parts) + 1):
+            if (folder or i < len(parts) or not self.directory) and self.regex.fullmatch("/".join(parts[:i])):
+                return True
+        return False
+
+
+def path(quilt: Path) -> Path:
+    """The quilt's `quilt.toml`, which need not exist."""
+    return quilt / FILE
+
+
+def stamp(quilt: Path) -> tuple[int, int] | None:
+    """The file's time and size, a change in which is a change of the quilt's settings; None where there is none."""
+    try:
+        st = path(quilt).stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def read(quilt: Path) -> person.Read:
+    """The quilt's settings as `quilt.toml` holds them now.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+
+    Returns
+    -------
+    person.Read
+        Every setting, a default where the file holds none or one loom cannot use, which `problems` names; a file that does not read gives the defaults and says so.
+    """
+    settings, problems = copy.deepcopy(DEFAULTS), []
+    try:
+        data = tomllib.loads(path(quilt).read_text(encoding="utf-8")) if stamp(quilt) else {}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as unread:
+        data = {}
+        problems.append(("", f"{FILE} does not read ({unread}); loom uses its defaults and writes nothing there"))
+    for table, keys in DEFAULTS.items():
+        held = data.get(table, {})
+        if not isinstance(held, dict):
+            problems.append((table, f"{table} is not a table; ignored"))
+            continue
+        for key in (k for k in keys if k in held):
+            why = why_not(quilt, table, key, held[key])
+            if why:
+                problems.append((table, f"{table}.{key} {why}; ignored"))
+            else:
+                settings[table][key] = held[key]
+    return person.Read(settings, problems)
+
+
+def why_not(quilt: Path, table: str, key: str, value: Any) -> str | None:
+    """Why `value` cannot be `table.key` of the quilt at `quilt`, said after its name; None where it can."""
+    if key not in DEFAULTS.get(table, {}):
+        return "is no setting of the quilt's"
+    if (table, key) == ("agents", "deny"):
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            return "is a list of strings"
+        return next((got for v in value if isinstance(got := compile_pattern(v), str)), None)
+    if not isinstance(value, str) or re.search(r"[\x00-\x1f\x7f]", value):
+        return "is a string on one line"
+    if key == "engine" and value not in ENGINES:
+        return f"is one of {', '.join(json.dumps(e) for e in ENGINES)}"
+    if key == "main" and value:
+        rel = PurePosixPath(value)
+        inside = not rel.is_absolute() and ".." not in rel.parts and (quilt / rel).is_file()
+        if not inside or rel.suffix != ".tex":
+            return f"names {value}, which is no .tex file in the quilt"
+    return None
+
+
+def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, str]:
+    """Write `changes` into `quilt.toml`, every other line as it was, and Claude Code's permission file to match, in one act.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    changes : dict
+        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a deny list loses its repeats.
+
+    Returns
+    -------
+    tuple of person.Read and str
+        The settings as the file now holds them, and why Claude Code's file was left behind them ('' where it holds them).
+
+    Raises
+    ------
+    person.Refused
+        A setting the quilt has not, a value it cannot be, or a file whose layout the edit would misread; nothing is written.
+    """
+    agents = changes.get("agents")
+    if isinstance(agents, dict) and isinstance(agents.get("deny"), list):
+        changes = {**changes, "agents": {**agents, "deny": list(dict.fromkeys(agents["deny"]))}}
+    with _ACT:
+        person.write(path(quilt), changes, lambda t, k, v: why_not(quilt, t, k, v), FILE)
+        return read(quilt), claude(quilt, create=True)
+
+
+def engine(quilt: Path, document: str) -> str:
+    """The engine `document` compiles with: its own `% !TEX program` line where that names one of `ENGINES`, else `[tex] engine`."""
+    return program(quilt, document) or str(read(quilt).settings["tex"]["engine"])
+
+
+def program(quilt: Path, document: str) -> str | None:
+    """The engine `document`'s own `% !TEX program` line names in its first 20 lines, where it is one of `ENGINES`; None otherwise."""
+    try:
+        with (quilt / document).open(encoding="utf-8", errors="replace") as f:
+            head = "".join(f.readline() for _ in range(20))
+    except OSError:
+        return None
+    found = _PROGRAM.search(head)
+    return found[1].lower() if found and found[1].lower() in ENGINES else None
+
+
+def compile_pattern(text: str) -> Pattern | str:
+    """`text` as a `Pattern`, or why it is refused: negation (a client's deny beats any allow, so none undoes it), a path that leaves the quilt, or nothing to match."""
+    raw = text.strip()
+    if raw.startswith("!"):
+        return f"holds {text!r}, which negates: a deny list cannot, since an agent's client lets a deny beat any allow"
+    body = raw.strip("/")
+    if not body or raw.startswith(("//", "~")) or ".." in PurePosixPath(body).parts:
+        return f"holds {text!r}, which names no place in the quilt"
+    anchored = raw.startswith("/") or "/" in body
+    return Pattern(raw, body, anchored, raw.endswith("/"), re.compile(("" if anchored else "(?:.*/)?") + _glob(body)))
+
+
+def _glob(body: str) -> str:
+    """A gitignore glob as a regex: `*` and `?` stop at `/`, `**` crosses folders, `[...]` is a class, and a backslash takes the next character as itself."""
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body):
+            out.append(re.escape(body[i + 1]))
+            i += 2
+        elif body.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif body.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif c in "*?":
+            out.append("[^/]*" if c == "*" else "[^/]")
+            i += 1
+        elif c == "[" and (close := body.find("]", i + 2)) != -1:
+            inner = body[i + 1 : close]
+            out.append("[" + ("^" + inner[1:] if inner.startswith("!") else inner).replace("\\", "\\\\") + "]")
+            i = close + 1
+        else:
+            out.append(re.escape(c))
+            i += 1
+    return "".join(out)
+
+
+def patterns(read: person.Read) -> list[Pattern]:
+    """`[agents] deny` as `read` holds it, compiled."""
+    return [p for v in read.settings["agents"]["deny"] if isinstance(p := compile_pattern(v), Pattern)]
+
+
+def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
+    """Each of the listed `files`, and each folder holding one, that agents may not write, by its quilt-relative path.
+
+    Each says `by`, the entry that keeps agents out, or `quilt.toml` itself; `always` where nothing in Settings changes that; and `own` where a click on its mark lets agents write it again: every entry keeping them out names nothing listed outside it.
+    """
+    denying = patterns(read(quilt))
+    reach = {p.text: [f for f in files if p.hits(f)] for p in denying}
+    folders = sorted({str(PurePosixPath(f).parents[i]) for f in files for i in range(f.count("/"))})
+    out: dict[str, dict[str, Any]] = {}
+    for rel, folder in [*((f, False) for f in files), *((d, True) for d in folders)]:
+        if rel == FILE:
+            out[rel] = {"by": FILE, "always": True, "own": False}
+            continue
+        hits = [p.text for p in denying if p.hits(rel, folder)]
+        if hits:
+            own = all(f == rel or f.startswith(f"{rel}/") for h in hits for f in reach[h])
+            out[rel] = {"by": hits[0], "always": False, "own": own}
+    return out
+
+
+def toggle(quilt: Path, rel: str, folder: bool, files: list[str]) -> tuple[person.Read, str]:
+    """Let agents write the quilt-relative `rel` (a folder where `folder`) where they may not, or keep them out where they may, as a click on its mark in the file tree does; `files` is what the tree lists.
+
+    Keeping them out adds `rel` from the quilt's top, `/rel` or `/rel/`, its glob characters escaped; letting them in removes the entries that keep them out, which `marks` must say are its `own`. Returns what `save` does, and refuses (`person.Refused`) where `marks` says the click cannot change it.
+    """
+    with _ACT:
+        mark = marks(quilt, files).get(rel)
+        deny = list(read(quilt).settings["agents"]["deny"])
+        if mark is None:
+            deny.append("/" + re.sub(r"([*?\[\]\\])", r"\\\1", rel) + ("/" if folder else ""))
+        elif mark["always"] or not mark["own"]:
+            raise person.Refused(f"{rel} is kept from agents by {mark['by']}, which a click here does not change")
+        else:
+            deny = [v for v in deny if not (isinstance(p := compile_pattern(v), Pattern) and p.hits(rel, folder))]
+        return save(quilt, {"agents": {"deny": deny}})
+
+
+def claude_rules(denying: list[Pattern]) -> list[str]:
+    """Claude Code's `Edit` denies for `ALWAYS` and for each entry, from the quilt's top: an unanchored entry at any depth, an entry without `/` at its end as a file and as a folder."""
+    rules = [f"Edit(/{FILE})", "Edit(/.loom/**)"]
+    for p in denying:
+        at = f"/{p.body}" if p.anchored else f"/**/{p.body}"
+        rules += [f"Edit({at}/**)"] if p.directory else [f"Edit({at})", f"Edit({at}/**)"]
+    return rules
+
+
+def claude(quilt: Path, *, create: bool = False) -> str:
+    """Make Claude Code's project permission file deny agents every place `quilt.toml` keeps them from, and nothing loom denied before that it no longer does.
+
+    The person's own rules and settings in the file are kept; loom's are those its record says it wrote (`RECORD`), so a rule the person had before loom wrote the same is never taken out. Nothing is written where the file holds them already, nor, unless `create`, where the quilt has no `.claude/` folder. Returns '' where the file holds them now, else why loom left it.
+    """
+    file, record = quilt / CLAUDE, quilt / RECORD
+    if not create and not file.parent.is_dir():
+        return ""
+    with _ACT:
+        try:
+            data = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+            before = json.loads(record.read_text(encoding="utf-8")) if record.exists() else []
+        except (OSError, ValueError):
+            data, before = None, []
+        allowed = data.get("permissions", {}) if isinstance(data, dict) else None
+        denied = allowed.get("deny", []) if isinstance(allowed, dict) else None
+        if not isinstance(data, dict) or not isinstance(allowed, dict) or not isinstance(denied, list):
+            return f"{CLAUDE} does not read as Claude Code's settings, so loom left it as it is"
+        before = before if isinstance(before, list) else []
+        theirs = [r for r in denied if r not in before]
+        mine = [r for r in claude_rules(patterns(read(quilt))) if r not in theirs]
+        if denied == theirs + mine and before == mine:
+            return ""
+        data["permissions"] = {**allowed, "deny": theirs + mine}
+        for at, said in ((file, data), (record, mine)):
+            at.parent.mkdir(parents=True, exist_ok=True)
+            fd, temporary = tempfile.mkstemp(dir=at.parent, prefix=f".{at.stem}.")
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(json.dumps(said, indent=2, ensure_ascii=False) + "\n")
+            os.replace(temporary, at)
+    return ""

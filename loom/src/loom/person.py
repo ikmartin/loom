@@ -1,6 +1,6 @@
 """The person's own settings, on their computer for every quilt: `config.toml` in loom's folder of `$XDG_CONFIG_HOME`, else of `~/.config`, read and written by `loom serve` for the viewer's Settings and read by any command.
 
-Each setting is a key of a table (`DEFAULTS`); one the file does not hold is its default, and one it holds of the wrong kind is its default too, said as a problem. Settings writes one key at a time (`save`), line by line, so the person's comments, order and other tables survive: a key's value in place, a new line at the end of its table, or a new table at the end of the file; a layout that edit would misread (a dotted key, an inline table, a value over several lines) is refused rather than rewritten. A file that is a link is written where it leads.
+Each setting is a key of a table (`DEFAULTS`); one the file does not hold is its default, and one it holds of the wrong kind is its default too, said as a problem. Settings writes one key at a time, line by line (`write`, which the quilt's `quilt.toml` is written by too), so the person's comments, order and other tables survive: a key's value in place, a new line at the end of its table, or a new table at the end of the file; a layout that edit would misread (a dotted key, an inline table, a string over several lines) is refused rather than rewritten. A file that is a link is written where it leads.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import re
 import tempfile
 import threading
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,8 @@ _LEADER = re.compile(
     r"(?=(?:Ctrl|Alt|⌘)-)(?:Ctrl-)?(?:Alt-)?(?:⌘-)?(?:Shift-)?(?:[a-z0-9;',./\\\[\]=`-]|Space|[A-Z]\w+)"
 )
 #: A value on one line: a basic or literal string, or a bare word or number.
-_SCALAR = r'"(?:[^"\\\n]|\\.)*"|\'[^\'\n]*\'|[^\s#]+'
+_SCALAR = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'[^\'\n]*\'|[^\s#]+')
+_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'[^\'\n]*\'')
 _TABLE = re.compile(r"(?m)^[ \t]*\[")
 _WRITING = threading.Lock()
 
@@ -159,20 +161,47 @@ def save(changes: dict[str, dict[str, Any]]) -> Read:
     Refused
         A setting loom has not, a value it cannot be, or a file whose layout the edit would misread; nothing is written.
     """
+    named = changes.get("author")
+    if isinstance(named, dict) and isinstance(named.get("name"), str):
+        changes = {**changes, "author": {**named, "name": named["name"].strip()}}
+    write(path(), changes, why_not, shown())
+    return read()
+
+
+def write(
+    file: Path, changes: dict[str, dict[str, Any]], check: Callable[[str, str, Any], str | None], said: str
+) -> None:
+    """Write `changes` into the TOML file `file` line by line, every other line of it as it was.
+
+    Parameters
+    ----------
+    file : Path
+        The file, which need not exist; one that is a link is written where it leads, with its mode kept.
+    changes : dict
+        `{table: {key: value}}`: strings, booleans, numbers or lists of strings.
+    check : callable
+        `check(table, key, value)`: why the value cannot be, said after `table.key`, or None where it can.
+    said : str
+        The file as the person reads it, in what a refusal says.
+
+    Raises
+    ------
+    Refused
+        A value `check` refuses, a file that does not read, or one laid out so the edit would misread it (a dotted key, an inline table, a string over several lines); nothing is written.
+    """
     with _WRITING:
-        p = Path(os.path.realpath(path()))
+        p = Path(os.path.realpath(file))
         try:
             original = p.read_text(encoding="utf-8") if p.exists() else ""
             expected = tomllib.loads(original)
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as unread:
-            raise Refused(f"{shown()} does not read ({unread}); fix it, and Settings can change it again") from None
+            raise Refused(f"{said} does not read ({unread}); fix it, and Settings can change it again") from None
         text = original
         for table, keys in changes.items():
             if not isinstance(keys, dict) or not isinstance(expected.setdefault(table, {}), dict):
                 raise Refused(f"{table} is not a table of settings")
             for key, value in keys.items():
-                value = value.strip() if (table, key) == ("author", "name") and isinstance(value, str) else value
-                why = why_not(table, key, value)
+                why = check(table, key, value)
                 if why:
                     raise Refused(f"{table}.{key} {why}")
                 text, expected[table][key] = _edit(text, table, key, value), value
@@ -181,9 +210,9 @@ def save(changes: dict[str, dict[str, Any]]) -> Read:
         except tomllib.TOMLDecodeError:
             same = False
         if not same:
-            raise Refused(f"{shown()} is laid out so loom cannot change it line by line; change it there")
+            raise Refused(f"{said} is laid out so loom cannot change it line by line; change it there")
         p.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(dir=p.parent, prefix=".config.", suffix=".toml")
+        fd, temporary = tempfile.mkstemp(dir=p.parent, prefix=f".{p.stem}.", suffix=p.suffix)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as out:
                 out.write(text)
@@ -192,13 +221,12 @@ def save(changes: dict[str, dict[str, Any]]) -> Read:
             os.replace(temporary, p)
         finally:
             Path(temporary).unlink(missing_ok=True)
-    return read()
 
 
 def _edit(text: str, table: str, key: str, value: Any) -> str:
     """`text` with `table.key` set to `value`: its value in place, else a line at the end of its table, else a new table at the end.
 
-    Only a value on one line is replaced, its trailing comment kept; `save` parses the result, so a layout this misreads is refused there.
+    A value in place is a string or word on one line, or an array over any lines, its trailing comment kept and a comment inside it lost; `write` parses the result, so a layout this misreads is refused there.
     """
     said = json.dumps(value, ensure_ascii=False)
     head = re.search(rf"(?m)^[ \t]*\[[ \t]*{re.escape(table)}[ \t]*\][ \t]*(?:#.*)?$", text)
@@ -206,9 +234,31 @@ def _edit(text: str, table: str, key: str, value: Any) -> str:
         return (text.rstrip() + "\n\n" if text.strip() else "") + f"[{table}]\n{key} = {said}\n"
     after = _TABLE.search(text, head.end())
     end = after.start() if after else len(text)
-    found = re.compile(rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=[ \t]*({_SCALAR})").search(text, head.end(), end)
-    if found:
-        return text[: found.start(1)] + said + text[found.end(1) :]
+    found = re.compile(rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=[ \t]*").search(text, head.end(), end)
+    stop = _end(text, found.end()) if found else -1
+    if found and stop > 0:
+        return text[: found.end()] + said + text[stop:]
     cut = head.end() + len(text[head.end() : end].rstrip())
     out = f"{text[:cut]}\n{key} = {said}{text[cut:]}"
     return out if out.endswith("\n") else out + "\n"
+
+
+def _end(text: str, i: int) -> int:
+    """The index past the value that starts at `i`: an array to its closing bracket, past the strings and comments inside it, else a string or a word on its line; -1 where none closes."""
+    if not text.startswith("[", i):
+        found = _SCALAR.match(text, i)
+        return found.end() if found else -1
+    depth, j = 0, i
+    while j < len(text):
+        string = _STRING.match(text, j)
+        if string:
+            j = string.end()
+        elif text[j] == "#":
+            nl = text.find("\n", j)
+            j = len(text) if nl < 0 else nl
+        else:
+            depth += {"[": 1, "]": -1}.get(text[j], 0)
+            j += 1
+            if depth == 0:
+                return j
+    return -1

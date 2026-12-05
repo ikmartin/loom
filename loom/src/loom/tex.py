@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from loom import fence, texreport
+from loom import fence, quiltfile, texreport
 
 #: What kpathsea holds every TeX program loom starts to, whatever the distribution's configuration says: it writes only in or below the folder it runs in, and runs no command but the few TeX Live lists as safe, which is how pdflatex converts an EPS figure.
 LIMITS = {"openout_any": "p", "shell_escape": "p"}
@@ -45,10 +45,21 @@ class NoMainDocument(Exception):
 
 
 def main_document(quilt: Path) -> str:
-    """The quilt's one `.tex` file that begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments, quilt-relative.
+    """The quilt's main document, quilt-relative: the one `quilt.toml` names (`[tex] main`), else its one `.tex` file that begins a document (`documents`).
 
-    Hidden folders are not looked in. Raises `NoMainDocument` when there is none, or more than one.
+    Raises `NoMainDocument` where `quilt.toml` names none and the quilt holds no such file, or several.
     """
+    named = str(quiltfile.read(quilt).settings["tex"]["main"])
+    if named:
+        return named
+    found = documents(quilt)
+    if len(found) != 1:
+        raise NoMainDocument(found)
+    return found[0]
+
+
+def documents(quilt: Path) -> list[str]:
+    """Each `.tex` file of the quilt that begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments, quilt-relative and sorted; hidden folders are not looked in."""
     found = []
     for folder, dirs, files in os.walk(quilt):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -57,9 +68,7 @@ def main_document(quilt: Path) -> str:
                 text = _uncommented((Path(folder) / name).read_text(encoding="utf-8", errors="replace"))
                 if re.search(r"\\documentclass\b", text) and re.search(r"\\begin\s*\{document\}", text):
                     found.append((Path(folder) / name).relative_to(quilt).as_posix())
-    if len(found) != 1:
-        raise NoMainDocument(found)
-    return found[0]
+    return found
 
 
 def _uncommented(text: str) -> str:

@@ -1,0 +1,165 @@
+"""The quilt's own settings (`loom.quiltfile`): `quilt.toml` read and written line by line, its main document and engine, where agents may not write as `.gitignore` reads it, the file tree's marks and their toggle, and Claude Code's permission file kept to match beside the person's own rules."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from loom import person, quiltfile, tex
+
+DOC = "\\documentclass{article}\\begin{document}x\\end{document}\n"
+
+
+def _quilt(tmp_path: Path, toml: str | None = None) -> Path:
+    """A quilt with two drafts, a Markdown file and a notes folder, and `toml` as its `quilt.toml` where given."""
+    q = tmp_path / "q"
+    for rel, text in {
+        "a.tex": DOC,
+        "b/b.tex": DOC,
+        "README.md": "# r\n",
+        "notes/x.md": "x\n",
+        "notes/y/z.md": "z\n",
+    }.items():
+        (q / rel).parent.mkdir(parents=True, exist_ok=True)
+        (q / rel).write_text(text, encoding="utf-8")
+    if toml is not None:
+        (q / "quilt.toml").write_text(toml, encoding="utf-8")
+    return q
+
+
+def _listed(q: Path) -> list[str]:
+    return sorted(
+        p.relative_to(q).as_posix()
+        for p in q.rglob("*")
+        if p.is_file() and ".loom" not in p.parts and ".claude" not in p.parts
+    )
+
+
+def _claude(q: Path) -> list[str]:
+    return list(json.loads((q / quiltfile.CLAUDE).read_text(encoding="utf-8"))["permissions"]["deny"])
+
+
+def test_with_no_file_the_defaults_hold_and_a_value_loom_cannot_use_is_its_default_said_as_a_problem(
+    tmp_path: Path,
+) -> None:
+    q = _quilt(tmp_path)
+    assert quiltfile.read(q) == person.Read(quiltfile.DEFAULTS, [])
+    (q / "quilt.toml").write_text(
+        '[tex]\nmain = "gone.tex"\nengine = "context"\n[agents]\ndeny = ["!x"]\n', encoding="utf-8"
+    )
+    read = quiltfile.read(q)
+    assert read.settings == quiltfile.DEFAULTS
+    assert [t for t, _ in read.problems] == ["tex", "tex", "agents"]
+    assert "gone.tex, which is no .tex file" in read.problems[0][1] and "negates" in read.problems[2][1]
+
+
+def test_the_main_document_is_the_one_quilt_toml_names_else_the_one_that_begins_a_document(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    assert tex.documents(q) == ["a.tex", "b/b.tex"]
+    with pytest.raises(tex.NoMainDocument):
+        tex.main_document(q)
+    quiltfile.save(q, {"tex": {"main": "b/b.tex"}})
+    assert tex.main_document(q) == "b/b.tex"
+    with pytest.raises(person.Refused, match="no .tex file in the quilt"):
+        quiltfile.save(q, {"tex": {"main": "../a.tex"}})
+
+
+def test_a_document_s_own_tex_program_line_overrides_the_quilt_s_engine(tmp_path: Path) -> None:
+    q = _quilt(tmp_path, '[tex]\nengine = "lualatex"\n')
+    assert quiltfile.engine(q, "a.tex") == "lualatex"
+    (q / "a.tex").write_text("% !TEX TS-program = XeLaTeX\n" + DOC, encoding="utf-8")
+    assert quiltfile.engine(q, "a.tex") == "xelatex" and quiltfile.program(q, "a.tex") == "xelatex"
+    (q / "a.tex").write_text("%!TEX program = context\n" + DOC, encoding="utf-8")
+    assert quiltfile.engine(q, "a.tex") == "lualatex"
+    with pytest.raises(person.Refused, match="is one of"):
+        quiltfile.save(q, {"tex": {"engine": "latex"}})
+
+
+def test_a_change_keeps_the_person_s_comments_and_order_and_a_deny_list_over_lines(tmp_path: Path) -> None:
+    toml = '# my quilt\n[agents]\n# keep them out of my notes\ndeny = [\n  "/notes/",  # mine\n]\n\n[tex]\nengine = "pdflatex"  # fastest\n'
+    q = _quilt(tmp_path, toml)
+    quiltfile.save(
+        q, {"tex": {"engine": "xelatex", "main": "a.tex"}, "agents": {"deny": ["/notes/", "*.bib", "*.bib"]}}
+    )
+    assert (q / "quilt.toml").read_text(encoding="utf-8") == (
+        '# my quilt\n[agents]\n# keep them out of my notes\ndeny = ["/notes/", "*.bib"]\n\n[tex]\nengine = "xelatex"  # fastest\nmain = "a.tex"\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("pattern", "hit", "missed"),
+    [
+        ("notes/", ["notes/x.md", "b/notes/k.md"], ["notes", "notesx/k.md"]),
+        ("/notes/", ["notes/x.md"], ["b/notes/k.md"]),
+        ("*.bib", ["refs.bib", "b/c/refs.bib"], ["refs.bibx"]),
+        ("b/*.tex", ["b/b.tex"], ["b/c/b.tex", "c/b/b.tex"]),
+        ("**/y", ["notes/y/z.md", "y"], ["notes/yy/z.md"]),
+        ("\\*.md", ["*.md"], ["a.md"]),
+    ],
+)
+def test_a_pattern_reads_as_gitignore_reads_it_from_the_quilt_s_top(
+    pattern: str, hit: list[str], missed: list[str]
+) -> None:
+    p = quiltfile.compile_pattern(pattern)
+    assert isinstance(p, quiltfile.Pattern)
+    assert [r for r in hit if p.hits(r)] == hit and [r for r in missed if p.hits(r)] == []
+
+
+def test_a_pattern_that_negates_or_leaves_the_quilt_is_refused() -> None:
+    for bad in ("!notes/", "../x", "/", "~/x"):
+        assert isinstance(quiltfile.compile_pattern(bad), str), bad
+
+
+def test_the_tree_s_marks_say_what_keeps_agents_out_and_a_click_toggles_a_folder_and_a_file(tmp_path: Path) -> None:
+    q = _quilt(tmp_path, '[agents]\ndeny = ["*.md"]\n')
+    files = _listed(q)
+    marks = quiltfile.marks(q, files)
+    assert marks["quilt.toml"] == {"by": "quilt.toml", "always": True, "own": False}
+    assert marks["notes/x.md"] == {"by": "*.md", "always": False, "own": False} and "notes" not in marks
+    with pytest.raises(person.Refused, match=r"kept from agents by \*\.md"):
+        quiltfile.toggle(q, "README.md", False, files)
+    quiltfile.save(q, {"agents": {"deny": []}})
+    quiltfile.toggle(q, "notes", True, files)
+    marks = quiltfile.marks(q, files)
+    assert marks["notes"]["own"] and marks["notes/y"] == {"by": "/notes/", "always": False, "own": False}
+    assert quiltfile.read(q).settings["agents"]["deny"] == ["/notes/"]
+    quiltfile.toggle(q, "a.tex", False, files)
+    assert "Edit(/notes/**)" in _claude(q) and "Edit(/a.tex)" in _claude(q)
+    quiltfile.toggle(q, "notes", True, files)
+    assert quiltfile.read(q).settings["agents"]["deny"] == ["/a.tex"] and "Edit(/notes/**)" not in _claude(q)
+    with pytest.raises(person.Refused):
+        quiltfile.toggle(q, "quilt.toml", False, files)
+
+
+def test_claude_code_s_file_denies_what_quilt_toml_does_and_keeps_the_person_s_own_rules(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    (q / ".claude").mkdir()
+    mine = {"model": "opus", "permissions": {"allow": ["Bash(make)"], "deny": ["Edit(/notes/**)", "Bash(rm *)"]}}
+    (q / quiltfile.CLAUDE).write_text(json.dumps(mine), encoding="utf-8")
+    quiltfile.save(q, {"agents": {"deny": ["/notes/", "drafts", "*.bib"]}})
+    data = json.loads((q / quiltfile.CLAUDE).read_text(encoding="utf-8"))
+    assert data["model"] == "opus" and data["permissions"]["allow"] == ["Bash(make)"]
+    assert data["permissions"]["deny"] == [
+        "Edit(/notes/**)",
+        "Bash(rm *)",
+        "Edit(/quilt.toml)",
+        "Edit(/.loom/**)",
+        "Edit(/**/drafts)",
+        "Edit(/**/drafts/**)",
+        "Edit(/**/*.bib)",
+        "Edit(/**/*.bib/**)",
+    ]
+    quiltfile.save(q, {"agents": {"deny": []}})
+    assert _claude(q) == ["Edit(/notes/**)", "Bash(rm *)", "Edit(/quilt.toml)", "Edit(/.loom/**)"]
+    (q / quiltfile.CLAUDE).write_text("{not json", encoding="utf-8")
+    _, said = quiltfile.save(q, {"agents": {"deny": ["/a.tex"]}})
+    assert "does not read" in said and (q / quiltfile.CLAUDE).read_text(encoding="utf-8") == "{not json"
+
+
+def test_without_a_claude_folder_only_a_change_through_loom_makes_the_file(tmp_path: Path) -> None:
+    q = _quilt(tmp_path, '[agents]\ndeny = ["/notes/"]\n')
+    assert quiltfile.claude(q) == "" and not (q / ".claude").exists()
+    quiltfile.save(q, {"tex": {"engine": "xelatex"}})
+    assert _claude(q) == ["Edit(/quilt.toml)", "Edit(/.loom/**)", "Edit(/notes/**)"]
