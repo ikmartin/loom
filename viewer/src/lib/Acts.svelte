@@ -8,6 +8,8 @@
 
 	let { work, said = true }: { work: Work; said?: boolean } = $props();
 	let open = $state(false);
+	/** Whether the menu opens upward, where below its button the window has too little room for it. */
+	let up = $state(false);
 	let box = $state<HTMLElement>();
 
 	const fetchable = $derived(!work.tex && !!work.arxiv && mine.settings.library.fetch);
@@ -25,6 +27,12 @@
 		...(work.stubs ? [{ act: 'stubs', said: words.acts.askStubs(work.stubs), why: shelf.asking(work.id, 'stubs') ? words.acts.asked : '', hint: words.acts.askHint }] : [])
 	] as { act: Act; said: string; why: string; hint: string }[]);
 
+	/** Whether the menu fits better above `button` than below it, as by the window's foot. */
+	function roomAbove(button: HTMLElement): boolean {
+		const r = button.getBoundingClientRect();
+		return innerHeight - r.bottom < 300 && r.top > innerHeight - r.bottom;
+	}
+
 	function run(a: Act): void {
 		open = false;
 		void shelf.act(work.id, a);
@@ -38,10 +46,10 @@
 {/snippet}
 
 <span class="acts" bind:this={box}>
-	<button class="toggle" aria-haspopup="menu" aria-expanded={open} disabled={!!busy} use:hovercard={{ text: busy || shelf.said[work.id] || words.acts.buttonHint(short(work)), delay: QUICK }} onclick={(e) => ((open = !open), e.stopPropagation())}>{words.acts.button}</button>
+	<button class="toggle" aria-haspopup="menu" aria-expanded={open} disabled={!!busy} use:hovercard={{ text: busy || shelf.said[work.id] || words.acts.buttonHint(short(work)), delay: QUICK }} onclick={(e) => ((up = roomAbove(e.currentTarget)), (open = !open), e.stopPropagation())}>{words.acts.button}</button>
 	{#if said}<span class="said" role="status" title={busy || shelf.said[work.id] || undefined}>{busy || shelf.said[work.id] || ''}</span>{/if}
 	{#if open}
-		<div class="menu" role="menu" aria-label={words.acts.button} tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
+		<div class="menu" class:up role="menu" aria-label={words.acts.button} tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}>
 			<h3>{words.acts.loom}</h3>
 			{#each items as x (x.act)}{@render item(x)}{/each}
 			<h3>{words.acts.agent}</h3>
@@ -103,6 +111,10 @@
 		border: 1px solid var(--rule);
 		border-radius: var(--rad-control);
 		box-shadow: var(--float-shadow);
+	}
+	.menu.up {
+		top: auto;
+		bottom: calc(100% + 4px);
 	}
 	h3 {
 		margin: 6px 8px 2px;

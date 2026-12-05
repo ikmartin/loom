@@ -188,6 +188,13 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	await menu.getByRole('menuitem', { name: 'ask an agent to digest it' }).click();
 	await expect(kovac.getByRole('status')).toHaveText('An agent is asked this already.');
 	expect(posted.at(-1)).toEqual({ path: '/api/library/ask', body: { kind: 'digest', work: KOVAC.id } });
+
+	// by the window's foot the menu opens above its row, whole
+	await page.setViewportSize({ width: 1440, height: 330 });
+	const last = library(page).locator('tbody tr').filter({ hasText: 'Widgets' });
+	await last.getByRole('button', { name: 'digest…' }).click({ force: true });
+	const box = (await menu.boundingBox())!;
+	expect(box.y + box.height).toBeLessThanOrEqual((await last.boundingBox())!.y + 1);
 });
 
 test('a library task waits in Review under Waiting for an agent, naming its work as the Library does, and Drop takes it back there', async ({ page }) => {
