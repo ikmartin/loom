@@ -164,6 +164,21 @@ def test_a_work_digested_from_its_source_makes_exact_nodes_and_its_macros(tmp_pa
     assert digest.placed(store.load(tmp_path), store.load(tmp_path).nodes[REF.id]) == ((), {})
 
 
+@needs_tex
+def test_a_digest_of_chosen_results_reads_those_alone_with_what_they_use(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "widgets.tex").write_text(WORK)
+    chosen = Node("q-0003", "lemma", number="1.2", source="q-0001-ref")
+    store.write(tmp_path, [REF, STUB, chosen], how="stub", by="loom")
+    fetch.attach(tmp_path, REF.id, fetch.source(tmp_path / "src"), ".tar", by="person")
+    digest.digest(tmp_path, REF.id, by="person", scope="chosen", chosen=(chosen.id,))
+    read = {n.number for n in store.load(tmp_path).of(REF.id) if n.kind == "statement" and not n.stub}
+    # Lemma 1.2 and the definition its statement uses; Proposition 1.3, a stub not chosen, stays unread
+    assert read == {"1.1", "1.2"} and store.load(tmp_path).nodes[STUB.id].stub
+    with pytest.raises(records.Refused, match="scope"):
+        digest.digest(tmp_path, REF.id, by="person", scope="some")
+
+
 def test_a_stand_in_for_arxiv_is_taken_only_on_this_machine_s_own_address(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(fetch.STAND_IN, "http://127.0.0.1:8977/")
     assert fetch._stand_in() == "http://127.0.0.1:8977"

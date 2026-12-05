@@ -512,8 +512,9 @@ def listen(
                 size = int(self.headers.get("Content-Length") or 0)
                 if size > library.LARGEST:
                     return self._refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too-large")
-                work = parse_qs(urlsplit(self.path).query).get("work", [""])[0]
-                status, answer = library.post(session, path, {"work": work, "data": self.rfile.read(size)})
+                query = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+                dropped = {"work": query.get("work", ""), "replace": query.get("replace") == "1", "data": self.rfile.read(size)}  # fmt: skip
+                status, answer = library.post(session, path, dropped)
                 return self._send(status, json.dumps(answer).encode(), "application/json")
             try:
                 asked = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))

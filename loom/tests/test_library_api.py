@@ -120,14 +120,16 @@ def test_the_works_the_document_cites_are_named_by_their_reference(
 
 def test_each_citation_names_the_result_or_proof_of_the_document_it_stands_in(monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     proof = SimpleNamespace(file="main.tex", begin=20, end=30)
-    lemma = SimpleNamespace(file="main.tex", begin=10, end=14, proofs=[proof])
+    head = SimpleNamespace(printed="Lemma 3.2", note="(Obstruction theory)")
+    lemma = SimpleNamespace(file="main.tex", begin=10, end=14, proofs=[proof], report=head, env="lemma")
     monkeypatch.setattr(api.texsource, "read", lambda main, report, sources: [lemma])
-    monkeypatch.setattr(api.resolve, "title", lambda r: "Lemma 3.2")
     session = SimpleNamespace(quilt=Path("q"), build=SimpleNamespace(document="main.tex", out=Path("out")))
     lib = store.Library({n.id: n for n in (REF, DEF, LEMMA, STUB)}, {}, [])
     rests = [("main.tex", 12, LEMMA), ("./main.tex", 25, STUB), ("main.tex", 40, DEF)]
     got = api._within(session, cast(Any, "report"), rests, lib)
-    assert [x["within"] for x in got] == [{"result": "Lemma 3.2", "proof": False}, {"result": "Lemma 3.2", "proof": True}, None]  # fmt: skip
+    # the head and its note apart, for the viewer to set the note as a title, its own parentheses kept once
+    lemma32 = {"result": "Lemma 3.2", "note": "(Obstruction theory)"}
+    assert [x["within"] for x in got] == [{**lemma32, "proof": False}, {**lemma32, "proof": True}, None]
 
 
 def test_a_pdf_dropped_on_a_work_is_kept_as_its_pdf_and_anything_else_is_refused(
@@ -153,5 +155,35 @@ def test_a_pdf_dropped_on_a_work_is_kept_as_its_pdf_and_anything_else_is_refused
     assert drop(b"%PDF-1.5\n", work="q-9999-ref")[1]["error"] == "no-such-work"
     with pytest.raises(records.Refused, match="no PDF"):  # a file of the quilt named .pdf is checked alike
         api._pdf(b"GIF89a")
+    # a work whose marks stand on the PDF its digest compiled keeps it unless Replace is said, and Undo puts it back
+    kept = store.load(quilt).nodes[REF.id].pdf
+    monkeypatch.setattr(api.digest, "placed", lambda lib, ref: ((), {"q-0002": object()}))
+    assert drop(b"%PDF-1.7\nother\n")[1]["error"] == "unplaces" and store.load(quilt).nodes[REF.id].pdf == kept
+    status, made = drop(b"%PDF-1.7\nother\n", work=f"{REF.id}&replace=1")
+    assert status == 200 and made["was"] == kept and store.load(quilt).nodes[REF.id].pdf == made["hash"]
+    assert _ask(port, "POST", "/api/library/restore", {"work": REF.id, "pdf": kept})[1]["hash"] == kept
+    assert store.load(quilt).nodes[REF.id].pdf == kept
     monkeypatch.setattr(api, "LARGEST", 8)
     assert drop(b"%PDF-1.5\nwidgets\n") == (413, {"error": "too-large"})
+
+
+def test_digesting_what_the_document_cites_reads_the_results_it_cites_and_has_not_read(
+    served: tuple[int, Path, Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port, _, _ = served
+    monkeypatch.setattr(api, "_rests", lambda session, lib: (None, [("main.tex", 3, STUB), ("main.tex", 4, LEMMA)]))
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(api.digest, "digest", lambda quilt, work, **kw: (seen.update(kw), api.digest.Digested(work))[1])
+    assert _ask(port, "POST", "/api/library/digest", {"work": REF.id, "scope": "cited"})[0] == 200
+    assert (seen["scope"], seen["chosen"]) == ("chosen", (STUB.id,))
+    _ask(port, "POST", "/api/library/digest", {"work": REF.id, "scope": "chosen", "nodes": [STUB.id]})
+    assert (seen["scope"], seen["chosen"]) == ("chosen", (STUB.id,))
+
+
+def test_a_work_with_editors_names_them_and_says_once_it_was_digested_whole(served: tuple[int, Path, Session]) -> None:
+    port, quilt, _ = served
+    store.write(quilt, [Node("q-0007-ref", "reference", "@book{SGA,\n  editor = {Demazure, M. and Grothendieck, A.},\n}\n")], how="gathered", by="loom")  # fmt: skip
+    store.log(quilt, "digested", "person", work=REF.id, scope="all", written=[], waiting={})
+    got = {w["id"]: w for w in _ask(port, "GET", "/api/library")[1]["works"]}
+    assert got["q-0007-ref"]["authors"] == "Demazure, M. and Grothendieck, A." and not got["q-0007-ref"]["whole"]
+    assert got[REF.id]["whole"]

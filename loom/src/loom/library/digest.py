@@ -35,7 +35,14 @@ class Digested:
 
 
 def digest(
-    quilt: Path, work: str, *, by: str, scope: str = "used", base: str | None = None, compiled: Path | None = None
+    quilt: Path,
+    work: str,
+    *,
+    by: str,
+    scope: str = "used",
+    chosen: tuple[str, ...] = (),
+    base: str | None = None,
+    compiled: Path | None = None,
 ) -> Digested:
     """Digest work `work` from its TeX source, by `scope`.
 
@@ -48,7 +55,9 @@ def digest(
     by : str
         Who asked.
     scope : str, default 'used'
-        `used`, what the library's stubs of the work call for, or `all`.
+        `used`, what the library's stubs of the work call for; `chosen`, the stubs `chosen` names; or `all`.
+    chosen : tuple of str, default ()
+        For `chosen`, the work's stubs to read, by id.
     base : str, optional
         arXiv's address, where the source is fetched.
     compiled : Path, optional
@@ -63,8 +72,8 @@ def digest(
     records.Refused
         `no-such-work`; a refusal of `fetch.fetch` where the work holds no source; `no-main` where the source holds no one document; `compile` where it did not compile.
     """
-    if scope not in ("used", "all"):
-        raise records.Refused("bad-scope", f"a scope is used or all, not {scope}")
+    if scope not in ("used", "chosen", "all"):
+        raise records.Refused("bad-scope", f"a scope is used, chosen or all, not {scope}")
     lib = store.load(quilt)
     ref = lib.nodes.get(work)
     if ref is None or ref.kind != node.REFERENCE:
@@ -80,7 +89,7 @@ def digest(
         raise records.Refused("compile", f"the work's source did not compile: {outcome.message}")
     report = texreport.read(build.report)
     plan = _Plan(quilt, ref, folder, build, report)
-    done = plan.write(scope, by)
+    done = plan.write(scope, by, chosen)
     if not ref.pdf:
         fetch.attach(quilt, work, build.pdf.read_bytes(), ".pdf", by=by)
     store.log(quilt, "digested", by, work=work, scope=scope, written=done.written, waiting=done.waiting)
@@ -171,10 +180,14 @@ class _Plan:
                 self.ids[i] = n.id
         self.owner = {k: i for i, r in enumerate(self.results) for k in r.labels}
 
-    def write(self, scope: str, by: str) -> Digested:
+    def write(self, scope: str, by: str, chosen_ids: tuple[str, ...] = ()) -> Digested:
         """Write the scope's statements, their proofs, the stubs and references they point at, and the work's macros, as one write."""
         out = Digested(self.ref.id, waiting=dict(self.nested))
-        stubs = {(n.taxon, n.number) for n in self.lib.of(self.ref.id) if n.stub}
+        stubs = {
+            (n.taxon, n.number)
+            for n in self.lib.of(self.ref.id)
+            if n.stub and (scope != "chosen" or n.id in chosen_ids)
+        }
         todo = [i for i, r in enumerate(self.results) if scope == "all" or (taxon(_name(r)), r.number) in stubs]
         chosen: dict[int, list[Node]] = {}
         while todo:
