@@ -9,7 +9,7 @@ Scenario R asks whether a reply reaches an agent: before its one session an agen
 | arm | the session's folder |
 |---|---|
 | `plain` | the scenario's paper, nothing else |
-| `v02` | the same, with what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, with its HOME and XDG folders in the run's scratch `home/`, allowed as a Bash command; loom's modes as skills in `.claude/skills/` and its orientation as `.claude/rules/loom.md`, as `loom add-modes` places them; `loom serve` running on the folder, as it does while the person reads, so a printed number resolves (its output in `serve.log`); and `loom mcp` attached with `--mcp-config` (`mcp.json` beside `work/`), its tools allowed as `mcp__loom` |
+| `v02` | the same, with what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, with its HOME and XDG folders in the run's scratch `home/`, allowed as a Bash command; loom's modes as skills in `.claude/skills/` and its orientation as `.claude/rules/loom.md`, as `loom add-modes` places them; where the paper's folder holds several documents, the one the scenario's script names as `main` chosen, as the person chooses one in the pane (scenario C's draft, beside its four cited works' sources); `loom serve` running on the folder, as it does while the person reads, so a printed number resolves (its output in `serve.log`); and `loom mcp` attached with `--mcp-config` (`mcp.json` beside `work/`), its tools allowed as `mcp__loom` |
 
 Both arms make the same Claude call from the session's folder: `claude -p TEXT --model opus --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none`, a new session id per scripted session and `--resume` within one, file tools, subagents and Bash for git, TeX and read-only shell commands allowed, WebSearch and WebFetch refused (both papers are on arXiv), and a minimal environment (`run.py`, `base_env`). A person's act (Keep, "I checked this") is said to the agent in the script's words where the arm has no surface for it; a hand edit is applied as a patch.
 
@@ -31,7 +31,7 @@ uv run python tests/tools/agentcost/table.py --root SCRATCH/agentcost           
 
 Cells are played one at a time, run 1 of every scenario and arm before run 2, and a cell that already has a `result.json` is skipped unless `--force`. Other options: `--arms`, `--model` (default `opus`), `--turn-timeout` (seconds a Claude call may take, default 1500), `--scripts` (another folder of scenario scripts).
 
-**What it costs.** In the value study plain Claude Code spent about $5 on A, $4 on B, $2.70 on C and $1.60 on D, and took about 16, 16, 6 and 6 minutes: about $13.50 and 45 minutes a run of all four, so about $55 and three hours for both arms twice. Scenario R took $0.51 and $0.50, about a minute and a half each, in its first two runs. Every dollar is the author's.
+**What it costs.** In the value study plain Claude Code spent about $5 on A, $4 on B, $2.70 on C and $1.60 on D, and took about 16, 16, 6 and 6 minutes: about $13.50 and 45 minutes a run of all four, so about $55 and three hours for both arms twice. Scenario R took $0.51 and $0.50, about a minute and a half each, in its first two runs. On v0.2 on 2026-12-05 (Claude Code 2.1.336), a run cost $3.60 to $4 on B, $2.05 to $2.40 on C and $1.40 to $1.80 on D in either arm, and took about 13 to 16, 5 and 5 to 7 minutes: B to D twice in both arms cost $30.45 and about 100 minutes. Every dollar is the author's.
 
 ## What a run leaves
 
