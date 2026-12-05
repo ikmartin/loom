@@ -307,8 +307,10 @@ def resolve(html: str, rel: str, known: Notes, lines: list[int]) -> str:
     )
 
 
-def render(quilt: Path, rel: str, listed: Collection[str]) -> Page:
-    """The Org note `rel` as a page: spliced, exported, resolved and cleaned; Verbatim where Emacs is absent or failed."""
+def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]) -> Page:
+    """The Org note `rel` as a page: spliced, exported, resolved (its links to results against `heads`, `notes.links`) and cleaned; Verbatim where Emacs is absent or failed."""
+    from loom.notes import links
+
     program = emacs()
     if program is None:
         return Page(None, "no-emacs")
@@ -317,4 +319,6 @@ def render(quilt: Path, rel: str, listed: Collection[str]) -> Page:
     done = export(quilt.resolve(), rel, text, program)
     if done.html is None:
         return Page(None, "failed", done.message, done.refused or [])
-    return Page(allow.clean(resolve(done.html, rel, known, lines), rel, listed), refused=done.refused or [])
+    return Page(
+        allow.clean(links(resolve(done.html, rel, known, lines), heads), rel, listed), refused=done.refused or []
+    )

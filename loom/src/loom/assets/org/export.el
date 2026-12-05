@@ -4,7 +4,7 @@
 ;; INPUT is the note as loom hands it over, its transclusions spliced in; SRCDIR is the note's own folder, where its links and #+INCLUDE resolve; the body HTML goes to OUTPUT.
 ;; No code the note carries runs: Babel is off, a macro that evaluates Lisp is refused, file-local variables and #+BIND are never read, and LaTeX is left to MathJax.
 ;; Nothing outside ROOT is read: an #+INCLUDE or #+SETUPFILE outside it, or of a URL, is skipped and said on stderr as "loom-refused: WHAT", and any other read outside it fails, save `load' reading one of Emacs's own libraries; each file read inside it is said as "loom-read: PATH", so loom can key its cache by them.
-;; Cross-note matters are loom's: an id: link becomes an inert marker (__IDREF__), a citation another (__CITEREF__), and loom resolves both from the quilt after export.
+;; Cross-note matters are loom's: an id: link becomes an inert marker (__IDREF__), a citation another (__CITEREF__), a loom: link to a result a link loom resolves by its label, and loom resolves them from the quilt after export.
 ;; Each block's line in INPUT is written on it as data-line, so the page and its source can be scrolled to one place.
 ;; After the export.el of the site generator this is ported from: the theorem blocks, the anchors and the markers are its.
 
@@ -154,6 +154,12 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
  :export (lambda (path desc _backend _info)
            (let ((id (downcase (string-trim path))))
              (format "<a class=\"idlink\" data-id=\"%s\" href=\"__IDREF__%s\">%s</a>" (loom--attr id) (loom--attr id) (or desc "__IDDESC__")))))
+
+;; a link to a result by its label, as Markdown writes one; loom's `notes.links' resolves both
+(org-link-set-parameters
+ "loom"
+ :export (lambda (path desc _backend _info)
+           (format "<a href=\"loom:%s\">%s</a>" (loom--attr (string-trim path)) (or desc "__LOOMDESC__"))))
 
 (defun loom--cite (citation _style _backend _info)
   (mapconcat

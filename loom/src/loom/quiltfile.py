@@ -1,6 +1,6 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the main document, the TeX engine, which a document's own `% !TEX program` line overrides, the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the main document, the TeX engine, the folder New note writes in, which a document's own `% !TEX program` line overrides, the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
-#: Every setting, by its table and key, with its default: no main document named, pdfLaTeX, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`.
+#: Every setting, by its table and key, with its default: no main document named, pdfLaTeX, new notes in `notes/`, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`.
 DEFAULTS: dict[str, dict[str, Any]] = {
     "tex": {"main": "", "engine": "pdflatex"},
+    "notes": {"folder": "notes"},
     "library": {"prefix": ""},
     "agents": {"deny": []},
 }
@@ -121,6 +122,10 @@ def why_not(quilt: Path, table: str, key: str, value: Any) -> str | None:
         return "is a string on one line"
     if key == "prefix" and value and not re.fullmatch(r"[A-Za-z0-9]+", value):
         return "is letters and digits"
+    if key == "folder":
+        parts = PurePosixPath(value.strip("/")).parts
+        if not parts or value.startswith(("/", "~")) or any(p == ".." or p.startswith(".") for p in parts):
+            return "names a folder inside the quilt, such as notes"
     if key == "engine" and value not in ENGINES:
         return f"is one of {', '.join(json.dumps(e) for e in ENGINES)}"
     if key == "main" and value:

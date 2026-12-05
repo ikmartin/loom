@@ -28,8 +28,8 @@ class Page:
     refused: list[str] = field(default_factory=list)
 
 
-def render(quilt: Path, rel: str, listed: Collection[str]) -> Page:
-    """The quilt's markup file `rel` rendered, its links and images resolved against `listed`, the quilt's files.
+def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str] | None = None) -> Page:
+    """The quilt's markup file `rel` rendered, its links and images resolved against `listed`, the quilt's files, and its links to results (`loom:LABEL`) against `heads`.
 
     Parameters
     ----------
@@ -39,6 +39,8 @@ def render(quilt: Path, rel: str, listed: Collection[str]) -> Page:
         A Markdown or Org file of the quilt, quilt-relative.
     listed : collection of str
         The quilt's files as the viewer lists them.
+    heads : dict, optional
+        What the last good compile prints for each result's label; a link to any other is its words. Default none.
 
     Returns
     -------
@@ -48,9 +50,11 @@ def render(quilt: Path, rel: str, listed: Collection[str]) -> Page:
     if PurePosixPath(rel).suffix.lower() == ".org":
         from loom import org
 
-        return org.render(quilt, rel, listed)
+        return org.render(quilt, rel, listed, heads or {})
+    from loom.notes import links
+
     text = (quilt / rel).read_text(encoding="utf-8", errors="replace")
-    return Page(allow.clean(markdown(text), rel, listed))
+    return Page(allow.clean(links(markdown(text), heads or {}), rel, listed))
 
 
 def markdown(text: str) -> str:

@@ -171,24 +171,31 @@ def here_(quilt: Path) -> None:
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
-    r"""Show the result of the main document that WHAT names, what it uses and what uses it; or the section or paragraph of prose it names; or the library's node.
+    r"""Show the result of the main document that WHAT names, what it uses, what uses it and the person's notes that link to it; or the section or paragraph of prose it names; or one of the person's notes; or the library's node.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer. Where WHAT names nothing in the document, it may name a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer. Where WHAT names nothing in the document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
     """
-    from loom import confirmations, formal, texreport, texsource
+    from loom import confirmations, files, formal, notes, texreport, texsource
     from loom import resolve as resolving
     from loom.tex import Build
 
     quilt = quilt.resolve()
-    document = _document(quilt, document)
+    query = _query(quilt, what)
+    try:
+        document = _document(quilt, document)
+    except click.UsageError:
+        _in_notes(quilt, query, {})
+        raise
     build = Build(quilt, document)
-    query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
+    folder = Path(document).parent.as_posix().removeprefix(".")
     if not build.report.is_file() or not (build.sources / Path(document).name).is_file():
+        _in_notes(quilt, query, {})
         _in_library(quilt, query)
         raise click.ClickException(
             f"no compile of {document} has reported its results yet: loom serve compiles it on each save, and the person runs it"
         )
     report = texreport.read(build.report)
+    heads = {key: r.printed for r in report.results for key in r.labels if r.printed}
     results = texsource.read(quilt / document, report, build.sources)
     named = resolving.find(results, report, query, folder)
     if not named:
@@ -196,6 +203,7 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         if len(found := resolving.find_prose(prose, query, folder)) == 1:
             return click.echo(resolving.describe_prose(found[0], prose, (quilt / document).parent, folder))
     if not named:
+        _in_notes(quilt, query, heads)
         _in_library(quilt, query)
     if len(named) != 1:
         click.echo(resolving.refusal(query, named, document, folder), err=True)
@@ -208,6 +216,11 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         lean = [f"Lean, for the {n} declaration{'s' if n != 1 else ''} its \\lean names:", *(f"  {x}" for x in lean)]
     root = (quilt / document).parent
     click.echo(resolving.describe(named[0], results, report, root, folder, status.said() if status else "", lean))
+    mine = notes.index(quilt, files.shown(quilt))
+    linked = list(dict.fromkeys(n for key in named[0].labels for n in notes.linking(mine, label=key)))
+    if linked:
+        click.echo(f"Linked from {len(linked)} of the person's notes:")
+        click.echo("\n".join(f"  {n.path}  {n.title}" for n in linked))
 
 
 @main.command()
@@ -483,6 +496,21 @@ def lean_fetch(quilt: Path | None) -> None:
     click.echo(f"Fetched what lean/ pins ({len(got)}):")
     for line in got:
         click.echo(f"  {line}")
+
+
+def _in_notes(quilt: Path, query: str, heads: dict[str, str]) -> None:
+    """Say the note a query names and exit, 0 for one and 2 for several; return where it names none."""
+    from loom import files, notes
+
+    found = notes.index(quilt, files.shown(quilt))
+    named = notes.found(found, query)
+    if len(named) == 1:
+        click.echo(notes.described(named[0], found, heads))
+        sys.exit(0)
+    if named:
+        click.echo(f"{query!r} names {len(named)} of the person's notes; ask again with one's path:", err=True)
+        click.echo("\n".join(f"  {n.path}  {n.title}" for n in named), err=True)
+        sys.exit(2)
 
 
 def _in_library(quilt: Path, query: str) -> None:

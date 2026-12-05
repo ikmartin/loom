@@ -1,6 +1,6 @@
 """A rendered page rebuilt from an allowlist before it reaches the viewer (P11): Markdown passes raw HTML through, so does Org's `#+begin_export html`, and the viewer's own page holds what a script could misuse.
 
-`clean` parses the page and writes out only the tags and attributes listed here, every value and run of text escaped, so the browser reads what was checked whatever it would have made of the input. A refused tag goes out as its own text. A class is kept under the prefix `m-`, so a page cannot dress as the viewer; an `id` becomes `data-anchor`, so it cannot shadow a name the viewer's scripts use. A link inside the quilt becomes `data-path` (with `data-fragment`), which the viewer opens in Docs; one to the web opens in a new tab; an image in the quilt is served by `loom serve`. Anything else (`javascript:`, `file:`, a path out of the quilt, a file it does not hold, an image on the web) keeps its words as a span saying why in `data-why`.
+`clean` parses the page and writes out only the tags and attributes listed here, every value and run of text escaped, so the browser reads what was checked whatever it would have made of the input. A refused tag goes out as its own text. A class is kept under the prefix `m-`, so a page cannot dress as the viewer; an `id` becomes `data-anchor`, so it cannot shadow a name the viewer's scripts use. A link inside the quilt becomes `data-path` (with `data-fragment`), which the viewer opens in Docs; one to a result, `loom:LABEL`, `data-label`, which shows it; one to the web opens in a new tab; an image in the quilt is served by `loom serve`. Anything else (`javascript:`, `file:`, a path out of the quilt, a file it does not hold, an image on the web) keeps its words as a span saying why in `data-why`.
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ ATTRIBUTES: dict[str, frozenset[str]] = {
     "th": frozenset({"colspan", "rowspan", "align", "scope"}),
     "time": frozenset({"datetime"}),
 }
-#: Why a link or an image is not one, as the viewer words it: out of the quilt, not in it, on the web, a scheme loom opens nothing by, an id or a citation the quilt does not hold, a macro that would run code.
-WHY = frozenset({"outside", "missing", "web", "scheme", "no-id", "no-cite", "macro"})
+#: Why a link or an image is not one, as the viewer words it: out of the quilt, not in it, on the web, a scheme loom opens nothing by, an id, a citation or a result's label the quilt does not hold, a macro that would run code.
+WHY = frozenset({"outside", "missing", "web", "scheme", "no-id", "no-cite", "no-label", "macro"})
 #: What an image in the quilt may be, served by `loom serve`.
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"})
 _NUMERIC = frozenset({"width", "height", "span", "start", "value", "colspan", "rowspan", "data-line"})
@@ -115,6 +115,9 @@ class _Cleaner(HTMLParser):
             if posixpath.splitext(target[0])[1].lower() not in IMAGES:
                 return "missing"
             kept["src"] = file_url(target[0])
+            return None
+        if scheme and scheme.group(1) == "loom" and _NAME.fullmatch(compact[5:]):
+            kept.update({"href": compact, "data-label": compact[5:]})
             return None
         if scheme:
             if scheme.group(1).lower() not in ("http", "https", "mailto"):

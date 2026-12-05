@@ -24,6 +24,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "files": {"hide_aux": True, "hide_agent_config": False},
     "reader": {"leader": "Ctrl-l", "marks": True, "zoom": "fit", "review_copy": "in place"},
     "library": {"fetch": True},
+    "notes": {"command": ""},
 }
 #: The values a setting may take, where they are few.
 CHOICES: dict[tuple[str, str], tuple[str, ...]] = {
@@ -161,6 +162,10 @@ def save(changes: dict[str, dict[str, Any]]) -> Read:
     Refused
         A setting loom has not, a value it cannot be, or a file whose layout the edit would misread; nothing is written.
     """
+    if isinstance(changes.get("notes"), dict) and "command" in changes["notes"]:
+        raise Refused(
+            "the new-note command is set only once you choose Set in the dialog loom opens (`notes.set_command`)"
+        )
     named = changes.get("author")
     if isinstance(named, dict) and isinstance(named.get("name"), str):
         changes = {**changes, "author": {**named, "name": named["name"].strip()}}
