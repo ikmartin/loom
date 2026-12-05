@@ -1,0 +1,191 @@
+"""`loom library`: the library's works, a search of its results, what the main document rests on, and digesting a work; and how `loom resolve` describes a node."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import click
+
+from loom import records
+from loom.cli import AGENT, MAIN, _document, _Group, _say
+from loom.library import confirm, find, node, store, tasks
+from loom.library.node import Node
+
+_QUILT = click.option(
+    "--quilt",
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="The quilt's folder. Default: the current one.",
+)
+
+
+def resolved(quilt: Path, query: str) -> tuple[str, bool] | None:
+    """What `loom resolve` says of the library's nodes a query names (`find.resolve`): one described, with True; several listed, with False; None for none."""
+    lib = store.load(quilt)
+    got = find.resolve(lib, query) if lib.nodes else []
+    if len(got) == 1:
+        return describe(quilt, lib, got[0]), True
+    if got:
+        listed = "".join(f"\n  {find.head(n, lib)} ({n.id})" for n in got)
+        return f"{query} names {len(got)} nodes of the library; give one's id:{listed}", False
+    return None
+
+
+def describe(quilt: Path, lib: store.Library, n: Node) -> str:
+    """A node as `loom resolve` prints it: what it is, its file and how it was made; a statement's or a proof's text, what it uses and what uses it, its proofs and the person's confirmations; a work's entry, documents, results and the tasks open on it."""
+    file = (store.NODES / f"{n.id}{node.SUFFIX}").as_posix()
+    wrote = store.written(quilt).get(n.id)
+    made = (f"loom's, {wrote[1]}" if wrote[0] == lib.hashes[n.id] else "written since loom wrote it") if wrote else "written by another hand"  # fmt: skip
+    if n.kind == node.REFERENCE:
+        return _work(quilt, lib, n, file, made)
+    where = ", ".join(x for x in (f"page {n.pages}" if n.pages else "", f"its work's label {n.label}" if n.label else "") if x)  # fmt: skip
+    out = [f"{find.head(n, lib)} ({n.id}){', ' + where if where else ''}; its file {file}, {made}."]
+    if n.stub:
+        work = store.entry_key(lib.nodes[n.source].body) if n.source in lib.nodes else n.source
+        out.append(f"A stub: its text has not been read. loom library digest {work} reads it from the work's TeX source.")  # fmt: skip
+    else:
+        out += ["", *n.body.rstrip("\n").splitlines(), ""]
+    for say, near in find.neighbours(lib, n).items():
+        if near and say != "results":
+            out.append(f"{say.capitalize()}: " + "; ".join(f"{find.head(x, lib)} ({x.id})" for x in near))
+    if n.kind in (node.STATEMENT, node.PROOF) and not n.stub:
+        standing = confirm.standing(quilt, lib, n.id)
+        said = {"extracted": "extracted from TeX source, so it matches", "unconfirmed": "not confirmed by the person"}
+        for kind, s in standing.items():
+            what = "Its match with the paper" if kind == "matches" else "That its Lean says what it says"
+            out.append(f"{what}: {said.get(s.state, s.state)}" + (f", since {'; '.join(s.changed)} changed" if s.changed else "") + ".")  # fmt: skip
+    macros = n.source.removesuffix("-ref") + "-macros"
+    if macros in lib.nodes:
+        out.append(f"Typeset with {find.head(lib.nodes[macros], lib)} ({macros}).")
+    return "\n".join(out)
+
+
+def _work(quilt: Path, lib: store.Library, n: Node, file: str, made: str) -> str:
+    results = find.order(lib, n.id)
+    stubs = sum(x.stub for x in results)
+    held = [w for w, k in (("its PDF", n.pdf), ("its TeX source", n.tex)) if k]
+    out = [f"{find.head(n, lib)} ({n.id}), a work; its file {file}, {made}."]
+    out.append(f"Loom keeps {' and '.join(held)}." if held else "Loom keeps no document of it.")
+    out.append(f"{len(results)} results read from it, {stubs} of them stubs, whose text has not been read:")
+    out += [f"  {find.head(x, lib).rpartition(' of ')[0] or x.taxon} ({x.id}){' ' + x.title if x.title else ''}{', a stub' if x.stub else ''}" for x in results]  # fmt: skip
+    asked = [f"{tasks.KINDS[t.kind]} ({t.id})" for t, s in tasks.standing(quilt) if s == "open" and t.record == n.id]
+    if asked:
+        out.append("The person asks an agent to " + "; ".join(asked) + ".")
+    return "\n".join([*out, "", *n.body.rstrip("\n").splitlines()])
+
+
+@click.group(cls=_Group, invoke_without_command=True)
+@_QUILT
+@click.pass_context
+def library(ctx: click.Context, quilt: Path) -> None:
+    """The quilt's library: its works and the results read from them, each a node, a file in .loom/library/nodes/ you read with your own tools and never write. With no command, the works.
+
+    A work's results are read from its TeX source by loom library digest. loom resolve takes a node's id, a work's citekey, or a citekey with a result's number or label (Man12 Definition 2.30, Man12 2.30), and shows the node with what it uses and what uses it.
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    lib = store.load(quilt.resolve())
+    if not lib.works():
+        return click.echo("The library holds no work yet: loom serve makes one for each entry of the bibliographies the main document reads.")  # fmt: skip
+    click.echo(f"The library holds {len(lib.works())} works:")
+    for w in lib.works():
+        results = [x for x in lib.of(w.id) if x.kind == node.STATEMENT]
+        held = "TeX source" if w.tex else "PDF" if w.pdf else "no document"
+        click.echo(f"  {find.head(w, lib)} ({w.id}): {len(results)} results, {sum(x.stub for x in results)} stubs; {held}")  # fmt: skip
+    for problem in lib.problems:
+        click.echo(f"Unreadable: {problem}", err=True)
+
+
+@library.command("search")
+@click.argument("words", nargs=-1, required=True)
+@click.option("--work", default="", metavar="KEY", help="A work's citekey or id, to search it alone.")
+@click.option("--taxon", default="", metavar="TAXON", help="Results of one kind alone: lemma, theorem, definition and the like.")  # fmt: skip
+@click.option("--proofs", is_flag=True, help="Find a statement by its proofs' words too.")
+@_QUILT
+def search(words: tuple[str, ...], work: str, taxon: str, proofs: bool, quilt: Path) -> None:
+    """Search the library's results, stubs among them, for WORDS: each must match, ignoring case and accents, among a result's kind and number, title, work and text; the last may start a longer word, and a LaTeX command's name is a word (Hom, otimes)."""
+    lib = store.load(quilt.resolve())
+    hits = find.search(lib, " ".join(words), work=work, taxon=taxon, proofs=proofs)
+    if not hits:
+        return click.echo("No result of the library matches.")
+    for h in hits[:40]:
+        click.echo(f"{find.head(h.node, lib)} ({h.node.id}), in its {h.where}{': … ' + h.around + ' …' if h.around else ''}")  # fmt: skip
+    if len(hits) > 40:
+        click.echo(f"and {len(hits) - 40} more; narrow it with --work or --taxon")
+
+
+@library.command("rests")
+@_QUILT
+@click.option("--main", "document", metavar="FILE", help=MAIN)
+def rests(quilt: Path, document: str | None) -> None:
+    """What the main document rests on in the library, as its last good compile cites it: each work it cites and each result a citation locates (\\cite[Lemma 2.1]{key}), with where, and which are stubs, whose text has not been read."""
+    from loom import texreport
+    from loom.tex import Build
+
+    quilt = quilt.resolve()
+    document = _document(quilt, document)
+    build = Build(quilt, document)
+    if not build.report.is_file():
+        raise click.ClickException(f"no compile of {document} has reported its citations yet: loom serve compiles it on each save")  # fmt: skip
+    lib = store.load(quilt)
+    got = find.rests(quilt, texreport.read(build.report), lib)
+    if not got:
+        return click.echo(f"{document} cites no work the library holds.")
+    seen: dict[str, list[str]] = {}
+    for file, line, n in got:
+        seen.setdefault(n.id, []).append(f"{file}:{line}")
+    for nid, at in seen.items():
+        n = lib.nodes[nid]
+        click.echo(f"{find.head(n, lib)} ({nid}){', a stub' if n.stub else ''}: cited at {', '.join(at)}")
+
+
+@library.command("digest")
+@click.argument("work")
+@click.option("--all", "whole", is_flag=True, help="Every result of the work. Default: the results the library's stubs name, and what their statements point at.")  # fmt: skip
+@_QUILT
+@click.option("--main", "document", metavar="FILE", help=MAIN)
+def digest_(work: str, whole: bool, quilt: Path, document: str | None) -> None:
+    """Digest WORK, a citekey or a work's id, from its TeX source: compiled with loom's hooks inside the sandbox, so each result's node is exact, its kind, number, label and page as TeX printed them.
+
+    A work with no source has it fetched from arXiv first, where its entry states an arXiv number and the person's settings allow fetching; from a PDF alone nothing is digested. The answer says what was written and each result that waits, with why. The main document's last good compile is read first for the stubs it calls for.
+    """
+    from loom.library import digest, gather
+    from loom.tex import Build
+
+    quilt = quilt.resolve()
+    document = _document(quilt, document, needed=False)
+    if document is not None and Build(quilt, document).report.is_file():
+        gather.gather(quilt, document, Build(quilt, document).out)
+    lib = store.load(quilt)
+    ref = lib.reference(work) or lib.nodes.get(work)
+    if ref is None or ref.kind != node.REFERENCE:
+        _say(f"the library holds no work {work}", "loom library lists its works")
+    try:
+        done = digest.digest(quilt, ref.id, by=AGENT, scope="all" if whole else "used")
+    except records.Refused as no:
+        _say(str(no), "")
+    lib = store.load(quilt)
+    click.echo(f"Wrote {len(done.written)} nodes of {find.head(ref, lib)}; loom resolve shows each, and its files are in {store.NODES.as_posix()}.")  # fmt: skip
+    for head, why in done.waiting.items():
+        click.echo(f"  {head} waits: {why}")
+
+
+@library.command("attach")
+@click.argument("work")
+@click.argument("file", type=click.Path(exists=True, path_type=Path))
+@_QUILT
+def attach(work: str, file: Path, quilt: Path) -> None:
+    """Keep FILE as WORK's PDF, or as its TeX source: a .pdf, a folder, a .tar, .tar.gz or .tgz, or a lone .tex or .gz, kept by its hash under .loom/library/documents/."""
+    from loom.library import fetch
+
+    quilt = quilt.resolve()
+    lib = store.load(quilt)
+    ref = lib.reference(work) or lib.nodes.get(work)
+    if ref is None or ref.kind != node.REFERENCE:
+        _say(f"the library holds no work {work}", "loom library lists its works")
+    try:
+        pdf = file.suffix.lower() == ".pdf"
+        made = fetch.attach(quilt, ref.id, file.read_bytes() if pdf else fetch.source(file), ".pdf" if pdf else ".tar", by=records.PERSON)  # fmt: skip
+    except (ValueError, OSError) as why:
+        _say(f"{file} is no source loom reads: {why}", "")
+    click.echo(f"Kept {file.name} as {find.head(ref, lib)}'s {'PDF' if pdf else 'TeX source'}, {made[:19]}….")

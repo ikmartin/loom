@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint", "mcp")
+AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
@@ -164,9 +164,9 @@ def here_(quilt: Path) -> None:
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
-    r"""Show the result of the main document that WHAT names, what it uses and what uses it; or the section or paragraph of prose it names.
+    r"""Show the result of the main document that WHAT names, what it uses and what uses it; or the section or paragraph of prose it names; or the library's node.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer. Where WHAT names nothing in the document, it may name a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
     """
     from loom import confirmations, formal, texreport, texsource
     from loom import resolve as resolving
@@ -175,18 +175,21 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     quilt = quilt.resolve()
     document = _document(quilt, document)
     build = Build(quilt, document)
+    query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
     if not build.report.is_file() or not (build.sources / Path(document).name).is_file():
+        _in_library(quilt, query)
         raise click.ClickException(
             f"no compile of {document} has reported its results yet: loom serve compiles it on each save, and the person runs it"
         )
     report = texreport.read(build.report)
     results = texsource.read(quilt / document, report, build.sources)
-    query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
     named = resolving.find(results, report, query, folder)
     if not named:
         prose = texsource.prose(quilt / document, report, results, build.sources)
         if len(found := resolving.find_prose(prose, query, folder)) == 1:
             return click.echo(resolving.describe_prose(found[0], prose, (quilt / document).parent, folder))
+    if not named:
+        _in_library(quilt, query)
     if len(named) != 1:
         click.echo(resolving.refusal(query, named, document, folder), err=True)
         sys.exit(2)
@@ -451,6 +454,15 @@ def lean_fetch(quilt: Path | None) -> None:
         click.echo(f"  {line}")
 
 
+def _in_library(quilt: Path, query: str) -> None:
+    """Say the library's node a query names and exit, 0 for one and 2 for several; return where it names none."""
+    from loom.library.cli import resolved
+
+    if (got := resolved(quilt, query)) is not None:
+        click.echo(got[0], err=not got[1])
+        sys.exit(0 if got[1] else 2)
+
+
 def _query(quilt: Path, what: tuple[str, ...]) -> str:
     """WHAT's words as one query; a FILE:LINE with the file's absolute path, as Claude Code's Grep gives it, made quilt-relative."""
     query = " ".join(what)
@@ -596,3 +608,13 @@ def _document(quilt: Path, document: str | None, needed: bool = True) -> str | N
     if not (quilt / document).is_file() or not (quilt / document).resolve().is_relative_to(quilt):
         raise click.BadParameter(f"{document} is not a file in {quilt}", param_hint="--main")
     return document
+
+
+def _add_library() -> None:
+    """Add `loom library`, whose module builds on this one's group."""
+    from loom.library.cli import library
+
+    main.add_command(library)
+
+
+_add_library()

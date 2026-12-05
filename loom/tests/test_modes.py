@@ -49,7 +49,7 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
 
 def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_once_edited(tmp_path: Path) -> None:
     text = modes.orientation()
-    named = set(re.findall(r"`loom ([a-z][a-z-]*(?: check)?)", text))  # a command, as code
+    named = set(re.findall(r"`loom ([a-z][a-z-]*(?: [a-z]+)?)", text))  # a command, as code
     assert named == set(AGENT_COMMANDS) - {"mcp"} and len(text.splitlines()) <= 20 and len(text.split()) < 600
     assert (
         "keep" in text.lower() and "no command does them" in text
