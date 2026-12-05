@@ -52,7 +52,7 @@ def tools() -> dict[str, tuple[str, click.Command]]:
 
 
 def _params(cmd: click.Command) -> list[tuple[str, click.Parameter, dict[str, Any]]]:
-    """A command's parameters as a tool's arguments: each one's name, the parameter, and its schema. A required argument that takes several words is one string, the name it is (`Lemma 3.2`); an optional one, a list."""
+    """A command's parameters as a tool's arguments: each one's name, the parameter, and its schema. An argument that takes several words is one string, the name it is (`Lemma 3.2`), unless its metavar lists several (`[DECL]...`), a list."""
     out = []
     for p in cmd.params:
         if isinstance(p, click.Option) and (set(p.opts) & set(SUPPLIED) or p.hidden):
@@ -62,7 +62,7 @@ def _params(cmd: click.Command) -> list[tuple[str, click.Parameter, dict[str, An
             prop = {"type": "boolean"}
         elif isinstance(p.type, click.types.IntParamType):
             prop = {"type": "integer"}
-        elif isinstance(p, click.Argument) and p.nargs == -1 and not p.required:
+        elif isinstance(p, click.Argument) and p.nargs == -1 and (p.metavar or "").endswith("..."):
             prop = {"type": "array", "items": {"type": "string"}}
         if isinstance(p, click.Option) and p.help:
             prop["description"] = p.help

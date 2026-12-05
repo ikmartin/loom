@@ -211,8 +211,10 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
 
 
 @main.command()
-@click.argument("what", nargs=-1, required=True)
-@click.option("--says", default="", metavar="TEXT", help="What the comment says. Default: nothing, a highlight.")
+@click.argument("what", nargs=-1)
+@click.option(
+    "--says", default="", metavar="TEXT", help="What the comment says, or the reply. Default: nothing, a highlight."
+)
 @click.option(
     "--quote",
     default="",
@@ -221,21 +223,39 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
 )
 @click.option("--variant", default="", metavar="NAME", help=VARIANT.format("comments"))
 @click.option(
+    "--reply",
+    default="",
+    metavar="ID",
+    help="Reply in the thread of comment or suggestion ID (m-… or s-…, as .loom/comments.jsonl and .loom/suggestions.jsonl name them) with --says, in place of WHAT.",
+)
+@click.option(
     "--quilt",
     default=".",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="The quilt's folder. Default: the current one.",
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
-def comment(what: tuple[str, ...], says: str, quote: str, variant: str, quilt: Path, document: str | None) -> None:
-    """File an agent's comment on words of the main document, or on a result, a proof or a paragraph whole.
+def comment(
+    what: tuple[str, ...], says: str, quote: str, variant: str, reply: str, quilt: Path, document: str | None
+) -> None:
+    """File an agent's comment on words of the main document, or on a result, a proof or a paragraph whole; or, with --reply, reply in a comment's or a suggestion's thread.
 
-    WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save.
+    WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save. A reply goes in its record's flat thread, which the person reads on its card; the person's reply to an agent is a task for one, in .loom/tasks.jsonl.
     """
     from loom import records
 
     says, quote = _stdin(says=says, quote=quote)
     quilt = quilt.resolve()
+    if reply:
+        if what or quote or variant:
+            raise click.UsageError("--reply takes --says alone: a reply goes in its record's thread, not on words")
+        try:
+            records.reply(quilt, reply, says, by=AGENT)
+        except records.Refused as no:
+            _refused(no)
+        return click.echo(f"Replied in the thread of {reply}; the person reads it on its card in loom's viewer.")
+    if not what:
+        raise click.UsageError("Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply")
     document = _document(quilt, document)
     kept = _variant(quilt, "comment", variant)
     at, u = _target(quilt, document, what, quote, "loom comment")

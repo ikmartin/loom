@@ -4,7 +4,7 @@ The person reads their documents in loom's viewer: a `.tex` document as its PDF,
 
 - `loom resolve WHAT` finds a result by what you have in hand: the head the PDF prints (`'Lemma 3.2'`), a label or `FILE:LINE`. It gives the file and lines, the source, what the result uses and what uses it, and, where its `\lean` names its Lean, Lean's verdict and whether the person has confirmed that the Lean states what it states. Numbers are those of the last good compile.
 - `loom here` says what the person has open in the viewer: the page, the results in view, the words they selected with their source, and a crop of the region as an image. Ask it when they say "this", "here" or "the lemma I'm looking at".
-- `loom comment WHAT --quote 'exact source words' --says 'the finding'` files a comment on those words, which the person sees on the page. Findings they will come back to are comments, not a file of yours.
+- `loom comment WHAT --quote 'exact source words' --says 'the finding'` files a comment on those words, which the person sees on the page; `--reply ID` in place of WHAT replies in the thread of ID. Findings they will come back to are comments, not a file of yours.
 - `loom suggest WHAT --old 'exact source' --new 'new text' --why 'why'` files a suggestion, which the person keeps or leaves in the viewer. A change you propose to their text is a suggestion; edit a file yourself only when they ask for the edit itself.
 - A quote and old text are LaTeX source copied exactly, standing once in what WHAT names. Give each text in single quotes; one holding a `'` is given as `-` and read from stdin.
 - {variants}
