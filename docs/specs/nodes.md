@@ -2,13 +2,13 @@
 
 It specifies the files the library holds: one file for each node, with the ids, the header, the body, and the edges a file may state. What the design is for and why it has this shape is [`docs/design/library.md`](../design/library.md); where the two disagree about a shape, this page wins.
 
-**Built:** reading and writing a file (§1–5), the checks (§11), the index loom derives from the files (§13), the tag log (§14), references and macros nodes made from the works a quilt holds (§7, §8), and statements and proofs digested from a work's TeX source (§6), in `loom/src/loom/library/`.
+**Built in v0.2** (`loom/src/loom/library/`, V020): reading and writing a file (§1–5) and the checks of §11 on each write, references made from the bibliographies a draft's compile reads and their documents kept by hash (§7), stubs (§6), macros nodes (§8), statements and proofs digested from a work's TeX source by a compile with loom's hooks (§6, "In v0.2"), and lookups that read the files when asked. **Not built in v0.2:** the index (§13), the tag log (§14), mentions marked by anyone, and the relations of §9 stated in records. What v0.1 built of this page is at the tag `v0.1`.
 
-A rule marked **[decided]** was settled by the author on 2026-11-20. The others complete the format and are his to change.
+A rule marked **[decided]** was settled by the author on 2026-11-20, and the file's suffix on 2026-12-04 (decision 17 of `docs/plans/0.33-v0.2.md`). The others complete the format and are his to change.
 
 ## 1. Files
 
-**[decided]** A node is one file, `.loom/library/nodes/<id>.node`, where `<id>` is the node's id (§3). One node, one file; one file, one node. Only the files named `*.node` directly in that folder are nodes; anything else there is not read.
+**[decided]** A node is one file, `.loom/library/nodes/<id>.tex`, where `<id>` is the node's id (§3). One node, one file; one file, one node. Only the files named `*.tex` directly in that folder are nodes; anything else there is not read. The suffix is `.tex` because Claude Code's Read refuses a `.node` file as a Node.js module, and a node is read with stock tools (decision 17).
 
 A file is UTF-8 with line feeds, holding no carriage return and no NUL, and has three parts in this order:
 
@@ -29,7 +29,7 @@ The keys, in the order loom writes them. A key this table does not name is refus
 | key | type | allowed on | meaning |
 | --- | --- | --- | --- |
 | `schema` | integer | every node, required | The number of this format. It is `1`. It is raised only when the format changes so that a loom that knows the old number cannot read the file, and is never loom's version. |
-| `id` | string | every node, required | The node's id (§3), the same as the file's name without `.node`. |
+| `id` | string | every node, required | The node's id (§3), the same as the file's name without `.tex`. |
 | `taxon` | string | every node, required | What the node is (§5). |
 | `number` | string | statements | Its number as the source prints it: `"3.4"`, `"A.2"`. Absent for an unnumbered statement. |
 | `title` | string | statements | The name the source gives it, as LaTeX. Absent when it has none. |
@@ -63,7 +63,7 @@ owner    := stem | stem "-proof" nn
 nn       := [0-9A-Z]{2}                     base 36: 00, 01, …, ZZ
 ```
 
-**[decided]** The prefix is the quilt's own, as for its other ids. It is not minted at random; a clash between two quilts' prefixes is settled when the two are joined.
+**[decided]** The prefix is the quilt's own, as for its other ids. It is not minted at random; a clash between two quilts' prefixes is settled when the two are joined. In v0.2, which writes no id into a person's source, it is `[library] prefix` in the quilt's `quilt.toml` where that names one, else `q`, and a stem or a proof's number is one past the largest seen in the nodes' names and in loom's logs (`.loom/library/*.jsonl`, `.loom/tasks.jsonl`), where every id loom writes is recorded.
 
 **[decided]** A suffix says what a node is when it is not a statement, and for a proof and a macros node it also says whose: `tq-00K3-proof00` is a proof of `tq-00K3`, and `tq-00A1-macros` holds the macros of `tq-00A1-ref`. This parentage is read from the id and written in no key.
 
@@ -119,6 +119,8 @@ A proof with an empty body is a **pointer**: it says where the proof is and does
 
 **Digest** (`library/digest.py`) writes a work's results from its TeX source's survey (`library-views.md` §3.2, "The survey"), by loom's hand, each statement with its proofs. A result is written once the survey confirms the number it prints (the stored PDF governs it); its text is the source's as it stands, comments included, with every pointer rewritten as §4 says: a result of the same work becomes that node's id, a stub where it has none; a `\label` in it an anchor of the node, numbered in `anchors` where it labels a display whose number the person's compile confirmed, and named in `awaiting` where no compile has, since without one loom keeps no display's number; the result's own label goes to the header; a `\ref` or `\eqref` of a heading or a display outside every result becomes the number the work prints for it, confirmed, a display's only by the person's compile, so a result pointing at one waits for that compile; a citation the reference's id, or `\ref` of the node of the one result its note locates, a stub where none is read. Every pointer it finds is a use: loom marks no mention, and only an agent's proposal or the person moves a pointer to `mentions`. A work the source cites is the reference stating its identifier as that version, else the one whose entry has its title and year (for a `\bibitem`, its note), else one made from the source's own bibliography, a `\bibitem` as `@misc`, recorded `how` `cited` with the citing work as its `source`. A node is written again only where it is a stub or loom's own extraction that no person compared; any other is kept, a pointer proof among them, beside which the source's proof is written under a new id. After the person's compile, the person's digest fills into a kept node the display numbers it confirms for the anchors in its `awaiting`, and changes nothing else of it, recorded `digested` how `numbered` (`evidence.md` §3.1), where loom gave those anchors from the source as it is held now, and only where the node holds its display anchors in the source's order and each anchor's display, with the anchor in the same place within it and the other labels aside, is the source's display holding that label, at the same place among the environments before it, since a correction may move or swap anchors or relabel the node; the unasked path never does. Each text written is recorded `digested`, how `extracted`, from `{ref, tex}`, and each stub of the work whose number the source does not print, where the PDF or a compile governs its numbers, is recorded `sought` once for each source (`evidence.md` §3). A result waits, saying why, while a number it prints or points at is not confirmed, while it holds another result, while its title points at something, while it uses a command loom cannot read as a pointer or a work's own command wrapping one, while it points into a proof no node holds, while it points by a label the source defines more than once (TeX's `\ref` prints the last, the survey keeps the first), and where the checks refuse it; it leaves no node behind unless another written result points at it. Scope `used` digests the results the drafts cite by number and, from each statement written, the results of the same work its own text points at, never those its proof does: what a draft rests on is a cited result's statement and what that needs to say what it means.
 
+**In v0.2** a digest is asked for, by the person through `loom serve` or by an agent's `loom library digest`, and never made unasked (`loom/src/loom/library/digest.py`). It compiles the work's kept source with loom's hooks inside the fence, as a draft compiles, so each result's kind, number, label and page are TeX's own from that compile, and an anchor's number is what the compile printed for its label; no survey, `found` or `awaiting` is needed, and none is written. A result is each one TeX ran at the top level that holds no other; its title is its `[…]` as written, and its proofs those `texsource` attaches to it. A result waits where TeX's report has it point at a label or key that its text names in no command loom reads, which is a work's own command around `\ref` or `\cite`. Scope `used` starts from the work's stubs, matched by kind and number; scope `all` takes every result. Each write is logged in `.loom/library/log.jsonl` as `wrote`, how `extracted`, with each node's hash, and the digest as `digested`, with what waits and why. A work that holds no PDF keeps the compile's PDF, whose pages are the ones its nodes name.
+
 What a statement's text needs is listed on the statement. What an argument rests on is listed on the proof. A statement does not repeat its proofs' lists.
 
 ## 7. References
@@ -134,6 +136,8 @@ What a statement's text needs is listed on the statement. What an argument rests
 
 **What loom fetches and tries unasked.** After every build, `loom serve` tries each work the drafts cite by a result that the library's stubs name, once for what it holds (`library/unasked.py`), one at a time, compiling nothing; a work only a digested proof cites is not tried. Under `[library] online`, a work whose entry states an arXiv number and that holds no PDF has arXiv's PDF fetched, and its source too where it holds neither: one request for each document and none again, naming loom and its version and nothing of the person, the machine or the quilt, each document filed under the work whose entry states the number (the author, 2026-11-20); a refused or failed fetch is recorded as the try's outcome and asked again only when what the work holds changes or the person asks. A work that holds a source is then surveyed and numbered from its stored PDF alone, and scope `used` digested (§6); a work held only as a PDF waits for a reader, an ask being the person's to make; a work holding neither waits for a document. Each try is recorded in the library's log as `tried`, with what the work held, its arXiv number and the printed numbers of its stubs once tried (`on`), what it came to (`outcome`, `digested`, `surveyed`, `waiting` or `failed`) and why, so a work is tried again only once what it holds or the stubs it has change. A try the network being off held back records nothing, and is made again once the network is allowed.
 
+**In v0.2** a reference is made for each entry of the bibliographies a draft's good compile read, BibTeX's `\bibdata` in its `.aux` or biblatex's data sources in its `.bcf`, after every such compile `loom serve` makes and on the person's ask (`library/gather.py`); its log is `.loom/library/log.jsonl`, each write a `wrote` event naming how (`gathered`, `stub`, `extracted`, `attached`) and each node's hash, so a reference loom gathered and nobody wrote since is written again when its entry changes. A stub is made in the same act from TeX's report, whose `cite` record carries a citation's last note, its locator. Nothing is fetched or tried unasked: a work's TeX source is fetched from arXiv when a digest is asked of a work that holds none, while `[library] fetch` in the person's own settings (`~/.config/loom/config.toml`) is on, as it is until they turn it off (decision 17), as one request naming loom and its version and nothing else, its answer unpacked by loom alone (regular files only, no link, no name outside its folder, bounded in size and count) and never run but by a fenced TeX compile; each fetch is logged `fetched` with its outcome. A person keeps a PDF or a source of theirs as a work's with `loom library attach`, or through `loom serve`'s `/api/library/attach`, which the Library view is to call (not built yet).
+
 A document of the quilt, a draft among them, is not a reference and has no node (`docs/design/library.md`, "A draft is not in the library").
 
 ## 8. Macros
@@ -145,7 +149,7 @@ A document of the quilt, a draft among them, is not a reference and has no node 
 - It applies to exactly the nodes whose `source` is its reference, and to no other. Each node is typeset with its own work's macros alone, so two works that define one command differently do not meet.
 - A node whose reference has no macros node uses only what loom's own preamble gives every node.
 
-A reference's macros node is made when the reference first holds a TeX source, and made again when its source changes (`library/macros.py`): from the source's main file, the one declaring its class, up to `\begin{document}`, every item this section allows is taken whole, as the source wrote it and in its order; a local `.sty` or `.tex` file the preamble loads is read in its place, a package's file between `\makeatletter` and `\makeatother`, and a `\usepackage` is kept for a package the source does not hold, or holds in a file over a megabyte, which is no file of definitions, before what its other packages define. A conditional is kept whole, a local file a branch loads read in its place, when its branches hold only what this section allows; otherwise it is left out, and a comment in the node says so and why, since a definition in it may be one a body needs. Everything else is left out, the class among it, and with the class the packages it loads itself (`amsart`'s `amsmath`, which `\DeclareMathOperator` needs): loom's own preamble, which every node is typeset with, is to give those **(not built yet)**, and until it does a node made from such a source does not typeset under `article` alone. A preamble defining nothing this section allows makes no node, and a reference whose source is taken off loses its macros node.
+A reference's macros node is made when the reference first holds a TeX source, and made again when its source changes (`library/macros.py`): from the source's main file, the one declaring its class, up to `\begin{document}`, every item this section allows is taken whole, as the source wrote it and in its order; a local `.sty` or `.tex` file the preamble loads is read in its place, a package's file between `\makeatletter` and `\makeatother`, and a `\usepackage` is kept for a package the source does not hold, or holds in a file over a megabyte, which is no file of definitions, before what its other packages define. A conditional is kept whole, a local file a branch loads read in its place, when its branches hold only what this section allows; otherwise it is left out, and a comment in the node says so and why, since a definition in it may be one a body needs. Everything else is left out, the class among it, and with the class the packages it loads itself (`amsart`'s `amsmath`, which `\DeclareMathOperator` needs): loom's own preamble, which every node is typeset with, is to give those **(not built yet)**, and until it does a node made from such a source does not typeset under `article` alone. A preamble defining nothing this section allows makes no node, and a reference whose source is taken off loses its macros node. **In v0.2** the macros node is made by each digest (`library/macros.py`), and every TeX conditional (`\if…` to its `\fi`) is left out whole, a comment saying so; a conditional taking its branches as groups is left out without one, and `\AtBeginDocument{…}` is taken whole.
 
 ## 9. Edges
 
@@ -183,7 +187,7 @@ A file that fails any of these is refused when it is written and reported when i
 
 1. The two `+++` lines are there, the file is UTF-8 with line feeds, and the header is valid TOML. [`loom:node-unreadable`]
 2. `schema` is a number this loom reads. [`loom:node-schema`]
-3. `id` is the file's name without `.node` and matches §3; and, when loom writes it, no other node's id equals it ignoring case, since a file system blind to case holds one file for both. [`loom:node-id`]
+3. `id` is the file's name without `.tex` and matches §3; and, when loom writes it, no other node's id equals it ignoring case, since a file system blind to case holds one file for both. [`loom:node-id`]
 4. `taxon` agrees with the id (§5). [`loom:node-taxon`]
 5. Every key is one §2 names and allows on this kind of node, with the type §2 gives, and no string, list or table is empty; every key of `anchors` and every entry of `awaiting` is one of the node's own anchors, and none is in both. [`loom:node-key`]
 6. A proof's statement exists; a macros node's reference exists; a `source` is the id of a reference that exists; and a stem is not both a statement's and a work's (§3). [`loom:node-parent`]
@@ -197,7 +201,7 @@ A file that fails any of these is refused when it is written and reported when i
 
 Nine files, verbatim: two works, the macros of the first, a definition, a lemma with its proof, a proposition with its proof, and a stub. Their prefix is `tq`.
 
-A work loom holds a PDF and a LaTeX source of, `tq-00A1-ref.node`:
+A work loom holds a PDF and a LaTeX source of, `tq-00A1-ref.tex`:
 
 ```
 +++
@@ -216,7 +220,7 @@ tex = "sha256:9e02f7d4b1a865c3097e4f2ab8d6c1e5730f9a24b6d8c0e1f3a57b92d4c6e801"
 }
 ```
 
-Its macros, `tq-00A1-macros.node`:
+Its macros, `tq-00A1-macros.tex`:
 
 ```
 +++
@@ -229,7 +233,7 @@ taxon = "macros"
 \DeclareMathOperator{\diam}{diam}
 ```
 
-A definition, `tq-00A4.node`:
+A definition, `tq-00A4.tex`:
 
 ```
 +++
@@ -245,7 +249,7 @@ pages = "4"
 A \emph{widget} is a compact set $W \subset \mathbb{R}^n$ whose boundary lies in $\Wid$.
 ```
 
-A lemma that uses it and holds an anchor, which the paper prints as (3.3), `tq-00K3.node`:
+A lemma that uses it and holds an anchor, which the paper prints as (3.3), `tq-00K3.tex`:
 
 ```
 +++
@@ -270,7 +274,7 @@ Let $W$ be a widget (Definition~\ref{tq-00A4}). Then
 \end{enumerate}
 ```
 
-Its proof, `tq-00K3-proof00.node`:
+Its proof, `tq-00K3-proof00.tex`:
 
 ```
 +++
@@ -284,7 +288,7 @@ uses = ["tq-00A4"]
 A widget is compact (Definition~\ref{tq-00A4}), so finitely many unit balls cover it, which bounds its diameter. The second claim is the triangle inequality.
 ```
 
-A proposition, `tq-00K5.node`:
+A proposition, `tq-00K5.tex`:
 
 ```
 +++
@@ -301,7 +305,7 @@ uses = ["tq-00A4"]
 Let $W$ be a widget as in Definition~\ref{tq-00A4}. Then $W$ lies in a ball about the origin.
 ```
 
-Its proof, which uses the lemma and a result of another work, and mentions that work as a whole, `tq-00K5-proof00.node`:
+Its proof, which uses the lemma and a result of another work, and mentions that work as a whole, `tq-00K5-proof00.tex`:
 
 ```
 +++
@@ -316,7 +320,7 @@ mentions = ["tq-00B1-ref"]
 By Lemma~\ref{tq-00K3}, the bound \eqref{tq-00K3-eq00} holds for a fixed $x_0$. The covering estimate of \ref{tq-00B7} then gives the radius. For sets that are not compact see \cite{tq-00B1-ref}.
 ```
 
-The other work, of which loom holds no document, `tq-00B1-ref.node`:
+The other work, of which loom holds no document, `tq-00B1-ref.tex`:
 
 ```
 +++
@@ -332,7 +336,7 @@ taxon = "reference"
 }
 ```
 
-And its Lemma 2.1, which the proof above uses and nobody has read: a stub, `tq-00B7.node`:
+And its Lemma 2.1, which the proof above uses and nobody has read: a stub, `tq-00B7.tex`:
 
 ```
 +++
