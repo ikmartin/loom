@@ -157,3 +157,11 @@ def test_a_work_digested_from_its_source_makes_exact_nodes_and_its_macros(tmp_pa
     again = digest.digest(tmp_path, REF.id, by="person", scope="all", compiled=tmp_path / "build")
     assert again.waiting == {"Theorem 1.4": "it uses \\myref, which loom cannot read as a pointer"}
     assert store.load(tmp_path).nodes[lemma.id] == lemma and store.load(tmp_path).nodes[proof.id] == proof
+
+
+def test_a_stand_in_for_arxiv_is_taken_only_on_this_machine_s_own_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(fetch.STAND_IN, "http://127.0.0.1:8977/")
+    assert fetch._stand_in() == "http://127.0.0.1:8977"
+    for elsewhere in ("https://example.org", "http://10.0.0.5:8977", "file:///etc", "nonsense"):
+        monkeypatch.setenv(fetch.STAND_IN, elsewhere)
+        assert fetch._stand_in() is None

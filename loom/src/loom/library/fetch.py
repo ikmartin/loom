@@ -12,6 +12,7 @@ import posixpath
 import shutil
 import tarfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from loom import __version__, fence, person, records
 from loom.library import bib, store
 from loom.library.node import Node
 
-#: Where arXiv serves a paper's source, `<ARXIV>/e-print/<number>`; `STAND_IN` in the environment names a stand-in for a test or a check by hand.
+#: Where arXiv serves a paper's source, `<ARXIV>/e-print/<number>`; `STAND_IN` in the environment names a stand-in for a test or a check by hand, taken only on this machine's own address, so no one who sets the environment can send a fetch to another host.
 ARXIV = "https://arxiv.org"
 STAND_IN = "LOOM_ARXIV"
 #: The most a fetch reads, and an unpacked source may hold, in bytes and files.
@@ -29,6 +30,13 @@ TOTAL = 256 * 1024 * 1024
 FILES = 4000
 #: Seconds a fetch may wait on arXiv.
 TIMEOUT = 60
+
+
+def _stand_in() -> str | None:
+    """The stand-in `STAND_IN` names, where it is an http address on this machine's own loopback; None otherwise."""
+    named = os.environ.get(STAND_IN, "")
+    host = urllib.parse.urlsplit(named).hostname if named else None
+    return named.rstrip("/") if host in ("127.0.0.1", "localhost", "::1") else None
 
 
 def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
@@ -63,7 +71,7 @@ def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
     number = bib.arxiv(bib.read(ref.body)[0]) if bib.read(ref.body) else ""
     if not number:
         raise records.Refused("no-arxiv", f"{store.entry_key(ref.body)}'s entry states no arXiv number to fetch")
-    base = base or os.environ.get(STAND_IN) or ARXIV
+    base = base or _stand_in() or ARXIV
     request = urllib.request.Request(f"{base}/e-print/{number}", headers={"User-Agent": f"loom/{__version__}"})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 (an https address, or a test's)
