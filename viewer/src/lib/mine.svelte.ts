@@ -13,6 +13,7 @@ export type Settings = {
 	appearance: { theme: Theme; typeface: Face; size: Size; width: Width; dark_pages: boolean };
 	files: { hide_aux: boolean; hide_agent_config: boolean };
 	reader: { leader: string; marks: boolean; zoom: number | 'fit'; review_copy: 'in place' | 'beside' };
+	library: { fetch: boolean };
 };
 type Table = keyof Settings;
 /** A line of the file loom passed over: the table it concerns, '' for the file whole, and what it says. */
@@ -23,7 +24,8 @@ export const DEFAULTS: Settings = {
 	author: { name: '' },
 	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
 	files: { hide_aux: true, hide_agent_config: false },
-	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' }
+	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' },
+	library: { fetch: true }
 };
 
 /** A card's widest over the page, in pixels, by rendered text's width. */

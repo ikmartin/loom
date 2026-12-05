@@ -155,6 +155,36 @@ kbd {
 	background: var(--neutral-wash);
 }
 
+/* how a library result stands, one vocabulary wherever it shows (`library.markOf`): filled where it matches the paper, a ring where an agent's copy waits to be compared, a dashed ring where it is cited and not read, ↻ where it changed since it was confirmed */
+.status-mark {
+	display: inline-block;
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	vertical-align: 0;
+}
+.status-mark.matches {
+	background: var(--state-accepted);
+}
+.status-mark.compare {
+	border: 1.5px solid var(--state-stale);
+}
+.status-mark.stub {
+	border: 1.5px dashed var(--ink-soft);
+}
+.status-mark.changed {
+	width: auto;
+	height: auto;
+	border-radius: 0;
+	font-size: 11px;
+	line-height: 1;
+	color: var(--state-stale);
+}
+.status-mark.changed::before {
+	content: '↻';
+}
+
 /* a PDF's pages in loom's reader (`pdf.ts`), in Docs and over Review */
 .reader .sheet {
 	position: relative;

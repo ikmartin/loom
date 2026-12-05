@@ -45,10 +45,10 @@ test('only the views’ names change view; Docs keeps its place under another, R
 	const reader = page.locator('.reader.pages');
 	await reader.evaluate((el) => (el.scrollTop = 900));
 	await view(page, 'Library').hover();
-	await expect(page.getByRole('tooltip')).toContainText('Your works and reading them');
+	await expect(page.getByRole('tooltip')).toContainText('Your works, as a reference manager lists them');
 	await view(page, 'Library').click();
 	expect(await current(page)).toBe('Library');
-	await expect(page.getByRole('region', { name: 'Library' })).toContainText('Not in this version of loom yet.');
+	await expect(page.getByRole('region', { name: 'Library' }).getByRole('tab', { name: 'Works' })).toBeVisible();
 	await expect(reader).toBeHidden();
 	await view(page, 'Review').click();
 	await expect(page.getByRole('region', { name: 'Review' })).toBeVisible();

@@ -14,7 +14,7 @@ export const frame = {
 		library: {
 			name: 'Library',
 			/** Hover card on the view name Library. */
-			hover: 'Your works and reading them: the papers and books your documents rely on, read in the same reader, their results marked to digest.'
+			hover: 'Your works, as a reference manager lists them: those your document cites, each opening in a tab of its own, read in the same reader as Docs. View ▾ there marks the results loom holds of it, and digest… reads more of them.'
 		},
 		web: {
 			name: 'Web',
@@ -29,7 +29,6 @@ export const frame = {
 	},
 	/** A view with nothing in it yet: what it will hold, then that this version of loom does not have it. */
 	empty: {
-		library: 'The works this quilt relies on will be listed here, each opening in loom’s reader in this view, with its results to mark and digest.',
 		web: 'Every result of your documents and your library will be here, to follow by what it uses and what uses it.',
 		/** Under each empty state. */
 		later: 'Not in this version of loom yet.'
@@ -64,7 +63,7 @@ export const frame = {
 	settings: {
 		open: 'Settings',
 		/** The gear's hover card. */
-		hover: (keys: string) => `Settings: your name, the theme and how text reads, which files Docs lists, and the reader’s leader key and defaults (${keys})`,
+		hover: (keys: string) => `Settings: your name, the theme and how text reads, which files Docs lists, the reader’s leader key and defaults, and whether loom fetches works’ sources from arXiv (${keys})`,
 		leader: 'Leader key',
 		/** Under the leader's key in Settings. */
 		leaderHint: 'Pressed first, then a key from the list it shows. ⌘K goes to a result whatever the leader.',

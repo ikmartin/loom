@@ -1,9 +1,10 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the paper and what waits for an agent below a rule, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the paper and what waits for an agent below a rule, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { describe, KEYS } from './leader';
+	import LibraryColumn from './LibraryColumn.svelte';
 	import Settings from './Settings.svelte';
 	import { ui } from './ui.svelte';
 	import { frame as words, VIEWS } from './words/frame';
@@ -52,6 +53,7 @@
 		{@render names('below')}
 		<div class="part">
 			{#if ui.view === 'docs' && listing}<FileTree {listing} />{/if}
+			{#if ui.view === 'library'}<LibraryColumn />{/if}
 			{#if ui.view === 'review'}
 				<section class="queues" aria-label={review.queues.head}>
 					<h2>{review.queues.head}</h2>

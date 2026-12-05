@@ -1,22 +1,26 @@
 <script lang="ts">
-	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked; beneath them, where the paper is on screen, Hide marks or Show marks, by what it will do. Every item is one row, ending in the leader's keys that reach it where it has them: the switch's on the choice it would switch to. Rendered is greyed, with its reason, where a file has none.
+	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked; beneath them, where the paper is on screen, Hide marks or Show marks, by what it will do. Every item is one row, ending in the leader's keys that reach it where it has them: the switch's on the choice it would switch to. Rendered is greyed, with its reason, where a file has none. In a work's tab in the Library it holds one item instead, Show or Hide digest marks (`digest`).
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { ui } from './ui.svelte';
 	import { docs as words } from './words/docs';
+	import { library } from './words/library';
 
 	let {
-		verbatim,
+		verbatim = false,
 		rendered = '',
-		keys,
+		keys = '',
 		marks = null,
-		onchoose
+		digest = null,
+		onchoose = () => {}
 	}: {
-		verbatim: boolean;
+		verbatim?: boolean;
 		rendered?: string;
-		keys: string;
+		keys?: string;
 		/** The leader's keys that hide or show the marks, where the paper on screen has them; null leaves their item out. */
 		marks?: string | null;
-		onchoose: (verbatim: boolean) => void;
+		/** The Library's digest marks, whether they show and what turns them; null for Docs' menu. */
+		digest?: { on: boolean; set: (on: boolean) => void } | null;
+		onchoose?: (verbatim: boolean) => void;
 	} = $props();
 	let open = $state(false);
 	let menu = $state<HTMLDivElement>();
@@ -36,8 +40,14 @@
 {#snippet item(chosen: boolean, said: string, key: string | null)}<span class="check">{chosen ? '✓' : ''}</span><span class="said">{said}</span>{#if key}<kbd>{key}</kbd>{/if}{/snippet}
 
 <div class="view-menu" bind:this={menu}>
-	<button class="toggle" aria-haspopup="menu" aria-expanded={open} use:hovercard={{ text: words.view.hover(keys, marks), delay: QUICK }} onclick={() => (open = !open)}>{words.view.menu} <span aria-hidden="true">▾</span></button>
-	{#if open}
+	<button class="toggle" aria-haspopup="menu" aria-expanded={open} use:hovercard={{ text: digest ? library.view.hover : words.view.hover(keys, marks), delay: QUICK }} onclick={() => (open = !open)}>{words.view.menu} <span aria-hidden="true">▾</span></button>
+	{#if open && digest}
+		<div class="items" role="menu" aria-label={words.view.menu}>
+			<button role="menuitem" use:hovercard={{ text: digest.on ? library.view.hideHint : library.view.showHint, delay: QUICK }} onclick={() => ((open = false), digest.set(!digest.on))}
+				>{@render item(false, digest.on ? library.view.hide : library.view.show, null)}</button
+			>
+		</div>
+	{:else if open}
 		<div class="items" role="menu" aria-label={words.view.menu}>
 			<button role="menuitemradio" aria-checked={!verbatim} disabled={!!rendered} title={rendered || words.view.renderedHint} onclick={() => choose(false)}
 				>{@render item(!verbatim, words.view.rendered, verbatim && !rendered ? keys : null)}</button

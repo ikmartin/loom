@@ -1,5 +1,5 @@
 <script lang="ts">
-	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the document's reader, kept at its place while another view shows; Review lists what waits for the person; the Library and the Web say what they will hold. ⌘K goes to a result in Docs; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open.
+	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the document's reader, kept at its place while another view shows, as the Library keeps its tabs once shown; Review lists what waits for the person; the Web says what it will hold. ⌘K goes to a result in Docs; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open.
 	import '$lib/theme.css';
 	import { onMount } from 'svelte';
 	import { follow, listing as listFiles, type Listing, type State } from '$lib/api';
@@ -7,6 +7,7 @@
 	import Docs from '$lib/Docs.svelte';
 	import Empty from '$lib/Empty.svelte';
 	import HoverCard from '$lib/HoverCard.svelte';
+	import Library from '$lib/Library.svelte';
 	import { mine } from '$lib/mine.svelte';
 	import { shared } from '$lib/quilt.svelte';
 	import Review from '$lib/Review.svelte';
@@ -29,6 +30,11 @@
 	let heard = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const away = $derived(ui.view === 'docs' ? null : ui.view);
+	/** Whether the Library has been shown, after which it stays laid out under another view, so its works keep their tabs and places. */
+	let read = $state(false);
+	$effect(() => {
+		if (ui.view === 'library') read = true;
+	});
 
 	onMount(() => {
 		void mine.load();
@@ -134,7 +140,10 @@
 		<div class="docs" class:away inert={!!away}>
 			<Docs {now} {connected} {listing} />
 		</div>
-		{#if away === 'review'}<Review {now} {connected} />{:else if away}<Empty view={away} />{/if}
+		{#if read}
+			<div class="docs" class:away={away !== 'library'} inert={away !== 'library'}><Library {now} {connected} /></div>
+		{/if}
+		{#if away === 'review'}<Review {now} {connected} />{:else if away === 'web'}<Empty view={away} />{/if}
 		{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}
 	</main>
 </div>
