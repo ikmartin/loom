@@ -122,6 +122,15 @@ test('Settings › Variants shows each variant in its look and writes each chang
 	expect(posted.at(-1)?.at(-1)).toMatchObject({ id: '', name: 'Question', kind: 'comment', colour: 'green' });
 	await expect(comments.locator('[data-variant="question"] .look-sample')).toHaveText('Question');
 	await expect(comments.locator('.why')).toHaveText('');
+
+	// Question stands after Suggestion in the file; Revision removed still holds its row above Question's, not after it
+	const question = (await comments.getByRole('button', { name: 'Remove Question' }).boundingBox())!;
+	await comments.getByRole('button', { name: 'Remove Revision' }).click();
+	await expect.poll(() => posted.at(-1)?.map((v) => v.id)).toEqual(['comment', 'suggestion', 'question']);
+	expect(await comments.getByRole('button', { name: 'Remove Question' }).boundingBox()).toEqual(question);
+	await expect(comments.locator('.variant .look-sample')).toHaveText(['Comment', 'Revision', 'Question']);
+	await comments.getByRole('button', { name: 'Undo' }).click();
+	await expect.poll(() => posted.at(-1)?.map((v) => v.id)).toEqual(['comment', 'revision', 'suggestion', 'question']);
 	await page.keyboard.press('Escape');
 	await expect(window).toBeHidden();
 

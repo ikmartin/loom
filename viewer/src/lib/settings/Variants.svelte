@@ -12,8 +12,8 @@
 	let why = $state<Record<Kind, string>>({ comment: '', suggestion: '' });
 	/** The variant just added and not yet written, which nothing holds but this page; its id is '' until loom gives it one from its name. */
 	let draft = $state<Variant | null>(null);
-	/** Each variant removed since the page opened, with the id of the one after it then, before which its row holds its place. */
-	let removed = $state<{ v: Variant; before: string | null }[]>([]);
+	/** Each variant removed since the page opened, with the ids of the one of its kind after it then, before which its row holds its place, and of the one after it in the file, before which Undo puts it back. */
+	let removed = $state<{ v: Variant; before: string | null; next: string | null }[]>([]);
 
 	async function change(kind: Kind, list: Variant[]): Promise<string> {
 		const said = await shared.variants(list);
@@ -32,8 +32,9 @@
 	}
 
 	function remove(v: Variant): void {
-		const at = all.findIndex((x) => x.id === v.id);
-		removed = [...removed, { v, before: all[at + 1]?.id ?? null }];
+		const kin = all.filter((x) => x.kind === v.kind);
+		const next = all[all.findIndex((x) => x.id === v.id) + 1]?.id ?? null;
+		removed = [...removed, { v, before: kin[kin.findIndex((x) => x.id === v.id) + 1]?.id ?? null, next }];
 		void change(v.kind, all.filter((x) => x.id !== v.id));
 	}
 
@@ -41,7 +42,8 @@
 	function restore(v: Variant): void {
 		const gone = removed.find((r) => r.v === v);
 		removed = removed.filter((r) => r.v !== v);
-		const at = all.findIndex((x) => x.id === gone?.before);
+		const found = all.findIndex((x) => x.id === gone?.next);
+		const at = found < 0 ? all.findIndex((x) => x.id === gone?.before) : found;
 		void change(v.kind, at < 0 ? [...all, v] : [...all.slice(0, at), v, ...all.slice(at)]);
 	}
 
