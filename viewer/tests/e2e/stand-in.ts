@@ -38,7 +38,20 @@ export const SETTINGS = {
 	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' }
 } as Record<string, Record<string, unknown>>;
 
-/** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`; `/api/settings` the person's settings, which `settings` gives as written. */
+/** The quilt's settings as `loom serve` gives them for a quilt whose `quilt.toml` holds none, of two drafts. */
+export const QUILT = {
+	where: 'quilt.toml',
+	settings: { tex: { main: '', engine: 'pdflatex' }, agents: { deny: [] as string[] } } as Record<string, Record<string, unknown>>,
+	problems: [],
+	documents: ['draft.tex', 'paper/other.tex'],
+	document: 'draft.tex',
+	pinned: false,
+	program: null,
+	always: ['quilt.toml', '.loom/'],
+	lags: ''
+};
+
+/** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`; `/api/settings` the person's settings, which `settings` gives as written; `/api/quilt` the quilt's, which `quilt` gives. */
 export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>(), files: object = ONLY_THE_DOCUMENT) {
 	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, files: 1, pages: 1, settings: 1, review: 1, last: OK as Last | null };
 	const mine = structuredClone(SETTINGS);
@@ -62,7 +75,13 @@ export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: R
 		return route.fulfill({ json: reports[v] ?? { block: null, results: [] } });
 	});
 	await page.route('**/api/files', (route: Route) => route.fulfill({ json: files }));
+	const quilt = structuredClone(QUILT);
+	await page.route('**/api/quilt', async (route: Route) => {
+		if (route.request().method() === 'POST') for (const [table, keys] of Object.entries(route.request().postDataJSON() as typeof quilt.settings)) Object.assign(quilt.settings[table], keys);
+		await route.fulfill({ json: quilt });
+	});
 	return {
+		quilt: () => structuredClone(quilt.settings),
 		settings: () => structuredClone(mine),
 		/** Change the settings as another tab or an editor would, unknown to the page until the state says so. */
 		write: (table: string, key: string, value: unknown) => void (mine[table][key] = value),

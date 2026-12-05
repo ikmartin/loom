@@ -41,6 +41,7 @@
 	import Source from './Source.svelte';
 	import { statusOf, stoppedAt } from './status';
 	import { CARD as CARDS, mine } from './mine.svelte';
+	import { shared } from './quilt.svelte';
 	import { ui } from './ui.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import { docs as words } from './words/docs';
@@ -815,6 +816,12 @@
 		{/if}
 		{#if (kind === 'pdf' || kind === 'review') && unreadable}
 			<p class="waiting">{words.pane.unreadable}</p>
+		{:else if kind === 'none' && shared.documents.length > 1}
+			<!-- several drafts and none named: the person names the main one here, as Settings › Documents does -->
+			<div class="waiting">
+				<p>{words.tree.several(shared.documents.length)}</p>
+				{#each shared.documents as path (path)}<button class="choose" use:hovercard={{ text: words.tree.choose(path), delay: QUICK }} onclick={() => void shared.set('tex', 'main', path)}>{path}</button>{/each}
+			</div>
 		{:else if kind === 'none'}
 			<p class="waiting">{words.page.noDocument}</p>
 		{:else if kind === 'document' && !verbatim && shown === null && !broken}
@@ -1131,6 +1138,21 @@
 	.cards :global(.card button:disabled) {
 		opacity: 0.5;
 		cursor: default;
+	}
+	.choose {
+		min-height: 28px;
+		margin: 4px;
+		padding: 3px 12px;
+		font-family: var(--mono);
+		font-size: 12.5px;
+		color: var(--ink);
+		background: var(--sheet);
+		border: 1px solid var(--rule-strong);
+		border-radius: var(--rad-control);
+		cursor: pointer;
+	}
+	.choose:hover {
+		background: var(--neutral-wash);
 	}
 	.waiting {
 		position: absolute;

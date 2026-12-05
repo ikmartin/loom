@@ -77,8 +77,11 @@ export async function follow(
 /** How the viewer opens a file of the quilt: as the document's PDF, as its source alone (a `.tex` file the document does not read), as its page (Markdown, Org), in loom's reader, in its own application, or not yet. */
 export type Opens = 'document' | 'source' | 'markup' | 'pdf' | 'app' | null;
 
-/** `/api/files`: the quilt's name, its document, and each file it lists with how it opens. */
-export type Listing = { quilt: string; document: string | null; files: { path: string; opens: Opens }[] };
+/** Why agents may not write a file or folder of the tree: the entry of `quilt.toml`'s list that keeps them out (or `quilt.toml` itself), whether nothing in Settings changes that (`always`), and whether a click on its mark lets them back (`own`), as no entry keeping them out names anything else listed. */
+export type Mark = { by: string; always: boolean; own: boolean };
+
+/** `/api/files`: the quilt's name, its document, each file it lists with how it opens, and each file and folder agents may not write. */
+export type Listing = { quilt: string; document: string | null; files: { path: string; opens: Opens }[]; denied?: Record<string, Mark> };
 
 /** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); and what the render would have read outside the quilt. */
 export type Page = { html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[] };

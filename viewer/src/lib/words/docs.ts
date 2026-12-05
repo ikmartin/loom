@@ -13,6 +13,15 @@ export const docs = {
 		head: 'Files',
 		/** Hover text of a row that opens in its own application. */
 		inApp: 'Opens in its own application',
+		/** A row's mark: its accessible name, a toggle pressed where agents may not write the row, and its hover card, which names the row, by what keeps them out. */
+		mark: 'Keep agents out',
+		agentsMay: (name: string, folder: boolean) => `Agents may write ${folder ? `anything in ${name}` : name}. Click to keep them out.`,
+		agentsMayNot: (name: string, folder: boolean) => `Agents may not write ${folder ? `anything in ${name}` : name}. Click to let them.`,
+		always: 'No agent writes quilt.toml: the quilt’s settings are yours alone.',
+		keptBy: (name: string, by: string) => `Agents may not write ${name}: ${by} keeps them out, as Settings › Agents lists it, so a click here changes nothing.`,
+		/** In the pane where several files begin a document and quilt.toml names none. */
+		several: (n: number) => `${n} files in this quilt begin a document. Which is its main one?`,
+		choose: (path: string) => `Show ${path} as this quilt’s main document, for everyone who opens it. Settings › Documents changes it later.`,
 		/** Said under the tree when a file did not open, by the server's reason. */
 		refused: (name: string, code: string) =>
 			`${name} did not open: ${

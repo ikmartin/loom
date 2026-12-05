@@ -1,8 +1,9 @@
 // Settings' words: its window, its sections and every setting's name, what it does and each choice's hover card. The leader's own words, and the reader's marks, zoom and review copy, are the frame's (`frame.settings`).
 
-/** Settings' sections, in the order the window lists them. */
+/** Settings' sections, in the order the window lists them: the person's own, then the quilt's. */
 export const SECTIONS = ['profile', 'appearance', 'files', 'reader'] as const;
-export type Section = (typeof SECTIONS)[number];
+export const QUILT_SECTIONS = ['documents', 'agents'] as const;
+export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number];
 
 export const settings = {
 	/** The window's accessible name and the head of its column. */
@@ -10,8 +11,12 @@ export const settings = {
 	/** The group the sections stand under, and its hover card. */
 	loom: 'Loom',
 	loomHint: 'Your own settings, on this computer: every quilt you open with loom reads them, in any browser.',
+	/** The quilt's group, and its hover card. */
+	quilt: 'Quilt',
+	quiltHint: 'This quilt’s own settings, in quilt.toml at its top: shared and committed with it, for everyone who opens it. No agent may change them.',
 	/** Under each section's title: where its settings are kept, `where` the file's path. */
 	where: (where: string) => `Kept for you on this computer in ${where}, for every quilt.`,
+	whereQuilt: (where: string) => `Kept in this quilt’s ${where}, shared and committed with it, for everyone who opens it. No agent may change it.`,
 	/** The × at the window's corner, and its hover card. */
 	close: 'Close settings',
 	closeHint: 'Close settings (Esc). Each change is saved as you make it.',
@@ -25,7 +30,9 @@ export const settings = {
 		profile: { name: 'Profile', hint: 'Your name, which loom writes beside what you file and decide.' },
 		appearance: { name: 'Appearance', hint: 'The theme, how rendered text reads in Markdown and Org pages and on the cards over the page, and whether the PDF’s pages turn dark.' },
 		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists.' },
-		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' }
+		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
+		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, and the TeX engine it compiles with.' },
+		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' }
 	} as Record<Section, { name: string; hint: string }>,
 	/** Profile's one setting. */
 	name: 'Your name',
@@ -59,6 +66,39 @@ export const settings = {
 	hideAgents: 'Hide agent config files',
 	hideAgentsWhat: 'Leave out the files an agent’s app reads its instructions from: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and the like, wherever they stand.',
 	hideAgentsHint: (on: boolean) => (on ? 'Agents’ config files are left out of Docs’ list. Click to list them.' : 'Agents’ config files are listed. Click to leave them out.'),
+	/** Documents' settings. */
+	main: 'Main document',
+	mainWhat: 'The document loom compiles and shows as its PDF, for everyone who opens this quilt.',
+	mainUnset: (only: string | null) => (only ? `Unset: ${only}, the one document` : 'Unset'),
+	mainHint: 'Choose the document loom compiles; it shows at once.',
+	mainNone: 'No .tex file in this quilt begins a document.',
+	pinned: (document: string) => `loom serve was started with --main ${document}, which it shows until it stops.`,
+	engine: 'TeX engine',
+	engineWhat: 'What compiles the main document. A document’s own `% !TEX program` line wins.',
+	engines: {
+		pdflatex: ['pdfLaTeX', 'pdfLaTeX, as loom starts: TeX Live’s usual engine, the quickest'],
+		xelatex: ['XeLaTeX', 'XeLaTeX: Unicode input, and this computer’s fonts by name through fontspec'],
+		lualatex: ['LuaLaTeX', 'LuaLaTeX: Unicode input, fonts through fontspec, and Lua; the first compile lists the fonts once']
+	},
+	/** Under the engine where the document shown names its own. */
+	program: (document: string, engine: string) => `${document} asks for ${engine} in its own % !TEX program line, which wins.`,
+	/** Agents' settings. */
+	deny: 'Where agents may not write',
+	denyWhat: 'Patterns as in `.gitignore`, from the quilt’s top. Docs’ file tree marks each such file and folder with a slashed AI, and a click on that mark adds or removes it here. An agent may still suggest an edit there.',
+	denyNone: 'Nothing beyond what is always kept from them.',
+	denyPlaceholder: 'notes/  or  *.bib',
+	denyLabel: 'A pattern agents may not write',
+	add: 'Add',
+	addHint: 'Keep agents out of every file this pattern names.',
+	remove: (pattern: string) => `Let agents write ${pattern} again`,
+	removeHint: 'Let agents write here again.',
+	always: 'Always',
+	alwaysWhat: 'This quilt’s settings and loom’s own records, which no agent writes.',
+	alwaysHint: (path: string) => (path === 'quilt.toml' ? 'The quilt’s settings: only you change them, here.' : 'loom’s own records of notes, suggestions and checks: agents add to them only through loom’s commands.'),
+	told: 'How agents are held to it',
+	toldWhat: 'Claude Code: loom rewrites its permission file, `.claude/settings.json`, with each change, beside your own rules there. Other agents: loom’s orientation tells them to read this list.',
+	/** Where Claude Code's file could not be written to match. */
+	lags: (why: string) => `Claude Code is not held to this list: ${why}.`,
 	/** Reader's settings beyond the frame's: the list of the leader's keys, and each choice's hover card. */
 	keys: 'After the leader',
 	keysWhat: 'Each key runs its command once the leader is pressed; the list shows a moment after the leader, with those the view on screen offers.',

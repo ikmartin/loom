@@ -35,8 +35,8 @@ for (const width of [1440, 720]) {
 		await gear.click();
 		await expect(window(page)).toBeVisible();
 		const names = await window(page).getByRole('navigation').getByRole('button').allTextContents();
-		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader']);
-		for (const name of names) {
+		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader', 'Documents', 'Agents']);
+		for (const name of names.slice(0, 4)) {
 			await section(page, name.trim()).click();
 			await expect(window(page).getByRole('heading', { level: 2, name: name.trim() })).toBeVisible();
 			await expect(window(page)).toContainText('Kept for you on this computer in ~/.config/loom/config.toml, for every quilt.');

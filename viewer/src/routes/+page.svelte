@@ -8,6 +8,7 @@
 	import Empty from '$lib/Empty.svelte';
 	import HoverCard from '$lib/HoverCard.svelte';
 	import { mine } from '$lib/mine.svelte';
+	import { shared } from '$lib/quilt.svelte';
 	import Review from '$lib/Review.svelte';
 	import Window from '$lib/settings/Window.svelte';
 	import WhichKey from '$lib/WhichKey.svelte';
@@ -31,6 +32,7 @@
 
 	onMount(() => {
 		void mine.load();
+		void shared.load();
 		const stop = new AbortController();
 		void follow((next) => {
 			connected = next !== null;
@@ -41,10 +43,10 @@
 
 	$effect(() => mine.apply());
 
-	// the person's settings, read again when their file changes after the page read it
+	// the person's settings and the quilt's, read again when either file changes after the page read it
 	$effect(() => {
 		const v = now?.settings ?? 0;
-		if (heard && v !== heard) void mine.load();
+		if (heard && v !== heard) void Promise.all([mine.load(), shared.load()]);
 		heard = v;
 	});
 
@@ -55,7 +57,7 @@
 		if (!key || key === asked) return;
 		asked = key;
 		listFiles()
-			.then((l) => (listing = l))
+			.then((l) => ((listing = l), (shared.denied = null)))
 			.catch(() => (asked = ''));
 	});
 

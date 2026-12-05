@@ -1,6 +1,8 @@
 <script lang="ts">
-	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open.
-	import { openInApp, type Listing } from './api';
+	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which.
+	import { openInApp, type Listing, type Mark } from './api';
+	import { hovercard, QUICK } from './hovercards.svelte';
+	import { shared } from './quilt.svelte';
 	import { ancestors, tree, type Folder, type Row } from './tree';
 	import { keep, kept, ui } from './ui.svelte';
 	import { docs as words } from './words/docs';
@@ -10,6 +12,7 @@
 	const root = $derived(tree(listing.files));
 	const starts = $derived(new Set(listing.document ? ancestors(listing.document) : []));
 	const current = $derived(ui.opened ?? ui.source ?? listing.document);
+	const marks = $derived<Record<string, Mark>>(shared.denied ?? listing.denied ?? {});
 	let toggled = $state<Record<string, boolean>>({});
 	let refused = $state('');
 
@@ -33,6 +36,13 @@
 		}
 	}
 
+	/** What a row's mark says under the pointer. */
+	function hint(m: Mark | undefined, name: string, folder: boolean): string {
+		if (!m) return words.tree.agentsMay(name, folder);
+		if (m.always) return words.tree.always;
+		return m.own ? words.tree.agentsMayNot(name, folder) : words.tree.keptBy(name, m.by);
+	}
+
 	async function choose(row: Row): Promise<void> {
 		refused = '';
 		if (row.opens === 'document') {
@@ -46,15 +56,34 @@
 	}
 </script>
 
+{#snippet agents(path: string, name: string, folder: boolean)}
+	{@const m = marks[path]}
+	{@const toggles = !m || m.own}
+	<button
+		class="ai"
+		class:off={!!m}
+		class:fixed={!toggles}
+		aria-label={words.tree.mark}
+		aria-pressed={!!m}
+		aria-disabled={!toggles}
+		data-path={path}
+		use:hovercard={{ text: hint(m, name, folder), place: 'beside', delay: QUICK }}
+		onclick={() => toggles && void shared.toggle(path, folder)}><span>AI</span></button
+	>
+{/snippet}
+
 {#snippet level(f: Folder)}
 	{#each f.folders as sub (sub.path)}
 		<li>
-			<button class="fold" aria-expanded={open(sub.path)} onclick={() => toggle(sub.path)}>{open(sub.path) ? '▾' : '▸'} {sub.name}</button>
+			<div class="row">
+				<button class="fold" aria-expanded={open(sub.path)} onclick={() => toggle(sub.path)}>{open(sub.path) ? '▾' : '▸'} {sub.name}</button>
+				{@render agents(sub.path, sub.name, true)}
+			</div>
 			{#if open(sub.path)}<ul class="level">{@render level(sub)}</ul>{/if}
 		</li>
 	{/each}
 	{#each f.files as row (row.path)}
-		<li>
+		<li class="row">
 			{#if row.opens}
 				<button
 					class="file"
@@ -68,6 +97,7 @@
 			{:else}
 				<span class="file inert">{row.name}</span>
 			{/if}
+			{@render agents(row.path, row.name, false)}
 		</li>
 	{/each}
 {/snippet}
@@ -108,7 +138,17 @@
 	li {
 		font-size: 12px;
 		line-height: 1.4;
-		padding: 1px 0;
+	}
+	/* a row: its name, then the mark's target at its end, 28 px wide and as tall as the row */
+	.row {
+		display: flex;
+		align-items: center;
+		min-height: 24px;
+	}
+	.row > .fold,
+	.row > .file {
+		flex: 1;
+		min-width: 0;
 	}
 	button {
 		all: unset;
@@ -152,6 +192,44 @@
 	.file:hover .away,
 	.file:focus-visible .away {
 		opacity: 1;
+	}
+	/* the AI mark: shown where agents may not write, struck through, and elsewhere only under the pointer; its glyph about 16 px */
+	.ai {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 24px;
+		border-radius: 6px;
+		opacity: 0;
+	}
+	.row:hover > .ai,
+	.ai:focus-visible,
+	.ai.off {
+		opacity: 1;
+	}
+	.ai:not(.fixed):hover {
+		background: var(--neutral-wash);
+	}
+	.ai.fixed {
+		cursor: default;
+	}
+	.ai span {
+		width: 16px;
+		font-family: var(--sans);
+		font-size: 10.5px;
+		font-weight: 600;
+		line-height: 14px;
+		letter-spacing: 0.02em;
+		text-align: center;
+		color: var(--ink-faint);
+	}
+	.ai.off span {
+		color: var(--ink-soft);
+		background: linear-gradient(to top right, transparent calc(50% - 0.7px), currentColor calc(50% - 0.7px), currentColor calc(50% + 0.7px), transparent calc(50% + 0.7px)) center / 80% 90% no-repeat;
+	}
+	.ai.off.fixed span {
+		color: var(--ink-faint);
 	}
 	.refused {
 		margin: 4px 4px 0;

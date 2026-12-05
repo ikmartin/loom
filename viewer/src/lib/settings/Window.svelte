@@ -6,31 +6,38 @@
 </script>
 
 <script lang="ts">
-	// Settings, v0.1's window over the page: its sections down the left under their group, each name with a hover card, and the open section's page, its title and, under it, where its settings are kept. Escape, a click outside it or its × closes it. Every setting here is the person's own, changed at once and saved as it is made (`mine.svelte.ts`); what loom passed over in their file, or a change it did not write, is said above the page. In a narrow window the sections are a row above the page.
+	// Settings, v0.1's window over the page: its sections down the left under their group, Loom's then the Quilt's, each name with a hover card, and the open section's page, its title and, under it, where its settings are kept. Escape, a click outside it or its × closes it. Every setting is changed at once and saved as it is made: Loom's in the person's own file (`mine.svelte.ts`), the Quilt's in its `quilt.toml` (`quilt.svelte.ts`); what loom passed over in that file, or a change it did not write, is said above the page. In a narrow window the sections are a row above the page.
 	import { onMount } from 'svelte';
 	import { hovercard, hovercards, QUICK } from '../hovercards.svelte';
 	import Icon from '../Icon.svelte';
 	import { mine } from '../mine.svelte';
+	import { shared } from '../quilt.svelte';
 	import { ui } from '../ui.svelte';
-	import { SECTIONS, settings as words } from '../words/settings';
+	import { QUILT_SECTIONS, SECTIONS, settings as words } from '../words/settings';
+	import Agents from './Agents.svelte';
 	import Appearance from './Appearance.svelte';
+	import Documents from './Documents.svelte';
 	import Files from './Files.svelte';
 	import Profile from './Profile.svelte';
 	import Reader from './Reader.svelte';
 
-	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book. */
+	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book; a page, and v0.1's agent. */
 	const ICONS: Record<Section, string> = {
 		profile: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21a8 8 0 0 1 16 0',
 		appearance: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
 		files: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-		reader: 'M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z'
+		reader: 'M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z',
+		documents: 'M7 3h7l5 5v13H7zM14 3v5h5',
+		agents: 'M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3M12 3v4M9 13h.01M15 13h.01'
 	};
 
 	/** The table of the file each section shows, whose problems it says. */
-	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader' };
+	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', documents: 'tex', agents: 'agents' };
 
 	let shown = $state<Section>(last);
-	const problems = $derived(mine.problems.filter((p) => !p.table || p.table === TABLES[shown]));
+	const quilt = $derived((QUILT_SECTIONS as readonly Section[]).includes(shown));
+	const problems = $derived((quilt ? shared.problems : mine.problems).filter((p) => !p.table || p.table === TABLES[shown]));
+	const refused = $derived(quilt ? shared.refused : mine.refused);
 	let box = $state<HTMLElement>();
 	let width = $state(globalThis.innerWidth ?? 1440);
 	/** Where a section name's hover card stands: beside the column of names, or below a name where they are a row. */
@@ -43,6 +50,7 @@
 	onMount(() => {
 		const before = document.activeElement as HTMLElement | null;
 		box?.focus();
+		void shared.load();
 		return () => queueMicrotask(() => (before?.focus(), hovercards.disarm()));
 	});
 
@@ -51,31 +59,35 @@
 
 <svelte:window bind:innerWidth={width} onkeydown={(e) => e.key === 'Escape' && close()} />
 
+{#snippet section(s: Section)}
+	<button class:on={shown === s} aria-current={shown === s ? 'page' : undefined} use:hovercard={{ text: words.sections[s].hint, place, delay: QUICK }} onclick={() => (shown = s)}>
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[s]} /></svg>{words.sections[s].name}
+	</button>
+{/snippet}
+
 <div class="backdrop" role="presentation" onpointerdown={close}></div>
 <div class="win" role="dialog" aria-modal="true" aria-label={words.title} tabindex="-1" bind:this={box}>
 	<nav aria-label={words.title}>
 		<h2>{words.title}</h2>
 		<div class="group" use:hovercard={{ text: words.loomHint, place, delay: QUICK }}>{words.loom}</div>
-		{#each SECTIONS as s (s)}
-			<button class:on={shown === s} aria-current={shown === s ? 'page' : undefined} use:hovercard={{ text: words.sections[s].hint, place, delay: QUICK }} onclick={() => (shown = s)}>
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[s]} /></svg>{words.sections[s].name}
-			</button>
-		{/each}
+		{#each SECTIONS as s (s)}{@render section(s)}{/each}
+		<div class="group" use:hovercard={{ text: words.quiltHint, place, delay: QUICK }}>{words.quilt}</div>
+		{#each QUILT_SECTIONS as s (s)}{@render section(s)}{/each}
 	</nav>
 	<section class="main" aria-label={words.sections[shown].name}>
 		<header>
 			<div>
 				<h2>{words.sections[shown].name}</h2>
-				<p class="where">{words.where(mine.where || '~/.config/loom/config.toml')}</p>
+				<p class="where">{quilt ? words.whereQuilt(shared.where) : words.where(mine.where || '~/.config/loom/config.toml')}</p>
 			</div>
 			<button class="icon-button" aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={close}><Icon name="close" /></button>
 		</header>
 		<div class="body">
-			{#if mine.refused}<p class="note refused" role="alert">{mine.refused}</p>{/if}
+			{#if refused}<p class="note refused" role="alert">{refused}</p>{/if}
 			{#if problems.length}
 				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
-			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else}<Reader />{/if}
+			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'documents'}<Documents />{:else}<Agents />{/if}
 		</div>
 	</section>
 </div>
@@ -239,9 +251,13 @@
 			border-right: 0;
 			border-bottom: 1px solid var(--rule);
 		}
-		nav h2,
-		.group {
+		nav h2 {
 			display: none;
+		}
+		/* each group's name stands before its sections in the row */
+		.group {
+			flex: none;
+			margin: 0 2px 0 8px;
 		}
 		nav button {
 			flex: none;
