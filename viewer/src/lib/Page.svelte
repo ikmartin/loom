@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), its hover card naming the head the paper prints now, one within the page scrolls to its anchor, one to the web opens in a new tab. Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
+	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), its hover card naming the head the paper prints now, one within the page scrolls to its anchor, one to the web opens in a new tab. Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`) or a new PDF is made (`printed`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
 	import { tick } from 'svelte';
 	import { page, type Note, type Page } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -10,6 +10,7 @@
 	let {
 		path,
 		version = 0,
+		printed = 0,
 		anchor = null,
 		onread = () => {},
 		onfollow = () => {},
@@ -18,6 +19,8 @@
 	}: {
 		path: string;
 		version?: number;
+		/** The PDF's version, a new one of which reads the page again, so a link to a result shows the head it prints now. */
+		printed?: number;
 		anchor?: string | null;
 		onread?: (p: Page | null) => void;
 		onfollow?: (path: string, anchor: string | null) => void;
@@ -37,7 +40,7 @@
 
 	$effect(() => {
 		const file = path;
-		void version;
+		void [version, printed];
 		let gone = false;
 		page(file)
 			.then(async (got) => {

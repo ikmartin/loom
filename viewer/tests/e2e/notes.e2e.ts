@@ -50,8 +50,10 @@ async function glyphOf(page: Page, id: number) {
 
 for (const width of [1440, 720]) {
 	test(`at ${width} wide a result’s ¶ lists the notes that link to it, opens one over the paper, whose link shows the result again, and New note writes one and opens it`, async ({ page }) => {
-		await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report }, new Set(), listing);
+		const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'two']) }, { 1: report, 2: report }, new Set(), listing);
 		const kept = await noting(page);
+		let read = 0;
+		page.on('request', (r) => void (r.url().includes('/api/page?') && read++));
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto('/');
 
@@ -80,6 +82,10 @@ for (const width of [1440, 720]) {
 		const rendered = page.locator('.rendered[data-file="notes/even.org"]');
 		await expect(rendered).toContainText('See the lemma.');
 		await expect(rendered.getByRole('region', { name: 'Linked from' })).toContainText('Other thoughts');
+		// a new PDF reads the page again, so its links show the heads the paper prints now
+		const before = read;
+		server.next({ pdf: 2 });
+		await expect.poll(() => read).toBeGreaterThan(before);
 		await rendered.getByRole('region', { name: 'Linked from' }).getByRole('button', { name: /Other thoughts/ }).hover();
 		await expect(page.getByRole('tooltip')).toContainText('Open notes/other.md here, over the paper');
 		const link = rendered.getByRole('link', { name: 'the lemma' });
@@ -94,7 +100,7 @@ for (const width of [1440, 720]) {
 		await lemmas.click();
 		await card.getByRole('button', { name: 'New note' }).click();
 		await expect(page.locator(`.rendered[data-file="${WROTE}"]`)).toContainText('Lemma 1');
-		expect(kept.sent.at(-1)).toEqual({ path: '/api/note', v: 1, result: 1, quote: '', title: '' });
+		expect(kept.sent.at(-1)).toEqual({ path: '/api/note', v: 2, result: 1, quote: '', title: '' });
 	});
 }
 

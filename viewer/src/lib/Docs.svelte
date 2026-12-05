@@ -930,6 +930,7 @@
 						bind:this={pageView}
 						path={ui.opened}
 						version={now?.pages ?? 0}
+						printed={now?.pdf ?? 0}
 						anchor={ui.anchor}
 						onread={(p) => (unrendered = p && p.html === null ? p : null)}
 						onfollow={follow}
