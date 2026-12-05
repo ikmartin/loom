@@ -25,10 +25,10 @@ export function rectOf(boxes: OnPage[], geometry: Geometry | null): Rect | null 
 	};
 }
 
-/** Where a card of `size` stands by `at`, within `view` (the part of the pages on screen): `gap` below it, else above it where only that keeps it in view; its left at `at`'s, moved in to keep it in view. */
-export function float(at: Rect, size: { width: number; height: number }, view: Rect, gap = 6): { left: number; top: number } {
+/** Where a card of `size` stands by `at`, within `view` (the part of the pages on screen): `gap` below it, else above it where only that keeps it in view, else on the side with more room; its left at `at`'s, moved in to keep it in view; and `room`, how tall it may be there without coming within 8 pixels of the view's foot or, above, reaching the words. */
+export function float(at: Rect, size: { width: number; height: number }, view: Rect, gap = 6): { left: number; top: number; room: number } {
 	const below = at.bottom + gap;
-	const above = at.top - gap - size.height;
-	const top = below + size.height <= view.bottom || above < view.top ? below : above;
-	return { left: Math.max(view.left + 8, Math.min(at.left, view.right - size.width - 8)), top };
+	const [under, over] = [view.bottom - below, at.top - gap - view.top];
+	const top = size.height <= under || under >= over ? below : Math.max(view.top, at.top - gap - size.height);
+	return { left: Math.max(view.left + 8, Math.min(at.left, view.right - size.width - 8)), top, room: top === below ? under - 8 : at.top - gap - top };
 }
