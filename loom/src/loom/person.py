@@ -22,6 +22,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "appearance": {"theme": "auto", "typeface": "serif", "size": "medium", "width": "medium", "dark_pages": False},
     "files": {"hide_aux": True, "hide_agent_config": False},
     "reader": {"leader": "Ctrl-l", "marks": True, "zoom": "fit", "review_copy": "in place"},
+    "library": {"fetch": True},
 }
 #: The values a setting may take, where they are few.
 CHOICES: dict[tuple[str, str], tuple[str, ...]] = {
