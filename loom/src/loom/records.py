@@ -1,6 +1,6 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved or reopened, a suggestion discarded or reopened, a task dropped. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it.
+Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,8 @@ SUGGESTIONS = Path(".loom") / "suggestions.jsonl"
 TASKS = Path(".loom") / "tasks.jsonl"
 #: Where each record stands in a compile, kept beside the sources that compile read.
 PLACED = "placed.json"
+#: How long the person's decisions are listed to be taken back, and a deleted comment can be.
+RECENT = timedelta(days=7)
 #: The fields of an event that changes a record and says nothing more.
 _BARE = ("id", "event", "time", "by")
 #: Every event each log takes, with the fields it writes; written down here alone, with `REDOES`.
@@ -31,6 +33,7 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
     COMMENTS: {
         "filed": ("id", "event", "time", "by", "document", "on", "quote", "span", "body"),
         "resolved": _BARE,
+        "deleted": _BARE,
         "reopened": _BARE,
     },
     SUGGESTIONS: {
@@ -50,10 +53,11 @@ PERSON = "person"
 NAME = "name"
 #: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
 UNIT = "unit"
-#: What each event that changes a record sets on it; `reopened` sets `resolved` on a comment.
+#: What each event that changes a record sets on it; `reopened` sets `resolved` and `deleted` on a comment.
 _SETS: dict[str, dict[str, Any]] = {
     "undone": {"kept": ""},
     "resolved": {"resolved": True},
+    "deleted": {"deleted": True},
     "discarded": {"discarded": True},
     "dropped": {"dropped": True},
     "reopened": {"discarded": False},
@@ -89,7 +93,7 @@ class On:
 
 @dataclass(frozen=True)
 class Comment:
-    """A comment: `quote` the words chosen, as source, at `span` of the statement's text; '' and None for the statement whole. `decided` is when the person resolved it, '' while open."""
+    """A comment: `quote` the words chosen, as source, at `span` of the statement's text; '' and None for the statement whole. `decided` is when the person resolved or deleted it, '' while open; nothing shows a deleted one but the decisions Review lists."""
 
     id: str
     time: str
@@ -100,6 +104,7 @@ class Comment:
     span: tuple[int, int] | None
     body: str
     resolved: bool = False
+    deleted: bool = False
     decided: str = ""
     name: str = ""
 
@@ -289,8 +294,8 @@ def read(quilt: Path) -> Records:
                             raise ValueError("a unit that is not two fingerprints")
                         became.setdefault(e[UNIT][0], set()).add(e[UNIT][1])
                     sets = {"kept": e.get("act")} if event == "kept" else dict(_SETS[event])
-                    sets = {"resolved": False} if prefix + event == "mreopened" else sets
-                    decided = {"decided": e["time"] if event in ("kept", "resolved", "discarded") else ""}
+                    sets = {"resolved": False, "deleted": False} if prefix + event == "mreopened" else sets
+                    decided = {"decided": e["time"] if event in ("kept", "resolved", "deleted", "discarded") else ""}
                     held[rid] = replace(held[rid], **sets, **(decided if prefix != "t" else {}))
                 elif rid not in twice:
                     raise ValueError(f"{event} on {rid}, which was never filed")
@@ -645,7 +650,7 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
     id : str
         The comment, suggestion or task.
     event : str
-        `resolved` or `reopened` for a comment; `discarded` for a pending suggestion, `reopened` for a discarded one; `dropped` for an open task.
+        `resolved` or `deleted` for an open comment, `reopened` for one resolved, or deleted within `RECENT`; `discarded` for a pending suggestion, `reopened` for a discarded one; `dropped` for an open task.
     by : str
         Who acts.
 
@@ -659,20 +664,30 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
         r: Comment | Suggestion | Task | None = logs.comments.get(id) or logs.suggestions.get(id) or logs.tasks.get(id)
         if r is None:
             raise Refused("no-such-record", "loom holds no such comment, suggestion or task")
+        open_ = isinstance(r, Comment) and not (r.resolved or r.deleted)
+        recent = isinstance(r, Comment) and r.decided >= (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
         applies = {
-            "resolved": isinstance(r, Comment) and not r.resolved,
-            "reopened": (isinstance(r, Comment) and r.resolved) or (isinstance(r, Suggestion) and r.discarded),
+            "resolved": open_,
+            "deleted": open_,
+            "reopened": (isinstance(r, Comment) and (r.resolved or (r.deleted and recent)))
+            or (isinstance(r, Suggestion) and r.discarded),
             "discarded": isinstance(r, Suggestion) and r.pending,
             "dropped": isinstance(r, Task) and (logs.asked(r.record) is r if r.kind == "redo" else not r.dropped),
         }
         if not applies.get(event):
-            raise Refused("not-now", _not_now(r, logs))
+            raise Refused("not-now", _not_now(r, logs, event))
         log = COMMENTS if isinstance(r, Comment) else SUGGESTIONS if isinstance(r, Suggestion) else TASKS
         door.append(quilt / log, _event(id, event, by))
 
 
-def _not_now(r: Comment | Suggestion | Task, logs: Records) -> str:
+def _not_now(r: Comment | Suggestion | Task, logs: Records, event: str) -> str:
     """Why an act does not apply to `r` as it stands, in the person's words, naming no id."""
+    if isinstance(r, Comment) and r.deleted:
+        return (
+            "this comment was deleted over seven days ago, so it stays deleted"
+            if event == "reopened"
+            else "this comment is deleted already"
+        )
     if isinstance(r, Comment):
         return "this comment is resolved already" if r.resolved else "this comment is open already"
     s = logs.suggestions.get(r.record) if isinstance(r, Task) else r

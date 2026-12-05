@@ -53,7 +53,7 @@ def q(tmp_path: Path) -> Review:
         "mine": records.file_comment(
             q.root, "main.tex", q.now(), f"{MAIN}/0", "Say which.", quote="Its minimum degree", by="person"
         ).id,
-        "gone": q.comment(2, quote="at most five"),
+        "gone": records.file_comment(q.root, "main.tex", q.now(), "2", "Why?", quote="at most five", by="agent").id,
         "edit": records.file_suggestion(
             q.root, "main.tex", q.now(), "1", "has a cycle", "has an even cycle", by="agent"
         ).id,
@@ -79,13 +79,12 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
         ("comment", "Lemma 2", "placed"),
         ("suggestion", "Lemma 2", "placed"),
         ("confirmation", "Lemma 3", "stale"),
-        ("comment", "the proof of Lemma 3", "placed"),
         ("todo", "Lemma 4", "blocked"),
         ("confirmation", "Lemma 4", "stale"),
         ("comment", "", "removed"),
     ]
     items = q.listed()
-    note, edit, check, gap, plain, gone = items[1], items[2], items[3], items[5], items[6], items[7]
+    note, edit, check, gap, plain, gone = items[1], items[2], items[3], items[4], items[5], items[6]
     assert (note["by"], note["now"], note["file"], note["lines"]) == (
         "agent",
         "minimum degree three",
@@ -155,11 +154,11 @@ def test_each_act_is_an_event_appended_to_its_log_and_a_closed_record_is_listed_
         (ids["mine"], "reopened"),
         (ids["edit"], "discarded"),
         (ids["mine"], "dropped"),
-        ("n-aaaaaaaa", "resolved"),
+        ("m-aaaaaaaa", "resolved"),
     ]:
         with pytest.raises(Refused) as no:
             records.act(q.root, rid, event, by="person")
-        assert no.value.code == ("no-such-record" if rid == "n-aaaaaaaa" else "not-now")
+        assert no.value.code == ("no-such-record" if rid == "m-aaaaaaaa" else "not-now")
     # what was decided lately is listed, newest first, the confirmations made with it, until taken back
     decided = [d for d in q.decided() if d[0] != "confirmation"]
     assert set(decided) == {
@@ -170,6 +169,40 @@ def test_each_act_is_an_event_appended_to_its_log_and_a_closed_record_is_listed_
     records.act(q.root, ids["agent"], "reopened", by="person")
     records.act(q.root, ids["edit"], "reopened", by="person")
     assert [i["kind"] for i in q.listed() if i["head"] == "Lemma 2"] == ["comment", "suggestion"]
+    assert q.main.read_bytes() == before
+
+
+def test_the_person_s_own_comment_never_waits_and_a_deleted_one_is_shown_only_among_the_decisions_for_seven_days(
+    q: Review,
+) -> None:
+    ids, before = q.ids, q.main.read_bytes()  # type: ignore[attr-defined]
+
+    def shown() -> set[str]:
+        return {str(n["id"]) for n in serve.shown(Session(Served(q)))["comments"]}  # type: ignore[arg-type]
+
+    assert ids["mine"] not in {i["id"] for i in q.listed()} and {ids["mine"], ids["agent"]} <= shown()
+    records.act(q.root, ids["agent"], "deleted", by="person")
+    records.act(q.root, ids["mine"], "deleted", by="person")
+    assert ids["agent"] not in {i["id"] for i in q.listed()} and not {ids["mine"], ids["agent"]} & shown()
+    assert {d for d in q.decided() if d[0] == "comment"} == {
+        ("comment", ids["agent"], "deleted"),
+        ("comment", ids["mine"], "deleted"),
+    }
+    for event in ("deleted", "resolved"):
+        with pytest.raises(Refused, match="deleted already"):
+            records.act(q.root, ids["agent"], event, by="person")
+    records.act(q.root, ids["agent"], "reopened", by="person")
+    assert ids["agent"] in {i["id"] for i in q.listed()} and ids["agent"] in shown()
+    # a comment deleted over seven days ago stays deleted, and is listed nowhere
+    log = q.root / records.COMMENTS
+    lines = log.read_text().splitlines()
+    last = json.loads(lines[-2])
+    assert (last["id"], last["event"]) == (ids["mine"], "deleted")
+    lines[-2] = json.dumps({**last, "time": "2026-01-01T00:00:00+00:00"})
+    log.write_text("\n".join(lines) + "\n")
+    with pytest.raises(Refused, match="over seven days ago"):
+        records.act(q.root, ids["mine"], "reopened", by="person")
+    assert ("comment", ids["mine"], "deleted") not in q.decided() and ids["mine"] not in shown()
     assert q.main.read_bytes() == before
 
 
@@ -261,7 +294,9 @@ def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_ve
         assert status == 201 and post("/api/drop", made["id"]) == (200, {})
         assert post("/api/reopen", ids["agent"]) == (200, {})
         assert post("/api/discard", ids["edit"])[1]["error"] == "not-now"
-        assert post("/api/resolve", "n-aaaaaaaa")[0] == 404
+        assert post("/api/delete", ids["agent"]) == (200, {})
+        assert post("/api/reopen", ids["agent"]) == (200, {})
+        assert post("/api/resolve", "m-aaaaaaaa")[0] == 404
         deadline = time.monotonic() + 5
         while session.state()["records"] == version and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -271,7 +306,6 @@ def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_ve
             "suggestion",
             "comment",
             "confirmation",
-            "comment",
             "todo",
             "confirmation",
             "comment",

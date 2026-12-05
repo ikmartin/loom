@@ -57,6 +57,7 @@ LOOK = 1.0
 #: The POSTs of the person's acts on a record, a confirmation or a task, each with the event it appends (`records.act`); `/api/withdraw` takes back a confirmation, `/api/redo` asks an agent to redo a stale suggestion.
 ACTS = {
     "/api/resolve": "resolved",
+    "/api/delete": "deleted",
     "/api/reopen": "reopened",
     "/api/discard": "discarded",
     "/api/drop": "dropped",
@@ -637,7 +638,7 @@ def unbuilt(viewer: Path) -> str | None:
 
 
 def shown(session: Session) -> dict[str, Any]:
-    """The document's open comments and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); and each log line that did not read."""
+    """The document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); and each log line that did not read."""
     build = session.build
     if build is None:
         return {"comments": [], "suggestions": [], "confirmations": [], "problems": []}
@@ -667,7 +668,7 @@ def shown(session: Session) -> dict[str, Any]:
     comments = [
         {"id": n.id, "by": n.by, "name": n.name, "time": n.time, "quote": n.quote, "body": n.body, **where(n.id)}
         for n in logs.comments.values()
-        if n.document == build.document and not n.resolved
+        if n.document == build.document and not (n.resolved or n.deleted)
     ]
     suggestions = []
     for s in logs.suggestions.values():

@@ -1,18 +1,18 @@
 """What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
-An item is a pending suggestion; an open comment, an agent's or the person's own; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
+An item is a pending suggestion; an open comment an agent filed, since the person's own never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from loom import confirmations, pdfmap, records, resolve, texsource
 
 #: How far back the person's decisions are listed to be taken back.
-RECENT = timedelta(days=7)
+RECENT = records.RECENT
 #: Why Confirm waits where only an agent's act moves it: a declaration lean/ lacks, or Lean has not read as it stands (`confirmations.Status.waits`).
 AGENTS = ("missing", "unread")
 #: Where an item on nothing now stands.
@@ -34,7 +34,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`). Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
     """
     now, spots = records.place(quilt, document, out)
     if now is None:
@@ -67,10 +67,10 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     items: list[dict[str, Any]] = []
     decided: list[dict[str, Any]] = []
     for n in logs.comments.values():
-        if n.document == document and not n.resolved:
+        if n.document == document and not (n.resolved or n.deleted) and n.by != records.PERSON:
             items.append(on(n))
-        elif n.document == document and n.decided >= since:
-            decided.append({**on(n), "done": "resolved", "decided": n.decided})
+        elif n.document == document and n.decided and n.decided >= since:
+            decided.append({**on(n), "done": "deleted" if n.deleted else "resolved", "decided": n.decided})
     for s in logs.suggestions.values():
         task = logs.asked(s.id)
         if s.document == document and s.pending:
