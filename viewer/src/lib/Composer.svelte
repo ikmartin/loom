@@ -60,6 +60,7 @@
 		</div>
 		{#if variants.length}
 			<div class="variants" role="radiogroup" aria-label={words.variant}>
+				<span class="label" aria-hidden="true">{words.variantLabel}</span>
 				{#each variants as v (v.id)}
 					<button role="radio" aria-checked={v === variant} use:hovercard={{ text: words.variantHint(v.when), delay: QUICK }} onclick={() => (chosen = { ...chosen, [kind]: v.id })}><span class="look-sample look-{v.style}" style={vars(v)}>{v.name}</span></button>
 				{/each}
@@ -109,6 +110,10 @@
 		margin: 6px 0;
 	}
 	/* a variant is its name drawn in its look, on a target as tall as the kinds' */
+	.variants .label {
+		align-self: center;
+		margin-right: 2px;
+	}
 	.composer.card .variants button {
 		min-height: 28px;
 		padding: 0 6px;

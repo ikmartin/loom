@@ -69,14 +69,18 @@ test('Settings › Variants shows each variant in its look, writes each change a
 	// a thickness means nothing to a highlight, so its control is dimmed there
 	await expect(comments.locator('[data-variant="comment"]').getByRole('radiogroup', { name: 'Thickness' })).toHaveAttribute('aria-disabled', 'true');
 
-	// added, a variant takes the cursor in its name, and the name typed is written
+	// added, a variant takes the cursor in its name, and is written once named, its id made from that name
+	const before = posted.length;
 	await comments.getByRole('button', { name: 'Add a variant' }).click();
-	expect(posted.at(-1)?.at(-1)).toMatchObject({ id: '', name: 'New comment variant', kind: 'comment' });
-	const name = comments.locator('[data-variant="new-comment-variant"]').getByRole('textbox', { name: 'Name' });
-	await expect(name).toBeFocused();
+	await expect(comments.locator('[data-variant=""]').getByRole('textbox', { name: 'Name' })).toBeFocused();
+	await comments.locator('[data-variant=""]').getByRole('radio', { name: 'Green' }).click();
+	expect(posted.length).toBe(before); // nothing is written while it has no name
+	await comments.locator('[data-variant=""]').getByRole('textbox', { name: 'Name' }).click();
 	await page.keyboard.type('Question');
 	await page.keyboard.press('Enter');
-	expect(posted.at(-1)?.at(-1)).toMatchObject({ id: 'new-comment-variant', name: 'Question' });
+	await expect.poll(() => posted.length).toBe(before + 1);
+	expect(posted.at(-1)?.at(-1)).toMatchObject({ id: '', name: 'Question', kind: 'comment', colour: 'green' });
+	await expect(comments.locator('[data-variant="question"] .look-sample')).toHaveText('Question');
 	await page.keyboard.press('Escape');
 	await expect(window).toBeHidden();
 

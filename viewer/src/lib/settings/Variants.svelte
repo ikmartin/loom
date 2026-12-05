@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Variants: the variants a comment or a suggestion may carry, a card for each kind, each variant its name drawn in its look as the sample, its colour, its style and its line's thickness, and the line telling agents when to use it; each change written at once, a name or a line once the field is left. Add makes one of that kind and puts the cursor in its name; × removes one, and what carried it is drawn in the plain look. Why a change was not written is said on a line kept for it at the card's foot, so nothing above it moves.
+	// Settings › Variants: the variants a comment or a suggestion may carry, a card for each kind, each variant its name drawn in its look as the sample, its colour, its style and its line's thickness, and the line telling agents when to use it; each change written at once, a name or a line once the field is left. Add puts a variant of that kind at the card's foot with the cursor in its name, written once it is named, kept on this page alone until then; × removes one, and what carried it is drawn in the plain look. Why a change was not written is said on a line kept for it at the card's foot, so nothing above it moves.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { COLOURS, STYLES, THICKNESSES, vars, type Kind, type Variant } from '../looks';
 	import { shared } from '../quilt.svelte';
@@ -10,43 +10,44 @@
 	const all = $derived(shared.settings.variants);
 	/** Why the last change to each kind's variants was not written; '' while there is nothing to say. */
 	let why = $state<Record<Kind, string>>({ comment: '', suggestion: '' });
-	/** The name of the variant just added, whose field takes the cursor once it shows. */
-	let named: string | null = null;
+	/** The variant just added and not yet named, which nothing holds but this page; its id is '' until loom gives it one from its name. */
+	let draft = $state<Variant | null>(null);
 
 	async function change(kind: Kind, list: Variant[]): Promise<void> {
 		why = { ...why, [kind]: await shared.variants(list) };
 	}
 
-	const set = (v: Variant, field: Partial<Variant>) => change(v.kind, all.map((x) => (x.id === v.id ? { ...x, ...field } : x)));
-
-	async function add(kind: Kind): Promise<void> {
-		const taken = new Set(all.map((v) => v.name.toLowerCase()));
-		let name = words.variants.untitled(kind);
-		for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${words.variants.untitled(kind)} ${n}`;
-		const look = { colour: COLOURS[all.length % COLOURS.length], style: kind === 'comment' ? 'highlight' : 'underline', thickness: 2 } as const;
-		named = name;
-		await change(kind, [...all, { id: '', name, kind, ...look, when: '' }]);
+	/** Change `v` at once; the draft is written once it has a name, and dropped where its name is left empty. */
+	function set(v: Variant, field: Partial<Variant>): void {
+		if (v !== draft) return void change(v.kind, all.map((x) => (x.id === v.id ? { ...x, ...field } : x)));
+		const made = { ...v, ...field };
+		if (field.name === undefined) draft = made;
+		else {
+			draft = null;
+			if (made.name) void change(v.kind, [...all, made]);
+		}
 	}
 
-	/** Put the cursor in the name of the variant just added, once it shows. */
+	function add(kind: Kind): void {
+		const look = { colour: COLOURS[(all.length + 4) % COLOURS.length], style: kind === 'comment' ? 'highlight' : 'underline', thickness: 2 } as const;
+		draft = { id: '', name: '', kind, ...look, when: '' };
+	}
+
+	/** Put the cursor in the draft's name as it shows. */
 	function focus(el: HTMLInputElement, v: Variant): void {
-		if (v.id && v.name === named) {
-			el.focus();
-			el.select();
-			named = null;
-		}
+		if (v === draft) el.focus();
 	}
 </script>
 
 {#each ['comment', 'suggestion'] as const as kind (kind)}
 	<div class="card" aria-label={words.variants.kinds[kind]} role="group">
 		<Row name={words.variants.kinds[kind]} what={words.variants.what[kind]} />
-		{#each all.filter((v) => v.kind === kind) as v (v.id)}
+		{#each [...all.filter((v) => v.kind === kind), ...(draft?.kind === kind ? [draft] : [])] as v (v.id)}
 			<div class="variant" data-variant={v.id}>
 				<div class="top">
-					<span class="look-sample look-{v.style}" style={vars(v)}>{v.name}</span>
-					<input class="text" aria-label={words.variants.name} value={v.name} spellcheck="false" use:focus={v} use:hovercard={{ text: words.variants.nameHint, delay: QUICK }} onchange={(e) => e.currentTarget.value.trim() !== v.name && void set(v, { name: e.currentTarget.value.trim() })} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-					<button class="icon-button" aria-label={words.variants.remove(v.name)} use:hovercard={{ text: words.variants.removeHint(kind), delay: QUICK }} onclick={() => void change(kind, all.filter((x) => x.id !== v.id))}>×</button>
+					<span class="look-sample look-{v.style}" style={vars(v)}>{v.name || words.variants.untitled(kind)}</span>
+					<input class="text" aria-label={words.variants.name} placeholder={words.variants.namePlaceholder} value={v.name} spellcheck="false" use:focus={v} use:hovercard={{ text: words.variants.nameHint, delay: QUICK }} onchange={(e) => e.currentTarget.value.trim() !== v.name && void set(v, { name: e.currentTarget.value.trim() })} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+					<button class="icon-button" aria-label={words.variants.remove(v.name)} use:hovercard={{ text: words.variants.removeHint(kind), delay: QUICK }} onclick={() => (v === draft ? (draft = null) : void change(kind, all.filter((x) => x.id !== v.id)))}>×</button>
 				</div>
 				<div class="look">
 					<div class="swatches" role="radiogroup" aria-label={words.variants.colour}>
@@ -83,7 +84,6 @@
 		color: var(--ink-soft);
 	}
 	.top,
-	.look,
 	.foot {
 		display: flex;
 		flex-wrap: wrap;
@@ -103,12 +103,18 @@
 		font-size: 17px;
 		line-height: 1;
 	}
+	/* the colours on a line of their own, the style and the thickness beneath */
 	.look {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 12px;
 		margin-top: 8px;
 	}
 	/* each colour a 14px dot on a 28px target, the chosen one ringed */
 	.swatches {
-		display: inline-flex;
+		display: flex;
+		flex-basis: 100%;
+		margin-left: -6px;
 	}
 	.swatches button {
 		display: grid;
@@ -134,7 +140,7 @@
 	.swatches button:focus-visible {
 		outline: 2px solid var(--link);
 	}
-	input.when {
+	.variant input.text.when {
 		width: 100%;
 		margin-top: 8px;
 	}

@@ -171,6 +171,7 @@ export const docs = {
 		suggestHint: 'New text for these words, which you keep or discard later; only Keep writes it into your file.',
 		/** The filing box's variants of the kind chosen: their accessible name, and each one's hover card, the line telling agents when to use it. */
 		variant: 'variant',
+		variantLabel: 'Variant',
 		variantHint: (when: string) => when || 'A variant only tells marks apart; nothing else depends on it.',
 		newField: 'the new text, as LaTeX',
 		whyField: 'why (optional)',

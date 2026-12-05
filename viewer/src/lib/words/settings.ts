@@ -110,6 +110,7 @@ export const settings = {
 		},
 		none: (kind: 'comment' | 'suggestion') => `No variant for ${kind}s: each is drawn in the plain look.`,
 		name: 'Name',
+		namePlaceholder: 'Its name, as Question',
 		nameHint: 'The variant’s name, shown when you file and on each mark’s card. Renaming keeps what carries it.',
 		remove: (name: string) => `Remove ${name}`,
 		removeHint: (kind: 'comment' | 'suggestion') => `Remove this variant. Each ${kind} that carries it is drawn in the plain look.`,
