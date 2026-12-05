@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment or a suggestion shows its thread under its words, with a field to reply in while it waits for the person (`Thread`).
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with a field to reply in while it waits for the person (`Thread`).
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
@@ -77,6 +77,11 @@
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
 
+{#snippet talk()}
+	{@const mine = item.kind === 'comment' || item.kind === 'suggestion'}
+	<div class="talk"><Thread thread={item.thread ?? []} {busy} room={mine && (!done || !!pressed)} onreply={mine && !done && !moved ? onreply : undefined} /></div>
+{/snippet}
+
 {#snippet undo(a: string)}
 	<button use:hovercard={{ text: words.hints[a], delay: QUICK }} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
 {/snippet}
@@ -129,6 +134,7 @@
 			{#if about === 'comment'}
 				<div class="said-whole"><Tex tex={item.body || ''} /></div>
 				{#if item.quote && item.quote !== item.now}<p><span class="label">{words.filedOn}</span> <Tex tex={alone(item.quote)} /></p>{/if}
+				{@render talk()}
 			{/if}
 			{#if confirming}
 				{#if item.state === 'stale'}
@@ -149,10 +155,7 @@
 				{/each}
 			{/if}
 			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex tex={item.body} /></p>{/if}
-			{#if about === 'comment' || about === 'suggestion'}
-				{@const mine = item.kind === 'comment' || item.kind === 'suggestion'}
-				<Thread thread={item.thread ?? []} {busy} room={mine && (!done || !!pressed)} onreply={mine && !done && !moved ? onreply : undefined} />
-			{/if}
+			{#if about === 'suggestion'}{@render talk()}{/if}
 			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : words.removed}</p>{/if}
 			{#if item.kind === 'task'}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
 			{#if item.kind === 'todo'}<p class="said">{words.fill}</p>{/if}
@@ -266,6 +269,9 @@
 	}
 	.said-whole {
 		margin-bottom: 8px;
+	}
+	.talk {
+		margin: -4px 0 8px;
 	}
 	h3 {
 		margin: 10px 0 4px;
