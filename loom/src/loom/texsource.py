@@ -194,7 +194,7 @@ def read(main: Path, report: texreport.Report | None, compiled: Path | None = No
         pairs.update((b + k, a + k) for k in range(n))
     if len(pairs) < min(len(old), len(new)):
         before = statements(old)
-        placed = anchoring.follow(before, statements(new), [anchoring.Note(s.key, s.key) for s in before])
+        placed = anchoring.follow(before, statements(new), [anchoring.Comment(s.key, s.key) for s in before])
         paired = set(pairs.values())
         for s in before:
             if int(s.key) not in paired and (key := placed[s.key].statement) is not None:

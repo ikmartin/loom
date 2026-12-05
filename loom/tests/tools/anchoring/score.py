@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE.parents[3] / "src"))
 sys.path.insert(0, str(HERE.parents[2]))
 
 from anchoring_cases import CASES, doc  # noqa: E402
-from loom.anchoring import Edit, Note, Placement, Statement, Version, follow, place  # noqa: E402
+from loom.anchoring import Comment, Edit, Placement, Statement, Version, follow, place  # noqa: E402
 
 DECLARED = re.compile(r"\\(?:newtheorem|spnewtheorem|declaretheorem(?:\[[^\]]*\])?)\*?\s*\{([^}]+)\}")
 HEADING = ("section", "subsection", "subsubsection")
@@ -262,19 +262,19 @@ def targets(entries: list[Entry]) -> list[tuple[str, int, str]]:
 
 def records(
     entries: list[Entry], picked: list[tuple[str, int, str]]
-) -> tuple[list[Note], list[Edit], dict[str, tuple[str, int, str]]]:
+) -> tuple[list[Comment], list[Edit], dict[str, tuple[str, int, str]]]:
     """A quoted, a whole and a two-word note and an edit on each target, filed on the first version; and each record's target."""
     at = {e["uid"]: s for e, s in zip(entries, version(entries)[1], strict=True)}
     notes, edits, of = [], [], {}
     for t in picked:
         kind, uid, quote = t
         s = at[uid]
-        notes.append(Note(f"{uid}:w", s.key))
+        notes.append(Comment(f"{uid}:w", s.key))
         of[f"{uid}:w"] = (kind, uid, "")
         if not quote:
             continue
         start = s.text.find(quote)
-        notes.append(Note(f"{uid}:q", s.key, quote, (start, start + len(quote))))
+        notes.append(Comment(f"{uid}:q", s.key, quote, (start, start + len(quote))))
         edits.append(Edit(f"{uid}:e", s.key, quote, quote + "X", start))
         of[f"{uid}:q"] = of[f"{uid}:e"] = t
         short = next(
@@ -286,7 +286,7 @@ def records(
             "",
         )
         if short:
-            notes.append(Note(f"{uid}:s", s.key, short, (start, start + len(short))))
+            notes.append(Comment(f"{uid}:s", s.key, short, (start, start + len(short))))
             of[f"{uid}:s"] = (kind, uid, short)
     return notes, edits, of
 
@@ -571,9 +571,9 @@ def run_paper(given: str, thresholds: list[float], tally: dict[tuple[float, str]
                 stands = truth is not None and quote and "quote" not in steps and truth.text.count(quote) == 1
                 words = truth.text.find(quote) if stands and truth is not None else None
                 outcome = judge(rid.rsplit(":", 1)[1], placed, truth, words)
-                record = "edit" if rid.endswith(":e") else "note"
+                record = "edit" if rid.endswith(":e") else "comment"
                 said = [f"{record} {outcome}"]
-                if record == "note" and outcome == "right" and quote:
+                if record == "comment" and outcome == "right" and quote:
                     near = (
                         "right"
                         if placed.span and placed.span[0] == words
@@ -593,7 +593,7 @@ def run_cases(thresholds: list[float]) -> dict[float, Counter[str]]:
     for c in CASES:
         before, after = doc(*c.before), doc(*c.after)
         for t in thresholds:
-            got = follow(before, after, [Note("w", before[c.on].key)], threshold=t)["w"]
+            got = follow(before, after, [Comment("w", before[c.on].key)], threshold=t)["w"]
             placed = next((i for i, s in enumerate(after) if s.key == got.statement), None)
             out[t][
                 "right"
@@ -615,8 +615,8 @@ def v01(run: Path, papers: list[str]) -> Counter[str]:
             if name not in SCENARIOS:
                 continue
             for r in rows:
-                record, o, d = ("edit" if r["type"] == "edit" else "note"), r["outcome"], r.get("detail", "")
-                if o == "wrong" and record == "note":
+                record, o, d = ("edit" if r["type"] == "edit" else "comment"), r["outcome"], r.get("detail", "")
+                if o == "wrong" and record == "comment":
                     o = "right" if d == "other-words" else "wrong"
                 elif o == "wrong":
                     o = "wrong" if d in ("other-block", "other-words") else "lost"
@@ -627,10 +627,10 @@ def v01(run: Path, papers: list[str]) -> Counter[str]:
 
 
 COLUMNS = (
-    "note right",
-    "note wrong",
-    "note lost",
-    "note honest",
+    "comment right",
+    "comment wrong",
+    "comment lost",
+    "comment honest",
     "edit right",
     "edit wrong",
     "edit lost",

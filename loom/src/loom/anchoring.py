@@ -1,6 +1,6 @@
-"""Where each note and suggested edit on a document stands once the document has changed: notes forgiving, edits exact.
+"""Where each comment and suggestion on a document stands once the document has changed: comments forgiving, edits exact.
 
-Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A note stays on its statement, found again by its label or by the most similar text near its old place, or, rewritten past likeness, by its quote standing whole in the one new statement left at its old place; its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggested edit holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken. A document's results, their proofs and its prose are followed together (`place`), a proof only among its result's and a paragraph only within its section.
+Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A comment stays on its statement, found again by its label or by the most similar text near its old place, or, rewritten past likeness, by its quote standing whole in the one new statement left at its old place; its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggestion holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken. A document's results, their proofs and its prose are followed together (`place`), a proof only among its result's and a paragraph only within its section.
 """
 
 from __future__ import annotations
@@ -39,8 +39,8 @@ class Statement:
 
 
 @dataclass(frozen=True)
-class Note:
-    """A note on a statement of the earlier version.
+class Comment:
+    """A comment on a statement of the earlier version.
 
     `quote` is the words originally chosen, as source, '' for the whole statement; `span` is where it was drawn in that version, None for the whole statement.
     """
@@ -53,7 +53,7 @@ class Note:
 
 @dataclass(frozen=True)
 class Edit:
-    """A suggested edit on a statement of the earlier version: `old`, standing at offset `at` of its text, to become `new`."""
+    """A suggestion on a statement of the earlier version: `old`, standing at offset `at` of its text, to become `new`."""
 
     id: str
     statement: str
@@ -75,7 +75,7 @@ class Version:
 class Placement:
     """Where a record stands in the later version.
 
-    `state` is `placed` (at `span` of `statement`), `whole` (a note on its statement as a whole), `stale` (an edit whose old text is not exactly once at its place), `removed` (its statement is gone) or `ambiguous` (two statements equally likely; loom does not guess).
+    `state` is `placed` (at `span` of `statement`), `whole` (a comment on its statement as a whole), `stale` (an edit whose old text is not exactly once at its place), `removed` (its statement is gone) or `ambiguous` (two statements equally likely; loom does not guess).
     """
 
     id: str
@@ -87,7 +87,7 @@ class Placement:
 def follow(
     before: Iterable[Statement],
     after: Iterable[Statement],
-    notes: Iterable[Note] = (),
+    comments: Iterable[Comment] = (),
     edits: Iterable[Edit] = (),
     *,
     threshold: float = THRESHOLD,
@@ -100,10 +100,10 @@ def follow(
         The version the records were filed on.
     after : iterable of Statement
         The version to place them in.
-    notes : iterable of Note, default ()
-        Notes on statements of `before`.
+    comments : iterable of Comment, default ()
+        Comments on statements of `before`.
     edits : iterable of Edit, default ()
-        Suggested edits on statements of `before`.
+        Suggestions on statements of `before`.
     threshold : float, default 0.5
         The share of a quote's tokens a run must hold in order, and of a statement's tokens a candidate must share.
 
@@ -114,14 +114,14 @@ def follow(
 
     See Also
     --------
-    place_quote : a quote's run in one text, for a note filed now.
+    place_quote : a quote's run in one text, for a comment filed now.
     """
     match = _Matcher(before, after, threshold)
     out: dict[str, Placement] = {}
-    records: list[Note | Edit] = [*notes, *edits]
+    records: list[Comment | Edit] = [*comments, *edits]
     for record in records:
         old, new = match.old.at.get(record.statement), match.find(record.statement)
-        if old is not None and new == "removed" and isinstance(record, Note) and record.quote:
+        if old is not None and new == "removed" and isinstance(record, Comment) and record.quote:
             new = match.by_quote(old, record.quote) or new
         if old is None or isinstance(new, str):
             out[record.id] = Placement(record.id, new if isinstance(new, str) else "removed")
@@ -133,7 +133,7 @@ def follow(
 def place(
     before: Version,
     after: Version,
-    notes: Iterable[Note] = (),
+    comments: Iterable[Comment] = (),
     edits: Iterable[Edit] = (),
     *,
     threshold: float = THRESHOLD,
@@ -148,10 +148,10 @@ def place(
         The version the records were filed on, its statements' positions one reading order across the three layers.
     after : Version
         The version to place them in, likewise.
-    notes : iterable of Note, default ()
-        Notes on statements of `before`, of any layer.
+    comments : iterable of Comment, default ()
+        Comments on statements of `before`, of any layer.
     edits : iterable of Edit, default ()
-        Suggested edits on statements of `before`, of any layer.
+        Suggestions on statements of `before`, of any layer.
     threshold : float, default 0.5
         As `follow` takes it.
 
@@ -160,13 +160,13 @@ def place(
     dict of str to Placement
         Each record's placement, by its id, on a statement of `after`.
     """
-    records: list[Note | Edit] = [*notes, *edits]
+    records: list[Comment | Edit] = [*comments, *edits]
     proved = {p.key: (r, k) for r, ps in before.proofs.items() for k, p in enumerate(ps)}
-    probes = [Note("\0" + r, r) for r in {proved[x.statement][0] for x in records if x.statement in proved}]
+    probes = [Comment("\0" + r, r) for r in {proved[x.statement][0] for x in records if x.statement in proved}]
     found = follow(
         _flat(before),
         _flat(after),
-        [*(x for x in records if isinstance(x, Note)), *probes],
+        [*(x for x in records if isinstance(x, Comment)), *probes],
         [x for x in records if isinstance(x, Edit)],
         threshold=threshold,
     )
@@ -184,8 +184,8 @@ def _flat(v: Version) -> list[Statement]:
     return [*v.results, *(replace(p, section=r) for r, ps in v.proofs.items() for p in ps), *v.prose]
 
 
-def within(old: Statement, new: Statement, record: Note | Edit, *, threshold: float = THRESHOLD) -> Placement:
-    """A record on `old` placed in `new`, the statement `old` is now: a note on the run of words best matching its quote near its old place, else on the statement whole; an edit where its old text stands once at its own place, else stale.
+def within(old: Statement, new: Statement, record: Comment | Edit, *, threshold: float = THRESHOLD) -> Placement:
+    """A record on `old` placed in `new`, the statement `old` is now: a comment on the run of words best matching its quote near its old place, else on the statement whole; an edit where its old text stands once at its own place, else stale.
 
     Parameters
     ----------
@@ -193,7 +193,7 @@ def within(old: Statement, new: Statement, record: Note | Edit, *, threshold: fl
         The statement it was filed on.
     new : Statement
         That statement in the later version.
-    record : Note or Edit
+    record : Comment or Edit
         The record.
     threshold : float, default 0.5
         As `place_quote` takes it.
@@ -235,7 +235,7 @@ def place_quote(
     Returns
     -------
     tuple of int, or None
-        The run's start and end offsets in `text`; None when no run matches, so the note marks the whole statement.
+        The run's start and end offsets in `text`; None when no run matches, so the comment marks the whole statement.
     """
     want = [t for t, _, _ in _tokens(quote)]
     have = _tokens(text)
@@ -408,7 +408,7 @@ class _Matcher:
         return "removed"
 
     def by_quote(self, s: Statement, quote: str) -> Statement | None:
-        """`s`, removed by likeness, found again by a note's quote: the one statement left where `s` stood that holds the quote whole; None where there is none, or two.
+        """`s`, removed by likeness, found again by a comment's quote: the one statement left where `s` stood that holds the quote whole; None where there is none, or two.
 
         Where `s` stood is between the places its nearest found neighbours have now. The statement must be of `s`'s kind (and section), a text the earlier version did not have, and one no other statement of the earlier version could stand for, so a look-alike or a moved twin is never taken.
         """

@@ -1,4 +1,4 @@
-"""Notes forgiving, edits exact (`loom.anchoring`): a note stays on its statement and its quote on the best-matching run of its words; a suggested edit holds only where its old text stands exactly once, at its place; and nothing is placed by a guess between two statements."""
+"""Comments forgiving, edits exact (`loom.anchoring`): a comment stays on its statement and its quote on the best-matching run of its words; a suggestion holds only where its old text stands exactly once, at its place; and nothing is placed by a guess between two statements."""
 
 from __future__ import annotations
 
@@ -11,21 +11,21 @@ from types import ModuleType
 import pytest
 
 from anchoring_cases import CASES, Case, doc
-from loom.anchoring import Edit, Note, Placement, Statement, Version, follow, place, place_quote
+from loom.anchoring import Comment, Edit, Placement, Statement, Version, follow, place, place_quote
 
 TOOLS = Path(__file__).resolve().parent / "tools" / "anchoring"
 
 
 def filed(case: Case) -> tuple[list[Statement], list[Statement], dict[str, Placement]]:
-    """A case's two versions, and where its whole note, quoted note and edit stand after the change."""
+    """A case's two versions, and where its whole comment, quoted comment and edit stand after the change."""
     before, after = doc(*case.before), doc(*case.after)
     on = before[case.on]
-    notes = [Note("whole", on.key)]
+    comments = [Comment("whole", on.key)]
     if case.quote:
         at = on.text.index(case.quote)
-        notes.append(Note("quoted", on.key, case.quote, (at, at + len(case.quote))))
+        comments.append(Comment("quoted", on.key, case.quote, (at, at + len(case.quote))))
     edits = [Edit("edit", on.key, case.edit, "NEW", on.text.index(case.edit))] if case.edit else []
-    return before, after, follow(before, after, notes, edits)
+    return before, after, follow(before, after, comments, edits)
 
 
 def index(after: list[Statement], placed: Placement) -> int | None:
@@ -56,7 +56,7 @@ def test_no_ported_scenario_puts_a_note_on_a_wrong_statement(threshold: float) -
     wrong = []
     for case in CASES:
         before, after = doc(*case.before), doc(*case.after)
-        placed = index(after, follow(before, after, [Note("n", before[case.on].key)], threshold=threshold)["n"])
+        placed = index(after, follow(before, after, [Comment("n", before[case.on].key)], threshold=threshold)["n"])
         if placed is not None and placed not in case.truth:
             wrong.append(case.name)
     assert wrong == []
@@ -141,11 +141,11 @@ def test_a_run_is_at_most_twice_the_quotes_length() -> None:
 def test_a_note_whose_quote_no_run_matches_marks_its_statement_whole() -> None:
     before = doc(("lemma", "Every widget has a first part that is never empty."))
     after = doc(("lemma", "Every widget has a first part that holds a point."))
-    got = follow(before, after, [Note("n", "lemma:1", "is never empty", (39, 53))])["n"]
+    got = follow(before, after, [Comment("n", "lemma:1", "is never empty", (39, 53))])["n"]
     assert (got.state, got.statement, got.span) == ("whole", "lemma:1", None)
 
 
-# ---------------------------------------------------------------- a suggested edit
+# ---------------------------------------------------------------- a suggestion
 
 
 LEMMA = "Every finite graph with minimum degree three contains an even cycle."
@@ -228,15 +228,15 @@ def test_on_an_unchanged_document_every_record_stays_where_it_was() -> None:
         ("para", "Further words, said twice."),
     ]
     version = doc(*parts)
-    notes = [Note(s.key, s.key, s.text[:12], (0, 12)) if s.text else Note(s.key, s.key) for s in version]
-    got = follow(version, doc(*parts), notes)
-    assert {k: (p.statement, p.span) for k, p in got.items()} == {n.id: (n.id, n.span) for n in notes}
+    comments = [Comment(s.key, s.key, s.text[:12], (0, 12)) if s.text else Comment(s.key, s.key) for s in version]
+    got = follow(version, doc(*parts), comments)
+    assert {k: (p.statement, p.span) for k, p in got.items()} == {n.id: (n.id, n.span) for n in comments}
 
 
 def test_two_statements_equally_likely_take_none_and_say_so() -> None:
     before = doc(("remark", "We fix notation."), ("lemma", LEMMA), ("lemma", LEMMA), ("remark", "The bound is sharp."))
     after = doc(("remark", "We fix notation."), ("lemma", LEMMA), ("remark", "The bound is sharp."))
-    got = follow(before, after, [Note("a", "lemma:1"), Note("b", "lemma:2")])
+    got = follow(before, after, [Comment("a", "lemma:1"), Comment("b", "lemma:2")])
     assert {p.state for p in got.values()} == {"ambiguous"} and {p.statement for p in got.values()} == {None}
 
 
@@ -244,7 +244,7 @@ def test_a_note_never_moves_to_another_statement_holding_its_quote() -> None:
     before = doc(("lemma", LEMMA), ("lemma", "Every planar graph contains an even cycle or a triangle."))
     after = doc(("lemma", "Every planar graph contains an even cycle or a triangle."))
     got = follow(
-        before, after, [Note("n", "lemma:1", "contains an even cycle", (LEMMA.index("contains"), len(LEMMA) - 1))]
+        before, after, [Comment("n", "lemma:1", "contains an even cycle", (LEMMA.index("contains"), len(LEMMA) - 1))]
     )["n"]
     assert (got.state, got.statement) == ("removed", None)
 
@@ -255,11 +255,11 @@ REWRITTEN = "Rewritten: the argument now runs otherwise, and contains an even cy
 
 
 def rewritten(*middle: tuple[str, str]) -> Placement:
-    """A quoted note on the lemma between two remarks, after the lemma's text is rewritten past likeness and `middle` stands between the remarks."""
+    """A quoted comment on the lemma between two remarks, after the lemma's text is rewritten past likeness and `middle` stands between the remarks."""
     before = doc(("remark", FIRST), ("lemma", LEMMA), ("remark", LAST))
     after = doc(("remark", FIRST), *middle, ("remark", LAST))
     at = LEMMA.index("contains an even cycle")
-    return follow(before, after, [Note("n", "lemma:1", "contains an even cycle", (at, at + 22))])["n"]
+    return follow(before, after, [Comment("n", "lemma:1", "contains an even cycle", (at, at + 22))])["n"]
 
 
 def test_a_statement_rewritten_past_likeness_is_found_again_by_its_quote_where_it_stood() -> None:
@@ -279,13 +279,13 @@ def test_a_rewritten_statement_is_never_found_by_its_quote_in_a_text_another_sta
     before = doc(("remark", FIRST), ("lemma", injective), ("lemma", surjective))
     after = doc(("remark", FIRST), ("lemma", surjective), ("lemma", injective + " Indeed, a co-author added this."))
     at = injective.index("of equal dimension")
-    got = follow(before, after, [Note("n", "lemma:1", "of equal dimension", (at, at + 18))])["n"]
+    got = follow(before, after, [Comment("n", "lemma:1", "of equal dimension", (at, at + 18))])["n"]
     assert (got.state, got.statement) == ("removed", None)
 
 
 def test_a_record_on_no_statement_of_the_earlier_version_is_removed() -> None:
     got = follow(
-        doc(("lemma", LEMMA)), doc(("lemma", LEMMA)), [Note("n", "lemma:9")], [Edit("e", "lemma:9", "an", "a", 0)]
+        doc(("lemma", LEMMA)), doc(("lemma", LEMMA)), [Comment("n", "lemma:9")], [Edit("e", "lemma:9", "an", "a", 0)]
     )
     assert {p.state for p in got.values()} == {"removed"}
 
@@ -299,7 +299,7 @@ SAME = "We recall the definitions we need, with references for each."
 def test_a_paragraph_is_looked_for_only_in_its_sections_match() -> None:
     before = doc(("section", "Widgets"), ("para", SAME), ("section", "Gadgets"), ("para", "Gadgets are finite."))
     after = doc(("section", "Gadgets"), ("para", "Gadgets are finite."), ("section", "Sprockets"), ("para", SAME))
-    assert follow(before, after, [Note("n", "para:1")])["n"].state == "removed"
+    assert follow(before, after, [Comment("n", "para:1")])["n"].state == "removed"
 
 
 def test_a_paragraph_follows_its_section_when_the_section_moves() -> None:
@@ -310,14 +310,14 @@ def test_a_paragraph_follows_its_section_when_the_section_moves() -> None:
     )
     other = (("section", "Gadgets"), ("para", "Gadgets are finite sets with a marked point."))
     before, after = doc(*widgets, *other), doc(*other, *widgets)
-    got = follow(before, after, [Note("n", "para:2", "a finite set", (12, 24))])["n"]
+    got = follow(before, after, [Comment("n", "para:2", "a finite set", (12, 24))])["n"]
     assert (got.statement, got.state) == ("para:3", "placed")
 
 
 def test_prose_before_every_section_is_looked_for_only_there() -> None:
     before = doc(("para", SAME), ("section", "Widgets"), ("para", "Widgets are finite."))
     after = doc(("section", "Widgets"), ("para", "Widgets are finite."), ("para", SAME))
-    assert follow(before, after, [Note("n", "para:1")])["n"].state == "removed"
+    assert follow(before, after, [Comment("n", "para:1")])["n"].state == "removed"
 
 
 # ---------------------------------------------------------------- a document's layers: results, their proofs, its prose
@@ -335,8 +335,8 @@ def test_a_record_on_a_proof_stands_on_the_same_proof_of_the_result_found_for_it
         {"lemma:2": [Statement("lemma:2/0", "proof", rewritten, 0)]},
     )
     at, end = PATH.index("a longest path"), PATH.index("its last vertex")
-    notes = [Note("q", "lemma:1/0", "a longest path", (at, at + 14)), Note("w", "lemma:1/0")]
-    got = place(before, after, notes, [Edit("e", "lemma:1/0", "its last vertex", "its end", end)])
+    comments = [Comment("q", "lemma:1/0", "a longest path", (at, at + 14)), Comment("w", "lemma:1/0")]
+    got = place(before, after, comments, [Edit("e", "lemma:1/0", "its last vertex", "its end", end)])
     assert (got["q"].state, got["q"].statement, got["w"].state) == ("placed", "lemma:2/0", "whole")
     assert got["q"].span is not None and rewritten[slice(*got["q"].span)] == "a longest path"
     assert (got["e"].state, got["e"].statement) == ("stale", "lemma:2/0")
@@ -347,10 +347,10 @@ def test_a_proof_that_goes_or_whose_result_goes_takes_its_records_to_the_removed
     proofs = [Statement("lemma:1/0", "proof", PATH, 0), Statement("lemma:1/1", "proof", second, 1)]
     before = Version(doc(("lemma", GRAPH, "cycle")), {"lemma:1": proofs})
     one = Version(doc(("lemma", GRAPH, "cycle")), {"lemma:1": [Statement("lemma:1/0", "proof", second, 0)]})
-    got = place(before, one, [Note("a", "lemma:1/0"), Note("b", "lemma:1/1")])
+    got = place(before, one, [Comment("a", "lemma:1/0"), Comment("b", "lemma:1/1")])
     assert (got["a"].state, got["b"].state, got["b"].statement) == ("removed", "whole", "lemma:1/0")
     gone = Version(doc(("lemma", "A tree on two or more vertices has a leaf.")))
-    assert place(before, gone, [Note("a", "lemma:1/0")])["a"].state == "removed"
+    assert place(before, gone, [Comment("a", "lemma:1/0")])["a"].state == "removed"
 
 
 # ---------------------------------------------------------------- the harness, as data
@@ -406,7 +406,7 @@ def test_the_harness_replays_v01s_scenarios_on_a_paper_and_places_nothing_wrong(
     tally: dict[tuple[float, str], Counter[str]] = {(0.5, s): Counter() for s in [*score.SCENARIOS, *score.LAYERS]}
     score.run_paper(str(tmp_path), [0.5], tally)
     total = sum((tally[0.5, s] for s in score.SCENARIOS), Counter())
-    assert total["note right"] > 100 and total["edit right"] > 30
-    assert total["note wrong"] == total["edit wrong"] == 0
+    assert total["comment right"] > 100 and total["edit right"] > 30
+    assert total["comment wrong"] == total["edit wrong"] == 0
     for layer in score.LAYERS:  # results, proofs and prose, each scored
-        assert tally[0.5, layer]["note right"] > 0 and tally[0.5, layer]["note wrong"] == 0, layer
+        assert tally[0.5, layer]["comment right"] > 0 and tally[0.5, layer]["comment wrong"] == 0, layer

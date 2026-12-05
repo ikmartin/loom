@@ -856,11 +856,11 @@ def _carry(
             if (key := spot.statement) is None:
                 continue
             if isinstance(r, Comment):
-                notes.append(anchoring.Note(r.id, key, r.quote, spot.span))
+                notes.append(anchoring.Comment(r.id, key, r.quote, spot.span))
             elif spot.state == "placed" and spot.span is not None:
                 edits.append(anchoring.Edit(r.id, key, r.old, r.new, spot.span[0]))
             else:  # a stale suggestion keeps to its statement, beside which it is listed
-                notes.append(anchoring.Note(r.id, key))
+                notes.append(anchoring.Comment(r.id, key))
                 whole.add(r.id)
         for rid, p in anchoring.place(_layers(before), _layers(after), notes, edits).items():
             moved[rid] = Spot("stale" if rid in whole and p.statement is not None else p.state, p.statement, p.span)
