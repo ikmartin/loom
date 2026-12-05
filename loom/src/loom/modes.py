@@ -10,6 +10,8 @@ import json
 import re
 from pathlib import Path
 
+from loom import quiltfile
+
 #: The modes loom ships, in the order the person meets them.
 NAMES = ("referee", "review", "simplify", "flow", "audit", "question", "quick", "draft", "formalize", "ingest", "tasks")
 #: Where Claude Code reads a project's skills, quilt-relative.
@@ -71,7 +73,7 @@ def orientation() -> str:
 
 
 def place(quilt: Path) -> dict[str, str]:
-    """Place loom's modes in the quilt as skills, and its orientation, bringing up to date each that nobody has edited.
+    """Place loom's modes in the quilt as skills, and its orientation, bringing up to date each that nobody has edited; Claude Code's permission file is made to deny agents what `quilt.toml` does (`quiltfile.claude`).
 
     Parameters
     ----------
@@ -84,6 +86,7 @@ def place(quilt: Path) -> dict[str, str]:
         For each mode, and for `orientation`, what was done: `placed` where there was no file, `updated` where loom's earlier text was there unedited, `unchanged` where this text was, and `kept` where the person had edited theirs, loom's then written beside it with `.new` added to its name.
     """
     done = {name: _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name), _MARKED) for name in NAMES}
+    quiltfile.claude(quilt, create=True)
     return done | {"orientation": _put(quilt / ORIENTATION, orientation(), _NOTED)}
 
 

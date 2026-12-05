@@ -57,6 +57,10 @@ def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_on
     placed = tmp_path / modes.ORIENTATION
     assert modes.place(tmp_path)["orientation"] == "placed" and placed.read_text() == text
     assert not (tmp_path / "CLAUDE.md").exists() and not (tmp_path / "AGENTS.md").exists()
+    assert (
+        "`[agents] deny`" in text and "`quilt.toml`" in text
+    )  # where an agent may not write, pointed to rather than listed
+    assert "Edit(/quilt.toml)" in (tmp_path / ".claude/settings.json").read_text()  # Claude Code holds it to that too
     placed.write_text(text.replace("plain text", "plain text, mostly"))
     assert modes.place(tmp_path)["orientation"] == "kept" and "mostly" in placed.read_text()
     assert placed.with_name("loom.md.new").read_text() == text
