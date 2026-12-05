@@ -31,7 +31,7 @@ uv run python tests/tools/agentcost/table.py --root SCRATCH/agentcost           
 
 Cells are played one at a time, run 1 of every scenario and arm before run 2, and a cell that already has a `result.json` is skipped unless `--force`. Other options: `--arms`, `--model` (default `opus`), `--turn-timeout` (seconds a Claude call may take, default 1500), `--scripts` (another folder of scenario scripts).
 
-**What it costs.** In the value study plain Claude Code spent about $5 on A, $4 on B, $2.70 on C and $1.60 on D, and took about 16, 16, 6 and 6 minutes: about $13.50 and 45 minutes a run of all four, so about $55 and three hours for both arms twice. Every dollar is the author's.
+**What it costs.** In the value study plain Claude Code spent about $5 on A, $4 on B, $2.70 on C and $1.60 on D, and took about 16, 16, 6 and 6 minutes: about $13.50 and 45 minutes a run of all four, so about $55 and three hours for both arms twice. Scenario R took $0.51 and $0.50, about a minute and a half each, in its first two runs. Every dollar is the author's.
 
 ## What a run leaves
 
