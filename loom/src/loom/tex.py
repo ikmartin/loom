@@ -34,6 +34,8 @@ FONT_NAMES = Path("luatex-cache") / "generic" / "names"
 TIMEOUT = 300
 #: A line TeX starts an error with, under `-file-line-error`: the file, its line and the message; or `!` and the message where TeX has no file.
 _ERROR = re.compile(r"^(?:(?P<file>[^\s:][^:]*):(?P<line>\d+): |! )(?P<what>.+)$")
+#: A line a package's error goes on over: its name in parentheses, then more of the message.
+_GOES_ON = re.compile(r"^\(([\w@.-]+)\)\s+(\S.*?)\s*$")
 #: The line of context TeX prints after every error: the line it stopped at, or what it was reading instead.
 _CONTEXT = re.compile(
     r"^(l\.\d+ |<(\*|insert|read [*\d]+|argument|template|recently read|to be read again|inserted text|output|every\w+|mark|write)> )"
@@ -331,7 +333,9 @@ def first_error(log: str, said: str, stage: Path, document: str) -> Outcome:
         context = next((j for j in following if _CONTEXT.match(lines[j]) or _ERROR.match(lines[j])), None)
         if context is None or not _CONTEXT.match(lines[context]):
             continue
-        shown = [m.group("what"), lines[context]]
+        # a package's error goes on over lines that start with its name in parentheses, where fontspec says which font it missed
+        message = [m.group("what").strip(), *(c[2] for c in map(_GOES_ON.match, lines[i + 1 : context]) if c)]
+        shown = [" ".join(message), lines[context]]
         if context + 1 < len(lines) and lines[context + 1].strip():
             shown.append(lines[context + 1])
         file, at = m.group("file"), m.group("line")

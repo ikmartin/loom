@@ -114,8 +114,14 @@ LaTeX2e <2023-11-01>
             "Missing $ inserted.\n<inserted text> \n                $",
         ),
         ("! Emergency stop.\n<*> main.tex\n", None, None, "Emergency stop.\n<*> main.tex"),
+        (
+            './main.tex:4: Package fontspec Error: \n(fontspec)                The font "Fancy" cannot be found; this\n(fontspec)                may be but usually is not a fontspec bug.\n\nFor immediate help type H <return>.\n ...                                              \n\nl.4 \\setmainfont{Fancy}\n',
+            "paper/main.tex",
+            4,
+            'Package fontspec Error: The font "Fancy" cannot be found; this may be but usually is not a fontspec bug.\nl.4 \\setmainfont{Fancy}',
+        ),
     ],
-    ids=["control sequence", "latex error in an input", "in a package", "no file"],
+    ids=["control sequence", "latex error in an input", "in a package", "no file", "a package's lines after it"],
 )
 def test_the_first_error_is_tex_s_own_message_with_its_file_and_line(
     tmp_path: Path, error: str, file: str | None, line: int | None, message: str
