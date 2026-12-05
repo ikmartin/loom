@@ -24,7 +24,8 @@ def get(session: Any, path: str, query: dict[str, str]) -> tuple[HTTPStatus, byt
     """A GET under `PREFIX`: the status, the body, its type and any headers."""
     quilt, lib = session.quilt, store.load(session.quilt)
     if path == PREFIX:
-        works = [_summary(quilt, lib, w) for w in lib.works()]
+        made = store.written(quilt)
+        works = [_summary(quilt, lib, w, made) for w in lib.works()]
         asked = [{"id": t.id, "kind": t.kind, "work": t.record, "time": t.time, "state": s} for t, s in tasks.standing(quilt)]  # fmt: skip
         cited = sorted({n.id if n.kind == node.REFERENCE else n.source for _, _, n in _rests(session, lib)})
         body: Any = {"works": works, "cited": cited, "fetch": person.read().settings["library"]["fetch"], "tasks": asked, "problems": lib.problems}  # fmt: skip
@@ -99,15 +100,17 @@ def _brief(lib: store.Library, n: node.Node) -> dict[str, Any]:
     return {"id": n.id, "head": find.head(n, lib), "stub": n.stub, "work": n.source, "number": n.number}
 
 
-def _summary(quilt: Path, lib: store.Library, w: node.Node) -> dict[str, Any]:
-    """A work as the list of works shows it."""
+def _summary(quilt: Path, lib: store.Library, w: node.Node, made: dict[str, tuple[str, str]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """A work as the list of works shows it: an entry naming no title is titled by its note, as a paper's own bibliography prints it, and one a digest made from such a bibliography says so (`cited_by_work`), apart from those of the person's documents."""
     e = (bib.read(w.body) or [bib.Entry("misc", store.entry_key(w.body))])[0]
     mine = [n for n in lib.of(w.id)]
     digested = [str(x.get("time")) for x in store.events(quilt) if x.get("event") == "digested" and x.get("work") == w.id]  # fmt: skip
+    how = (made if made is not None else store.written(quilt)).get(w.id, ("", ""))[1]
     return {
         "id": w.id,
         "key": e.key,
-        "title": e.fields.get("title", ""),
+        "cited_by_work": how == "extracted",
+        "title": e.fields.get("title") or e.fields.get("note", ""),
         "authors": e.fields.get("author", ""),
         "year": e.fields.get("year") or e.fields.get("date", "")[:4],
         "arxiv": bib.arxiv(e),

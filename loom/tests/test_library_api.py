@@ -106,6 +106,8 @@ def test_the_works_the_document_cites_are_named_by_their_reference(
     port, quilt, _ = served
     monkeypatch.setattr(api, "_rests", lambda session, lib: [("main.tex", 3, LEMMA), ("main.tex", 9, REF)])
     store.write(quilt, [Node("q-0005-ref", "reference", "@online{Rom22,\n  date = {2022-07-04},\n}\n")], how="gathered", by="loom")  # fmt: skip
+    store.write(quilt, [Node("q-0006-ref", "reference", "@misc{bf,\n  note = {K. Behrend, The cone.},\n}\n")], how="extracted", by="loom")  # fmt: skip
     got = _ask(port, "GET", "/api/library")[1]
-    # biblatex's date gives the year where no year is written
-    assert got["cited"] == [REF.id] and [w["year"] for w in got["works"]] == ["2024", "2022"]
+    # biblatex's date gives the year where no year is written; a work a digest made from a paper's bibliography says so, titled by its note
+    assert got["cited"] == [REF.id] and [w["year"] for w in got["works"]] == ["2024", "2022", ""]
+    assert [(w["title"], w["cited_by_work"]) for w in got["works"][1:]] == [("", False), ("K. Behrend, The cone.", True)]  # fmt: skip
