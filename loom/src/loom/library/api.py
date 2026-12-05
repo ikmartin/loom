@@ -109,7 +109,7 @@ def _summary(quilt: Path, lib: store.Library, w: node.Node) -> dict[str, Any]:
         "key": e.key,
         "title": e.fields.get("title", ""),
         "authors": e.fields.get("author", ""),
-        "year": e.fields.get("year", ""),
+        "year": e.fields.get("year") or e.fields.get("date", "")[:4],
         "arxiv": bib.arxiv(e),
         "pdf": w.pdf or None,
         "tex": bool(w.tex),

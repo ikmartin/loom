@@ -103,6 +103,9 @@ def test_the_person_confirms_a_node_attaches_a_pdf_and_asks_an_agent_from_the_vi
 def test_the_works_the_document_cites_are_named_by_their_reference(
     served: tuple[int, Path, Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    port, _, _ = served
+    port, quilt, _ = served
     monkeypatch.setattr(api, "_rests", lambda session, lib: [("main.tex", 3, LEMMA), ("main.tex", 9, REF)])
-    assert _ask(port, "GET", "/api/library")[1]["cited"] == [REF.id]
+    store.write(quilt, [Node("q-0005-ref", "reference", "@online{Rom22,\n  date = {2022-07-04},\n}\n")], how="gathered", by="loom")  # fmt: skip
+    got = _ask(port, "GET", "/api/library")[1]
+    # biblatex's date gives the year where no year is written
+    assert got["cited"] == [REF.id] and [w["year"] for w in got["works"]] == ["2024", "2022"]
