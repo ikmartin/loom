@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Documents: the quilt's main document, chosen from the `.tex` files that begin one, and the TeX engine it compiles with; each written into `quilt.toml` at once, and `loom serve` shows and compiles as they say. Where the command line named the document, or the document names its own engine, the row says so.
+	// Settings › Documents: the quilt's main document, chosen from the `.tex` files that begin one, and the TeX engine it compiles with; each written into `quilt.toml` at once, and `loom serve` shows and compiles as they say. Where the command line named the document, the row says so and its choice waits for the next start; where the document names its own engine, the switch is dimmed on that engine and the row says once that the document's line wins.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { shared, type Engine } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
@@ -11,20 +11,21 @@
 	const what = $derived(
 		[words.mainWhat, shared.pinned && shared.document ? words.pinned(shared.document) : '', !shared.documents.length ? words.mainNone : ''].filter(Boolean).join(' ')
 	);
-	const own = $derived(shared.program && shared.document && shared.program !== tex.engine ? words.program(shared.document, words.engines[shared.program][0]) : '');
+	/** The engine the shown document's own `% !TEX program` line names, which wins over the switch. */
+	const line = $derived(shared.document ? shared.program : null);
 </script>
 
 <div class="card">
 	<Row name={words.main} {what}>
 		<span class="pick">
-			<select aria-label={words.main} value={tex.main} use:hovercard={{ text: words.mainHint, delay: QUICK }} onchange={(e) => void shared.set('tex', 'main', e.currentTarget.value)}>
+			<select aria-label={words.main} value={tex.main} use:hovercard={{ text: shared.pinned ? words.mainHintPinned : words.mainHint, delay: QUICK }} onchange={(e) => void shared.set('tex', 'main', e.currentTarget.value)}>
 				<option value="">{words.mainUnset(shared.documents.length === 1 ? shared.documents[0] : null)}</option>
 				{#each listed as path (path)}<option value={path}>{path}</option>{/each}
 			</select>
 		</span>
 	</Row>
-	<Row name={words.engine} what={own ? `${words.engineWhat} ${own}` : words.engineWhat}>
-		<Seg label={words.engine} options={words.engines} current={tex.engine} pick={(v) => void shared.set('tex', 'engine', v as Engine)} />
+	<Row name={words.engine} what={line && shared.document ? words.engineOwn(shared.document, words.engines[line][0]) : words.engineWhat}>
+		<Seg label={words.engine} options={words.engines} current={line ?? tex.engine} dim={!!line} pick={(v) => line || void shared.set('tex', 'engine', v as Engine)} />
 	</Row>
 </div>
 

@@ -43,9 +43,11 @@
 	.what.warn {
 		color: var(--state-incomplete);
 	}
+	/* a span of code never breaks, so `% !TEX program` reads whole */
 	code {
 		font-family: var(--mono);
 		font-size: 0.92em;
+		white-space: nowrap;
 	}
 	.control {
 		display: flex;

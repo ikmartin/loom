@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Agents: where agents may not write, as `.gitignore` patterns from the quilt's top, each removed by its ×, another added by the field; what no agent ever writes; and how each agent is held to the list, with why Claude Code's permission file lags it where it does. The file tree's marks change the same list.
+	// Settings › Agents: where agents may not write, as `.gitignore` patterns from the quilt's top, each removed by its ×, another added by the field, a pattern loom cannot use said on a line kept for it under the field, what was typed kept, so nothing above or beside the field moves; what no agent ever writes; and how each agent is held to the list, with why Claude Code's permission file lags it where it does. The file tree's marks change the same list.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { shared } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
@@ -7,11 +7,13 @@
 
 	const deny = $derived(shared.settings.agents.deny);
 	let pattern = $state('');
+	/** Why the pattern typed was not added; '' while there is nothing to say. */
+	let why = $state('');
 
-	function add(): void {
+	async function add(): Promise<void> {
 		const p = pattern.trim();
-		if (p && !deny.includes(p)) void shared.set('agents', 'deny', [...deny, p]);
-		pattern = '';
+		why = p && !deny.includes(p) ? await shared.deny([...deny, p]) : '';
+		if (!why) pattern = '';
 	}
 </script>
 
@@ -28,12 +30,13 @@
 			class="add"
 			onsubmit={(e) => {
 				e.preventDefault();
-				add();
+				void add();
 			}}
 		>
-			<input class="text mono" bind:value={pattern} placeholder={words.denyPlaceholder} aria-label={words.denyLabel} spellcheck="false" autocomplete="off" />
+			<input class="text mono" bind:value={pattern} oninput={() => (why = '')} placeholder={words.denyPlaceholder} aria-label={words.denyLabel} spellcheck="false" autocomplete="off" />
 			<button class="act" type="submit" disabled={!pattern.trim()} use:hovercard={{ text: words.addHint, delay: QUICK }}>{words.add}</button>
 		</form>
+		<p class="why" role="status">{why}</p>
 	</Row>
 	<Row name={words.always} what={words.alwaysWhat} stack>
 		<div class="chips">
@@ -44,9 +47,12 @@
 </div>
 
 <style>
+	/* as tall with no chip as with one, so the field below holds still */
 	.chips {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
+		min-height: 28px;
 		gap: 6px;
 		margin-top: 10px;
 	}
@@ -87,6 +93,14 @@
 	.none {
 		font-size: 12.5px;
 		color: var(--ink-faint);
+	}
+	/* a line kept for why a pattern was not added */
+	.why {
+		min-height: 18px;
+		margin: 6px 0 0;
+		font-size: 12.5px;
+		line-height: 18px;
+		color: var(--state-incomplete);
 	}
 	.add {
 		display: flex;

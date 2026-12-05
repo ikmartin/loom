@@ -62,6 +62,15 @@ class Shared {
 		await this.#answer(await send('/api/quilt', { [table]: { [key]: value } }));
 	}
 
+	/** Write `list` as where agents may not write; '' once written, else why not in the person's words, for the page to say where they typed rather than over it. */
+	async deny(list: string[]): Promise<string> {
+		const answer = await send('/api/quilt', { agents: { deny: list } });
+		if (!answer.ok) return answer.body.message ?? words.unsaved;
+		this.refused = '';
+		this.#take(answer.body as Said);
+		return '';
+	}
+
 	/** Keep agents out of the listed `path` (a folder where `folder`), or let them back, as its mark in the tree says. */
 	async toggle(path: string, folder: boolean): Promise<void> {
 		await this.#answer(await send('/api/deny', { path, folder }));

@@ -20,6 +20,8 @@ export const docs = {
 		agentsMay: (name: string, folder: boolean) => `Agents may write ${folder ? `anything in ${name}` : name}. Click to keep them out.`,
 		agentsMayNot: (name: string, folder: boolean) => `Agents may not write ${folder ? `anything in ${name}` : name}. Click to let them.`,
 		always: 'No agent writes quilt.toml: the quilt’s settings are yours alone.',
+		agentsPartly: (name: string, kept: string[]) =>
+			`Agents may write in ${name}, except ${kept.length > 3 ? `${kept.slice(0, 3).join(', ')} and ${kept.length - 3} more` : kept.join(kept.length === 2 ? ' and ' : ', ')}. Click to keep them out of all of it.`,
 		keptBy: (name: string, by: string) => `Agents may not write ${name}: ${by} keeps them out, as Settings › Agents lists it, so a click here changes nothing.`,
 		/** In the pane where several files begin a document and quilt.toml names none. */
 		several: (n: number) => `${n} files in this quilt begin a document. Which is its main one?`,

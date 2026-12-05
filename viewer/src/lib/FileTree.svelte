@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which.
 	import { openInApp, type Listing, type Mark } from './api';
-	import { hovercard, QUICK } from './hovercards.svelte';
+	import { tick } from 'svelte';
+	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
 	import { shared } from './quilt.svelte';
 	import { ancestors, tree, type Folder, type Row } from './tree';
 	import { keep, kept, ui } from './ui.svelte';
@@ -39,8 +40,16 @@
 	/** What a row's mark says under the pointer. */
 	function hint(m: Mark | undefined, name: string, folder: boolean): string {
 		if (!m) return words.tree.agentsMay(name, folder);
+		if (m.partial) return words.tree.agentsPartly(name, m.partial);
 		if (m.always) return words.tree.always;
 		return m.own ? words.tree.agentsMayNot(name, folder) : words.tree.keptBy(name, m.by);
+	}
+
+	/** Keep agents out of `path` or let them back, then show its mark's card again, in its new words, while the pointer is still on it. */
+	async function flip(mark: HTMLElement, path: string, folder: boolean): Promise<void> {
+		await shared.toggle(path, folder);
+		await tick();
+		if (mark.isConnected && mark.matches(':hover')) hovercards.arm(mark, mark.getAttribute('aria-description') ?? '', 'beside', 0);
 	}
 
 	async function choose(row: Row): Promise<void> {
@@ -61,14 +70,15 @@
 	{@const toggles = !m || m.own}
 	<button
 		class="ai"
-		class:off={!!m}
+		class:off={!!m && !m.partial}
+		class:part={!!m?.partial}
 		class:fixed={!toggles}
 		aria-label={words.tree.mark}
-		aria-pressed={!!m}
+		aria-pressed={m?.partial ? 'mixed' : !!m}
 		aria-disabled={!toggles}
 		data-path={path}
 		use:hovercard={{ text: hint(m, name, folder), place: 'beside', delay: QUICK }}
-		onclick={() => toggles && void shared.toggle(path, folder)}><span>{words.tree.glyph}</span></button
+		onclick={(e) => toggles && void flip(e.currentTarget, path, folder)}><span>{words.tree.glyph}</span></button
 	>
 {/snippet}
 
@@ -205,7 +215,8 @@
 	}
 	.row:hover > .ai,
 	.ai:focus-visible,
-	.ai.off {
+	.ai.off,
+	.ai.part {
 		opacity: 1;
 	}
 	.ai:not(.fixed):hover {
@@ -227,6 +238,11 @@
 	.ai.off span {
 		color: var(--ink-soft);
 		background: linear-gradient(to top right, transparent calc(50% - 0.7px), currentColor calc(50% - 0.7px), currentColor calc(50% + 0.7px), transparent calc(50% + 0.7px)) center / 80% 90% no-repeat;
+	}
+	/* a folder agents may write that holds what they may not: faint, its stroke only half across */
+	.ai.part span {
+		color: var(--ink-faint);
+		background: linear-gradient(to top right, transparent calc(50% - 0.7px), currentColor calc(50% - 0.7px), currentColor calc(50% + 0.7px), transparent calc(50% + 0.7px)) right top / 45% 50% no-repeat;
 	}
 	.ai.off.fixed span {
 		color: var(--ink-faint);

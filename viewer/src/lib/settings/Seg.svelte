@@ -1,11 +1,11 @@
 <script lang="ts">
-	// One setting's values as one control, v0.1's: a row of choices, the chosen one raised, each with a hover card saying what it gives.
+	// One setting's values as one control, v0.1's: a row of choices, the chosen one raised, each with a hover card saying what it gives; every choice has the same border and weight, so a click moves none. `dim` draws it faint where something else decides, its choice shown.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 
-	let { label, options, current, pick }: { label: string; options: Record<string, readonly string[]>; current: string; pick: (v: string) => void } = $props();
+	let { label, options, current, pick, dim = false }: { label: string; options: Record<string, readonly string[]>; current: string; pick: (v: string) => void; dim?: boolean } = $props();
 </script>
 
-<div class="seg" role="radiogroup" aria-label={label}>
+<div class="seg" class:dim role="radiogroup" aria-label={label} aria-disabled={dim}>
 	{#each Object.entries(options) as [v, [said, hint]] (v)}
 		<button role="radio" aria-checked={current === v} use:hovercard={{ text: hint, delay: QUICK }} onclick={() => pick(v)}>{said}</button>
 	{/each}
@@ -29,7 +29,7 @@
 		white-space: nowrap;
 		color: var(--ink-soft);
 		background: none;
-		border: 0;
+		border: 1px solid transparent;
 		border-radius: 6px;
 		cursor: pointer;
 	}
@@ -38,11 +38,15 @@
 	}
 	button[aria-checked='true'] {
 		color: var(--ink);
-		font-weight: 500;
 		background: var(--sheet);
-		box-shadow:
-			0 0 0 1px var(--rule-strong),
-			0 1px 2px rgb(0 0 0 / 8%);
+		border-color: var(--rule-strong);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+	}
+	.dim {
+		opacity: 0.5;
+	}
+	.dim button {
+		cursor: default;
 	}
 	button:focus-visible {
 		outline: 2px solid var(--link);

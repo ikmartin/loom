@@ -71,20 +71,21 @@ export const settings = {
 	mainWhat: 'The document loom compiles and shows as its PDF, for everyone who opens this quilt.',
 	mainUnset: (only: string | null) => (only ? `Unset: ${only}, the one document` : 'Unset'),
 	mainHint: 'Choose the document loom compiles; it shows at once.',
+	mainHintPinned: 'Choose the main document for everyone who opens this quilt; loom shows it the next time loom serve starts without --main.',
 	mainNone: 'No .tex file in this quilt begins a document.',
 	pinned: (document: string) => `loom serve was started with --main ${document}, which it shows until it stops.`,
 	engine: 'TeX engine',
-	engineWhat: 'What compiles the main document. A document’s own `% !TEX program` line wins.',
+	engineWhat: 'What compiles the main document. A document’s own `% !TEX program` line wins over it.',
+	/** Where the document shown names its own engine, which wins: said once, the switch dimmed on that engine. */
+	engineOwn: (document: string, engine: string) => `What compiles the main document. ${document} names ${engine} in its own \`% !TEX program\` line, which wins; this choice is for documents without one.`,
 	engines: {
 		pdflatex: ['pdfLaTeX', 'pdfLaTeX, as loom starts: TeX Live’s usual engine, the quickest'],
 		xelatex: ['XeLaTeX', 'XeLaTeX: Unicode input, and this computer’s fonts by name through fontspec'],
 		lualatex: ['LuaLaTeX', 'LuaLaTeX: Unicode input, fonts through fontspec, and Lua; the first compile lists the fonts once']
 	},
-	/** Under the engine where the document shown names its own. */
-	program: (document: string, engine: string) => `${document} asks for ${engine} in its own % !TEX program line, which wins.`,
 	/** Agents' settings. */
 	deny: 'Where agents may not write',
-	denyWhat: 'Patterns as in `.gitignore`, from the quilt’s top. Docs’ file tree marks each such file and folder with a slashed AI, and a click on that mark adds or removes it here. An agent may still suggest an edit there.',
+	denyWhat: 'Patterns as in `.gitignore`, from the quilt’s top. Docs’ file tree marks each such file and folder with a slashed AI, and a click on a file’s or folder’s own mark adds or removes it here. An agent may still suggest an edit there.',
 	denyNone: 'Nothing beyond what is always kept from them.',
 	denyPlaceholder: 'notes/  or  *.bib',
 	denyLabel: 'A pattern agents may not write',
