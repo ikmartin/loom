@@ -1,7 +1,10 @@
 <script lang="ts">
-	// The box that files a comment or a suggestion on a selection: it shows the LaTeX the selection maps to, which is what is kept, and for a suggestion the new text as it will read. It stands below the selected words, never on them.
+	// The box that files a comment or a suggestion on a selection: it shows the LaTeX the selection maps to, which is what is kept, the variants of the kind chosen, each its name in its look with a hover card saying when to use it, the first chosen, and for a suggestion the new text as it will read. It stands below the selected words, never on them.
 	import { untrack } from 'svelte';
 	import type { Picked } from './api';
+	import { hovercard, QUICK } from './hovercards.svelte';
+	import { vars } from './looks';
+	import { shared } from './quilt.svelte';
 	import Tex from './Tex.svelte';
 	import { docs } from './words/docs';
 
@@ -17,7 +20,7 @@
 		picked: Picked;
 		printed: string;
 		style: string;
-		onfile: (kind: 'comment' | 'suggestion', text: string, why: string) => Promise<string | null>;
+		onfile: (kind: 'comment' | 'suggestion', text: string, why: string, variant: string) => Promise<string | null>;
 		onclose: () => void;
 	} = $props();
 	let kind = $state<'comment' | 'suggestion'>('comment');
@@ -27,12 +30,16 @@
 	let refused = $state<string | null>(null);
 	let busy = $state(false);
 	let field: HTMLTextAreaElement | undefined = $state();
+	/** The kind's variants, and the one chosen, its first until another is. */
+	const variants = $derived(shared.settings.variants.filter((v) => v.kind === kind));
+	let chosen = $state<Record<string, string>>({});
+	const variant = $derived(variants.find((v) => v.id === chosen[kind]) ?? variants[0]);
 
 	$effect(() => field?.focus());
 
 	async function file(): Promise<void> {
 		busy = true;
-		refused = await onfile(kind, kind === 'comment' ? comment : changed, why);
+		refused = await onfile(kind, kind === 'comment' ? comment : changed, why, variant?.id ?? '');
 		busy = false;
 	}
 </script>
@@ -48,9 +55,16 @@
 		</header>
 		{#if picked.quote}<pre class="source">{picked.quote}</pre>{/if}
 		<div class="kinds">
-			<button aria-pressed={kind === 'comment'} onclick={() => (kind = 'comment')}>{words.comment}</button>
-			<button aria-pressed={kind === 'suggestion'} onclick={() => (kind = 'suggestion')} disabled={!picked.quote}>{words.suggest}</button>
+			<button aria-pressed={kind === 'comment'} use:hovercard={{ text: words.commentHint, delay: QUICK }} onclick={() => (kind = 'comment')}>{words.comment}</button>
+			<button aria-pressed={kind === 'suggestion'} use:hovercard={{ text: words.suggestHint, delay: QUICK }} onclick={() => (kind = 'suggestion')} disabled={!picked.quote}>{words.suggest}</button>
 		</div>
+		{#if variants.length}
+			<div class="variants" role="radiogroup" aria-label={words.variant}>
+				{#each variants as v (v.id)}
+					<button role="radio" aria-checked={v === variant} use:hovercard={{ text: words.variantHint(v.when), delay: QUICK }} onclick={() => (chosen = { ...chosen, [kind]: v.id })}><span class="look-sample look-{v.style}" style={vars(v)}>{v.name}</span></button>
+				{/each}
+			</div>
+		{/if}
 		{#if kind === 'comment'}
 			<textarea bind:this={field} bind:value={comment} aria-label={words.commentField} placeholder={words.commentField} rows="3"></textarea>
 		{:else}
@@ -87,10 +101,24 @@
 		background: var(--leaf);
 		border-radius: var(--rad-pill);
 	}
-	.kinds {
+	.kinds,
+	.variants {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--gap-hair);
 		margin: 6px 0;
+	}
+	/* a variant is its name drawn in its look, on a target as tall as the kinds' */
+	.composer.card .variants button {
+		min-height: 28px;
+		padding: 0 6px;
+		font-size: 12.5px;
+		background: none;
+		border-color: transparent;
+	}
+	.composer.card .variants button[aria-checked='true'] {
+		border-color: var(--rule-strong);
+		background: var(--sheet);
 	}
 	/* the kind chosen drawn pressed, as Settings draws a choice; `.card` again, to outweigh the cards' own buttons */
 	.composer.card .kinds button[aria-pressed='true'] {

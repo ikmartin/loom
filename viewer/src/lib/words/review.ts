@@ -1,9 +1,10 @@
 // Review's words: its column's queues and their hover cards, the sentence that states the whole list, each item's row and what it opens to, a stale confirmation's narrative, and the acts on each.
 import { day } from './docs';
 
-/** The person's queues in Review's column: Everything first, then the rest by name. Below a rule come what waits for an agent (`tasks`) and, at the column's foot, what was decided lately (`decided`). */
-export const QUEUES = ['all', 'confirmations', 'comments', 'suggestions', 'todos'] as const;
-export type Queue = (typeof QUEUES)[number] | 'tasks' | 'decided';
+/** The person's queues in Review's column, under Waiting for you: Everything first, then the rest by name. Below a rule come the to-dos in the paper and what waits for an agent (`BELOW`), and, at the column's foot, what was decided lately (`decided`). */
+export const QUEUES = ['all', 'suggestions', 'comments', 'confirmations'] as const;
+export const BELOW = ['todos', 'tasks'] as const;
+export type Queue = (typeof QUEUES)[number] | (typeof BELOW)[number] | 'decided';
 
 /** How many items, as the sentences count them. */
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -19,19 +20,19 @@ export const review = {
 	queues: {
 		head: 'Waiting for you',
 		all: 'Everything',
-		confirmations: 'Confirmations to make or renew',
-		comments: 'Comments to answer or resolve',
 		suggestions: 'Suggestions to keep or discard',
-		todos: 'To-dos to finish',
+		comments: 'Comments to answer or resolve',
+		confirmations: 'Lean to confirm',
+		todos: 'To-dos in the paper',
 		tasks: 'Waiting for an agent',
 		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
 	hovers: {
-		all: 'All that waits for you, in one list.',
+		all: 'All that waits for you, in one list: suggestions, agents’ comments and Lean to confirm.',
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
-		comments: 'Comments on your document, an agent’s or your own, still open. Read each, and resolve it.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
-		todos: 'Results with a \\todo in their statement or a proof. Finish each in the source.',
+		comments: 'Comments an agent left on your document, still open. Read each, then resolve or delete it. Your own comments never wait for you.',
+		todos: 'Results with a \\todo in their statement or a proof, which the paper itself holds. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
 		decided: 'What you decided in the last seven days, newest first. Any of it can be taken back here.'
 	} as Record<Queue, string>,
@@ -40,27 +41,26 @@ export const review = {
 		const mine = [
 			n.suggestions && count(n.suggestions, 'suggestion', 'suggestions'),
 			n.comments && count(n.comments, 'comment', 'comments'),
-			n.confirmations && count(n.confirmations, 'confirmation', 'confirmations'),
-			n.todos && count(n.todos, 'to-do', 'to-dos')
+			n.confirmations && count(n.confirmations, 'confirmation', 'confirmations')
 		].filter((x): x is string => !!x);
 		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
 	agents: (n: Partial<Record<Queue, number>>) => (n.tasks ? `Waiting for an agent: ${count(n.tasks, 'edit to redo', 'edits to redo')}.` : ''),
 	/** Atop the decided queue. */
 	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
-	/** Under the sentence, while a queue other than Everything is chosen. */
-	only: (queue: string) => `Showing ${queue.toLowerCase()}.`,
+	/** Under the sentence, while a queue other than Everything is chosen, its first word in lower case unless it is Lean's name. */
+	only: (queue: string) => `Showing ${queue.replace(/^(?!Lean\b)\S+/, (w) => w.toLowerCase())}.`,
 	/** Where the chosen queue holds nothing now. */
 	none: 'Nothing here waits now.',
 	/** The view's accessible name, and what shows before loom serve has answered. */
 	name: 'Review',
 	loading: 'reading what waits',
-	/** Each row's kind, before what it stands on. */
-	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null } = {}) =>
+	/** Each row's kind, before what it stands on; a comment's or a suggestion's first word its variant's name where it carries one (`name`). */
+	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null; name?: string } = {}) =>
 		({
-			suggestion: `Suggestion · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
+			suggestion: `${more.name ?? 'Suggestion'} · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
-			comment: `Comment · ${who(by)}`,
+			comment: `${more.name ?? 'Comment'} · ${who(by)}`,
 			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Lean to confirm',
 			todo: 'To-do'
 		})[kind] ?? kind,
@@ -97,6 +97,7 @@ export const review = {
 		keep: 'Keep',
 		discard: 'Discard',
 		resolve: 'Resolve',
+		delete: 'Delete',
 		redo: 'Leave for an agent to redo',
 		drop: 'Drop',
 		confirm: 'Confirm',
@@ -109,6 +110,7 @@ export const review = {
 		keep: 'Write the new text into the source in place of the old',
 		discard: 'Close it without changing the source',
 		resolve: 'Close the comment; its mark leaves the page',
+		delete: 'Delete the comment; Decided brings it back for seven days',
 		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
 		confirm: 'Record that its Lean states what the statement states, as both stand now',
@@ -120,6 +122,7 @@ export const review = {
 		kept: 'Kept in the source.',
 		discarded: 'Discarded.',
 		resolved: 'Resolved.',
+		deleted: 'Deleted.',
 		confirmed: 'Confirmed.',
 		undone: 'Undone. It stands here again once the source compiles.',
 		back: 'Taken back.',

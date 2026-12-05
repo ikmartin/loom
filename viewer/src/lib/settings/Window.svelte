@@ -20,19 +20,21 @@
 	import Files from './Files.svelte';
 	import Profile from './Profile.svelte';
 	import Reader from './Reader.svelte';
+	import Variants from './Variants.svelte';
 
-	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book; a page, and v0.1's agent. */
+	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book; a page, v0.1's agent, and a highlighted line. */
 	const ICONS: Record<Section, string> = {
 		profile: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21a8 8 0 0 1 16 0',
 		appearance: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
 		files: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
 		reader: 'M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z',
 		documents: 'M7 3h7l5 5v13H7zM14 3v5h5',
-		agents: 'M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3M12 3v4M9 13h.01M15 13h.01'
+		agents: 'M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3M12 3v4M9 13h.01M15 13h.01',
+		variants: 'M4 6h16M4 12h10M4 18h16M16 10h4v4h-4z'
 	};
 
 	/** The table of the file each section shows, whose problems it says. */
-	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', documents: 'tex', agents: 'agents' };
+	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', documents: 'tex', agents: 'agents', variants: 'variants' };
 
 	let shown = $state<Section>(last);
 	const quilt = $derived((QUILT_SECTIONS as readonly Section[]).includes(shown));
@@ -87,7 +89,7 @@
 			{#if problems.length}
 				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
-			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'documents'}<Documents />{:else}<Agents />{/if}
+			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'documents'}<Documents />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
 		</div>
 	</section>
 </div>

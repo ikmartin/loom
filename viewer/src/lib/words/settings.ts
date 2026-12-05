@@ -2,7 +2,7 @@
 
 /** Settings' sections, in the order the window lists them: the person's own, then the quilt's. */
 export const SECTIONS = ['profile', 'appearance', 'files', 'reader'] as const;
-export const QUILT_SECTIONS = ['documents', 'agents'] as const;
+export const QUILT_SECTIONS = ['documents', 'agents', 'variants'] as const;
 export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number];
 
 export const settings = {
@@ -32,7 +32,8 @@ export const settings = {
 		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists.' },
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
 		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, and the TeX engine it compiles with.' },
-		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' }
+		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
+		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
 	/** Profile's one setting. */
 	name: 'Your name',
@@ -100,6 +101,31 @@ export const settings = {
 	toldWhat: 'Claude Code: loom rewrites its permission file, `.claude/settings.json`, with each change, beside your own rules there. Other agents: loom’s orientation tells them to read this list.',
 	/** Where Claude Code's file could not be written to match. */
 	lags: (why: string) => `Claude Code is not held to this list: ${why}.`,
+	/** Variants' page: a card for each kind, each variant's fields, and their hover cards. */
+	variants: {
+		kinds: { comment: 'Comments', suggestion: 'Suggestions' },
+		what: {
+			comment: 'A comment may carry one of these, chosen when you file it; an agent names one with `--variant`. A comment without one is drawn yellow.',
+			suggestion: 'A suggestion may carry one of these, chosen when you file it; an agent names one with `--variant`. A suggestion without one is drawn orange.'
+		},
+		none: (kind: 'comment' | 'suggestion') => `No variant for ${kind}s: each is drawn in the plain look.`,
+		name: 'Name',
+		nameHint: 'The variant’s name, shown when you file and on each mark’s card. Renaming keeps what carries it.',
+		remove: (name: string) => `Remove ${name}`,
+		removeHint: (kind: 'comment' | 'suggestion') => `Remove this variant. Each ${kind} that carries it is drawn in the plain look.`,
+		colour: 'Colour',
+		colours: { yellow: 'Yellow', orange: 'Orange', red: 'Red', pink: 'Pink', purple: 'Purple', blue: 'Blue', green: 'Green', grey: 'Grey' } as Record<string, string>,
+		style: 'Style',
+		styles: { highlight: ['Highlight', 'A band behind the words'], underline: ['Underline', 'A line under the words'], strike: ['Strike', 'A line through the words'] } as Record<string, [string, string]>,
+		thickness: 'Thickness',
+		thick: (n: number) => `A line ${n} pixel${n === 1 ? '' : 's'} thick; a highlight draws none`,
+		when: 'For agents',
+		whenPlaceholder: 'When an agent should use it',
+		whenHint: 'One line telling agents when to use this variant; loom’s orientation lists it with the name.',
+		add: 'Add a variant',
+		addHint: (kind: 'comment' | 'suggestion') => `Add a variant for ${kind}s, then name it.`,
+		untitled: (kind: 'comment' | 'suggestion') => (kind === 'comment' ? 'New comment variant' : 'New suggestion variant')
+	},
 	/** Reader's settings beyond the frame's: the list of the leader's keys, and each choice's hover card. */
 	keys: 'After the leader',
 	keysWhat: 'Each key runs its command once the leader is pressed; the list shows a moment after the leader, with those the view on screen offers.',

@@ -59,7 +59,7 @@
 	/** The narrowest pane, in pixels, the review copy stands beside the paper in. */
 	const BESIDE = 900;
 
-	type Done = 'kept' | 'discarded' | 'resolved' | 'undone';
+	type Done = 'kept' | 'discarded' | 'resolved' | 'deleted' | 'undone';
 
 	let { now, connected, listing = null }: { now: State | null; connected: boolean; listing?: Listing | null } = $props();
 	let shown = $state<number | null>(null);
@@ -366,7 +366,7 @@
 
 	/** The records drawn on the page: all but those acted on from a card still on screen. */
 	const drawn = $derived(recs && { ...recs, comments: recs.comments.filter((n) => !decided.has(n.id)), suggestions: recs.suggestions.filter((x) => !decided.has(x.id)) });
-	$effect(() => pages?.mark(drawn));
+	$effect(() => pages?.mark(drawn, shared.settings.variants));
 
 	/** The card on screen: the one the pointer rests on, else the one held; a record as the last records give it, or as it was when an act on its card was done. */
 	const card = $derived.by(() => {
@@ -569,10 +569,10 @@
 		held = id;
 	}
 
-	async function fileOn(kind: 'comment' | 'suggestion', text: string, why: string): Promise<string | null> {
+	async function fileOn(kind: 'comment' | 'suggestion', text: string, why: string, variant: string): Promise<string | null> {
 		const p = composing?.picked;
 		if (!p || (p.result === null && p.paragraph == null)) return null;
-		const on = { v: shown, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null };
+		const on = { v: shown, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null, ...(variant ? { variant } : {}) };
 		const answer =
 			kind === 'comment'
 				? await send('/api/comments', { ...on, quote: p.quote, span: p.quote ? p.span : null, body: text })
@@ -762,6 +762,7 @@
 							onundo={() => act(id, '/api/undo', 'undone')}
 							ondiscard={() => act(id, '/api/discard', 'discarded')}
 							onresolve={() => act(id, '/api/resolve', 'resolved')}
+							ondelete={() => act(id, '/api/delete', 'deleted')}
 							onreopen={() => act(id, '/api/reopen', null)}
 							onredo={() => act(id, '/api/redo', null)}
 							onpreview={() => {
@@ -1066,24 +1067,18 @@
 	.reader :global(.textLayer.selecting .endOfContent) {
 		top: 0;
 	}
-	/* a record at rest: a comment's words washed, a pending suggestion's underlined, a comment on its unit whole that unit's first line underlined, a stale suggestion's dashed; none while View ▾ hides them */
+	/* a record at rest, in its look (theme.css): a comment's words and a pending suggestion's; a comment on its unit whole that unit's first line underlined in its look's colour, a stale suggestion's dashed; none while View ▾ hides them */
 	.reader :global(.mark) {
 		position: absolute;
 		pointer-events: none;
 		border-radius: 2px;
 		mix-blend-mode: multiply;
 	}
-	.reader :global(.mark.comment) {
-		background: var(--mark-note);
-	}
-	.reader :global(.mark.suggestion) {
-		background: var(--mark-suggestion);
-		border-bottom: 2px solid var(--mark-suggestion-line);
-	}
 	.reader :global(.mark.whole) {
-		border-bottom: 2px solid var(--mark-note-strong);
+		background: linear-gradient(var(--line), var(--line)) 0 100% / 100% var(--bar) no-repeat;
 	}
 	.reader :global(.mark.stale) {
+		background: none;
 		border-bottom: 2px dashed var(--state-stale);
 	}
 	.reader.unmarked :global(.mark) {

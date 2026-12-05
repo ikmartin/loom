@@ -37,12 +37,27 @@
 	--outline-found: rgb(58 123 213);
 	--outline-found-wash: rgb(58 123 213 / 8%);
 
-	/* records on the page, at 40%: a note's words, a pending suggestion's old words; and the selection */
+	/* a comment's words and a suggestion's new ones where a card or Review sets them from source; and the selection */
 	--mark-note: rgb(250 204 21 / 40%);
-	--mark-note-strong: rgb(214 168 0 / 85%);
 	--mark-suggestion: rgb(217 119 87 / 20%);
-	--mark-suggestion-line: rgb(197 72 48 / 70%);
 	--selection: rgb(58 123 213 / 28%);
+	/* the looks' colours (`looks.ts`), each a line and a band, multiplied into the page's ink */
+	--ann-yellow: rgb(214 168 0 / 85%);
+	--ann-yellow-band: rgb(250 204 21 / 40%);
+	--ann-orange: rgb(197 72 48 / 75%);
+	--ann-orange-band: rgb(217 119 87 / 40%);
+	--ann-red: rgb(200 30 30 / 80%);
+	--ann-red-band: rgb(239 68 68 / 34%);
+	--ann-pink: rgb(200 40 130 / 80%);
+	--ann-pink-band: rgb(236 72 153 / 32%);
+	--ann-purple: rgb(116 67 204 / 85%);
+	--ann-purple-band: rgb(147 92 246 / 32%);
+	--ann-blue: rgb(26 111 196 / 85%);
+	--ann-blue-band: rgb(59 130 246 / 30%);
+	--ann-green: rgb(30 125 54 / 85%);
+	--ann-green-band: rgb(34 197 94 / 34%);
+	--ann-grey: rgb(100 96 90 / 80%);
+	--ann-grey-band: rgb(120 113 108 / 32%);
 
 	/* spacing, radii, fixed widths */
 	--gap-hair: 4px;
@@ -165,13 +180,45 @@ kbd {
 :root[data-pages='dark'] .preview canvas {
 	filter: invert(0.87) hue-rotate(180deg);
 }
-/* the marks over a dark page: lightened onto it rather than multiplied into it, which on a dark page would sink them, in the same hues made to read there; a note's words keep their light ink on a yellow wash */
+/* the marks over a dark page: lightened onto it rather than multiplied into it, which on a dark page would sink them, in the same hues made to read there; a comment's words keep their light ink on a yellow wash */
 :root[data-pages='dark'] .reader {
 	--mark-note: rgb(250 204 21 / 34%);
-	--mark-note-strong: rgb(250 204 21 / 90%);
 	--mark-suggestion: rgb(240 128 96 / 26%);
-	--mark-suggestion-line: rgb(255 128 100 / 95%);
+	--ann-yellow: rgb(250 204 21 / 90%);
+	--ann-yellow-band: rgb(250 204 21 / 34%);
+	--ann-orange: rgb(255 128 100 / 95%);
+	--ann-orange-band: rgb(240 128 96 / 52%);
+	--ann-red: rgb(255 110 110 / 95%);
+	--ann-red-band: rgb(255 90 90 / 42%);
+	--ann-pink: rgb(255 130 200 / 95%);
+	--ann-pink-band: rgb(255 110 190 / 40%);
+	--ann-purple: rgb(190 150 255 / 95%);
+	--ann-purple-band: rgb(170 130 255 / 42%);
+	--ann-blue: rgb(130 180 255 / 95%);
+	--ann-blue-band: rgb(110 160 255 / 40%);
+	--ann-green: rgb(110 220 140 / 95%);
+	--ann-green-band: rgb(90 210 120 / 38%);
+	--ann-grey: rgb(205 200 194 / 90%);
+	--ann-grey-band: rgb(190 186 180 / 36%);
 }
 :root[data-pages='dark'] .reader .mark {
 	mix-blend-mode: screen;
+}
+/* a look (`looks.ts`), on a mark over the page and on a sample of it: a highlight is its band; an underline or a strike is its line, at the foot of the words or through them, over half its band */
+.reader .mark,
+.look-sample {
+	background: linear-gradient(var(--line), var(--line)) 0 var(--at, 100%) / 100% var(--bar) no-repeat, color-mix(in srgb, var(--band) 50%, transparent);
+}
+.reader .mark.look-highlight,
+.look-sample.look-highlight {
+	background: var(--band);
+}
+.reader .mark.look-strike,
+.look-sample.look-strike {
+	--at: 55%;
+}
+.look-sample {
+	padding: 1px 3px;
+	border-radius: 2px;
+	color: var(--ink);
 }

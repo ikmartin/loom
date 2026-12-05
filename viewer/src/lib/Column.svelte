@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; Review: what waits for the person, Everything first and then each kind by name, what waits for an agent below a rule, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the paper and what waits for an agent below a rule, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -7,7 +7,7 @@
 	import Settings from './Settings.svelte';
 	import { ui } from './ui.svelte';
 	import { frame as words, VIEWS } from './words/frame';
-	import { QUEUES, review } from './words/review';
+	import { BELOW, QUEUES, review } from './words/review';
 
 	let { listing, connected }: { listing: Listing | null; connected: boolean } = $props();
 	const foot = $derived(connected ? words.foot.connected : words.foot.offline);
@@ -55,8 +55,8 @@
 			{#if ui.view === 'review'}
 				<section class="queues" aria-label={review.queues.head}>
 					<h2>{review.queues.head}</h2>
-					{#each [...QUEUES, 'tasks', 'decided'] as const as q (q)}
-						<button class:on={ui.queue === q} class:apart={q === 'tasks'} class:foot={q === 'decided'} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)} use:hovercard={{ text: review.hovers[q], place: 'beside', delay: QUICK }}>
+					{#each [...QUEUES, ...BELOW, 'decided'] as const as q (q)}
+						<button class:on={ui.queue === q} class:apart={q === BELOW[0]} class:foot={q === 'decided'} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)} use:hovercard={{ text: review.hovers[q], place: 'beside', delay: QUICK }}>
 							<span>{review.queues[q]}</span><span class="n">{ui.counts[q] ?? 0}</span>
 						</button>
 					{/each}
@@ -195,7 +195,7 @@
 		display: flex;
 		flex-direction: column;
 	}
-	/* what waits for an agent, below a rule; what was decided, below another at the column's foot */
+	/* the to-dos in the paper and what waits for an agent, below a rule; what was decided, below another at the column's foot */
 	.queues .apart,
 	.queues .foot {
 		margin-top: 8px;

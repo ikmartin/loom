@@ -5,10 +5,10 @@
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
 	import { ui } from './ui.svelte';
-	import { review as words, type Queue } from './words/review';
+	import { QUEUES, review as words, type Queue } from './words/review';
 
-	/** A row acted on, by the id of the row of the list it covers: the item it shows (an edit left for an agent shows its task), the ids of its neighbours on screen then, what was done (null once taken back, until the list holds it again), the act pressed and those after it, whose places the act taking it back holds, and what the act made (a confirmation's id). */
-	type Pin = { item: Item; before: string | null; after: string | null; done: string | null; pressed: string; trail: string[]; made?: string };
+	/** A row acted on, by the id of the row of the list it covers: the item it shows (an edit left for an agent shows its task), the ids of its neighbours on screen then, what was done (null once taken back, until the list holds it again), the act pressed and those after it, whose places the act taking it back holds, what the act made (a confirmation's id), and the queue it was done in, where it stays shown whatever its kind became. */
+	type Pin = { item: Item; before: string | null; after: string | null; done: string | null; pressed: string; trail: string[]; made?: string; queue: Queue };
 
 	let { now, connected }: { now: State | null; connected: boolean } = $props();
 	let incoming = $state.raw<Waiting | null>(null);
@@ -22,6 +22,8 @@
 	let section: HTMLElement;
 
 	const queueOf = (i: Item): Queue => (i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
+	/** Whether a queue stands under Waiting for you, and so in Everything. */
+	const mine = (q: Queue) => (QUEUES as readonly Queue[]).includes(q);
 	const deciding = $derived(ui.queue === 'decided');
 
 	// what waits, read afresh when a log, the PDF or a save changes
@@ -36,7 +38,7 @@
 		incoming = got;
 		const n: Partial<Record<Queue, number>> = { decided: got.decided.length };
 		for (const i of got.items) n[queueOf(i)] = (n[queueOf(i)] ?? 0) + 1;
-		ui.counts = { ...n, all: got.items.length - (n.tasks ?? 0) };
+		ui.counts = { ...n, all: got.items.filter((i) => mine(queueOf(i))).length };
 	}
 
 	/** Whether a pin shows a row waiting, its own acts live: one taken back, an edit left for an agent, a task dropped. */
@@ -75,7 +77,7 @@
 		}
 		return out;
 	});
-	const rows = $derived(all.filter((i) => deciding || ui.queue === 'all' || queueOf(i) === ui.queue));
+	const rows = $derived(all.filter((i) => deciding || pinOf(i.id)?.queue === ui.queue || (ui.queue === 'all' ? mine(queueOf(i)) : queueOf(i) === ui.queue)));
 	/** The key of the pin showing a row, by the row's id; its own key where none does. */
 	const keyOf = (id: string) => (pins.has(key(id)) ? key(id) : ([...pins].find(([k, p]) => k.startsWith(key('')) && p.item.id === id)?.[0] ?? key(id)));
 	const pinOf = (id: string) => pins.get(keyOf(id));
@@ -108,6 +110,7 @@
 			reopen: ['/api/reopen', { id }],
 			discard: ['/api/discard', { id: record }],
 			resolve: ['/api/resolve', { id }],
+			delete: ['/api/delete', { id }],
 			redo: ['/api/redo', { id: record }],
 			drop: ['/api/drop', { id }],
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
@@ -119,13 +122,13 @@
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return;
 		const at = all.findIndex((i) => i.id === id);
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', confirm: 'confirmed', redo: 'asked', drop: 'dropped', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
 		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' ? { ...item, kind: 'suggestion', id: record } : item;
 		const held = was?.done ? was : { pressed: what, trail: shown.includes(what) ? shown.slice(shown.indexOf(what) + 1) : [] };
 		const near = { before: was?.before ?? all[at - 1]?.id ?? null, after: was?.after ?? all[at + 1]?.id ?? null };
-		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made });
+		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made, queue: was?.queue ?? ui.queue });
 		await load();
 	}
 

@@ -35,7 +35,7 @@ for (const width of [1440, 720]) {
 		await gear.click();
 		await expect(window(page)).toBeVisible();
 		const names = await window(page).getByRole('navigation').getByRole('button').allTextContents();
-		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader', 'Documents', 'Agents']);
+		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader', 'Documents', 'Agents', 'Variants']);
 		for (const name of names.slice(0, 4)) {
 			await section(page, name.trim()).click();
 			await expect(window(page).getByRole('heading', { level: 2, name: name.trim() })).toBeVisible();
@@ -123,7 +123,7 @@ test('the PDF’s pages turn dark only where the person asks and the dark theme 
 	const suggestion = page.locator('.reader.pages .mark.suggestion').first();
 	await expect(canvas).toBeAttached();
 	await expect(note).toBeAttached();
-	const look = (mark: typeof note) => mark.evaluate((el) => [getComputedStyle(el).mixBlendMode, getComputedStyle(el).backgroundColor, getComputedStyle(el).borderBottomColor]);
+	const look = (mark: typeof note) => mark.evaluate((el) => [getComputedStyle(el).mixBlendMode, getComputedStyle(el).backgroundColor, getComputedStyle(el).backgroundImage]);
 	const light = { note: await look(note), suggestion: await look(suggestion) };
 	expect([light.note[0], light.suggestion[0]]).toEqual(['multiply', 'multiply']);
 
@@ -145,7 +145,7 @@ test('the PDF’s pages turn dark only where the person asks and the dark theme 
 	// the marks are screened onto the dark page, so a wash lightens it under light ink and the suggestion's line stays bright
 	const dark = { note: await look(note), suggestion: await look(suggestion) };
 	expect([dark.note[0], dark.suggestion[0]]).toEqual(['screen', 'screen']);
-	expect(dark.suggestion[2]).toBe('rgba(255, 128, 100, 0.95)');
+	expect(dark.suggestion[2]).toContain('rgba(255, 128, 100, 0.95)');
 	await darkPages.uncheck();
 	await expect(canvas).toHaveCSS('filter', 'none');
 	expect((await look(note))[0]).toBe('multiply');

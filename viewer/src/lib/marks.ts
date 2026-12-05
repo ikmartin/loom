@@ -1,8 +1,9 @@
-// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page: each comment's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing.
+// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page, in its variant's look (`looks.ts`): each comment's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing.
 
 import type { Box, Report, Records } from './api';
+import { lookOf, type Look, type Variant } from './looks';
 
-/** One mark, in PDF points from its page's lower left. */
+/** One mark, in PDF points from its page's lower left, and the look it is drawn in. */
 export type Mark = {
 	id: string;
 	kind: 'comment' | 'suggestion' | 'whole' | 'stale';
@@ -11,6 +12,7 @@ export type Mark = {
 	bottom: number;
 	right: number;
 	top: number;
+	look: Look;
 };
 
 /** Points a mark reaches past its words' boxes. */
@@ -18,31 +20,34 @@ export const PAD = 1;
 /** How far a mark on a unit's first line reaches above its baseline and below. */
 export const HEAD = { above: 9, below: 3 };
 
-/** The marks `records` draw on the PDF `report` describes. */
-export function marksOf(records: Records | null, report: Report | null): Mark[] {
+/** The marks `records` draw on the PDF `report` describes, each in the look of the variant it names among `variants`. */
+export function marksOf(records: Records | null, report: Report | null, variants: Variant[] = []): Mark[] {
 	if (!records || !report?.block) return [];
 	const block = report.block;
-	const at = (box: Box, id: string, kind: Mark['kind']): Mark => ({
+	const at = (box: Box, id: string, kind: Mark['kind'], look: Look): Mark => ({
 		id,
 		kind,
 		page: box[0],
 		left: box[1] - PAD,
 		bottom: box[2] - PAD,
 		right: box[3] + PAD,
-		top: box[4] + PAD
+		top: box[4] + PAD,
+		look
 	});
-	const tab = (r: { id: string; result: number | null; at?: { page: number; y: number } | null }, kind: 'whole' | 'stale'): Mark[] => {
+	const tab = (r: { id: string; result: number | null; at?: { page: number; y: number } | null }, kind: 'whole' | 'stale', look: Look): Mark[] => {
 		const head = r.at ?? report.results.find((x) => x.id === r.result)?.start;
-		return head ? [{ id: r.id, kind, page: head.page, left: block.left, right: block.left + block.width, bottom: head.y - HEAD.below, top: head.y + HEAD.above }] : [];
+		return head ? [{ id: r.id, kind, page: head.page, left: block.left, right: block.left + block.width, bottom: head.y - HEAD.below, top: head.y + HEAD.above, look }] : [];
 	};
 	const out: Mark[] = [];
 	for (const n of records.comments) {
-		if (n.boxes.length) out.push(...n.boxes.map((b) => at(b, n.id, 'comment')));
-		else if (n.state === 'whole' || n.state === 'placed') out.push(...tab(n, 'whole'));
+		const look = lookOf('comment', n.variant, variants);
+		if (n.boxes.length) out.push(...n.boxes.map((b) => at(b, n.id, 'comment', look)));
+		else if (n.state === 'whole' || n.state === 'placed') out.push(...tab(n, 'whole', look));
 	}
 	for (const s of records.suggestions) {
-		if (s.state === 'placed') out.push(...s.boxes.map((b) => at(b, s.id, 'suggestion')));
-		else if (s.state === 'stale') out.push(...tab(s, 'stale'));
+		const look = lookOf('suggestion', s.variant, variants);
+		if (s.state === 'placed') out.push(...s.boxes.map((b) => at(b, s.id, 'suggestion', look)));
+		else if (s.state === 'stale') out.push(...tab(s, 'stale', look));
 	}
 	return out;
 }

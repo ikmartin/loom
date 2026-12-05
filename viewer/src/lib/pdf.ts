@@ -2,6 +2,7 @@
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
+import { vars, type Variant } from './looks';
 import { marksOf } from './marks';
 import { docs } from './words/docs';
 import { ABOVE, boxes, CELL, cellFor, EDGE, glyphAt, inkColumns, NEAR } from './outline';
@@ -80,6 +81,7 @@ export class PdfPages {
 	/** The zoom given, in pixels to a point; null fits the widest page to the view. */
 	private zoom: number | null = null;
 	private records: Records | null = null;
+	private variants: Variant[] = [];
 	private lib: PdfJs | null = null;
 
 	/** `onShown` is told each PDF's version and report once they are on screen, and again when they are laid out anew; a `selectable` column lays each page's text over it, and keeps `overlay` after its pages, scrolling with them; `onreading` is told where the reader is and at what scale, after each layout and each scroll. */
@@ -207,10 +209,11 @@ export class PdfPages {
 		if (v) this.options.onreading?.(v);
 	}
 
-	/** Mark `records` on the PDF on screen, and on each laid out after it. */
-	mark(records: Records | null): void {
+	/** Mark `records` on the PDF on screen, and on each laid out after it, each in the look of the variant it names among `variants`. */
+	mark(records: Records | null, variants: Variant[] = []): void {
 		this.records = records;
-		if (this.shown) paint(records, this.shown.report, this.shown.sizes, this.shown.els);
+		this.variants = variants;
+		if (this.shown) paint(records, this.variants, this.shown.report, this.shown.sizes, this.shown.els);
 	}
 
 	/** Where the pages on screen stand; null before a PDF is shown. */
@@ -264,7 +267,7 @@ export class PdfPages {
 			return el;
 		});
 		outline(report, sizes, els);
-		paint(this.records, report, sizes, els);
+		paint(this.records, this.variants, report, sizes, els);
 		const next: Shown = { version, task, pages, report, sizes, scale, tops, lefts, heights, els, drawing: new Map(), observer: null };
 		await Promise.all(visible(top, s.clientHeight, tops, heights).map((i) => this.draw(next, i)));
 		if (asked !== this.asked) {
@@ -398,8 +401,8 @@ function clearOfInk(el: HTMLElement, canvas: HTMLCanvasElement, ratio: number): 
 	}
 }
 
-/** Mark each record of `records` on its page, as `marksOf` places them, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how the person's confirmation of its Lean stands, `none` for a result whose `\lean` names none. */
-function paint(records: Records | null, report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
+/** Mark each record of `records` on its page, as `marksOf` places them in their variants' looks, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how the person's confirmation of its Lean stands, `none` for a result whose `\lean` names none. */
+function paint(records: Records | null, variants: Variant[], report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	for (const el of els) for (const m of el.querySelectorAll('.mark')) m.remove();
 	for (const el of els)
 		for (const glyph of el.querySelectorAll<HTMLElement>('.glyph')) {
@@ -411,14 +414,15 @@ function paint(records: Records | null, report: Report | null, sizes: PageViewpo
 			glyph.textContent = docs.confirmations.glyphs[state] ?? '';
 			glyph.setAttribute('aria-label', docs.confirmations.glyph(r?.printed || r?.env || '', state, c?.proof));
 		}
-	for (const m of marksOf(records, report)) {
+	for (const m of marksOf(records, report, variants)) {
 		const v = sizes[m.page - 1];
 		if (!v) continue;
 		const [x1, y1] = v.convertToViewportPoint(m.left, m.bottom);
 		const [x2, y2] = v.convertToViewportPoint(m.right, m.top);
 		const el = document.createElement('div');
-		el.className = `mark ${m.kind}`;
+		el.className = `mark ${m.kind} look-${m.look.style}`;
 		el.dataset.record = m.id;
+		el.style.cssText = vars(m.look);
 		Object.assign(el.style, {
 			left: `${(100 * Math.min(x1, x2)) / v.width}%`,
 			top: `${(100 * Math.min(y1, y2)) / v.height}%`,

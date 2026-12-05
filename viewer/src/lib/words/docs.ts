@@ -166,6 +166,12 @@ export const docs = {
 		comment: 'Comment',
 		suggest: 'Suggest an edit',
 		commentField: 'your comment',
+		/** Each kind's hover card. */
+		commentHint: 'A remark, a question or a finding on these words; with no words, a highlight. It never changes your file.',
+		suggestHint: 'New text for these words, which you keep or discard later; only Keep writes it into your file.',
+		/** The filing box's variants of the kind chosen: their accessible name, and each one's hover card, the line telling agents when to use it. */
+		variant: 'variant',
+		variantHint: (when: string) => when || 'A variant only tells marks apart; nothing else depends on it.',
 		newField: 'the new text, as LaTeX',
 		whyField: 'why (optional)',
 		/** Under the new text: how it will read. */
@@ -204,6 +210,11 @@ export const docs = {
 		resolve: 'Resolve',
 		resolveHint: 'Mark this comment answered; it leaves the page, and Reopen brings it back.',
 		resolved: 'Resolved.',
+		/** Beside Resolve: Delete, its hover card, what the card says once it is done, and the Undo that takes it back. */
+		delete: 'Delete',
+		deleteHint: 'Delete this comment; it leaves the page and Review, and Review’s Decided brings it back for seven days.',
+		deleted: 'Deleted.',
+		undeleteHint: 'Bring the comment back, as it was before',
 		/** Taking back a Discard or a Resolve. */
 		reopen: 'Reopen',
 		reopenHint: 'Bring it back, as it was before',

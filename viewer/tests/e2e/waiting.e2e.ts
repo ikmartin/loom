@@ -42,7 +42,7 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 		return route.fulfill({ json: { comments: notes(), suggestions: edits(), confirmations: [], problems: [] } });
 	});
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
-	await page.route('**/api/{resolve,reopen,discard,redo,drop,keep,undo,confirm,withdraw}', (route: Route) => {
+	await page.route('**/api/{resolve,delete,reopen,discard,redo,drop,keep,undo,confirm,withdraw}', (route: Route) => {
 		const path = new URL(route.request().url()).pathname;
 		const body = route.request().postDataJSON() as Record<string, unknown>;
 		(sent[path] ??= []).push(body);
@@ -55,7 +55,7 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 		else if (path === '/api/drop') list[i] = { ...list[i], kind: 'suggestion', id: String(list[i].record) };
 		else if (i >= 0) {
 			const [gone] = list.splice(i, 1);
-			const done = { '/api/resolve': 'resolved', '/api/keep': 'kept', '/api/discard': 'discarded', '/api/confirm': 'confirmed' }[path];
+			const done = { '/api/resolve': 'resolved', '/api/delete': 'deleted', '/api/keep': 'kept', '/api/discard': 'discarded', '/api/confirm': 'confirmed' }[path];
 			if (done) decided.unshift({ ...gone, done, decided: T });
 		}
 		server.next({ records: ++state.records });
@@ -95,41 +95,45 @@ async function open(page: Page) {
 	return { errors, late, drawn, server, stand, views };
 }
 
-test('Review is one list stated whole first, filtered from a column laid out as mark 7, each item opened in place', async ({ page }) => {
+test('Review is one list stated whole first, filtered from a column laid out as decision 16 has it, each item opened in place', async ({ page }) => {
 	const { errors, views } = await open(page);
 	await views.getByRole('button', { name: 'Review', exact: true }).hover();
 	await expect(page.getByRole('tooltip')).toContainText('One list of what waits for your decision');
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 
 	const review = page.getByRole('region', { name: 'Review' });
-	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggestions, 1 comment, 2 confirmations and 1 to-do.');
-	expect(await review.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id))).toEqual(items().map((i) => i.id));
+	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggestions, 1 comment and 2 confirmations.');
+	expect(await review.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id))).toEqual(items().filter((i) => i.kind !== 'todo').map((i) => i.id));
 	await expect(row(page, 'm-aaaaaaaa').locator('.gist strong')).toHaveText('Question.');
 	await expect(row(page, 's-aaaaaaaa').locator('.gist ins mjx-container')).toBeAttached(); // an insertion: nothing struck
 	await expect(row(page, 's-cccccccc')).toContainText('already made');
 	await expect(row(page, 's-cccccccc').locator('.acts button')).toHaveText(['Discard']);
 	await expect(row(page, 's-bbbbbbbb').locator('.acts button')).toHaveText(['Leave for an agent to redo', 'Discard']);
-	await expect(row(page, 'draft.tex:20')).toContainText('To-do');
 	await expect(row(page, 'lean:draft.tex:24').locator('.kind')).toHaveText('Lean to confirm');
 	await expect(row(page, 'lean:draft.tex:24').locator('.gist')).toHaveText('Its Lean: G.acts');
 	await expect(review.locator('mjx-container:not([tabindex="-1"])')).toHaveCount(0); // a formula is no Tab stop, nor a display that scrolls
 
-	// the column: its label, Everything, the kinds by name, a rule, what waits for an agent, and Decided at its foot, each with a hover card
+	// the column: its label, Everything, the kinds that wait for the person by name, a rule, the to-dos in the paper and what waits for an agent, and Decided at its foot, each with a hover card
 	const queues = page.getByRole('region', { name: 'Waiting for you' });
 	expect(await queues.getByRole('button').evaluateAll((els) => els.map((e) => e.textContent))).toEqual([
-		'Everything7',
-		'Confirmations to make or renew2',
-		'Comments to answer or resolve1',
+		'Everything6',
 		'Suggestions to keep or discard3',
-		'To-dos to finish1',
+		'Comments to answer or resolve1',
+		'Lean to confirm2',
+		'To-dos in the paper1',
 		'Waiting for an agent0',
 		'Decided0'
 	]);
 	await queues.getByRole('button', { name: /Waiting for an agent/ }).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Work you asked of an agent that none has finished. Nothing here needs you.');
-	await queues.getByRole('button', { name: /Confirmations to make/ }).click();
+	await queues.getByRole('button', { name: /Lean to confirm/ }).click();
 	await expect(review.locator('.item')).toHaveCount(2);
-	await expect(review.locator('.only')).toHaveText('Showing confirmations to make or renew.');
+	await expect(review.locator('.only')).toHaveText('Showing Lean to confirm.');
+	await queues.getByRole('button', { name: /To-dos in the paper/ }).click();
+	await expect(review.locator('.item')).toHaveCount(1);
+	await expect(row(page, 'draft.tex:20')).toContainText('To-do');
+	await row(page, 'draft.tex:20').getByRole('button', { name: 'Show what it stands on' }).click();
+	await expect(row(page, 'draft.tex:20').locator('.source mark.todo')).toHaveText('fill this'); // a \todo marked in place
 	await queues.getByRole('button', { name: /Everything/ }).click();
 
 	// a note opens to its whole words first, then what it stands on with its words marked, the gist gone
@@ -163,8 +167,6 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await expect(row(page, 'lean:draft.tex:24')).toContainText('ask an agent to run loom lean check, then confirm');
 	await expect(row(page, 'lean:draft.tex:24').getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
 	await row(page, 'lean:draft.tex:24').getByRole('button', { name: 'Hide what it stands on' }).click();
-	await row(page, 'draft.tex:20').getByRole('button', { name: 'Show what it stands on' }).click();
-	await expect(row(page, 'draft.tex:20').locator('.source mark.todo')).toHaveText('fill this'); // a \todo marked in place
 	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' }).click();
 
 	// see it in draft.tex: the PDF at that place over Review, closed without leaving it
@@ -201,7 +203,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await expect(row(page, 'm-aaaaaaaa')).toContainText('Resolved.');
 	expect([await top(page, 'm-aaaaaaaa'), await top(page, 's-aaaaaaaa')]).toEqual(y);
 	expect(sent['/api/resolve']).toEqual([{ id: 'm-aaaaaaaa' }]);
-	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggestions, 2 confirmations and 1 to-do.');
+	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggestions and 2 confirmations.');
 	await act('m-aaaaaaaa', 'Reopen');
 	await expect(row(page, 'm-aaaaaaaa').getByRole('button', { name: 'Resolve' })).toBeVisible();
 
@@ -228,7 +230,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await expect(row(page, 's-bbbbbbbb')).toHaveCount(0);
 	await expect(page.locator('.whole')).toHaveText(/Waiting for an agent: 1 edit to redo\.$/);
 	expect([await top(page, 't-aaaaaaaa'), (await page.locator('.review header').boundingBox())!.height]).toEqual([slot, header]); // the task stands where the edit stood
-	await expect(page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Everything/ })).toHaveText('Everything6');
+	await expect(page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Everything/ })).toHaveText('Everything5');
 	await row(page, 't-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' }).click();
 	await expect(row(page, 't-aaaaaaaa')).toContainText('Tell one “do the tasks I left you in loom”');
 	await act('t-aaaaaaaa', 'Drop');
@@ -243,15 +245,18 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await act('c-aaaaaaaa', 'Withdraw');
 	expect(sent['/api/withdraw']).toEqual([{ id: 'c-cccccccc' }]);
 
-	// what was decided, taken back from the column's foot after leaving Review
-	await act('m-aaaaaaaa', 'Resolve');
+	// what was decided, taken back from the column's foot after leaving Review: a comment deleted beside Resolve comes back by Undo
+	await act('m-aaaaaaaa', 'Delete');
+	await expect(row(page, 'm-aaaaaaaa')).toContainText('Deleted.');
+	expect(sent['/api/delete']).toEqual([{ id: 'm-aaaaaaaa' }]);
 	await act('s-cccccccc', 'Discard');
 	await views.getByRole('button', { name: 'Docs', exact: true }).click();
-	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(0); // the resolved note's mark is gone at once
+	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(0); // the deleted comment's mark is gone at once
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Decided/ }).click();
 	await expect(page.locator('.whole')).toHaveText(/^Decided in the last seven days: \d items, newest first/);
-	await act('m-aaaaaaaa', 'Reopen');
+	await expect(row(page, 'm-aaaaaaaa')).toContainText('Deleted.');
+	await act('m-aaaaaaaa', 'Undo');
 	await expect(row(page, 'm-aaaaaaaa')).toContainText('Taken back.');
 	expect(sent['/api/reopen']).toEqual([{ id: 'm-aaaaaaaa' }, { id: 'm-aaaaaaaa' }]);
 
