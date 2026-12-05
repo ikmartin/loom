@@ -1,0 +1,42 @@
+%% LyX 2.3 created this file: its theorems are named by macros the preamble provides and babel may set.
+\documentclass[english]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsthm}
+
+\makeatletter
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Textclass specific LaTeX commands.
+\theoremstyle{plain}
+\newtheorem{thm}{\protect\theoremname}[section]
+\theoremstyle{plain}
+\newtheorem{lem}[thm]{\protect\lemmaname}
+\theoremstyle{remark}
+\newtheorem*{rem*}{\protect\remarkname}
+\newtheoremstyle{named}{}{}{\itshape}{}{\bfseries}{.}{ }{\thmname{#1}\thmnumber{ #2}\thmnote{ (#3)}}
+\theoremstyle{named}
+\newtheorem{conjecture}[thm]{\protect\conjecturename}
+
+\makeatother
+
+\usepackage{babel}
+\providecommand{\conjecturename}{Conjecture}
+\providecommand{\lemmaname}{Lemma}
+\providecommand{\remarkname}{Remark}
+\providecommand{\theoremname}{Theorem}
+
+\begin{document}
+\section{One}
+\begin{thm}
+\label{thm:main}Every $x$ is $x$.
+\end{thm}
+
+\section{Two}
+\begin{lem}
+\label{lem:key}By Theorem~\ref{thm:main}.
+\end{lem}
+\begin{rem*}
+An unnumbered remark.
+\end{rem*}
+\begin{conjecture}[Widget]
+A conjecture in a style of its own.
+\end{conjecture}
+\end{document}

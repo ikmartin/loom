@@ -113,7 +113,16 @@
 \def\loom@head#1#2#3#4{\ifloom@needhead\global\loom@needheadfalse
   \ifx#4\relax\in@false\else\edef\loom@tmp{\noexpand\in@{\loom@hashtwo}{\expandafter\strip@prefix\meaning#4}}\loom@tmp\fi
   \loom@w{head|\loom@cur|\ifin@1\else0\fi|\@currentlabel}%
-  \loom@w{number|\loom@cur|\loom@x{#2}}\loom@w{name|\loom@cur|\loom@x{#1}}\loom@w{note|\loom@cur|\detokenize{#3}}\fi}
+  \edef\loom@name{\unexpanded{#1}}\loom@replace\loom@name\protect\loom@protect
+  \loom@w{number|\loom@cur|\loom@x{#2}}\loom@w{name|\loom@cur|\expandafter\loom@x\expandafter{\loom@name}}\loom@w{note|\loom@cur|\detokenize{#3}}\fi}
+% \loom@protect stands for each \protect at the top level of a head's name, which text_expand keeps with the macro after it. It drops one before a macro taking no parameters, expanded once, so that the name reads as the head prints it: LyX's \protect\lemmaname gives Lemma, or its word in the language babel has in force. It keeps one before a robust command's inner macro, whose name ends in a space, and before anything else, for text_expand to read as before; one expansion gives its whole result, so text_expand meets nothing else.
+\expandafter\let\expandafter\loom@replace\csname tl_replace_all:Nnn\endcsname
+\expandafter\let\expandafter\loom@ifone\csname tl_if_single_token:nTF\endcsname
+\long\def\loom@protect#1{\romannumeral\loom@ifone{#1}{\ifcsname loom@sig@\loom@sig#1\loom@trail#1\endcsname\expandafter\@firstoftwo\else\expandafter\@secondoftwo\fi{\expandafter\z@#1}{\z@\protect#1}}{\z@\protect{#1}}}
+\def\loom@trail#1{\expandafter\loom@trailx\string#1? \loom@stop}
+\def\loom@trailx#1 #2\loom@stop{#2}
+\expandafter\let\csname loom@sig@macro:\endcsname\@empty
+\expandafter\let\csname loom@sig@\string\long\space macro:\endcsname\@empty
 
 % Labels and references, wrapped last so that hyperref's and cleveref's versions are the ones wrapped.
 \protected\def\loom@label{\@ifnextchar[\loom@labelo\loom@labeln}

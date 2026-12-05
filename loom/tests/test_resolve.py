@@ -155,6 +155,15 @@ def test_loom_resolve_refuses_a_query_naming_several_results_or_none_and_names_w
     assert (code, out) == (2, "") and err.startswith("'Lemma 9.9' names no result or section of amsart.tex")
 
 
+@needs_tex
+def test_loom_resolve_takes_the_head_a_paper_naming_its_theorems_by_macros_prints(tmp_path: Path) -> None:
+    q = fresh(DOCS / "lyx.tex", tmp_path / "q", "lyx")
+    assert Build(q, "lyx.tex").compile().ok
+    code, out, _ = run(q, "Lemma 2.1")
+    assert code == 0 and out.startswith("Lemma 2.1, lyx.tex lines 33–35\n  label lem:key\n")
+    assert "Uses 1 result:\n  Theorem 1.1  thm:main\n" in out
+
+
 def test_loom_resolve_without_a_compile_says_to_serve_the_quilt_and_writes_nothing(
     tmp_path: Path, isolated_home: Path
 ) -> None:

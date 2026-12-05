@@ -136,7 +136,7 @@ def unchanged(source: Path, folder: Path, stem: str, runs: int) -> list[int]:
     return [i + 1 for i, (a, b) in enumerate(zip(with_hooks, without, strict=True)) if a != b]
 
 
-SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged", "sections"]
+SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged", "sections", "lyx"]
 
 
 @pytest.mark.parametrize("stem", SYNTHETIC)
@@ -281,6 +281,30 @@ def test_a_classs_own_theorems_are_learnt_at_their_first_use(built: Callable[[st
     assert printed == ["Theorem 1", "Lemma 1", "Observation 1", "Fact", "Proof"]  # llncs's proof is a theorem
     assert {"theorem", "lemma", "observation", "fact"} <= set(rep.environments)
     assert by_printed(rep)["Lemma 1"].note == "Key" and by_printed(rep)["Fact"].note == "Folklore"
+
+
+def test_a_name_a_macro_sets_is_reported_as_the_head_prints_it(built: Callable[[str], Path]) -> None:
+    """LyX names each theorem `\\protect\\lemmaname`, the macro its preamble provides, under `\\newtheorem*` and a `\\newtheoremstyle` too."""
+    rep = report(built("lyx"), "lyx")
+    assert [r.printed for r in rep.results] == ["Theorem 1.1", "Lemma 2.1", "Remark", "Conjecture 2.2"]
+    assert by_printed(rep)["Conjecture 2.2"].note == "Widget"
+
+
+def test_a_name_set_for_each_of_babel_s_languages_is_reported_in_the_one_in_force(tmp_path: Path) -> None:
+    text = (
+        "\\documentclass[french,ngerman]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amsthm}\n"
+        "\\newtheorem{thm}{\\protect\\theoremname}\n\\newtheorem{lem}[thm]{\\protect\\lemmaname}\n\\usepackage{babel}\n"
+        "\\addto\\captionsngerman{\\renewcommand{\\lemmaname}{Hilfssatz}\\renewcommand{\\theoremname}{Satz}}\n"
+        "\\addto\\captionsfrench{\\renewcommand{\\lemmaname}{Lemme}\\renewcommand{\\theoremname}{Théorème}}\n"
+        "\\providecommand{\\lemmaname}{Lemma}\\providecommand{\\theoremname}{Theorem}\n"
+        "\\begin{document}\n\\begin{thm}A.\\end{thm}\n\\begin{lem}B.\\end{lem}\n"
+        "\\selectlanguage{french}\n\\begin{thm}C.\\end{thm}\n\\begin{lem}D.\\end{lem}\n\\end{document}\n"
+    )
+    (tmp_path / "doc").mkdir()
+    (tmp_path / "doc" / "babel.tex").write_text(text, encoding="utf-8")
+    compile_tex(tmp_path / "doc", "babel")
+    rep = report(tmp_path / "doc", "babel")
+    assert [r.printed for r in rep.results] == ["Satz 1", "Hilfssatz 2", "Théorème 3", "Lemme 4"]
 
 
 def test_a_style_that_prints_no_number_reports_none(built: Callable[[str], Path]) -> None:
