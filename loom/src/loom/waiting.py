@@ -1,6 +1,6 @@
 """What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
-An item is a pending suggestion; an open comment an agent filed, since the person's own never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
+An item is a pending suggestion; an open comment an agent filed, since the person's own never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names, a library's task (`library.tasks`) last, on its work. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from loom import confirmations, pdfmap, records, resolve, texsource
+from loom.library import bib, store, tasks
 
 #: How far back the person's decisions are listed to be taken back.
 RECENT = records.RECENT
@@ -34,11 +35,12 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), a record's `variant` by its id ('' for none), its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), a record's `variant` by its id ('' for none), its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`. Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
     """
+    asked = _asked(quilt)
     now, spots = records.place(quilt, document, out)
     if now is None:
-        return [], []
+        return asked, []
     logs = records.read(quilt)
     folder = Path(document).parent.as_posix().removeprefix(".")
     since = (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
@@ -109,7 +111,19 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
             head = resolve.title(current[found[c.id]]) if c.id in found else c.texts.get("head", c.on.env)
             done = {"kind": "confirmation", "id": c.id, "state": "confirmed", "done": "confirmed", "decided": c.time}
             decided.append({**done, **_NOWHERE, "head": head, "text": c.texts.get("statement", ""), "place": -1})
-    return sorted(items, key=_order), sorted(decided, key=lambda d: d["decided"], reverse=True)
+    return sorted(items, key=_order) + asked, sorted(decided, key=lambda d: d["decided"], reverse=True)
+
+
+def _asked(quilt: Path) -> list[dict[str, Any]]:
+    """The library's tasks still open, oldest first, each naming its work by its entry's fields, for a row to name it as the Library does."""
+    lib, out = store.load(quilt), []
+    for t, state in tasks.standing(quilt):
+        w = lib.nodes.get(t.record)
+        e = (bib.read(w.body) or [bib.Entry("misc", "")])[0] if w is not None else bib.Entry("misc", "")
+        if state == "open":
+            work = {"id": t.record, "key": e.key, **{k: e.fields.get(k, "") for k in ("title", "author", "year")}}
+            out.append({"kind": "task", "id": t.id, "state": "open", "asks": t.kind, "work": work, "by": t.by, "time": t.time, **_NOWHERE, "place": -1})  # fmt: skip
+    return out
 
 
 def _order(item: dict[str, Any]) -> tuple[bool, int, float, int, int]:

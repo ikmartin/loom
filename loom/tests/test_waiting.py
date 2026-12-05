@@ -15,6 +15,8 @@ from click.testing import CliRunner
 
 from loom import confirmations, records, serve, texsource, waiting
 from loom.cli import main
+from loom.library import store, tasks
+from loom.library.node import Node
 from loom.records import Refused
 from loom.serve import Session, listen
 from loom.tex import Build
@@ -315,3 +317,14 @@ def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_ve
         server.shutdown()
         server.server_close()
         session.stop()
+
+
+def test_a_library_task_waits_for_an_agent_last_naming_its_work_until_dropped(q: Review) -> None:
+    ref = Node("q-0001-ref", "reference", "@article{Smi24,\n  author = {Smith, Jane},\n  title = {Widgets},\n  year = {2024},\n}\n")  # fmt: skip
+    store.write(q.root, [ref, Node("q-0002", "lemma", number="2.1", source=ref.id)], how="stub", by="loom")
+    asked = tasks.ask(q.root, "stubs", ref.id, by="person", document="main.tex")
+    last = q.listed()[-1]
+    assert (last["kind"], last["id"], last["asks"], last["state"], last["at"]) == ("task", asked, "stubs", "open", None)
+    assert last["work"] == {"id": ref.id, "key": "Smi24", "title": "Widgets", "author": "Smith, Jane", "year": "2024"}
+    records.act(q.root, asked, "dropped", by="person")
+    assert all(i["id"] != asked for i in q.listed())
