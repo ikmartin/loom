@@ -1,7 +1,8 @@
 <script lang="ts">
-	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one within the page scrolls to its anchor, one to the web opens in a new tab. Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
+	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), one within the page scrolls to its anchor, one to the web opens in a new tab. Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
 	import { tick } from 'svelte';
-	import { page, type Page } from './api';
+	import { page, type Note, type Page } from './api';
+	import { hovercard, QUICK } from './hovercards.svelte';
 	import { lineOf, MARGIN, scrollToLine } from './lines';
 	import { typeset } from './mathjax';
 	import { docs as words } from './words/docs';
@@ -11,13 +12,17 @@
 		version = 0,
 		anchor = null,
 		onread = () => {},
-		onfollow = () => {}
+		onfollow = () => {},
+		onresult = () => {},
+		linked = []
 	}: {
 		path: string;
 		version?: number;
 		anchor?: string | null;
 		onread?: (p: Page | null) => void;
 		onfollow?: (path: string, anchor: string | null) => void;
+		onresult?: (label: string) => void;
+		linked?: Note[];
 	} = $props();
 	let scroller: HTMLDivElement;
 	let body: HTMLDivElement;
@@ -38,6 +43,7 @@
 				const at = drawn ? lineOf(scroller) : wanted;
 				body.innerHTML = got.html;
 				for (const el of body.querySelectorAll<HTMLElement>('[data-why]')) el.title = words.page.why[el.dataset.why ?? ''] ?? '';
+				for (const el of body.querySelectorAll<HTMLElement>('a[data-label]')) el.title = words.notes.toResult(el.textContent ?? '');
 				drawn = true;
 				await tick();
 				await typeset(body);
@@ -61,6 +67,7 @@
 		const a = (e.target as Element).closest('a');
 		if (!a || a.target === '_blank') return;
 		e.preventDefault();
+		if (a.dataset.label) return onresult(a.dataset.label);
 		const to = a.dataset.path;
 		if (to && to !== path) onfollow(to, a.dataset.fragment ?? null);
 		else if (a.dataset.fragment) reveal(a.dataset.fragment);
@@ -82,6 +89,15 @@
 <div class="rendered" bind:this={scroller} data-file={path} onclick={click}>
 	{#if refused.length}<p class="refused" role="note">{words.page.refused(refused)}</p>{/if}
 	<div class="body" bind:this={body}></div>
+	{#if linked.length}
+		<section class="linked" aria-label={words.notes.linkedFrom}>
+			<h2>{words.notes.linkedFrom}</h2>
+			{#each linked as n (n.path)}
+				<button use:hovercard={{ text: words.notes.open(n.path), delay: QUICK }} onclick={(e) => (e.stopPropagation(), onfollow(n.path, null))}><span>{n.title}</span> <span class="path">{n.path}</span></button>
+			{/each}
+		</section>
+	{/if}
+	<div class="room"></div>
 </div>
 
 <style>
@@ -99,10 +115,47 @@
 		color: var(--state-stale);
 		border-left: 2px solid var(--state-stale);
 	}
+	/* the notes that link here, under the page's words; then room to scroll the last line up */
+	.linked {
+		max-width: var(--measure);
+		margin: 24px auto 0;
+		padding: 10px 32px 0;
+		border-top: 1px solid var(--rule);
+	}
+	.room {
+		height: 40vh;
+	}
+	.linked h2 {
+		margin: 0 0 4px;
+		font: 600 12px var(--sans);
+		color: var(--ink-faint);
+	}
+	.linked button {
+		display: flex;
+		gap: 8px;
+		align-items: baseline;
+		width: 100%;
+		min-height: 28px;
+		padding: 3px 6px;
+		font: inherit;
+		text-align: left;
+		color: var(--link);
+		background: none;
+		border: 0;
+		border-radius: var(--rad-control);
+		cursor: pointer;
+	}
+	.linked button:hover {
+		background: var(--neutral-wash);
+	}
+	.linked .path {
+		color: var(--ink-faint);
+		font-size: 12px;
+	}
 	.body {
 		max-width: var(--measure);
 		margin: 0 auto;
-		padding: 20px 32px 40vh;
+		padding: 20px 32px 0;
 		font: var(--text-size) / 1.6 var(--text-face);
 		color: var(--ink);
 		overflow-wrap: break-word;

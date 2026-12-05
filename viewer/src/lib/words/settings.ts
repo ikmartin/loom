@@ -1,7 +1,7 @@
 // Settings' words: its window, its sections and every setting's name, what it does and each choice's hover card. The leader's own words, and the reader's marks, zoom and review copy, are the frame's (`frame.settings`).
 
 /** Settings' sections, in the order the window lists them: the person's own, then the quilt's. */
-export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library'] as const;
+export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library', 'notes'] as const;
 export const QUILT_SECTIONS = ['documents', 'agents', 'variants'] as const;
 export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number];
 
@@ -32,7 +32,8 @@ export const settings = {
 		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists.' },
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
 		library: { name: 'Library', hint: 'Whether loom may fetch a work’s TeX source from arXiv, to digest it exactly.' },
-		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, and the TeX engine it compiles with.' },
+		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor.' },
+		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, the TeX engine it compiles with, and the folder New note writes in.' },
 		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
@@ -40,6 +41,21 @@ export const settings = {
 	fetch: 'Fetch TeX sources from arXiv',
 	fetchWhat: 'Where a work’s entry names an arXiv number, loom fetches its TeX source from arXiv to digest it exactly, when you or an agent digests that work. It fetches from arXiv only, and nothing else.',
 	fetchHint: (on: boolean) => (on ? 'Loom fetches a work’s TeX source from arXiv when it is digested. Click to stop it.' : 'Loom fetches nothing; a work is digested only from a source it already holds. Click to let it fetch from arXiv.'),
+	/** Notes' one setting: the field, Set… (and what it says while loom's dialog waits), Clear, and what is kept or why it was not. */
+	command: 'New-note command',
+	commandWhat: 'Run when you choose New note, with no shell. Write `{link}`, `{quote}`, `{title}`, `{dir}` or `{quilt}` where each goes, or `{request}` for the path of a JSON file holding all five, which an editor that evaluates what it is given, such as `emacsclient -e`, must use. With none, loom writes the note in the quilt’s notes folder itself and opens it here.',
+	commandPlaceholder: 'emacsclient -n -e \'(my-new-note "{request}")\'',
+	commandHint: 'Type the command, then Set it.',
+	commandSet: 'Set…',
+	commandWaiting: 'Confirm in loom’s dialog…',
+	commandSetHint: 'Set this command. loom asks you to confirm it in a dialog of its own, outside the browser, which no page or agent can answer.',
+	commandClear: 'Clear',
+	commandClearHint: 'Remove the command: loom then writes each new note itself and opens it here.',
+	commandKept: (command: string) => (command ? `Set: loom runs ${command}` : 'None set: loom writes each new note itself.'),
+	/** Documents' row for the quilt's notes folder. */
+	folder: 'Notes folder',
+	folderWhat: 'Where New note writes a note, a folder inside this quilt, made with its first note. A note loom writes is Org where the folder’s notes are mostly Org, else Markdown.',
+	folderHint: 'Type a folder inside this quilt, then press Enter or leave the field to save it.',
 	/** Profile's one setting. */
 	name: 'Your name',
 	nameWhat: 'Shown on what you file and do. Without it, they say “person”.',

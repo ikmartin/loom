@@ -14,6 +14,7 @@ export type Settings = {
 	files: { hide_aux: boolean; hide_agent_config: boolean };
 	reader: { leader: string; marks: boolean; zoom: number | 'fit'; review_copy: 'in place' | 'beside' };
 	library: { fetch: boolean };
+	notes: { command: string };
 };
 type Table = keyof Settings;
 /** A line of the file loom passed over: the table it concerns, '' for the file whole, and what it says. */
@@ -25,7 +26,8 @@ export const DEFAULTS: Settings = {
 	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
 	files: { hide_aux: true, hide_agent_config: false },
 	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' },
-	library: { fetch: true }
+	library: { fetch: true },
+	notes: { command: '' }
 };
 
 /** A card's widest over the page, in pixels, by rendered text's width. */
@@ -86,6 +88,14 @@ class Mine {
 		this.settings = over(this.settings, change);
 		this.#waiting = over(this.#waiting, change);
 		void this.#send();
+	}
+
+	/** Set the person's new-note command, which `loom serve` keeps only once they choose Set in its own dialog, outside the browser; '' once kept, else why not in their words. The answer waits on that dialog. */
+	async command(value: string): Promise<string> {
+		const answer = await send('/api/settings', { notes: { command: value } });
+		if (!answer.ok) return answer.body.message ?? words.unsaved;
+		this.#take(answer.body as never);
+		return '';
 	}
 
 	/** Set the attributes on <html>; the page's one effect calls it. */

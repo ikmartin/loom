@@ -187,7 +187,7 @@ test('the marks hide and show from View ▾, the leader and Settings, and the ar
 	expect(rows.map((r) => r.inside)).toEqual([true, true]);
 	expect(new Set(rows.map((r) => r.right)).size).toBe(1);
 	await items.nth(2).hover();
-	await expect(page.getByRole('tooltip')).toContainText('Hide the marks of comments and suggestions on their words, and the Lean glyphs in the margin (Ctrl-l m)');
+	await expect(page.getByRole('tooltip')).toContainText('Hide the marks of comments and suggestions on their words, and the glyphs in the margin, Lean’s and your notes’ (Ctrl-l m)');
 	await items.nth(2).click();
 	await expect(page.getByRole('menu', { name: 'View' })).toBeHidden();
 	await expect(marks.first()).toBeHidden();

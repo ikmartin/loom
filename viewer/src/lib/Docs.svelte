@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed shows a faint ○ there while the pointer is over it. A result naming no Lean has no glyph. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed shows a faint ○ there while the pointer is over it. A result naming no Lean has the ¶ of the person's own notes there instead, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening over the paper, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words start a note too, from the box that files on them. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page, which lists the notes that link to it, and whose links to results show them in the paper. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -24,6 +24,9 @@
 		type Suggestion
 	} from './api';
 	import ConfirmCard from './ConfirmCard.svelte';
+	import Noted from './Noted.svelte';
+	import { noted, type Made } from './notes.svelte';
+	import ResultCard from './ResultCard.svelte';
 	import Composer from './Composer.svelte';
 	import { float, rectOf, type Rect } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -367,7 +370,13 @@
 
 	/** The records drawn on the page: all but those acted on from a card still on screen. */
 	const drawn = $derived(recs && { ...recs, comments: recs.comments.filter((n) => !decided.has(n.id)), suggestions: recs.suggestions.filter((x) => !decided.has(x.id)) });
-	$effect(() => pages?.mark(drawn, shared.settings.variants));
+	/** How many of the person's notes link to each result, by its id, read again as the quilt's notes change. */
+	const linked = $derived(new Map(results.map((r) => [r.id, noted.linking(r.labels).length] as const).filter(([, n]) => n)));
+	$effect(() => pages?.mark(drawn, shared.settings.variants, linked));
+	$effect(() => {
+		void [now?.pages, now?.files];
+		untrack(() => void noted.load());
+	});
 
 	/** The card on screen: the one the pointer rests on, else the one held; a record as the last records give it, or as it was when an act on its card was done. */
 	const card = $derived.by(() => {
@@ -418,7 +427,8 @@
 		if (!cardAt) return CARD;
 		const base = Math.min(CARD, cardAt.room);
 		const block = outlined?.block;
-		return (previewing === cardAt.id || cardAt.id.startsWith('lean:')) && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
+		const lean = cardAt.id.startsWith('lean:') && !!recs?.confirmations?.some((x) => `lean:${x.result}` === cardAt?.id);
+		return (previewing === cardAt.id || lean) && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
 	});
 
 	// a suggestion's card asks for the review copy its preview crops, so a press of Preview compiles nothing
@@ -640,6 +650,70 @@
 		if (answer.ok) await refresh();
 	}
 
+	/** What New note or Add a label last said on the card of the result `id`, until another card shows; and the label proposed for each result without one, by its id. */
+	let madeOn = $state<{ id: number; made: Made } | null>(null);
+	let proposals = $state<Record<string, string>>({});
+	const cardId = $derived(card?.id ?? null);
+	$effect(() => {
+		void cardId;
+		madeOn = null;
+		const id = untrack(() => card?.confirming);
+		const r = id === undefined ? null : untrack(() => results.find((x) => x.id === id));
+		if (r && !r.labels.length && untrack(() => proposals[`${shown}:${r.id}`]) === undefined) void propose(r.id, untrack(() => shown));
+	});
+
+	async function propose(id: number, v: number | null): Promise<void> {
+		const res = await fetch(`/api/label?v=${v}&result=${id}`, { cache: 'no-store' }).catch(() => null);
+		const got = res?.ok ? ((await res.json()) as { label: string }) : null;
+		if (got) proposals = { ...proposals, [`${v}:${id}`]: got.label };
+	}
+
+	/** Make a new note on the result `id`, from its card: the note written opens over the paper; what the person's command did is said on the card. */
+	async function noteOn(id: number): Promise<void> {
+		busy = `lean:${id}`;
+		const got = await noted.make({ v: shown, result: id }, '', '');
+		busy = null;
+		if (got.path) {
+			close();
+			ui.open(got.path);
+		} else madeOn = { id, made: got };
+	}
+
+	/** Make a new note on the words selected, quoting their source; null once the note written is open over the paper. */
+	async function noteOnWords(title: string): Promise<Made | null> {
+		const p = composing?.picked;
+		if (!p) return null;
+		const got = await noted.make({ v: shown, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null }, p.quote, title);
+		if (!got.path) return got;
+		composing = null;
+		window.getSelection()?.removeAllRanges();
+		ui.open(got.path);
+		return null;
+	}
+
+	/** Suggest `label` for the result `id`, as the person's suggestion, which marks the page once filed. */
+	async function labelOn(id: number, label: string): Promise<void> {
+		busy = `lean:${id}`;
+		madeOn = { id, made: await noted.label(shown, id, label) };
+		busy = null;
+		if (!madeOn.made.refused) await refresh();
+	}
+
+	/** Whether a label suggested for the result `id` waits to be kept. */
+	function suggested(id: number): boolean {
+		return !!recs?.suggestions.some((x) => x.result === id && x.state === 'placed' && x.new.includes('\\label{') && !x.old.includes('\\label{'));
+	}
+
+	/** Show the result a note links to by `label` in the paper, as ⌘K does. */
+	function toResult(label: string): void {
+		const r = results.find((x) => x.labels.includes(label));
+		if (!r) return;
+		ui.open(null);
+		ui.verbatim = false;
+		showing = false;
+		void tick().then(() => pages?.reveal(r.id));
+	}
+
 	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move. */
 	function placed(at: { left: number; top: number; room: number; tall: number; settled: boolean }, width: number): string {
 		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${Math.min(CARD, at.room)}px` + (at.settled ? `; --tall:${at.tall}px` : '');
@@ -746,12 +820,37 @@
 					if (card && !(e.target as Element).closest('.composer')) held = card.id;
 				}}
 			>
+				{#snippet notesOn(id: number)}
+					{@const r = results.find((x) => x.id === id)}
+					<Noted
+						printed={r?.printed ?? ''}
+						labels={r?.labels ?? []}
+						proposed={proposals[`${shown}:${id}`] ?? ''}
+						linking={noted.linking(r?.labels ?? [])}
+						folder={noted.folder}
+						command={!!mine.settings.notes.command}
+						busy={busy === `lean:${id}`}
+						made={madeOn?.id === id ? madeOn.made : null}
+						suggested={suggested(id)}
+						place={cardAt?.up ? 'above' : 'below'}
+						onnote={() => noteOn(id)}
+						onlabel={(label) => labelOn(id, label)}
+						onopen={(path) => {
+							close();
+							ui.open(path);
+						}}
+					/>
+				{/snippet}
 				{#if card && cardAt}
 					{@const style = placed(cardAt, cardWidth)}
 					{#if card.confirming !== undefined}
 						{@const id = card.confirming}
 						{@const confirmation = recs?.confirmations?.find((x) => x.result === id)}
-						{#if confirmation}
+						{#if !confirmation}
+							<ResultCard printed={results.find((r) => r.id === id)?.printed ?? ''} {style} place={cardAt.up ? 'above' : 'below'} onheight={measured} onclose={close} onpointerenter={stay} onpointerleave={leave}>
+								{@render notesOn(id)}
+							</ResultCard>
+						{:else}
 							<ConfirmCard
 								printed={results.find((r) => r.id === id)?.printed ?? ''}
 								{confirmation}
@@ -765,7 +864,9 @@
 								onclose={close}
 								onpointerenter={stay}
 								onpointerleave={leave}
-							/>
+							>
+								{@render notesOn(id)}
+							</ConfirmCard>
 						{/if}
 					{:else}
 						{@const id = card.id}
@@ -810,8 +911,10 @@
 						<Composer
 							picked={composing.picked}
 							printed={results.find((r) => r.id === composing?.picked.result)?.printed ?? ''}
+							unlabelled={results.find((r) => r.id === composing?.picked.result)?.labels.length === 0}
 							style={composerStyle(composing)}
 							onfile={fileOn}
+							onnote={noteOnWords}
 							onclose={() => (composing = null)}
 						/>
 					{/key}
@@ -829,6 +932,8 @@
 						anchor={ui.anchor}
 						onread={(p) => (unrendered = p && p.html === null ? p : null)}
 						onfollow={follow}
+						onresult={toResult}
+						linked={noted.linkedFrom(ui.opened ?? '')}
 					/>
 				</div>
 			{/key}
@@ -993,7 +1098,7 @@
 			background: var(--outline-found-wash);
 		}
 	}
-	/* a Lean glyph in a margin, centred on its result's first line, over the page's text so a click reaches it: a 28-pixel target placed clear of the paper's ink (set on it as the page is drawn), on a backing of the page's colour where both margins are inked; the glyph the paper's body type at its zoom, from 12 to 20 pixels; ◐ in the page's ink; one not yet confirmed a faint ○ only while the pointer is over it; none on a result naming no Lean, and none while the marks are hidden */
+	/* a result's glyph in a margin, centred on its first line, over the page's text so a click reaches it: a 28-pixel target placed clear of the paper's ink (set on it as the page is drawn), on a backing of the page's colour where both margins are inked; the glyph the paper's body type at its zoom, from 12 to 20 pixels; ◐ in the page's ink; one not yet confirmed a faint ○ only while the pointer is over it; on a result naming no Lean, its notes' ¶, faint and only while the pointer is over it where no note links to it; none while the marks are hidden */
 	.reader :global(.glyph) {
 		position: absolute;
 		z-index: 2;
@@ -1027,15 +1132,22 @@
 	.reader :global(.glyph[data-state='confirmed']) {
 		color: var(--ink-soft);
 	}
-	.reader :global(.glyph[data-state='unconfirmed']) {
+	.reader :global(.glyph[data-state='unconfirmed']),
+	.reader :global(.glyph[data-state='note']) {
 		font-weight: 400;
 		opacity: 0.75;
+	}
+	/* a result naming no Lean: its ¶ in the page's ink where a note of the person's links to it */
+	.reader :global(.glyph[data-state='noted']) {
+		font-weight: 400;
+		color: var(--ink-soft);
 	}
 	.reader :global(.glyph:not([data-state])),
 	.reader :global(.glyph[data-state='none']) {
 		display: none;
 	}
 	.reader :global(.glyph[data-state='unconfirmed']:not(.over)),
+	.reader :global(.glyph[data-state='note']:not(.over)),
 	.reader.unmarked :global(.glyph) {
 		visibility: hidden;
 	}

@@ -36,13 +36,14 @@ export const SETTINGS = {
 	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
 	files: { hide_aux: true, hide_agent_config: false },
 	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' },
-	library: { fetch: true }
+	library: { fetch: true },
+	notes: { command: '' }
 } as Record<string, Record<string, unknown>>;
 
 /** The quilt's settings as `loom serve` gives them for a quilt whose `quilt.toml` holds none, of two drafts. */
 export const QUILT = {
 	where: 'quilt.toml',
-	settings: { tex: { main: '', engine: 'pdflatex' }, agents: { deny: [] as string[] } } as Record<string, Record<string, unknown>>,
+	settings: { tex: { main: '', engine: 'pdflatex' }, notes: { folder: 'notes' }, agents: { deny: [] as string[] } } as Record<string, Record<string, unknown>>,
 	problems: [],
 	documents: ['draft.tex', 'paper/other.tex'],
 	document: 'draft.tex',

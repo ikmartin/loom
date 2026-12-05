@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// A result's Lean and the person's confirmation of it, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the confirmations the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by the first line of a result whose \lean names its Lean says how the confirmation stands (◐ confirmed while Lean has not accepted the proof, ✓ confirmed and accepted, ↻ stale after an edit, ! blocked by a \todo in the statement) and opens the statement beside its Lean over the page below it, its outline held while the card is open; one not yet confirmed shows a faint ○ there only while the pointer is over it, whose card confirms it; a result naming no Lean has no glyph; and View ▾ hides the glyphs with the marks.
+// A result's Lean and the person's confirmation of it, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the confirmations the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by the first line of a result whose \lean names its Lean says how the confirmation stands (◐ confirmed while Lean has not accepted the proof, ✓ confirmed and accepted, ↻ stale after an edit, ! blocked by a \todo in the statement) and opens the statement beside its Lean over the page below it, its outline held while the card is open; one not yet confirmed shows a faint ○ there only while the pointer is over it, whose card confirms it; a result naming no Lean shows the ¶ of the person's notes there instead (`notes.e2e.ts`); and View ▾ hides the glyphs with the marks.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -45,7 +45,7 @@ async function glyphOf(page: Page, id: number) {
 
 const border = (page: Page, id: number) => page.locator(`.outline[data-result="${id}"]`).evaluate((el) => getComputedStyle(el).borderTopColor);
 
-test('a result’s Lean opens from its glyph in the margin: a faint ○ while the pointer is over it unconfirmed, ✓ once confirmed and accepted, ◐ while Lean has not accepted its proof, ↻ after an edit and ! for a \\todo; a result naming no Lean has none', async ({ page }) => {
+test('a result’s Lean opens from its glyph in the margin: a faint ○ while the pointer is over it unconfirmed, ✓ once confirmed and accepted, ◐ while Lean has not accepted its proof, ↻ after an edit and ! for a \\todo; a result naming no Lean shows a faint ¶ instead', async ({ page }) => {
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'three']) }, { 1: report, 2: report });
 	const kept = await confirming(page);
 	await page.setViewportSize({ width: 1280, height: 800 });
@@ -134,7 +134,7 @@ test('a result’s Lean opens from its glyph in the margin: a faint ○ while th
 	await button.click();
 	await expect(lemmas).toHaveText('✓');
 
-	// closed, the outline goes and the ✓ stays; a result naming no Lean shows nothing, the pointer over it or not
+	// closed, the outline goes and the ✓ stays; a result naming no Lean shows its faint ¶ while the pointer is over it, and no Lean card
 	await page.mouse.move(5, 5);
 	await page.keyboard.press('Escape');
 	await expect(card).not.toBeAttached();
@@ -142,7 +142,8 @@ test('a result’s Lean opens from its glyph in the margin: a faint ○ while th
 	expect(await border(page, 1)).toBe(UNSEEN);
 	await expect(lemmas).toBeVisible();
 	const theorems = await glyphOf(page, 2);
-	await expect(theorems).toBeHidden();
+	await expect(theorems).toBeVisible();
+	await expect(theorems).toHaveText('¶');
 	await page.waitForTimeout(400);
 	await expect(card).not.toBeAttached();
 

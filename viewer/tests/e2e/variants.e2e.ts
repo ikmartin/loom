@@ -60,7 +60,7 @@ async function selectFirstWords(page: Page) {
 		getSelection()!.addRange(range);
 		span.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
 	});
-	return page.getByRole('dialog', { name: 'comment or suggestion on the selection' });
+	return page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
 }
 
 const middle = (b: { x: number; y: number; width: number; height: number }) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });

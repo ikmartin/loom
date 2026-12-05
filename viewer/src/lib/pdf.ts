@@ -1,4 +1,4 @@
-// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and, where its `\lean` names its Lean, its confirmation's glyph in the margin) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
+// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and its glyph in the margin: where its `\lean` names its Lean, its confirmation's, else the ¶ of the person's notes on it) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
@@ -82,6 +82,7 @@ export class PdfPages {
 	private zoom: number | null = null;
 	private records: Records | null = null;
 	private variants: Variant[] = [];
+	private noted = new Map<number, number>();
 	private lib: PdfJs | null = null;
 
 	/** `onShown` is told each PDF's version and report once they are on screen, and again when they are laid out anew; a `selectable` column lays each page's text over it, and keeps `overlay` after its pages, scrolling with them; `onreading` is told where the reader is and at what scale, after each layout and each scroll. */
@@ -209,11 +210,12 @@ export class PdfPages {
 		if (v) this.options.onreading?.(v);
 	}
 
-	/** Mark `records` on the PDF on screen, and on each laid out after it, each in the look of the variant it names among `variants`. */
-	mark(records: Records | null, variants: Variant[] = []): void {
+	/** Mark `records` on the PDF on screen, and on each laid out after it, each in the look of the variant it names among `variants`; `noted` says how many of the person's notes link to each result, by its id. */
+	mark(records: Records | null, variants: Variant[] = [], noted = new Map<number, number>()): void {
 		this.records = records;
 		this.variants = variants;
-		if (this.shown) paint(records, this.variants, this.shown.report, this.shown.sizes, this.shown.els);
+		this.noted = noted;
+		if (this.shown) paint(records, this.variants, this.shown.report, this.shown.sizes, this.shown.els, noted);
 	}
 
 	/** Where the pages on screen stand; null before a PDF is shown. */
@@ -267,7 +269,7 @@ export class PdfPages {
 			return el;
 		});
 		outline(report, sizes, els);
-		paint(this.records, this.variants, report, sizes, els);
+		paint(this.records, this.variants, report, sizes, els, this.noted);
 		const next: Shown = { version, task, pages, report, sizes, scale, tops, lefts, heights, els, drawing: new Map(), observer: null };
 		await Promise.all(visible(top, s.clientHeight, tops, heights).map((i) => this.draw(next, i)));
 		if (asked !== this.asked) {
@@ -343,7 +345,7 @@ export class PdfPages {
 	}
 }
 
-/** Place each result of `report` on its pages, in fractions of a page so a new width keeps them in place: its outline, unseen until the reader shows it, and by its head's line a glyph, a button that opens its Lean and the person's confirmation of it, unseen until `paint` finds it has any, in the right margin until the page is drawn and `clearOfInk` moves it clear of the paper's ink. */
+/** Place each result of `report` on its pages, in fractions of a page so a new width keeps them in place: its outline, unseen until the reader shows it, and by its head's line a glyph, a button that opens its card (its Lean and the person's confirmation of it, or the person's notes on it), set by `paint`, in the right margin until the page is drawn and `clearOfInk` moves it clear of the paper's ink. */
 function outline(report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
 	if (!report?.block) return;
 	for (const r of report.results) {
@@ -401,18 +403,19 @@ function clearOfInk(el: HTMLElement, canvas: HTMLCanvasElement, ratio: number): 
 	}
 }
 
-/** Mark each record of `records` on its page, as `marksOf` places them in their variants' looks, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how the person's confirmation of its Lean stands, `none` for a result whose `\lean` names none. */
-function paint(records: Records | null, variants: Variant[], report: Report | null, sizes: PageViewport[], els: HTMLDivElement[]): void {
+/** Mark each record of `records` on its page, as `marksOf` places them in their variants' looks, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how the person's confirmation of its Lean stands, or, for a result whose `\lean` names none, to its ¶, `noted` where `noted` counts notes linking to it, else `note`. */
+function paint(records: Records | null, variants: Variant[], report: Report | null, sizes: PageViewport[], els: HTMLDivElement[], noted = new Map<number, number>()): void {
 	for (const el of els) for (const m of el.querySelectorAll('.mark')) m.remove();
 	for (const el of els)
 		for (const glyph of el.querySelectorAll<HTMLElement>('.glyph')) {
 			const id = Number(glyph.dataset.result);
 			const c = records?.confirmations?.find((x) => x.result === id);
-			const state = c?.state ?? 'none';
+			const n = noted.get(id) ?? 0;
+			const state = c?.state ?? (n ? 'noted' : 'note');
 			const r = report?.results.find((x) => x.id === id);
 			glyph.dataset.state = state;
-			glyph.textContent = docs.confirmations.glyphs[state] ?? '';
-			glyph.setAttribute('aria-label', docs.confirmations.glyph(r?.printed || r?.env || '', state, c?.proof));
+			glyph.textContent = c ? (docs.confirmations.glyphs[state] ?? '') : docs.notes.glyph;
+			glyph.setAttribute('aria-label', c ? docs.confirmations.glyph(r?.printed || r?.env || '', state, c.proof) : docs.notes.glyphLabel(r?.printed || r?.env || '', n));
 		}
 	for (const m of marksOf(records, report, variants)) {
 		const v = sizes[m.page - 1];

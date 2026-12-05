@@ -1,5 +1,6 @@
 <script lang="ts">
-	// A result's Lean, over the page by its statement: how the person's confirmation that its Lean states what it states stands (none; confirmed, with Lean not yet accepting it; confirmed and accepted; stale, with what changed since, part by part, `Changes`; or blocked, with each \todo in its statement), and the statement and the results it uses beside its Lean with Lean's verdict (`LeanBeside`). Its one act stands in its head beside ×, where nothing it says moves it, as wide as the widest it can be: Confirm, Confirm again once stale, Withdraw once confirmed; none while a \todo blocks it, and Confirm held back with the reason where only an agent's act moves it.
+	// A result's Lean, over the page by its statement: how the person's confirmation that its Lean states what it states stands (none; confirmed, with Lean not yet accepting it; confirmed and accepted; stale, with what changed since, part by part, `Changes`; or blocked, with each \todo in its statement), and the statement and the results it uses beside its Lean with Lean's verdict (`LeanBeside`). Its one act stands in its head beside ×, where nothing it says moves it, as wide as the widest it can be: Confirm, Confirm again once stale, Withdraw once confirmed; none while a \todo blocks it, and Confirm held back with the reason where only an agent's act moves it. The person's notes on the result stand at its foot.
+	import type { Snippet } from 'svelte';
 	import Changes from './Changes.svelte';
 	import type { Confirmation } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
@@ -21,7 +22,8 @@
 		onclose,
 		onpointerenter,
 		onpointerleave,
-		place = 'below'
+		place = 'below',
+		children
 	}: {
 		printed: string;
 		confirmation: Confirmation;
@@ -36,6 +38,8 @@
 		onpointerleave?: () => void;
 		/** Where its buttons' hover cards open: away from the words it is about, `above` where it stands over them. */
 		place?: Placement;
+		/** At its foot, the person's notes on the result (`Noted`). */
+		children?: Snippet;
 	} = $props();
 	let height = $state(0);
 	const status = $derived(confirmation.state);
@@ -67,6 +71,7 @@
 	{/if}
 	{#if refused}<p class="refused">{refused}</p>{:else if confirmation.unready && status !== 'blocked'}<p class="unready">{confirmation.unready}</p>{/if}
 	<LeanBeside statement={confirmation.statement} uses={confirmation.uses} lean={confirmation.lean} />
+	{@render children?.()}
 </div>
 
 <style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Documents: the quilt's main document, chosen from the `.tex` files that begin one, and the TeX engine it compiles with; each written into `quilt.toml` at once, and `loom serve` shows and compiles as they say. Where the command line named the document, the row says so and its choice waits for the next start; where the document names its own engine, the switch is dimmed on that engine and the row says once that the document's line wins.
+	// Settings › Documents: the quilt's main document, chosen from the `.tex` files that begin one, the TeX engine it compiles with, and the folder New note writes in; each written into `quilt.toml` at once, and `loom serve` shows and compiles as they say. Where the command line named the document, the row says so and its choice waits for the next start; where the document names its own engine, the switch is dimmed on that engine and the row says once that the document's line wins.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { shared, type Engine } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
@@ -13,6 +13,13 @@
 	);
 	/** The engine the shown document's own `% !TEX program` line names, which wins over the switch. */
 	const line = $derived(shared.document ? shared.program : null);
+	/** The notes folder as typed, following the one kept unless the person is typing over it. */
+	let folder = $state('');
+	let seen: string | null = null;
+	$effect(() => {
+		const kept = shared.settings.notes.folder;
+		if (kept !== seen) folder = seen = kept;
+	});
 </script>
 
 <div class="card">
@@ -26,6 +33,18 @@
 	</Row>
 	<Row name={words.engine} what={line && shared.document ? words.engineOwn(shared.document, words.engines[line][0]) : words.engineWhat}>
 		<Seg label={words.engine} options={words.engines} current={line ?? tex.engine} dim={!!line} pick={(v) => line || void shared.set('tex', 'engine', v as Engine)} />
+	</Row>
+	<Row name={words.folder} what={words.folderWhat}>
+		<input
+			class="text mono"
+			aria-label={words.folder}
+			spellcheck="false"
+			autocomplete="off"
+			bind:value={folder}
+			use:hovercard={{ text: words.folderHint, delay: QUICK }}
+			onchange={() => folder.trim() && folder.trim() !== shared.settings.notes.folder && void shared.set('notes', 'folder', folder.trim())}
+			onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+		/>
 	</Row>
 </div>
 

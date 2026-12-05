@@ -235,6 +235,18 @@ export async function send(path: string, body: object, get: typeof fetch = fetch
 	}
 }
 
+/** One of the person's notes, as `/api/notes` gives it: its path, its title, its Org ids, the labels of the results it links to (`loom:LABEL`), and the notes it links to. */
+export type Note = { path: string; title: string; ids: string[]; labels: string[]; links: string[] };
+/** `/api/notes`: the folder New note writes in, and every Markdown and Org file of the quilt as a note. */
+export type Notes = { folder: string; notes: Note[] };
+
+/** The person's notes as `loom serve` reads them now. */
+export async function notes(get: typeof fetch = fetch): Promise<Notes> {
+	const res = await get('/api/notes', { cache: 'no-store' });
+	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+	return (await res.json()) as Notes;
+}
+
 /** What became of each pending suggestion in a review copy: those in red, those applied without it, and each left out with why (`stale`, `overlaps`, `breaks`, or another of Keep's refusals) and the server's words; where each applied one prints (`at`: its page, then the top and bottom of its words and, where known, their left and right, in PDF points from the page's lower left); `basis` is the state's `review` it stands for. */
 export type Reviewed = { basis: number; red: string[]; unmarked: string[]; left: { id: string; why: string; message: string }[]; at?: Record<string, number[]> };
 

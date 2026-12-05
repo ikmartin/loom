@@ -78,7 +78,7 @@ export const frame = {
 		marks: 'Marks on the page',
 		shown: 'Shown',
 		hidden: 'Hidden',
-		marksHint: 'Comments and suggestions marked on their words, and the Lean glyphs in the margin by each result whose \\lean names its Lean, their cards opening on hover. Hidden, the cards of comments and suggestions still open from the reader’s arrows.',
+		marksHint: 'Comments and suggestions marked on their words, and the glyphs in the margin by each result, for its Lean or your notes on it, their cards opening on hover. Hidden, the cards of comments and suggestions still open from the reader’s arrows.',
 		/** The reader's zoom, as its bar leaves it. */
 		zoom: 'Zoom',
 		fit: 'Fit to width',

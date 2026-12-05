@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, and ⌘K's box.
+// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, the person's notes on a result, and ⌘K's box.
 
 /** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
 export function day(time: string): string {
@@ -116,8 +116,8 @@ export const docs = {
 		/** The marks' item, by what it will do, and its hover card. */
 		hideMarks: 'Hide marks',
 		showMarks: 'Show marks',
-		hideMarksHint: (keys: string) => `Hide the marks of comments and suggestions on their words, and the Lean glyphs in the margin (${keys}). Comments and suggestions still open from the reader’s arrows.`,
-		showMarksHint: (keys: string) => `Show the marks of comments and suggestions on their words, and the Lean glyphs in the margin (${keys})`,
+		hideMarksHint: (keys: string) => `Hide the marks of comments and suggestions on their words, and the glyphs in the margin, Lean’s and your notes’ (${keys}). Comments and suggestions still open from the reader’s arrows.`,
+		showMarksHint: (keys: string) => `Show the marks of comments and suggestions on their words, and the glyphs in the margin, Lean’s and your notes’ (${keys})`,
 		/** Hover text of Rendered where a file has no rendered page. */
 		sourceOnly: 'This .tex file is not part of the document, so it has no PDF.',
 		/** The leader's command, by what it would show. */
@@ -142,6 +142,7 @@ export const docs = {
 			scheme: 'A link loom does not follow.',
 			'no-id': 'No note in this quilt has this id.',
 			'no-cite': 'No note in this quilt has this citation key.',
+			'no-label': 'No result of the document has this label, as its last good compile read it.',
 			macro: 'A macro that runs code, which loom does not run.'
 		} as Record<string, string>
 	},
@@ -158,7 +159,7 @@ export const docs = {
 	/** Comments and suggestions on the page: the box that files one on a selection, an opened comment, a suggestion's card. */
 	records: {
 		/** The filing box: its accessible name, and what it says of where the selection came from. */
-		file: 'comment or suggestion on the selection',
+		file: 'comment, suggestion or note on the selection',
 		whole: 'the whole statement',
 		display: 'the whole display',
 		nowhere: 'loom finds no source for these words, as for a running head or a page number.',
@@ -300,6 +301,44 @@ export const docs = {
 		confirmHint: 'Record that the Lean states what the statement states. An edit to either makes it stale.',
 		withdrawHint: 'Take this confirmation back; the one before it, if any, stands again.',
 		refused: (code: string | undefined, message: string | undefined) => (code === 'stale-pdf' ? 'A newer PDF replaced this one; confirm again.' : (message ?? 'loom serve did not answer.'))
+	},
+	/** The person's own notes on a result: the ¶ in the margin by its first line (faint, while the pointer is over a result no note links to yet), the card it opens (or, on a result whose \lean names its Lean, the foot of that card), New note there and in the filing box, Add a label, and a note's page. */
+	notes: {
+		glyph: '¶',
+		/** The ¶'s accessible name, by how many notes link to the result. */
+		glyphLabel: (printed: string, n: number) => (n ? `${printed}: ${n === 1 ? 'a note links' : `${n} notes link`} here` : `${printed}: your notes`),
+		/** The card's accessible name, and the head of its notes. */
+		card: 'notes on this result',
+		section: 'Your notes',
+		/** The notes linking here: none yet, and each row's hover card. */
+		none: 'No note of yours links here yet.',
+		open: (path: string) => `Open ${path} here, over the paper`,
+		/** New note: its words, and its hover card by whether the person set a command and whether the result has a label to link back by. */
+		newNote: 'New note',
+		newHint: (head: string, folder: string, command: boolean, linked: boolean) =>
+			`${command ? `Run your new-note command for a note on ${head}` : `Write a note on ${head} in ${folder}/ and open it here`}${linked ? ', linking back to it by its label.' : `. ${head} has no label yet, so the note will not link back to it.`}`,
+		/** A result without a label: what its card says, the field holding the label loom proposes, and Add a label with its hover card; once filed, what it says. */
+		unlabelled: 'It has no label, so a note cannot link back to it.',
+		labelled: (label: string) => `Notes link here by its label, ${label}.`,
+		labelField: 'the label to suggest',
+		addLabel: 'Add a label',
+		addLabelHint: (label: string) => `Suggest \\label{${label}} at its head. Your file changes only when you keep the suggestion, from its mark on the page.`,
+		suggested: 'Suggested. Keep it from its mark on the page, and the label stands in your file.',
+		/** What New note says once done: the person's command ran (with what it said), or loom wrote the note. */
+		ran: (said: string) => (said ? `Your new-note command ran: ${said}` : 'Your new-note command ran.'),
+		wrote: (path: string) => `Wrote ${path}.`,
+		/** Why loom refused, by its code; the server's own message otherwise. */
+		refused: (code: string | undefined, message: string | undefined) =>
+			({ 'stale-pdf': 'A newer PDF replaced this one; try again.' })[code ?? ''] ?? message ?? 'loom serve did not answer.',
+		/** In the filing box: New note beside the two kinds, its hover card, the title field, the act, and what it says where the words' result has no label. */
+		hint: 'Start a note of your own on these words, quoting their source, with a link back to the result by its label.',
+		title: 'the note’s title',
+		make: 'Make the note',
+		noLink: (head: string) => `${head} has no label, so this note will not link back to it; its ¶ in the margin offers one.`,
+		/** At the foot of a note's page: the notes that link to it, and each one's hover card. */
+		linkedFrom: 'Linked from',
+		/** Hover text on a link to a result. */
+		toResult: (head: string) => `Show ${head} in the paper`
 	},
 	jump: {
 		/** ⌘K's box: its accessible name, its field's and the field's placeholder. */

@@ -91,7 +91,7 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 
 	expect(await select(page, 'Let', 'be a')).toContain('Let');
-	const box = page.getByRole('dialog', { name: 'comment or suggestion on the selection' });
+	const box = page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
 	await expect(box).toContainText('Lemma 1');
 	await expect(box.locator('.source')).toHaveText('Let \\(\\cX\\) be a');
 	expect(sent['/api/selection'][0]).toMatchObject({ v: 1, page: 1 });
@@ -233,7 +233,7 @@ test('words in the prose outside every result file a note on their paragraph, na
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 
 	await select(page, 'Let', 'be a');
-	const box = page.getByRole('dialog', { name: 'comment or suggestion on the selection' });
+	const box = page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
 	await expect(box).toContainText('Subsection 3.1 (Euler classes)');
 	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toBeEnabled();
 	// the kind chosen is drawn pressed
