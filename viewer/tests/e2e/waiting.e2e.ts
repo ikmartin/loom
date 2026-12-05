@@ -271,7 +271,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await views.getByRole('button', { name: 'Docs', exact: true }).click();
 	const tick = (await page.locator('.mark.stale[data-record="s-bbbbbbbb"]').boundingBox())!;
 	await page.mouse.click(tick.x + tick.width / 2, tick.y + tick.height / 2);
-	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button')).toHaveText(['', 'Leave for an agent to redo', 'Discard']);
+	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button')).toHaveText(['', 'Reply', 'Leave for an agent to redo', 'Discard']);
 	expect(late).toEqual([]); // no request for the records of a PDF once a newer one is drawn
 	expect(errors).toEqual([]);
 });

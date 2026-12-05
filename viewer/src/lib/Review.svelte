@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
 	import { tick, untrack } from 'svelte';
-	import { send, waiting, type Item, type State, type Waiting } from './api';
+	import { send, waiting, type Item, type Reply, type State, type Waiting } from './api';
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
 	import { ui } from './ui.svelte';
@@ -19,8 +19,9 @@
 	let busy = $state<string | null>(null);
 	let refused = $state.raw<Record<string, string>>({});
 	let seeing = $state<{ page: number; y: number } | null>(null);
-	/** How many of the tasks waiting for an agent are the library's. */
+	/** How many of the tasks waiting for an agent are the library's, and how many answer a reply of the person's. */
 	let works = $state(0);
+	let replies = $state(0);
 	let section: HTMLElement;
 
 	const queueOf = (i: Item): Queue => (i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
@@ -41,7 +42,8 @@
 		const n: Partial<Record<Queue, number>> = { decided: got.decided.length };
 		for (const i of got.items) n[queueOf(i)] = (n[queueOf(i)] ?? 0) + 1;
 		ui.counts = { ...n, all: got.items.filter((i) => mine(queueOf(i))).length };
-		works = got.items.filter((i) => i.asks).length;
+		works = got.items.filter((i) => i.asks && i.asks !== 'reply').length;
+		replies = got.items.filter((i) => i.asks === 'reply').length;
 	}
 
 	/** Whether a pin shows a row waiting, its own acts live: one taken back, an edit left for an agent, a task to redo an edit dropped; a library's task dropped is done with. */
@@ -99,8 +101,8 @@
 		return out;
 	});
 
-	/** Do `what` to `item` as its POST asks, then pin its row where it stood, saying what was done. */
-	async function act(item: Item, what: string): Promise<void> {
+	/** Do `what` to `item` as its POST asks (a `reply` saying `said`), then pin its row where it stood, saying what was done; true once done. A reply that leaves an agent to answer it pins its row as replied, and one that leaves none pins it waiting still, its thread grown, until the list is read again. */
+	async function act(item: Item, what: string, said = ''): Promise<boolean> {
 		const { id } = item;
 		const record = item.record ?? id;
 		const done = doneOf(item);
@@ -117,22 +119,24 @@
 			redo: ['/api/redo', { id: record }],
 			drop: ['/api/drop', { id }],
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
+			reply: ['/api/reply', { id: record, body: said }],
 			confirm: ['/api/confirm', { v: list?.pdf, result: item.result }]
 		}[what] as [string, object];
 		busy = id;
 		const answer = await send(path, body);
 		busy = null;
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
-		if (!answer.ok) return;
+		if (!answer.ok) return false;
 		const at = all.findIndex((i) => i.id === id);
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', reply: answer.body.task ? 'replied' : null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
-		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : item;
+		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []), answer.body.reply as Reply] } : item;
 		const held = was?.done ? was : { pressed: what, trail: shown.includes(what) ? shown.slice(shown.indexOf(what) + 1) : [] };
 		const near = { before: was?.before ?? all[at - 1]?.id ?? null, after: was?.after ?? all[at + 1]?.id ?? null };
 		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made, queue: was?.queue ?? ui.queue });
 		await load();
+		return true;
 	}
 
 	async function toggle(item: Item): Promise<void> {
@@ -158,7 +162,7 @@
 	<header>
 		<p class="whole">
 			<span class="yours">{!list ? words.loading : deciding ? words.decided(list.decided.length) : words.whole(ui.counts)}</span>
-			{#if list && !deciding && words.agents(ui.counts, works)}{' '}<span class="agents">{words.agents(ui.counts, works)}</span>{/if}
+			{#if list && !deciding && words.agents(ui.counts, works, replies)}{' '}<span class="agents">{words.agents(ui.counts, works, replies)}</span>{/if}
 		</p>
 		{#if ui.queue !== 'all' && !deciding}<p class="only">{words.only(words.queues[ui.queue])}</p>{/if}
 	</header>
@@ -176,6 +180,7 @@
 				document={now?.document ?? ''}
 				ontoggle={() => void toggle(item)}
 				onact={(what) => void act(item, what)}
+				onreply={(said) => act(item, 'reply', said)}
 				onsee={() => (seeing = item.at ?? null)}
 			/>
 		{:else}

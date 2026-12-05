@@ -216,6 +216,12 @@ export const docs = {
 		deleteHint: 'Delete this comment; it leaves the page and Review, and Review’s Decided brings it back for seven days.',
 		deleted: 'Deleted.',
 		undeleteHint: 'Bring the comment back, as it was before',
+		/** A record's thread of replies: its accessible name, the field and its button, and what it says while an agent is left to answer the person's last reply. */
+		thread: 'replies',
+		replyField: 'your reply',
+		reply: 'Reply',
+		replyHint: 'Add your reply below the others (⌘Enter). Where an agent has spoken in this thread, an agent is left to answer it.',
+		answering: 'Left for an agent to answer. Tell one “do the tasks I left you in loom”.',
 		/** Taking back a Discard or a Resolve. */
 		reopen: 'Reopen',
 		reopenHint: 'Bring it back, as it was before',

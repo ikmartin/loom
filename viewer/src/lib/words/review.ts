@@ -28,10 +28,10 @@ export const review = {
 		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
 	hovers: {
-		all: 'All that waits for you, in one list: suggestions, agents’ comments and Lean to confirm.',
+		all: 'All that waits for you, in one list: suggestions, comments an agent had the last word on, and Lean to confirm.',
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
-		comments: 'Comments an agent left on your document, still open. Read each, then resolve or delete it. Your own comments never wait for you.',
+		comments: 'Open comments whose last word is an agent’s: a comment an agent left, or its reply to one. Answer, resolve or delete each. One whose last word is yours waits for an agent instead.',
 		todos: 'Results with a \\todo in their statement or a proof, which the paper itself holds. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
 		decided: 'What you decided in the last seven days, newest first. Any of it can be taken back here.'
@@ -45,13 +45,15 @@ export const review = {
 		].filter((x): x is string => !!x);
 		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
-	agents: (n: Partial<Record<Queue, number>>, works = 0) => {
-		const edits = (n.tasks ?? 0) - works;
-		const all = [edits && count(edits, 'edit to redo', 'edits to redo'), works && count(works, 'work to read', 'works to read')].filter((x): x is string => !!x);
+	agents: (n: Partial<Record<Queue, number>>, works = 0, replies = 0) => {
+		const edits = (n.tasks ?? 0) - works - replies;
+		const all = [edits && count(edits, 'edit to redo', 'edits to redo'), replies && count(replies, 'reply to answer', 'replies to answer'), works && count(works, 'work to read', 'works to read')].filter((x): x is string => !!x);
 		return all.length ? `Waiting for an agent: ${joined(all)}.` : '';
 	},
-	/** A library's task, by what it asks, in place of a row's kind; and what it says opened. */
-	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results' },
+	/** A library's task, or a reply left for an agent to answer, by what it asks, in place of a row's kind; and what it says opened. */
+	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results', reply: 'Left for an agent: answer your reply' },
+	/** Before the last reply in a row's gist, by who wrote it. */
+	replied: (by: string) => (by === 'person' ? 'You replied:' : 'An agent replied:'),
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
 	/** Atop the decided queue. */
 	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
@@ -136,7 +138,8 @@ export const review = {
 		undone: 'Undone. It stands here again once the source compiles.',
 		back: 'Taken back.',
 		asked: '',
-		dropped: 'Taken back from the agent.'
+		dropped: 'Taken back from the agent.',
+		replied: 'Replied; left for an agent to answer.'
 	} as Record<string, string>,
 	/** A row the logs moved on from while the pointer rested on the list, in place of its acts. */
 	moved: (redone: boolean) => (redone ? 'An agent redid this edit; move off the list to see it' : 'This changed since; move off the list to see it'),

@@ -138,8 +138,11 @@ export async function openInApp(path: string, get: typeof fetch = fetch): Promis
 /** Where a record's words print: the page, then left, bottom, right and top in PDF points. */
 export type Box = [number, number, number, number, number];
 
-/** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), the variant it carries by its id ('' for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
-type Spot = { id: string; by: string; name?: string; variant?: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
+/** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, and its words. */
+export type Reply = { by: string; name?: string; time: string; body: string };
+
+/** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), the variant it carries by its id ('' for none), its `thread` of replies, oldest first, with the task left for an agent to answer the person's last (`answering`, null for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
+type Spot = { id: string; by: string; name?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
 export type Comment = Spot & { quote: string };
 /** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
 export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };
@@ -165,7 +168,7 @@ export async function records(version: number, get: typeof fetch = fetch): Promi
 /** A `\todo` in a result: its file, line and words. */
 export type Todo = { file: string; line: number; text: string };
 
-/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
+/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, either its thread of replies (and so a task to answer the person's reply, `asks` a `reply`), a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
 export type Item = {
 	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo';
 	id: string;
@@ -193,8 +196,9 @@ export type Item = {
 	uses?: Used[];
 	unready?: string;
 	proof?: boolean;
-	/** A library's task: what it asks of an agent, and of which work, by its entry's fields. */
-	asks?: 'digest' | 'stubs';
+	thread?: Reply[];
+	/** A library's task: what it asks of an agent, and of which work, by its entry's fields; or a task to answer the person's reply in its record's thread. */
+	asks?: 'digest' | 'stubs' | 'reply';
 	work?: { id: string; key: string; title: string; author: string; year: string };
 	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;

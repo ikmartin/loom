@@ -601,6 +601,16 @@
 		if (previewing === id) previewing = null;
 	}
 
+	/** Reply in record `id`'s thread from its card, which stays as it is but for the reply; true once loom has filed it. */
+	async function reply(id: string, body: string): Promise<boolean> {
+		busy = id;
+		const answer = await send('/api/reply', { id, body });
+		busy = null;
+		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
+		if (answer.ok) await refresh();
+		return answer.ok;
+	}
+
 	/** Confirm that the Lean of the result whose card is open states what it states, as both stand. */
 	async function confirm(result: number): Promise<void> {
 		busy = `lean:${result}`;
@@ -765,6 +775,7 @@
 							ondelete={() => act(id, '/api/delete', 'deleted')}
 							onreopen={() => act(id, '/api/reopen', null)}
 							onredo={() => act(id, '/api/redo', null)}
+							onreply={(text) => reply(id, text)}
 							onpreview={() => {
 								previewing = previewing === id ? null : id;
 								if (previewing) void ensureCopy();

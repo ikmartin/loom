@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent.
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment or a suggestion shows its thread under its words, with a field to reply in while it waits for the person (`Thread`).
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
@@ -24,6 +24,7 @@
 	import { decode, short } from './library';
 	import { changed, fragment, inMath } from './tex';
 	import Tex from './Tex.svelte';
+	import Thread from './Thread.svelte';
 	import { ui } from './ui.svelte';
 	import { review as words } from './words/review';
 
@@ -39,6 +40,7 @@
 		document = '',
 		ontoggle,
 		onact,
+		onreply,
 		onsee
 	}: {
 		item: Item;
@@ -52,10 +54,16 @@
 		document?: string;
 		ontoggle: () => void;
 		onact: (act: string) => void;
+		/** Reply in the row's record's thread; true once loom has filed it. */
+		onreply?: (text: string) => Promise<boolean>;
 		onsee: () => void;
 	} = $props();
 
-	const edit = $derived(item.kind === 'suggestion' || (item.kind === 'task' && !item.asks));
+	/** What the row stands for: its kind, or, a task to answer a reply, the kind of the record replied in. */
+	const about = $derived(item.asks === 'reply' ? (item.record?.startsWith('s-') ? 'suggestion' : 'comment') : item.kind);
+	const edit = $derived(about === 'suggestion' || (item.kind === 'task' && !item.asks));
+	/** The last reply, which a comment's gist and a reply's task show in place of their words. */
+	const last = $derived(about === 'comment' || item.asks === 'reply' ? item.thread?.at(-1) : undefined);
 	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
 	/** A library's task dropped is asked again from its work in the Library, not from here. */
 	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
@@ -98,7 +106,9 @@
 	</div>
 	{#if !open}
 		<div class="gist">
-			{#if edit}
+			{#if last}
+				<span class="label">{words.replied(last.by)}</span> <Tex tex={last.body} />
+			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), ui.names, 4, 80)} />
 			{:else if item.work}
 				{decode(item.work.title)}
@@ -116,7 +126,7 @@
 	{#if refused}<p class="refused" role="status">{refused}</p>{/if}
 	{#if open}
 		<div class="body">
-			{#if item.kind === 'comment'}
+			{#if about === 'comment'}
 				<div class="said-whole"><Tex tex={item.body || ''} /></div>
 				{#if item.quote && item.quote !== item.now}<p><span class="label">{words.filedOn}</span> <Tex tex={alone(item.quote)} /></p>{/if}
 			{/if}
@@ -139,6 +149,10 @@
 				{/each}
 			{/if}
 			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex tex={item.body} /></p>{/if}
+			{#if about === 'comment' || about === 'suggestion'}
+				{@const mine = item.kind === 'comment' || item.kind === 'suggestion'}
+				<Thread thread={item.thread ?? []} {busy} room={mine && (!done || !!pressed)} onreply={mine && !done && !moved ? onreply : undefined} />
+			{/if}
 			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : words.removed}</p>{/if}
 			{#if item.kind === 'task'}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
 			{#if item.kind === 'todo'}<p class="said">{words.fill}</p>{/if}
