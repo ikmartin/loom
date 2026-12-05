@@ -1,0 +1,125 @@
+"""What a draft's compile makes in the library, by loom's own hand: a reference for each entry of the bibliographies it read, and a stub for each result it cites by kind and number (`docs/specs/nodes.md` §6, §7).
+
+The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from the document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from loom import door, texreport
+from loom.library import bib, node, store
+from loom.library.node import Node
+
+#: Who writes what loom gathers, in the log.
+LOOM = "loom"
+#: The kinds a locator names, by the words and abbreviations papers write them with, each with its taxon.
+KINDS = {
+    "theorem": ("theorem", "thm", "th"),
+    "proposition": ("proposition", "prop"),
+    "lemma": ("lemma", "lem"),
+    "corollary": ("corollary", "cor", "coro"),
+    "definition": ("definition", "def", "defn"),
+    "example": ("example", "ex", "exa", "exam"),
+    "remark": ("remark", "rem", "rmk"),
+    "conjecture": ("conjecture", "conj"),
+    "construction": ("construction", "constr"),
+    "convention": ("convention", "conv"),
+}
+_TAXON = {word: taxon for taxon, words in KINDS.items() for word in words}
+_LOCATED = re.compile(r"(?<![A-Za-z])(?P<kind>[A-Za-z]+)\.?\s*(?P<number>(?:[A-Z]|\d+)(?:\.\d+)*[a-z]?)(?![\w.]*\w)")
+
+
+def located(note: str) -> list[tuple[str, str]]:
+    """The results a citation's locator names, each as its taxon and number: `Lemma~2.1` gives lemma 2.1, `Thm. A.20, Rmk A.19` two; a page, a section or a tag gives none.
+
+    Parameters
+    ----------
+    note : str
+        The locator as written.
+
+    Returns
+    -------
+    list of tuple of str
+        In the order the locator names them.
+    """
+    plain = re.sub(r"\\protect\s*|\\href\s*\{[^{}]*\}|\\[,;: ]", " ", note).replace("~", " ")
+    return [(_TAXON[m["kind"].lower()], m["number"]) for m in _LOCATED.finditer(plain) if m["kind"].lower() in _TAXON]
+
+
+def bibliographies(quilt: Path, document: str, out: Path) -> list[Path]:
+    """The `.bib` files of the quilt the document's last good compile read, as BibTeX's `\\bibdata` or biblatex's data sources name them, in order."""
+    stem, folder = Path(document).stem, (quilt / document).parent
+    aux, bcf = (out / f"{stem}{s}" for s in (".aux", ".bcf"))
+    names = [n for m in re.finditer(r"\\bibdata\{([^{}]*)\}", _text(aux)) for n in m[1].split(",")]
+    names += re.findall(r"<bcf:datasource[^>]*datatype=\"bibtex\"[^>]*>([^<]+)</bcf:datasource>", _text(bcf))
+    found: list[Path] = []
+    for name in (n.strip() for n in names):
+        path = (folder / (name if name.endswith(".bib") else name + ".bib")).resolve()
+        if path.is_file() and path.is_relative_to(quilt.resolve()) and path not in found:
+            found.append(path)
+    return found
+
+
+def gather(quilt: Path, document: str, out: Path) -> list[str]:
+    """Make the references and stubs the document's last good compile calls for, as the module says.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The main document, quilt-relative.
+    out : Path
+        Its last good compile's folder (`tex.Build.out`).
+
+    Returns
+    -------
+    list of str
+        The ids written, references first; none where nothing was due, and then nothing is written.
+    """
+    entries: dict[str, bib.Entry] = {}
+    for path in bibliographies(quilt, document, out):
+        for e in bib.read(path.read_text(encoding="utf-8", errors="replace")):
+            entries.setdefault(e.key.casefold(), e)
+    report = out / f"{Path(document).stem}.loom"
+    cited = texreport.read(report).references if report.is_file() else []
+    with door.lock(quilt):
+        lib, mine = store.load(quilt), store.written(quilt)
+        made: list[Node] = []
+        stems = iter(store.mint(quilt, lib, len(entries))) if entries else iter(())
+        for e in entries.values():
+            ref = lib.reference(e.key)
+            if ref is None:
+                made.append(Node(next(stems) + "-ref", "reference", e.text))
+            elif ref.body != e.text and mine.get(ref.id) == (lib.hashes[ref.id], "gathered"):
+                made.append(Node(ref.id, "reference", e.text, pdf=ref.pdf, tex=ref.tex))
+        made = [n for n in made if not node.problems(n, {**lib.nodes, n.id: n})]
+        if made:
+            lib = store.write(quilt, made, how="gathered", by=LOOM)
+        stubs = _stubs(quilt, lib, cited)
+        if stubs:
+            store.write(quilt, stubs, how="stub", by=LOOM)
+    return [n.id for n in made + stubs]
+
+
+def _stubs(quilt: Path, lib: store.Library, cited: list[texreport.Reference]) -> list[Node]:
+    """A stub for each result the citations name by kind and number that its work holds no statement of."""
+    due: dict[tuple[str, str, str], None] = {}
+    for c in cited:
+        work = lib.reference(c.keys[0]) if c.kind == "cite" and len(c.keys) == 1 and c.text else None
+        for taxon, number in located(c.text) if work is not None else []:
+            assert work is not None
+            held = any(n.taxon == taxon and n.number == number for n in lib.of(work.id) if n.kind == node.STATEMENT)
+            if not held:
+                due[(work.id, taxon, number)] = None
+    stems = store.mint(quilt, lib, len(due)) if due else []
+    return [Node(s, taxon, number=number, source=work) for s, (work, taxon, number) in zip(stems, due, strict=True)]
+
+
+def _text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
