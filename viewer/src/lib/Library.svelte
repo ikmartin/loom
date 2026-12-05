@@ -1,37 +1,55 @@
 <script lang="ts">
-	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. Read again whenever the library's logs change, whoever wrote them.
+	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF; dropped anywhere else in the view it is ignored, so the browser never opens it in loom's place. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import Acts from './Acts.svelte';
-	import type { State } from './api';
-	import { byline, decode, short } from './library';
+	import type { Listing, State } from './api';
+	import { byline, carriesFiles, decode, short } from './library';
+	import Said from './Said.svelte';
 	import { shelf, type Column } from './shelf.svelte';
+	import { ui } from './ui.svelte';
 	import Work from './Work.svelte';
 	import { library as words } from './words/library';
 
-	let { now, connected }: { now: State | null; connected: boolean } = $props();
-	const COLUMNS: Column[] = ['title', 'authors', 'year', 'digested'];
+	let { now, connected, listing = null }: { now: State | null; connected: boolean; listing?: Listing | null } = $props();
+	const COLUMNS: Column[] = ['title', 'authors', 'year', 'holds', 'digested'];
+	/** The row or tab a file is dragged over, which takes it on a drop. */
+	let target = $state<string | null>(null);
 
 	$effect(() => {
 		void now?.records;
 		if (connected) void shelf.load();
 	});
+	$effect(() => {
+		shelf.pdfs = (listing?.files ?? []).filter((f) => f.opens === 'pdf').map((f) => f.path);
+	});
 
 	const rows = $derived(shelf.shelf ? shelf.listed() : []);
+	const hint = (c: Column) => [c === 'holds' ? words.list.holdsHint : c === 'digested' ? words.list.digestedHint : '', words.list.sort(words.list.columns[c])].filter(Boolean).join(' ');
 
-	function sortBy(c: Column): void {
-		shelf.sort = { by: c, up: shelf.sort.by === c ? !shelf.sort.up : true };
+	/** A file dragged from outside the browser over work `id`'s row or tab: take it on a drop. */
+	function over(e: DragEvent, id: string): void {
+		if (!carriesFiles(e)) return;
+		e.preventDefault();
+		target = id;
+	}
+
+	function dropped(e: DragEvent, id: string): void {
+		e.preventDefault();
+		target = null;
+		const file = e.dataTransfer?.files[0];
+		if (file) void shelf.give(id, file);
 	}
 </script>
 
-<section class="library" aria-label={words.name}>
+<section class="library" aria-label={words.name} ondragover={(e) => e.preventDefault()} ondrop={(e) => ((target = null), e.preventDefault())} role="presentation">
 	<div class="tabs" role="tablist" aria-label={words.tabs.label}>
-		<button class="tab" role="tab" aria-selected={shelf.shown === null} use:hovercard={{ text: words.tabs.worksHint, delay: QUICK }} onclick={() => (shelf.shown = null)}>{words.tabs.works}</button>
+		<button class="tab" role="tab" aria-selected={shelf.shown === null} use:hovercard={{ text: words.tabs.worksHint, delay: QUICK }} onclick={() => shelf.open(null)}>{words.tabs.works}</button>
 		{#each shelf.tabs as id (id)}
 			{@const w = shelf.work(id)}
 			{#if w}
-				<span class="tab" class:on={shelf.shown === id}>
-					<button role="tab" aria-selected={shelf.shown === id} use:hovercard={{ text: `${decode(w.title)}. ${short(w)}`, delay: QUICK }} onclick={() => (shelf.shown = id)}>{short(w)}</button>
+				<span class="tab" class:on={shelf.shown === id} class:drop={target === id} role="presentation" ondragover={(e) => over(e, id)} ondragleave={() => (target = null)} ondrop={(e) => dropped(e, id)}>
+					<button role="tab" aria-selected={shelf.shown === id} use:hovercard={{ text: `${decode(w.title)}. ${short(w)}`, delay: QUICK }} onclick={() => shelf.open(id)}>{short(w)}</button>
 					<button class="icon-button" aria-label={words.tabs.close(short(w))} use:hovercard={{ text: words.tabs.closeHint, delay: QUICK }} onclick={() => shelf.close(id)}><Icon name="close" /></button>
 				</span>
 			{/if}
@@ -40,7 +58,7 @@
 	<div class="body">
 		<div class="works" class:away={shelf.shown !== null}>
 			<header>
-				<input type="search" placeholder={words.list.search} aria-label={words.list.search} bind:value={shelf.query} />
+				<input type="search" placeholder={words.list.search} aria-label={words.list.search} value={shelf.query} oninput={(e) => shelf.search(e.currentTarget.value)} />
 			</header>
 			{#if !shelf.shelf}
 				<p class="quiet">{words.loading}</p>
@@ -52,20 +70,19 @@
 						<tr>
 							{#each COLUMNS as c (c)}
 								<th class={c} aria-sort={shelf.sort.by === c ? (shelf.sort.up ? 'ascending' : 'descending') : undefined}>
-									<button use:hovercard={{ text: words.list.sort(words.list.columns[c]), delay: QUICK }} onclick={() => sortBy(c)}>{words.list.columns[c]}<span class="arrow" aria-hidden="true">{shelf.sort.by === c ? (shelf.sort.up ? '↑' : '↓') : ''}</span></button>
+									<button use:hovercard={{ text: hint(c), delay: QUICK }} onclick={() => shelf.sortBy(c)}>{words.list.columns[c]}<span class="arrow" aria-hidden="true">{shelf.sort.by === c ? (shelf.sort.up ? '↑' : '↓') : ''}</span></button>
 								</th>
 							{/each}
-							<th class="act"></th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each rows as w (w.id)}
-							<tr onclick={() => shelf.open(w.id)} class:open={shelf.tabs.includes(w.id)}>
+							<tr onclick={() => shelf.open(w.id)} class:open={shelf.tabs.includes(w.id)} class:drop={target === w.id} ondragover={(e) => over(e, w.id)} ondragleave={() => (target = null)} ondrop={(e) => dropped(e, w.id)}>
 								<td class="title"><button aria-label={words.list.open(short(w))} onclick={(e) => (e.stopPropagation(), shelf.open(w.id))}>{decode(w.title) || w.key}</button></td>
 								<td class="authors">{byline(w.authors)}</td>
 								<td class="year">{w.year}</td>
-								<td class="digested">{words.list.digested(w.results, w.stubs)}</td>
-								<td class="act"><Acts work={w} /></td>
+								<td class="holds">{words.list.holds(!!w.pdf, w.tex)}</td>
+								<td class="digested"><span>{words.list.digested(w.results, w.stubs)}</span><Acts work={w} /></td>
 							</tr>
 						{/each}
 					</tbody>
@@ -77,6 +94,7 @@
 		{#each shelf.tabs as id (id)}
 			<div class="tabbed" class:away={shelf.shown !== id} inert={shelf.shown !== id}><Work {id} /></div>
 		{/each}
+		{#if ui.folded}<div class="foot"><Said /></div>{/if}
 	</div>
 </section>
 
@@ -233,49 +251,63 @@
 		font-weight: 600;
 	}
 	.authors {
-		width: 22%;
+		width: 20%;
 	}
 	.year {
-		width: 64px;
+		width: 56px;
+	}
+	.holds {
+		width: 76px;
+	}
+	td.holds {
+		font-size: 11.5px;
+		color: var(--ink-faint);
 	}
 	.digested {
-		width: 150px;
+		width: 200px;
 	}
 	td.digested {
+		position: relative;
 		font-size: 12px;
-	}
-	.act {
-		width: 210px;
-	}
-	td.act {
 		overflow: visible;
 	}
-	/* a row's digest… shows while the pointer or the focus is on its row, its menu is open or an act runs, so twenty rows are not twenty buttons; its place is kept, so nothing moves */
-	tbody tr:not(:hover):not(:focus-within) td.act :global(.toggle[aria-expanded='false']:not(:disabled)) {
+	td.digested > span {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	/* a row's digest… stands over the end of its Digested cell while the pointer or the focus is on the row, its menu is open or an act runs, so twenty rows are not twenty buttons, and no column is kept empty for it */
+	td.digested :global(.acts) {
+		position: absolute;
+		top: 2px;
+		right: 6px;
+	}
+	tbody tr:not(:hover):not(:focus-within) td.digested :global(.toggle[aria-expanded='false']:not(:disabled)) {
 		opacity: 0;
 	}
-	/* a narrow pane keeps the title wide: how far a work is digested shows in its tab's column instead, and narrower still its year in its tab's column, what an act did in its button's hover card */
-	@container (width < 820px) {
-		.digested {
-			display: none;
-		}
-		.act {
-			width: 150px;
-		}
+	tr.drop,
+	.tab.drop {
+		outline: 2px dashed var(--link);
+		outline-offset: -2px;
 	}
-	@container (width < 600px) {
+	/* a narrow pane keeps the title wide: the year shows in a work's column, and narrower still what it holds and its authors */
+	@container (width < 820px) {
 		.year {
 			display: none;
 		}
+	}
+	@container (width < 600px) {
+		.holds,
 		.authors {
-			width: 30%;
-		}
-		.act {
-			width: 92px;
-		}
-		td.act :global(.said) {
 			display: none;
 		}
+	}
+	.foot {
+		position: absolute;
+		left: var(--gap);
+		bottom: var(--gap);
+		z-index: 50;
+		max-width: min(440px, calc(100% - 2 * var(--gap)));
 	}
 	.quiet {
 		color: var(--ink-faint);

@@ -1,9 +1,9 @@
 <script lang="ts">
-	// A result's page, a card over the page beside its place: its name, its work and page and how loom came by it; its statement rendered, its formulas set with its own paper's macros and each pointer as the paper prints it, or plain, each pointer named for the result it names and no id shown; for a node an agent transcribed, whether it matches the paper, and its Lean where the person confirmed one; then what it uses and what uses it, each opening in place, in this card, with the way back at its head and a way to its own place on the page. A result not read yet says so, with what reads it.
+	// A result's page, a card over the page beside its place: its name, its work and page and how loom came by it; its statement rendered, its formulas set with its own paper's macros and each pointer as the paper prints it, or plain, each pointer named for the result it names and no id shown; for a node an agent transcribed, whether it matches the paper, and its Lean where the person confirmed one; then what it uses and what uses it, each opening in place, in this card, with the way back at its head and a way to its own place on the page; and where the document cites it, its file and line and the result or proof there, as text, since going there would leave the Library. A result not read yet says so, with what reads it; that act's message is the column's.
 	import { send } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
-	import { definitions, expand, markOf, pageOf, short, type Brief, type Opened, type Page } from './library';
+	import { definitions, expand, markOf, pageOf, restsOf, short, type Brief, type Opened, type Page, type Rest } from './library';
 	import { shelf } from './shelf.svelte';
 	import { pieces, prose } from './tex';
 	import Tex from './Tex.svelte';
@@ -18,6 +18,8 @@
 	let busy = $state(false);
 	let refused = $state('');
 	let height = $state(0);
+	/** Where the document cites the result on screen, read with it. */
+	let cited = $state.raw<Rest[]>([]);
 
 	$effect(() => {
 		stack = [node];
@@ -29,6 +31,7 @@
 		const id = current;
 		void shelf.shelf;
 		void pageOf(id).then((p) => current === id && (page = p), () => {});
+		void restsOf().then((r) => current === id && (cited = r.filter((x) => x.id === id)), () => {});
 	});
 	$effect(() => onheight(height));
 
@@ -54,10 +57,11 @@
 	const DIAGRAM = /\\xymatrix|\\xy\b|\\begin\{(?:tikzcd|tikzpicture)\}/;
 	const rendered = $derived.by(() => {
 		if (!page) return '';
+		// outside formulas, a diagram stands aside as one mark, and a line break `\\` as another
 		const tex = pieces(expand(page.body, definitions(page.macros?.body ?? '')))
-			.map((p) => (DIAGRAM.test(p) ? '' : p))
+			.map((p) => (DIAGRAM.test(p) ? '' : /^\\\(|^\\\[|^\$|^\\begin/.test(p) ? p : p.replace(/\\\\(?:\[[^\]]*\])?/g, '')))
 			.join('');
-		return prose(tex, names).replaceAll('', `<span class="diagram">${escaped(words.page.diagram)}</span>`);
+		return prose(tex, names).replaceAll('', `<span class="diagram">${escaped(words.page.diagram)}</span>`).replaceAll('', '<br>');
 	});
 	const escaped = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 	const plainHtml = $derived(page ? escaped(page.body).replace(/[A-Za-z0-9]+-[0-9A-Z]{4}(?:-(?:ref|eq[0-9A-Z]{2}|it[0-9A-Z]{2}|proof[0-9A-Z]{2}))?/g, (id) => `<span class="pointer">${escaped(names.refs[id] ?? names.cites[id] ?? id)}</span>`) : '');
@@ -120,11 +124,10 @@
 		{/if}
 		{#if page.stub}
 			{@const w = shelf.work(page.header.source ?? '')}
-			<p>{words.page.notRead}</p>
+			<p>{words.page.notRead(!!w?.tex)}</p>
 			{#if w}
 				{@const readable = shelf.readable(w)}
 				<button class="act" disabled={!!shelf.busy[w.id]} use:hovercard={{ text: readable ? words.page.digestHint : words.acts.askHint, delay: QUICK }} onclick={() => shelf.act(w.id, readable ? 'used' : 'stubs')}>{readable ? words.page.digestIt : words.page.askIt}</button>
-				{#if shelf.busy[w.id] || shelf.said[w.id]}<p class="said" role="status">{shelf.busy[w.id] || shelf.said[w.id]}</p>{/if}
 			{/if}
 		{:else}
 			<div class="seg" role="group">
@@ -159,6 +162,12 @@
 		{/if}
 		{@render uses(words.page.uses, page.neighbours.uses)}
 		{@render uses(words.page.usedBy, usedBy)}
+		{#if cited.length}
+			<h4>{words.page.usedHere}</h4>
+			<ul class="cited">
+				{#each cited as c, i (i)}<li>{words.page.citedAt(c.file, c.line, c.within)}</li>{/each}
+			</ul>
+		{/if}
 	{/if}
 </article>
 
@@ -288,6 +297,10 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.cited li {
+		padding: 2px 4px;
+		color: var(--ink-soft);
 	}
 	li button {
 		width: 100%;

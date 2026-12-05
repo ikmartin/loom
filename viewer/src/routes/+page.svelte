@@ -141,7 +141,7 @@
 			<Docs {now} {connected} {listing} />
 		</div>
 		{#if read}
-			<div class="docs" class:away={away !== 'library'} inert={away !== 'library'}><Library {now} {connected} /></div>
+			<div class="docs" class:away={away !== 'library'} inert={away !== 'library'}><Library {now} {connected} {listing} /></div>
 		{/if}
 		{#if away === 'review'}<Review {now} {connected} />{:else if away === 'web'}<Empty view={away} />{/if}
 		{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}

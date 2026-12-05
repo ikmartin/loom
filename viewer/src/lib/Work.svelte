@@ -3,9 +3,9 @@
 	import { onMount, untrack } from 'svelte';
 	import Acts from './Acts.svelte';
 	import type { Result } from './api';
-	import { float, rectOf, type Rect } from './float';
+	import { rectOf, type Rect } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
-	import { markOf, pdfUrl, type Brief, type Row } from './library';
+	import { carriesFiles, markOf, pdfUrl, type Brief, type Row } from './library';
 	import { CARD, mine } from './mine.svelte';
 	import NodeCard from './NodeCard.svelte';
 	import { boxes, LINE } from './outline';
@@ -27,7 +27,12 @@
 	let unreadable = $state(false);
 	/** The result whose page is open, and where its card stands, placed once it shows and again once its height is known. */
 	let held = $state<string | null>(null);
-	let cardAt = $state<{ left: number; top: number; width: number; settled: boolean } | null>(null);
+	let cardAt = $state<{ left: number; top: number; width: number; max: number; settled: boolean } | null>(null);
+	/** Pixels between a card and its statement, and the least room a card takes on a side before it stands at the view's foot. */
+	const GAP = 6;
+	const ROOM = 200;
+	/** Whether a file is dragged over the place a work with no PDF would show one. */
+	let dropping = $state(false);
 	let shown = '';
 	let handled = 0;
 
@@ -81,12 +86,18 @@
 		});
 	});
 
-	/** Where the card for `node` stands, `height` pixels tall: by its statement within the view as it stands, else at the view's top. */
+	/** Where the card for `node` stands, `height` pixels tall, always within the view: below its statement, else above it, else on the side with more room, its height capped there so it scrolls; where neither side has room, as under a statement longer than the view, at the view's foot. Where loom does not know its place, at the view's top. */
 	function place(node: string, height: number, settled: boolean): typeof cardAt {
 		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: scroller.scrollLeft + scroller.clientWidth, bottom: scroller.scrollTop + scroller.clientHeight };
 		const at = rectFor(opened?.nodes.find((n) => n.id === node)) ?? { left: view.left + 24, right: view.left + 24, top: view.top, bottom: view.top + 6 };
 		const width = Math.min(CARD[mine.settings.appearance.width] + 60, scroller.clientWidth - 24);
-		return { ...float(at, { width, height }, view), width, settled };
+		const left = Math.max(view.left + 8, Math.min(at.left, view.right - width - 8));
+		const below = view.bottom - 8 - (at.bottom + GAP);
+		const above = at.top - GAP - (view.top + 8);
+		if (height <= below || (below >= above && below >= ROOM)) return { left, top: at.bottom + GAP, width, max: below, settled };
+		if (height <= above || above >= ROOM) return { left, top: at.top - GAP - Math.min(height, above), width, max: above, settled };
+		const max = Math.min(height, Math.max(ROOM, (view.bottom - view.top) * 0.45));
+		return { left, top: view.bottom - 8 - max, width, max, settled };
 	}
 
 	$effect(() => {
@@ -159,7 +170,7 @@
 					<NodeCard
 						node={held}
 						work={opened}
-						style={`left:${cardAt.left}px; top:${cardAt.top}px; width:${cardAt.width}px`}
+						style={`left:${cardAt.left}px; top:${cardAt.top}px; width:${cardAt.width}px; max-height:${cardAt.max}px`}
 						onclose={() => (held = null)}
 						ongo={go}
 						onheight={(px) => {
@@ -170,9 +181,25 @@
 			</div>
 		</div>
 		{#if work && !work.pdf}
-			<div class="none">
+			<div
+				class="none"
+				class:drop={dropping}
+				role="presentation"
+				ondragover={(e) => carriesFiles(e) && (e.preventDefault(), (dropping = true))}
+				ondragleave={() => (dropping = false)}
+				ondrop={(e) => {
+					e.preventDefault();
+					dropping = false;
+					const file = e.dataTransfer?.files[0];
+					if (file) void shelf.give(id, file);
+				}}
+			>
 				<p>{words.work.noPdf}</p>
 				<p class="quiet">{work.tex ? words.work.noPdfTex : work.arxiv ? words.work.noPdfArxiv : words.work.noPdfNone}</p>
+				<p class="quiet">{words.work.noPdfGive}</p>
+				<div class="pdfs">
+					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint, delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.acts.noPdfs}</span>{/each}
+				</div>
 			</div>
 		{:else if unreadable}
 			<p class="none">{words.work.unreadable}</p>
@@ -196,7 +223,7 @@
 		background: var(--paper);
 	}
 	header :global(.acts) {
-		flex: 0 1 280px;
+		flex: none;
 	}
 	.view {
 		position: relative;
@@ -280,6 +307,28 @@
 	}
 	.none p {
 		margin: 0 0 var(--gap-tight);
+	}
+	.none.drop {
+		outline: 2px dashed var(--link);
+		outline-offset: 12px;
+	}
+	.pdfs {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		max-height: 40vh;
+		overflow-y: auto;
+	}
+	.pdfs button {
+		padding: 3px 0;
+		font: inherit;
+		font-size: 13px;
+		text-align: left;
+		overflow-wrap: anywhere;
+		color: var(--link);
+		background: none;
+		border: 0;
+		cursor: pointer;
 	}
 	.quiet {
 		font-size: 13px;

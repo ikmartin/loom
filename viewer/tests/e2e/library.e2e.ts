@@ -2,17 +2,21 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The Library against a stand-in for `loom serve` (`stand-in.ts`): its own tabs, the list of works leftmost; the list as a reference manager has it, filtered from the column, searched and sorted; a work in a tab of its own, read in Docs' reader, its digest marks off until View ▾ turns them on; a mark opening the result's page beside its place, which asks whether loom's copy matches the paper only of a node an agent transcribed, follows a use in place and confirms in place; and the digest menu, whose acts complete where they were asked. No control but the view names changes view.
+// The Library against a stand-in for `loom serve` (`stand-in.ts`): its own tabs, the list of works leftmost and kept open across a reload; the list as a reference manager has it, with what loom holds of each, filtered from the column, searched and sorted, its rows holding still until sorted again; a work in a tab of its own, read in Docs' reader, its digest marks off until View ▾ turns them on; a mark opening the result's page beside its place and inside the window, which asks whether loom's copy matches the paper only of a node an agent transcribed, follows a use in place, says where the document cites it and confirms in place; the digest menu, whose acts complete in place and leave one message in the column; and a work given its PDF by a drop from the Finder or from the quilt's own. No control but the view names changes view.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
-const SMITH = { id: 'q-0001-ref', key: 'Smi24', title: 'Widgets and their {B}ounds', authors: 'Smith, Jane', year: '2024', arxiv: '', pdf: `sha256:${'a'.repeat(64)}`, tex: true, results: 2, stubs: 0, proofs: 0, digested: '2026-12-04T10:00:00+00:00' };
-const OKAFOR = { id: 'q-0010-ref', key: 'Oka22', title: 'Gadget towers', authors: 'Okafor, Ngozi and Ravel, B. and Halberd, C.', year: '2022', arxiv: '2209.01234', pdf: null, tex: false, results: 2, stubs: 2, proofs: 0, digested: null };
-const KOVAC = { id: 'q-0020-ref', key: 'Kov12', title: 'Graded quivers', authors: 'Kova{\\v{c}}, Ana', year: '2012', arxiv: '', pdf: null, tex: false, results: 0, stubs: 0, proofs: 0, digested: null };
+const SMITH = { id: 'q-0001-ref', key: 'Smi24', title: 'Widgets and their {B}ounds', authors: 'Smith, Jane', year: '2024', arxiv: '', pdf: `sha256:${'a'.repeat(64)}`, tex: true, results: 3, stubs: 0, cited_unread: 0, proofs: 0, digested: '2026-12-04T10:00:00+00:00' };
+const OKAFOR = { id: 'q-0010-ref', key: 'Oka22', title: 'Gadget towers', authors: 'Okafor, Ngozi and Ravel, B. and Halberd, C.', year: '2022', arxiv: '2209.01234', pdf: null, tex: false, results: 2, stubs: 2, cited_unread: 2, proofs: 0, digested: null };
+const KOVAC = { id: 'q-0020-ref', key: 'Kov12', title: 'Graded quivers', authors: 'Kova{\\v{c}}, Ana', year: '2012', arxiv: '', pdf: null, tex: false, results: 0, stubs: 0, cited_unread: 0, proofs: 0, digested: null };
 /** A work Smith 2024's own bibliography named when it was digested, titled by the reference as that paper printed it. */
 const BF = { ...KOVAC, id: 'q-0030-ref', key: 'bf', title: 'K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. \\textbf{127} (1997)', authors: '', year: '', cited_by_work: true };
 const brief = (id: string, head: string, number: string, work = SMITH.id, stub = false) => ({ id, head, stub, work, number });
 const DEF = { ...brief('q-0002', 'Definition 1.1 of Smi24', '1.1'), taxon: 'definition', title: 'Widget', label: 'def:w', pages: '1', proofs: [], matches: 'extracted', lean: 'unconfirmed', start: { page: 1, x: 72, y: 600 }, stop: { page: 1, x: 300, y: 570 } };
 const LEMMA = { ...brief('q-0003', 'Lemma 1.2 of Smi24', '1.2'), taxon: 'lemma', title: '', label: 'lem:b', pages: '2', proofs: [], matches: 'unconfirmed', lean: 'unconfirmed', start: { page: 2, x: 72, y: 600 }, stop: { page: 2, x: 300, y: 560 } };
+/** A result longer than the window: from the head of page 1 to the foot of page 2. */
+const LONG = { ...brief('q-0004', 'Theorem 1.3 of Smi24', '1.3'), taxon: 'theorem', title: '', label: 'thm:l', pages: '1-2', proofs: [], matches: 'extracted', lean: 'unconfirmed', start: { page: 1, x: 72, y: 700 }, stop: { page: 2, x: 300, y: 90 } };
+/** The quilt's files: its document and one PDF of its own, which a work can be given. */
+const LISTING = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'papers/kovac.pdf', opens: 'pdf' }] };
 
 /** The stand-in's library: what each read answers and what each POST did, a confirmation of the lemma and a digest of Okafor 2022 changing what it answers after. */
 async function shelve(page: Page) {
@@ -20,12 +24,12 @@ async function shelve(page: Page) {
 	const state = { confirmed: false, digested: false };
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/library', (route: Route) =>
-		route.fulfill({ json: { works: [SMITH, state.digested ? { ...OKAFOR, tex: true, stubs: 0 } : OKAFOR, KOVAC, BF], cited: [SMITH.id, OKAFOR.id], fetch: true, tasks: [], problems: [] } })
+		route.fulfill({ json: { works: [SMITH, state.digested ? { ...OKAFOR, tex: true, results: 4, stubs: 0, cited_unread: 0 } : OKAFOR, KOVAC, BF], cited: [SMITH.id, OKAFOR.id], fetch: true, tasks: [], problems: [] } })
 	);
 	await page.route('**/api/library/work?*', (route: Route) => {
 		const id = new URL(route.request().url()).searchParams.get('id');
-		if (id === SMITH.id) return route.fulfill({ json: { ...SMITH, entry: '@article{Smi24}', nodes: [DEF, { ...LEMMA, matches: state.confirmed ? 'confirmed' : 'unconfirmed' }], block, waiting: {} } });
-		return route.fulfill({ json: { ...OKAFOR, entry: '', nodes: [], block: null, waiting: {} } });
+		if (id === SMITH.id) return route.fulfill({ json: { ...SMITH, entry: '@article{Smi24}', nodes: [DEF, { ...LEMMA, matches: state.confirmed ? 'confirmed' : 'unconfirmed' }, LONG], block, waiting: {} } });
+		return route.fulfill({ json: { ...(id === KOVAC.id ? KOVAC : OKAFOR), entry: '', nodes: [], block: null, waiting: {} } });
 	});
 	await page.route('**/api/library/pdf?*', (route: Route) => route.fulfill({ body: pdf(['Definition 1.1 Widget', 'Lemma 1.2 bounded']), contentType: 'application/pdf' }));
 	await page.route('**/api/library/node?*', (route: Route) => {
@@ -33,14 +37,24 @@ async function shelve(page: Page) {
 		const said = (state: string) => ({ state, id: state === 'confirmed' ? 'nc-aaaaaaaa' : null, changed: [], time: state === 'confirmed' ? '2026-12-05T09:00:00+00:00' : null, lean: [] });
 		const common = { kind: 'statement', hash: 'sha256:0', macros: { id: 'q-0001-macros', body: '\\newcommand{\\Wid}{\\mathcal{W}}' } };
 		if (id === DEF.id) return route.fulfill({ json: { ...brief(DEF.id, DEF.head, '1.1'), ...common, header: { taxon: 'definition', number: '1.1', title: 'Widget', source: SMITH.id, pages: '1' }, body: 'A \\emph{widget} is a compact set $W \\subset \\Wid$.\n\\[\\xymatrix{W \\ar[r] & V}\\]\n', made: 'extracted', neighbours: { uses: [], 'used by': [brief(LEMMA.id, LEMMA.head, '1.2')], proofs: [] }, confirmations: { matches: said('extracted'), lean: said('unconfirmed') } } });
-		return route.fulfill({ json: { ...brief(LEMMA.id, LEMMA.head, '1.2'), ...common, header: { taxon: 'lemma', number: '1.2', source: SMITH.id, pages: '2' }, body: 'Every widget (Definition~\\ref{q-0002}) is bounded.\n', made: 'transcribed', neighbours: { uses: [brief(DEF.id, DEF.head, '1.1')], 'used by': [], proofs: [] }, confirmations: { matches: said(state.confirmed ? 'confirmed' : 'unconfirmed'), lean: said('unconfirmed') } } });
+		if (id === LONG.id) return route.fulfill({ json: { ...brief(LONG.id, LONG.head, '1.3'), ...common, header: { taxon: 'theorem', number: '1.3', source: SMITH.id, pages: '1-2' }, body: 'Every widget is bounded.\n', made: 'extracted', neighbours: { uses: [], 'used by': [], proofs: [] }, confirmations: { matches: said('extracted'), lean: said('unconfirmed') } } });
+		return route.fulfill({ json: { ...brief(LEMMA.id, LEMMA.head, '1.2'), ...common, header: { taxon: 'lemma', number: '1.2', source: SMITH.id, pages: '2' }, body: 'Every widget (Definition~\\ref{q-0002}) is bounded.\\\\ So is its closure.\n', made: 'transcribed', neighbours: { uses: [brief(DEF.id, DEF.head, '1.1')], 'used by': [], proofs: [] }, confirmations: { matches: said(state.confirmed ? 'confirmed' : 'unconfirmed'), lean: said('unconfirmed') } } });
 	});
+	await page.route('**/api/library/rests', (route: Route) => route.fulfill({ json: { rests: [{ ...brief(LEMMA.id, LEMMA.head, '1.2'), file: 'main.tex', line: 42, within: { result: 'Theorem 3.4', proof: true } }] } }));
 	await page.route('**/api/library/*', async (route: Route) => {
 		if (route.request().method() !== 'POST') return route.fallback();
-		const path = new URL(route.request().url()).pathname;
+		const url = new URL(route.request().url());
+		const path = url.pathname;
+		if (path.endsWith('/drop')) {
+			const bytes = route.request().postDataBuffer()?.toString('latin1') ?? '';
+			posted.push({ path, body: { work: url.searchParams.get('work'), bytes } });
+			if (bytes.startsWith('%PDF-')) return route.fulfill({ json: { hash: `sha256:${'b'.repeat(64)}` } });
+			return route.fulfill({ status: 409, json: { error: 'not-pdf', message: 'this file is no PDF' } });
+		}
 		posted.push({ path, body: route.request().postDataJSON() });
+		if (path.endsWith('/attach')) return route.fulfill({ json: { hash: `sha256:${'c'.repeat(64)}` } });
 		if (path.endsWith('/confirm')) return (state.confirmed = true), route.fulfill({ status: 201, json: { id: 'nc-aaaaaaaa' } });
-		if (path.endsWith('/digest')) return (state.digested = true), route.fulfill({ json: { written: ['q-0011', 'q-0012', 'q-0010-macros'], waiting: { 'Theorem 4.1': 'it uses a pointer loom cannot read' } } });
+		if (path.endsWith('/digest')) return (state.digested = true), route.fulfill({ json: { written: ['q-0011', 'q-0012', 'q-0013', 'q-0010-macros'], waiting: { 'Theorem 4.1': 'it uses a pointer loom cannot read' } } });
 		if (path.endsWith('/ask')) return route.fulfill({ status: 409, json: { error: 'asked', message: 'an agent is asked this already' } });
 		return route.fulfill({ status: 404, json: { error: 'no-such-path' } });
 	});
@@ -51,10 +65,11 @@ const views = (page: Page) => page.getByRole('navigation', { name: 'Views' });
 const current = (page: Page) => views(page).locator('[aria-current="page"]').textContent();
 const library = (page: Page) => page.getByRole('region', { name: 'Library' });
 const titles = (page: Page) => library(page).locator('tbody td.title').allTextContents();
+const said = (page: Page) => page.locator('.said[role="status"]');
 
 async function open(page: Page, width: number) {
 	await page.setViewportSize({ width, height: 900 });
-	await serve(page, { 1: pdf(['one', 'two']) });
+	await serve(page, { 1: pdf(['one', 'two']) }, {}, new Set(), LISTING);
 	const stand = await shelve(page);
 	await page.goto('/');
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
@@ -64,22 +79,39 @@ async function open(page: Page, width: number) {
 	return stand;
 }
 
+/** Drag a file named `name` holding `text` from outside the browser, as from the Finder, and drop it on `target`. */
+async function dropFile(page: Page, target: ReturnType<Page['locator']>, name: string, text: string) {
+	const dataTransfer = await page.evaluateHandle(([n, t]) => {
+		const d = new DataTransfer();
+		d.items.add(new File([t], n, { type: 'application/pdf' }));
+		return d;
+	}, [name, text]);
+	await target.dispatchEvent('dragover', { dataTransfer });
+	await target.dispatchEvent('drop', { dataTransfer });
+}
+
 for (const width of [1440, 720]) {
-	test(`at ${width} wide the works are listed as a reference manager lists them, filtered, searched and sorted, and one opens in a tab of its own with its marks off`, async ({ page }) => {
+	test(`at ${width} wide the works are listed as a reference manager lists them, filtered, searched and sorted, and one opens in a tab of its own with its marks off, kept open across a reload`, async ({ page }) => {
 		await open(page, width);
 		const tabs = library(page).getByRole('tablist');
 		await expect(tabs.getByRole('tab').first()).toHaveText('Works');
 		expect(await titles(page)).toEqual(['Gadget towers', 'Graded quivers', 'Widgets and their Bounds']);
-		await expect(library(page).locator('tbody tr').first()).toContainText('Okafor et al.');
-		await expect(library(page).locator('tbody tr').nth(1)).toContainText('Kovač');
+		// what loom holds of each is a quiet column of its own, as Zotero shows attachments, and the authors where the pane is wide enough
+		if (width > 1000) await expect(library(page).locator('tbody tr').last()).toContainText('PDF · TeX');
+		if (width > 1000) await expect(library(page).locator('tbody tr').first()).toContainText('Okafor et al.');
+		// the list is never wider than its pane
+		expect(await library(page).locator('.works').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
 		const column = page.getByRole('region', { name: 'Works' });
+		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1', 'Cited by works you digested1']);
 		await column.getByRole('button', { name: /Cited in your document/ }).click();
 		expect(await titles(page)).toEqual(['Gadget towers', 'Widgets and their Bounds']);
-		await column.getByRole('button', { name: /No PDF or source/ }).hover();
-		await expect(page.getByRole('tooltip')).toContainText('only the entry');
+		await column.getByRole('button', { name: /With a PDF or source/ }).hover();
+		await expect(page.getByRole('tooltip')).toContainText('loom keeps a PDF or a TeX source of');
+		await column.getByRole('button', { name: /With a PDF or source/ }).click();
+		expect(await titles(page)).toEqual(['Widgets and their Bounds']);
 		// what a digested work's bibliography named stands apart from the person's own
-		await column.getByRole('button', { name: 'Cited by works you digested 1' }).click();
+		await column.getByRole('button', { name: /Cited by works you digested/ }).click();
 		expect(await titles(page)).toEqual(['K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. 127 (1997)']);
 		await column.getByRole('button', { name: /Your works/ }).click();
 		await library(page).getByRole('searchbox').fill('smith');
@@ -87,9 +119,11 @@ for (const width of [1440, 720]) {
 		await library(page).getByRole('searchbox').fill('');
 		await library(page).getByRole('button', { name: 'Title' }).click();
 		expect(await titles(page)).toEqual(['Widgets and their Bounds', 'Graded quivers', 'Gadget towers']);
-		// a narrow pane leaves out the year and how far each is digested, keeping the title wide
+		// a narrow pane leaves out the year, keeping the title and how far each is digested
 		await expect(library(page).getByRole('button', { name: 'Year' })).toBeVisible({ visible: width > 1000 });
-		await library(page).getByRole('button', { name: 'Authors' }).click();
+		await library(page).getByRole('button', { name: 'Digested' }).hover();
+		await expect(page.getByRole('tooltip')).toContainText('not read yet');
+		await library(page).getByRole('button', { name: 'Digested' }).click();
 		expect(await titles(page)).toEqual(['Graded quivers', 'Gadget towers', 'Widgets and their Bounds']);
 
 		await library(page).getByRole('button', { name: 'Open Smith 2024 in a tab of its own' }).click();
@@ -100,16 +134,23 @@ for (const width of [1440, 720]) {
 		// the column holds the work and its results, each with its mark
 		const results = page.getByRole('region', { name: 'Widgets and their Bounds' });
 		await expect(results).toContainText('Smith · 2024 · PDF and TeX source');
-		await expect(results.locator('.results button')).toHaveText(['1.1definition · Widget', '1.2lemma']);
-		await expect(results.locator('.status-mark')).toHaveClass([/matches/, /compare/]);
+		await expect(results.locator('.results button')).toHaveText(['1.1definition · Widget', '1.2lemma', '1.3theorem']);
+		await expect(results.locator('.status-mark')).toHaveClass([/matches/, /compare/, /matches/]);
 		expect(await current(page)).toBe('Library');
+
+		// a reload finds the same work open in its tab
+		await page.reload();
+		await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+		await views(page).getByRole('button', { name: 'Library', exact: true }).click();
+		await expect(tabs.getByRole('tab', { name: 'Smith 2024' })).toHaveAttribute('aria-selected', 'true');
+		await expect(work.locator('.sheet .page')).toHaveCount(2);
 		await tabs.getByRole('button', { name: 'Close Smith 2024' }).click();
 		await expect(tabs.getByRole('tab')).toHaveCount(1);
 		await expect(tabs.getByRole('tab', { name: 'Works' })).toHaveAttribute('aria-selected', 'true');
 	});
 }
 
-test('the digest marks, turned on from View ▾, open a result’s page beside its place, which asks to compare only a transcription and follows a use in place', async ({ page }) => {
+test('the digest marks, turned on from View ▾, open a result’s page beside its place, which asks to compare only a transcription, follows a use in place and says where the document cites it', async ({ page }) => {
 	const { posted } = await open(page, 1440);
 	await library(page).getByRole('button', { name: 'Open Smith 2024 in a tab of its own' }).click();
 	const work = library(page).locator('.tabbed:not(.away)');
@@ -117,9 +158,9 @@ test('the digest marks, turned on from View ▾, open a result’s page beside i
 	await work.getByRole('button', { name: 'View', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Show digest marks' }).click();
 	const marks = work.locator('.digest');
-	await expect(marks).toHaveCount(2);
-	await expect(marks).toHaveText(['1.1', '1.2']);
-	await expect(marks.locator('.status-mark')).toHaveClass([/matches/, /compare/]);
+	await expect(marks).toHaveCount(3);
+	await expect(marks).toHaveText(['1.1', '1.2', '1.3']);
+	await expect(marks.locator('.status-mark')).toHaveClass([/matches/, /compare/, /matches/]);
 	// a mark stands in the margin left of the statement, level with its head
 	const pageBox = (await work.locator('.page[data-page="1"]').boundingBox())!;
 	const markBox = (await marks.first().boundingBox())!;
@@ -141,12 +182,16 @@ test('the digest marks, turned on from View ▾, open a result’s page beside i
 	await card.getByRole('button', { name: 'Plain' }).click();
 	await expect(card.locator('pre.statement')).toContainText('\\Wid');
 
-	// a use opens in place, in this card, with the way back
+	// a use opens in place, in this card, with the way back; its line break is a line break, and where the document cites it is text
 	await card.getByRole('button', { name: 'Lemma 1.2' }).click();
 	await expect(card.getByRole('heading', { level: 3 })).toHaveText('Lemma 1.2');
 	await expect(card).toContainText('transcribed by an agent from its pages');
 	await card.getByRole('button', { name: 'Rendered' }).click();
 	await expect(card.locator('.statement')).toContainText('Every widget (Definition 1.1) is bounded.');
+	await expect(card.locator('.statement br')).toHaveCount(1);
+	await expect(card.locator('.statement')).not.toContainText('\\\\');
+	await expect(card.locator('.cited')).toHaveText('main.tex, line 42, in the proof of Theorem 3.4');
+	await expect(card.locator('.cited a, .cited button')).toHaveCount(0);
 	expect((await card.boundingBox())!.y).toBeCloseTo(cardBox.y, 0);
 	await card.getByRole('button', { name: 'Yes, it matches' }).click();
 	await expect(card).toContainText('You confirmed it matches the paper on 2026-12-05.');
@@ -165,17 +210,42 @@ test('the digest marks, turned on from View ▾, open a result’s page beside i
 	expect(await current(page)).toBe('Library');
 });
 
-test('the digest menu says who does the work, greys what cannot be done with its reason, and each act completes where it was asked', async ({ page }) => {
+for (const width of [1440, 720]) {
+	test(`at ${width} wide a card under a result longer than the window stays inside the window, scrolling where it must`, async ({ page }) => {
+		await open(page, width);
+		await library(page).getByRole('button', { name: 'Open Smith 2024 in a tab of its own' }).click();
+		const work = library(page).locator('.tabbed:not(.away)');
+		await expect(work.locator('.sheet .page')).toHaveCount(2);
+		await page.getByRole('region', { name: 'Widgets and their Bounds' }).locator('.results button').nth(2).click();
+		const card = work.locator('.node-card');
+		await expect(card.getByRole('heading', { level: 3 })).toHaveText('Theorem 1.3');
+		await expect.poll(async () => (await card.boundingBox())!.y + (await card.boundingBox())!.height).toBeLessThanOrEqual(900);
+		expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+	});
+}
+
+test('the digest menu says who does the work, greys what cannot be done with its reason, and each act completes in place, said once in the column, the rows holding still', async ({ page }) => {
 	const { posted } = await open(page, 1440);
+	await library(page).getByRole('button', { name: 'Digested' }).click();
+	const order = ['Graded quivers', 'Gadget towers', 'Widgets and their Bounds'];
+	expect(await titles(page)).toEqual(order);
 	const row = library(page).locator('tbody tr').filter({ hasText: 'Gadget towers' });
 	await row.getByRole('button', { name: 'digest…' }).click();
 	const menu = page.getByRole('menu', { name: 'digest…' });
-	await expect(menu.getByRole('menuitem')).toHaveText(['what my document uses (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read']);
+	await expect(menu.getByRole('menuitem')).toHaveText(['what my document cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…']);
 	await expect(menu).toContainText('Loom first fetches its TeX source from arXiv (arXiv 2209.01234), then reads each result exactly.');
-	await menu.getByRole('menuitem', { name: 'what my document uses (2)' }).click();
-	await expect(row.getByRole('status')).toHaveText('Read 2 results exactly from its TeX source. Not read: Theorem 4.1.');
+	// the menu's words stay inside its box
+	expect(await menu.evaluate((el) => [...el.querySelectorAll('p, button')].every((x) => x.scrollWidth <= x.clientWidth + 1))).toBe(true);
+	await menu.getByRole('menuitem', { name: 'what my document cites (2)' }).click();
+	await expect(said(page)).toHaveText('Read from Okafor et al. 2022: 2 results your document cites, and 2 more results: what those use, or known and not read before. Not read: Theorem 4.1.');
 	expect(posted).toEqual([{ path: '/api/library/digest', body: { work: OKAFOR.id, scope: 'used' } }]);
-	await expect(row).toContainText('2 results');
+	await expect(row).toContainText('4 results');
+	await expect(row).not.toContainText('Read from');
+	// the row stays where it stood until he sorts again, and the list is never wider than its pane
+	expect(await titles(page)).toEqual(order);
+	expect(await library(page).locator('.works').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	await library(page).getByRole('button', { name: 'Digested' }).click();
+	expect(await titles(page)).toEqual(['Gadget towers', 'Widgets and their Bounds', 'Graded quivers']);
 	expect(await current(page)).toBe('Library');
 
 	const kovac = library(page).locator('tbody tr').filter({ hasText: 'Graded quivers' });
@@ -186,15 +256,49 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	await menu.getByRole('menuitem', { name: 'the whole work' }).click({ force: true });
 	await expect(menu).toBeVisible();
 	await menu.getByRole('menuitem', { name: 'ask an agent to digest it' }).click();
-	await expect(kovac.getByRole('status')).toHaveText('An agent is asked this already.');
+	// the next act's message takes the last one's place
+	await expect(said(page)).toHaveText('An agent is asked this already.');
 	expect(posted.at(-1)).toEqual({ path: '/api/library/ask', body: { kind: 'digest', work: KOVAC.id } });
+	await kovac.getByRole('button', { name: 'digest…' }).hover();
+	await expect(page.getByRole('tooltip')).toContainText('Digest Kovač 2012');
+	await said(page).getByRole('button', { name: 'Clear this message' }).click();
+	await expect(said(page)).toHaveCount(0);
 
 	// by the window's foot the menu opens above its row, whole
 	await page.setViewportSize({ width: 1440, height: 330 });
-	const last = library(page).locator('tbody tr').filter({ hasText: 'Widgets' });
+	const last = library(page).locator('tbody tr').filter({ hasText: 'Graded quivers' });
 	await last.getByRole('button', { name: 'digest…' }).click({ force: true });
 	const box = (await menu.boundingBox())!;
 	expect(box.y + box.height).toBeLessThanOrEqual((await last.boundingBox())!.y + 1);
+});
+
+test('a work is given its PDF by a file dropped on its row or its tab from the Finder, or one of the quilt’s own, and anything but a PDF is refused', async ({ page }) => {
+	const { posted } = await open(page, 1440);
+	const kovac = library(page).locator('tbody tr').filter({ hasText: 'Graded quivers' });
+	await dropFile(page, kovac, 'zk.pdf', '%PDF-1.5\nzk\n');
+	await expect(said(page)).toHaveText('Kept zk.pdf as the PDF of Kovač 2012.');
+	expect(posted.at(-1)).toEqual({ path: '/api/library/drop', body: { work: KOVAC.id, bytes: '%PDF-1.5\nzk\n' } });
+	await dropFile(page, kovac, 'notes.txt', 'not a paper');
+	await expect(said(page)).toHaveText('That file is no PDF.');
+
+	// a work with no PDF says how to give it one, in its tab, and takes one of the quilt's
+	await library(page).getByRole('button', { name: 'Open Kovač 2012 in a tab of its own' }).click();
+	const work = library(page).locator('.tabbed:not(.away)');
+	await expect(work).toContainText('Drop its PDF here from the Finder, or give it one of the quilt’s PDFs:');
+	await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
+	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: KOVAC.id, path: 'papers/kovac.pdf' } });
+	await expect(said(page)).toHaveText('Kept kovac.pdf as the PDF of Kovač 2012.');
+	await dropFile(page, library(page).getByRole('tablist').locator('.tab').filter({ hasText: 'Kovač 2012' }), 'k2.pdf', '%PDF-1.7\n');
+	await expect(said(page)).toHaveText('Kept k2.pdf as the PDF of Kovač 2012.');
+	expect(posted.at(-1)).toEqual({ path: '/api/library/drop', body: { work: KOVAC.id, bytes: '%PDF-1.7\n' } });
+
+	// and from its row's menu
+	await library(page).getByRole('tab', { name: 'Works' }).click();
+	await kovac.getByRole('button', { name: 'digest…' }).click();
+	await page.getByRole('menu', { name: 'digest…' }).getByRole('menuitem', { name: 'give it its PDF…' }).click();
+	await page.getByRole('menu', { name: 'digest…' }).getByRole('menuitem', { name: 'papers/kovac.pdf' }).click();
+	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: KOVAC.id, path: 'papers/kovac.pdf' } });
+	expect(await current(page)).toBe('Library');
 });
 
 test('a library task waits in Review under Waiting for an agent, naming its work as the Library does, and Drop takes it back there', async ({ page }) => {

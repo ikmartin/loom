@@ -1,7 +1,8 @@
 <script lang="ts">
-	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card. Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open.
+	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card. Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open. At its foot, the message the last act left (`Said.svelte`).
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { byline, decode, markOf } from './library';
+	import Said from './Said.svelte';
 	import { FILTERS, shelf, type Filter } from './shelf.svelte';
 	import { library as words } from './words/library';
 
@@ -19,7 +20,7 @@
 		<h2>{words.filters.head}</h2>
 		{#each Object.keys(FILTERS) as Filter[] as f (f)}
 			{#if f !== 'theirs' || counts.theirs}
-				<button class:on={shelf.filter === f} aria-pressed={shelf.filter === f} use:hovercard={{ text: words.filters.hints[f], place: 'beside', delay: QUICK }} onclick={() => (shelf.filter = f)}>
+				<button class:on={shelf.filter === f} aria-pressed={shelf.filter === f} use:hovercard={{ text: words.filters.hints[f], place: 'beside', delay: QUICK }} onclick={() => shelf.show(f)}>
 					<span>{words.filters[f]}</span><span class="n">{counts[f]}</span>
 				</button>
 			{/if}
@@ -43,8 +44,12 @@
 		</div>
 	</section>
 {/if}
+<div class="said"><Said /></div>
 
 <style>
+	.said {
+		margin: 0 9px 8px 0;
+	}
 	.part {
 		flex: 1;
 		display: flex;

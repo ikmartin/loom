@@ -19,8 +19,12 @@ export const library = {
 	/** The list of works: its search, its columns and what a row says of how far the work is digested. */
 	list: {
 		search: 'Find a work by title, author or key',
-		columns: { title: 'Title', authors: 'Authors', year: 'Year', digested: 'Digested' },
+		columns: { title: 'Title', authors: 'Authors', year: 'Year', holds: 'Holds', digested: 'Digested' },
 		sort: (column: string) => `Sort by ${column.toLowerCase()}; click again to reverse`,
+		/** The hover cards of the two columns whose values need saying, before how they sort. */
+		holdsHint: 'What loom keeps of each work: its PDF, its TeX source, or both.',
+		digestedHint: 'How much of each work loom has read: its results read, then those known from a citation, yours or the work’s own, and not read yet.',
+		holds: (pdf: boolean, tex: boolean) => [pdf && 'PDF', tex && 'TeX'].filter(Boolean).join(' · '),
 		digested: (results: number, stubs: number) => [results - stubs > 0 && plural(results - stubs, 'result', 'results'), stubs > 0 && `${stubs} not read`].filter(Boolean).join(' · '),
 		empty: 'No works yet. After your document’s next good compile, loom lists each work its bibliography names here.',
 		none: 'No work matches.',
@@ -32,13 +36,13 @@ export const library = {
 		head: 'Works',
 		yours: 'Your works',
 		cited: 'Cited in your document',
+		held: 'With a PDF or source',
 		theirs: 'Cited by works you digested',
-		none: 'No PDF or source',
 		hints: {
 			yours: 'The works your document’s bibliography names, whether or not it cites them yet.',
-			cited: 'The works your document cites, as its last good compile read it.',
-			theirs: 'The works the bibliographies of the works you digested name, kept apart from yours: each result you digested points at them.',
-			none: 'Works loom holds only the entry of: neither a PDF nor a TeX source. Where the entry names an arXiv number, loom can fetch the source.'
+			cited: 'Your works your document cites, as its last good compile read it.',
+			held: 'Your works loom keeps a PDF or a TeX source of, so they can be read or digested here.',
+			theirs: 'The works the bibliographies of the works you digested name, kept apart from yours: each result you digested points at them.'
 		}
 	},
 	/** The column beside a work's tab: what loom holds of it, then its results in the paper's order. */
@@ -51,7 +55,9 @@ export const library = {
 		noPdf: 'Loom holds no PDF of this work.',
 		noPdfTex: 'Digest it and loom keeps the PDF its compile of the TeX source makes.',
 		noPdfArxiv: 'Loom can fetch its TeX source from arXiv and digest it, and then keeps the PDF that makes.',
-		noPdfNone: 'Its entry names no arXiv number to fetch a source from; an agent can read it from a PDF you give it.',
+		noPdfNone: 'Its entry names no arXiv number to fetch a source from.',
+		/** Under any of those: how to give it one. */
+		noPdfGive: 'Drop its PDF here from the Finder, or give it one of the quilt’s PDFs:',
 		unreadable: 'This PDF could not be read.',
 		/** Atop the pages while the marks are on where loom cannot place them. */
 		unplaced: 'Loom knows where each result stands only on the PDF its own compile of the work’s TeX source made, so it marks none on this one. The column lists them.'
@@ -79,31 +85,45 @@ export const library = {
 		buttonHint: (work: string) => `Digest ${work}: loom reads its results from its TeX source itself, or you leave it for an agent to read from its pages.`,
 		loom: 'Loom digests it, from its TeX source',
 		agent: 'Or leave it for an agent',
-		used: (n: number) => `what my document uses (${n})`,
+		used: (n: number) => `what my document cites (${n})`,
 		all: 'the whole work',
 		fetch: 'fetch its TeX source from arXiv',
 		askDigest: 'ask an agent to digest it',
 		askStubs: (n: number) => `ask an agent to read the ${plural(n, 'result', 'results')} not read`,
-		usedHint: 'The results your document cites by number, and what their statements point at in the same work.',
+		usedHint: 'The results your document cites by number and loom has not read, with what their statements point at in the same work, and its other results known and not read.',
 		allHint: 'Every result its TeX source holds.',
 		fetchHint: 'Fetch its TeX source and keep it, without digesting yet.',
 		askHint: 'An agent reads it when you tell one “do the tasks I left you in loom”. It waits in Review, under Waiting for an agent.',
-		noneUsed: 'Your document cites none of its results by number.',
+		noneUsed: 'None of the results your document cites from it is left to read.',
 		asked: 'An agent is asked this already; it waits in Review.',
 		foot: {
-			tex: 'Loom does this itself, now: it compiles the TeX source, fenced, and reads each result exactly.',
+			tex: 'Loom does this itself, now, reading each result exactly from the TeX source.',
 			arxiv: (n: string) => `Loom first fetches its TeX source from arXiv (arXiv ${n}), then reads each result exactly.`,
 			off: 'Fetching from arXiv is off in Settings › Library, so loom has no source to read it from.',
 			none: 'Loom holds no TeX source of it and its entry names no arXiv number, so only an agent can digest it, from its pages.'
 		},
-		/** While an act runs, in its work's row or head, where nothing moves. */
-		busy: { digest: 'digesting…', fetch: 'fetching its TeX source…', ask: 'asking…' } as Record<string, string>,
-		/** What an act did, said where it was asked. */
-		digested: (n: number, waiting: string[]) =>
-			(n ? `Read ${plural(n, 'result', 'results')} exactly from its TeX source.` : 'Nothing new to read: the library holds each result asked for.') + (waiting.length ? ` Not read: ${waiting.join(', ')}.` : ''),
-		fetched: 'Fetched its TeX source from arXiv.',
-		askedDigest: 'Left for an agent to digest. It waits in Review, under Waiting for an agent.',
-		askedStubs: 'Left for an agent to read. It waits in Review, under Waiting for an agent.'
+		/** The menu's part that gives a work its PDF, each of the quilt's PDFs an item. */
+		pdf: 'Its PDF',
+		give: 'give it its PDF…',
+		giveHint: 'Keep one of the quilt’s PDFs as this work’s, to read it here. A PDF dropped from the Finder on its row or its tab does the same.',
+		noPdfs: 'The quilt holds no PDF to give it; drop one from the Finder on its row.',
+		/** The one message an act leaves, in the column's foot: while it runs, then what it did, until the next act or its ×. */
+		busy: {
+			digest: (w: string) => `Digesting ${w}…`,
+			fetch: (w: string) => `Fetching the TeX source of ${w} from arXiv…`,
+			ask: (w: string) => `Leaving ${w} for an agent…`,
+			give: (w: string) => `Keeping the PDF of ${w}…`
+		} as Record<string, (work: string) => string>,
+		digested: (w: string, cited: number, more: number, waiting: string[]) => {
+			const read = [cited && `${plural(cited, 'result', 'results')} your document cites`, more && `${plural(more, 'more result', 'more results')}: what those use, or known and not read before`].filter(Boolean);
+			return (read.length ? `Read from ${w}: ${read.join(', and ')}.` : `Nothing new to read in ${w}.`) + (waiting.length ? ` Not read: ${waiting.join(', ')}.` : '');
+		},
+		fetched: (w: string) => `Fetched the TeX source of ${w} from arXiv.`,
+		askedDigest: (w: string) => `Left ${w} for an agent to digest; it waits in Review, under Waiting for an agent.`,
+		askedStubs: (w: string) => `Left the results of ${w} not read for an agent to read; it waits in Review, under Waiting for an agent.`,
+		given: (file: string, w: string) => `Kept ${file} as the PDF of ${w}.`,
+		/** The message's ×. */
+		dismiss: 'Clear this message'
 	},
 	/** Why loom refused an act, by its code; loom's own message is never shown. */
 	refused: (code: string | undefined, status: number) =>
@@ -120,7 +140,10 @@ export const library = {
 			'no-such-record': 'That confirmation is no longer there.',
 			stub: 'It is not read yet, so there is nothing to confirm.',
 			extracted: 'Loom extracted it from the TeX source, so it matches on its own.',
-			unread: 'Lean’s latest check has not read its Lean as it stands.'
+			unread: 'Lean’s latest check has not read its Lean as it stands.',
+			'not-pdf': 'That file is no PDF.',
+			'too-large': 'That PDF is too large for loom to keep.',
+			'no-such-file': 'That file is no longer in the quilt.'
 		})[code ?? ''] ?? (status ? 'Loom did not do it.' : 'loom serve did not answer.'),
 	/** A result's page, beside its place on the page. */
 	page: {
@@ -133,7 +156,7 @@ export const library = {
 		plain: 'Plain',
 		renderedHint: 'As it prints, its formulas set with its paper’s own macros',
 		plainHint: 'As loom keeps it: the LaTeX, each pointer by the result it names',
-		notRead: 'Not read yet: loom knows it only from a citation.',
+		notRead: (source: boolean) => (source ? 'Known from the TeX source and not read.' : 'Not read yet: loom knows it only from a citation.'),
 		/** In a rendered statement, in place of a diagram the browser cannot draw. */
 		diagram: '[a diagram: the page shows it drawn, and Plain its source]',
 		digestIt: 'digest it',
@@ -141,6 +164,9 @@ export const library = {
 		askIt: 'ask an agent to read it',
 		uses: 'Uses',
 		usedBy: 'Used by',
+		/** Where your document cites it, as text: going there would leave the Library. */
+		usedHere: 'Cited in your document',
+		citedAt: (file: string, line: number, within: { result: string; proof: boolean } | null) => `${file}, line ${line}${within ? `, in ${within.proof ? 'the proof of ' : ''}${within.result}` : ''}`,
 		go: 'show it on its page',
 		goHint: 'Move the page to where it stands',
 		elsewhere: (work: string) => `open ${work} at it`,
@@ -163,6 +189,6 @@ export const library = {
 			againHint: 'Record that the same Lean states it, as both stand now'
 		},
 		withdraw: 'Withdraw',
-		withdrawHint: 'Take this confirmation back, as made by mistake',
+		withdrawHint: 'Take this confirmation back, as made by mistake'
 	}
 };
