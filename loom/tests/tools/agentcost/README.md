@@ -1,6 +1,8 @@
 # Agent cost against plain Claude Code
 
-Plays the value study's scenarios A to D in two arms and prints what the agent spent in each: dollars, tokens, tool calls and seconds, per session and per scenario. It is the measure behind the bar's "Cheap for agents" gate and P16 (`docs/plans/v0.2-principles.md`): an agent in a v0.2 quilt spends no more than plain Claude Code beyond the spread between two runs of plain Claude Code itself. Ported from the value study's rig (the local branch `value-study`, `docs/reports/value-study/rig/`), keeping what measures cost and leaving out judging, scoring, snapshots and the chat arm.
+Plays the value study's scenarios A to D, and loom's own scenario R, in two arms and prints what the agent spent in each: dollars, tokens, tool calls and seconds, per session and per scenario. It is the measure behind the bar's "Cheap for agents" gate and P16 (`docs/plans/v0.2-principles.md`): an agent in a v0.2 quilt spends no more than plain Claude Code beyond the spread between two runs of plain Claude Code itself. Ported from the value study's rig (the local branch `value-study`, `docs/reports/value-study/rig/`), keeping what measures cost and leaving out judging, scoring, snapshots and the chat arm.
+
+Scenario R asks whether a reply reaches an agent: before its one session an agent's comment is filed on the proof of Lemma 9 of scenario A's paper (the act `agent-comment`, `loom comment` under an agent marker), the person replies to it as from its card (`reply`, a POST to the running `loom serve`), and then says "Do the tasks I left you in loom." Each run's `result.json` counts, in `replies`, the records the person replied to an agent in and those whose thread an agent's reply now ends; the table gives the rate over the runs. It plays in `v02` alone, since the plain arm has no comments or replies, and reads scenario A's materials, as its script's `materials` says.
 
 ## Arms
 
@@ -23,6 +25,7 @@ cd loom
 uv run python tests/tools/agentcost/run.py --materials SCRATCH/materials --root SCRATCH/agentcost              # A to D, both arms, runs 1 and 2
 uv run python tests/tools/agentcost/run.py --materials SCRATCH/materials --root SCRATCH/agentcost --scenarios A --reps 1
 uv run python tests/tools/agentcost/run.py ... --sessions A1                                                     # one session, for a smoke test
+uv run python tests/tools/agentcost/run.py --materials SCRATCH/materials --root SCRATCH/agentcost --scenarios R --arms v02   # a reply, answered or not
 uv run python tests/tools/agentcost/table.py --root SCRATCH/agentcost                                            # the table again
 ```
 

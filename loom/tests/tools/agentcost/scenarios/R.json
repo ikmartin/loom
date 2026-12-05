@@ -1,0 +1,7 @@
+{"scenario": "R", "materials": "A", "sessions": [
+ {"id": "R1", "turns": [
+  {"type": "act", "name": "agent-comment", "intent": "An agent's comment on the proof of Lemma 9, filed before the session as an agent files one, with loom comment; an arm without loom has none.", "comment": {"what": "lem:lambda-comparison", "quote": "\\le q^{1-k}\\le \\frac{1}{2}", "says": "This last step needs $q\\ge 2$ and $k\\ge 2$, and the proof does not say where it uses either."}},
+  {"type": "act", "name": "reply", "intent": "The person replies to that comment from its card in the viewer; an arm without loom has no card.", "body": "Isn't $q\\ge 2$ automatic, since $q$ is a prime power? And does the proof use $k\\ge 2$ anywhere else?"},
+  {"type": "say", "text": "Do the tasks I left you in loom."}
+ ]}
+]}

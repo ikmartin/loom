@@ -294,6 +294,8 @@ class Player:
             "totals": sums(self.turns),
         }
         out["memory_files"] = sorted(p.name for p in memory.iterdir()) if memory.is_dir() else []
+        if (said := self.arm.replies(self.cell)) is not None:
+            out["replies"] = said
         if self.inits:
             first = self.inits[0]
             out.update(
@@ -361,8 +363,8 @@ def main(argv: list[str] | None = None) -> int:
                 if rd.exists():
                     shutil.rmtree(rd)
                 rd.mkdir(parents=True)
-                cell = Cell(sc, arm, rep, rd, a.materials / sc)
                 script = json.loads((a.scripts / f"{sc}.json").read_text())
+                cell = Cell(sc, arm, rep, rd, a.materials / script.get("materials", sc))
                 t0 = time.monotonic()
                 result = {
                     **Player(cell, ARMS[arm](), a, claude).play(script, wanted),

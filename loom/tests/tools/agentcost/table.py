@@ -2,7 +2,7 @@
 
 Usage: python3 tests/tools/agentcost/table.py --root DIR
 
-Reads each `<root>/*/result.json` that run.py wrote. An arm is within plain when its mean dollars on a scenario exceed plain's by no more than the spread between plain's runs (P16 in docs/plans/v0.2-principles.md). Only runs that ended ok are compared, over the sessions every one of them played.
+Reads each `<root>/*/result.json` that run.py wrote; a run that counted the person's replies to agents (`replies`) is listed with how many an agent answered, and the rate over them all. An arm is within plain when its mean dollars on a scenario exceed plain's by no more than the spread between plain's runs (P16 in docs/plans/v0.2-principles.md). Only runs that ended ok are compared, over the sessions every one of them played.
 """
 
 from __future__ import annotations
@@ -107,6 +107,21 @@ def render(results: list[Json]) -> str:
                 f"| {sc} | {c['arm']} | {', '.join(c['sessions'])} | {money[0]} | {money[1]} | {excess} | {spread} | {c['verdict']} |"
             )
         lines.append("")
+    answered = [r for r in results if "replies" in r]
+    if answered:
+        lines += [
+            "## Replies answered",
+            "",
+            "| scenario | arm | run | records the person replied to an agent in | an agent's reply last |",
+            "|---|---|---|---|---|",
+            *(
+                f"| {r['scenario']} | {r['arm']} | {r['rep']} | {r['replies']['asked']} | {r['replies']['answered']} |"
+                for r in answered
+            ),  # fmt: skip
+            "",
+            f"Rate: {sum(r['replies']['answered'] for r in answered)} of {sum(r['replies']['asked'] for r in answered)} answered in the thread.",  # fmt: skip
+            "",
+        ]
     spent = sum((r.get("totals") or {}).get("cost_usd", 0) for r in results)
     lines.append(f"Spent on these runs: ${spent:.2f}.")
     return "\n".join(lines)

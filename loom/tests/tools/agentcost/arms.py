@@ -1,6 +1,6 @@
 """The arms an agent's cost is measured in: plain Claude Code in a folder holding the paper, and the same with what v0.2 offers an agent.
 
-An arm is the folder a session starts in and what the Claude call adds to the common one in `run.py`. `V02Arm` is v0.2's agent surface: its orientation and skills placed and `loom serve` started in `setup`, its MCP server in `flags`, its commands and tools in `allowed`; a person's act through loom's own surface in `act`, where a check is recorded through the running server as the viewer records it, and Keep is still said.
+An arm is the folder a session starts in and what the Claude call adds to the common one in `run.py`. `V02Arm` is v0.2's agent surface: its orientation and skills placed and `loom serve` started in `setup`, its MCP server in `flags`, its commands and tools in `allowed`; a person's act through loom's own surface in `act`, where a reply is sent through the running server as the viewer sends it, and Keep is still said; and in `replies`, how many of the person's replies to agents an agent answered.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from loom import modes
+from loom import modes, records
 from loom.cli import AGENT_MARKERS
 
 #: This tree's loom, from the package's own environment (`uv sync` in loom/), never the `loom` on the person's PATH.
@@ -73,6 +73,10 @@ class Plain:
         """Perform the person's act, the script's `turn`, through the arm's own surface and say what was done; None where the arm has none, so the person says the turn's fallback to the agent."""
         return None
 
+    def replies(self, cell: Cell) -> dict[str, int] | None:
+        """How many records the person replied to an agent in (`asked`), and in how many an agent's reply now has the last word (`answered`); None where the arm has no replies."""
+        return None
+
     def teardown(self, cell: Cell) -> None:
         """Stop whatever `setup` started."""
 
@@ -97,7 +101,7 @@ class V02Arm(Plain):
             "XDG_CACHE_HOME": ".cache",
         }
         exports = " ".join(f"{k}={shlex.quote(str(home / v))}" for k, v in xdg.items())
-        shim = cell.rd / "bin" / "loom"
+        shim = self.shim(cell)
         shim.parent.mkdir(parents=True, exist_ok=True)
         shim.write_text(
             f'#!/bin/sh\nexport HOME={shlex.quote(str(home))} {exports}\nexec {shlex.quote(str(self.loom_bin))} "$@"\n'
@@ -109,6 +113,41 @@ class V02Arm(Plain):
         }  # as `claude mcp add loom -- loom mcp` has it
         (cell.rd / "mcp.json").write_text(json.dumps(config))
         self.served = self.serve(cell, shim)
+
+    def shim(self, cell: Cell) -> Path:
+        """The `loom` the cell runs, first on its PATH."""
+        return cell.rd / "bin" / "loom"
+
+    def act(self, cell: Cell, turn: dict[str, Any]) -> str | None:
+        """`agent-comment` files the turn's `comment` as an agent files one, with `loom comment` under an agent marker; `reply` replies as the person on the card of the comment an agent filed last, a POST to the running server as the viewer's page sends it. Any other act, or a reply with no server, is None."""
+        if turn["name"] == "agent-comment":
+            c = turn["comment"]
+            argv = [str(self.shim(cell)), "comment", c["what"], "--quote", c["quote"], "--says", c["says"]]
+            done = subprocess.run(argv, cwd=cell.work, env={**os.environ, "AI_AGENT": "agentcost"}, capture_output=True, text=True)  # fmt: skip
+            return (done.stdout + done.stderr).strip()
+        if turn["name"] != "reply" or self.port is None:
+            return None
+        filed = [n.id for n in records.read(cell.work).comments.values() if n.by != records.PERSON]
+        own = f"http://127.0.0.1:{self.port}"
+        asked = urllib.request.Request(
+            f"{own}/api/reply",
+            data=json.dumps({"id": filed[-1] if filed else "", "body": turn["body"]}).encode(),
+            headers={"Content-Type": "application/json", "Origin": own, "Sec-Fetch-Site": "same-origin"},
+        )
+        try:
+            with urllib.request.urlopen(asked, timeout=30) as got:
+                return f"replied to {filed[-1]}: {got.read().decode()}"
+        except OSError as no:
+            return f"the reply was refused: {no}"
+
+    def replies(self, cell: Cell) -> dict[str, int] | None:
+        logs = records.read(cell.work)
+        asked = {t.record for t in logs.tasks.values() if t.kind == "reply"}
+        found = [logs.comments.get(rid) or logs.suggestions.get(rid) for rid in asked]
+        return {
+            "asked": len(asked),
+            "answered": sum(r is not None and records.last(r) != records.PERSON for r in found),
+        }
 
     def serve(self, cell: Cell, shim: Path) -> subprocess.Popen[bytes] | None:
         """`loom serve` on the folder, as the person runs it, with no agent marker, once its first compile has ended; None where it did not start (no TeX, no built viewer), its words in `serve.log`."""

@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import ModuleType
 
@@ -225,6 +226,41 @@ def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_its_mode
         assert arm.served is None
 
 
+def test_v02_files_an_agent_s_comment_replies_to_it_as_the_person_through_the_server_and_counts_the_replies_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from loom import records
+    from loom.serve import Session, listen
+    from test_records import Quilt, Served
+
+    arms = load("arms", monkeypatch)
+    q = Quilt(tmp_path)
+    cell = arms.Cell("R", "v02", "1", tmp_path / "rd", tmp_path / "m")
+    cell.rd.mkdir()
+    cell.work.symlink_to(q.root)
+    (cell.materials / "paper").mkdir(parents=True)
+    arm = arms.V02Arm(loom_bin=Path("/bin/echo"))  # the comment's command line, said back
+    arm.setup(cell)
+    comment = {"what": "Lemma 1", "quote": "an even cycle", "says": "Why even?"}
+    assert arm.act(cell, {"name": "agent-comment", "comment": comment}) == "comment Lemma 1 --quote an even cycle --says Why even?"  # fmt: skip
+    assert arm.act(cell, {"name": "reply", "body": "Is it?"}) is None  # no server to reply through
+    filed = records.file_comment(q.root, "main.tex", q.now(), "0", "Why even?", quote="an even cycle", by="agent")
+    assert arm.replies(cell) == {"asked": 0, "answered": 0} and arms.Plain().replies(cell) is None
+    server = listen(Session(Served(q)), q.root, 0)  # type: ignore[arg-type]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    arm.port = server.server_address[1]
+    try:
+        said = arm.act(cell, {"name": "reply", "body": "Is it bipartite?"})
+        assert said is not None and said.startswith(f"replied to {filed.id}: ") and '"task": "t-' in said
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert [r.body for r in records.read(q.root).comments[filed.id].thread] == ["Is it bipartite?"]
+    assert arm.replies(cell) == {"asked": 1, "answered": 0}
+    records.reply(q.root, filed.id, "Yes: its cycles are even.", by="agent")
+    assert arm.replies(cell) == {"asked": 1, "answered": 1}
+
+
 def test_runs_are_never_made_in_claude_code_s_own_temporary_folder(monkeypatch: pytest.MonkeyPatch) -> None:
     run = load("run", monkeypatch)
     said = run.unsafe_root(Path(f"/tmp/claude-{os.getuid()}/some-session/scratchpad/runs"))
@@ -245,6 +281,22 @@ def test_the_verdict_compares_like_with_like_and_wants_two_plain_runs(monkeypatc
     assert c["verdict"] == "within"
     (c,) = table.compare([plain[0], result("v02", "1", {"A1": 1.6, "A2": 3.4})])
     assert c["verdict"] == "one plain run, no spread yet"
+
+
+def test_the_table_gives_the_rate_of_replies_an_agent_answered_over_the_runs_that_counted_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    table = load("table", monkeypatch)
+    run = {"scenario": "R", "arm": "v02", "status": "ok", "sessions": {}}
+    shown = table.render(
+        [
+            {**run, "rep": "1", "replies": {"asked": 1, "answered": 1}},
+            {**run, "rep": "2", "replies": {"asked": 1, "answered": 0}},
+            {**run, "scenario": "A", "rep": "1"},
+        ]
+    )
+    assert "| R | v02 | 2 | 1 | 0 |" in shown and "Rate: 1 of 2 answered in the thread." in shown
+    assert "| A | v02 | 1 |" not in shown
 
 
 def test_the_scenarios_name_only_turns_the_harness_plays() -> None:
