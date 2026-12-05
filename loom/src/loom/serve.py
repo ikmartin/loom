@@ -787,8 +787,8 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
             return HTTPStatus.OK, {"act": records.undo(build.quilt, rid, by=PERSON)}
         if path == "/api/reply":
             task = records.reply(build.quilt, str(asked["id"]), str(asked["body"]), by=PERSON)
-            now = records.read(build.quilt)
-            r = now.comments.get(str(asked["id"])) or now.suggestions[str(asked["id"])]
+            logs = records.read(build.quilt)
+            r = logs.comments.get(str(asked["id"])) or logs.suggestions[str(asked["id"])]
             return HTTPStatus.CREATED, {"task": task or None, "reply": asdict(r.thread[-1])}
         if path == "/api/redo":
             task = records.ask(build.quilt, build.document, build.out, str(asked["id"]), by=PERSON)
