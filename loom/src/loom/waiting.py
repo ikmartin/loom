@@ -1,6 +1,6 @@
 """What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
-An item is a pending suggestion; an open comment whose last word is an agent's, filed or replied, since one whose last word is the person's never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the record whose thread waits for an agent's answer, a library's task (`library.tasks`) last, on its work. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
+An item is a pending suggestion; an open comment an agent has spoken in, filing it or replying, unless an agent is left to answer the person's reply in it, since a comment only the person has written in never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the comment whose thread waits for an agent's answer, and beside a suggestion that waits for one, a library's task (`library.tasks`) last, on its work. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     for n in logs.comments.values():
         if n.document == document and (t := logs.answering(n.id)):
             items.append(answer(n, t))
-        elif n.document == document and records.standing(n) and records.last(n) != records.PERSON:
+        elif n.document == document and records.standing(n) and records.spoken(n):
             items.append(on(n))
         elif n.document == document and n.decided and n.decided >= since:
             decided.append({**on(n), "done": "deleted" if n.deleted else "resolved", "decided": n.decided})
@@ -85,7 +85,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
         task = logs.asked(s.id)
         if s.document == document and not task and (t := logs.answering(s.id)):
             items.append(answer(s, t))
-        elif s.document == document and s.pending:
+        if s.document == document and s.pending:
             items.append(
                 {**on(s), "record": s.id, **({"kind": "task", "id": task.id, "asked": task.time} if task else {})}
             )

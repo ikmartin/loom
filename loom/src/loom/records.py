@@ -1,6 +1,6 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`). A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`).
+Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its place among the record's replies (`withdraw`). A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`).
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
     COMMENTS: {
         "filed": ("id", "event", "time", "by", "document", "on", "quote", "span", "body"),
         "replied": ("id", "event", "time", "by", "body"),
+        "withdrawn": ("id", "event", "time", "by", "reply"),
         "resolved": _BARE,
         "deleted": _BARE,
         "reopened": _BARE,
@@ -40,6 +41,7 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
     SUGGESTIONS: {
         "filed": ("id", "event", "time", "by", "document", "on", "old", "new", "at", "body"),
         "replied": ("id", "event", "time", "by", "body"),
+        "withdrawn": ("id", "event", "time", "by", "reply"),
         "kept": ("id", "event", "time", "by", "act"),
         "undone": ("id", "event", "time", "by", "act"),
         "discarded": _BARE,
@@ -97,12 +99,13 @@ class On:
 
 @dataclass(frozen=True)
 class Reply:
-    """One reply in a record's flat thread: who, when, what it says, and the person's name where they had given one."""
+    """One reply in a record's flat thread: who, when, what it says, the person's name where they had given one, and its place `n` among the record's replies, those withdrawn counted, which a `withdrawn` event names."""
 
     by: str
     time: str
     body: str
     name: str = ""
+    n: int = 0
 
 
 @dataclass(frozen=True)
@@ -199,6 +202,11 @@ def standing(r: Comment | Suggestion) -> bool:
     return not (r.resolved or r.deleted) if isinstance(r, Comment) else r.pending
 
 
+def spoken(r: Comment | Suggestion) -> bool:
+    """Whether an agent has spoken in a record: filed it, or replied in its thread."""
+    return r.by != PERSON or any(x.by != PERSON for x in r.thread)
+
+
 def last(r: Comment | Suggestion) -> str:
     """Who has the last word in a record's thread: the last reply's `by`, else the record's."""
     return r.thread[-1].by if r.thread else r.by
@@ -284,6 +292,7 @@ def read(quilt: Path) -> Records:
     out = Records({}, {}, [])
     twice: set[str] = set()
     became: dict[str, set[str]] = {}
+    replies: dict[str, int] = {}  # each record's replies made, withdrawn ones counted
     for log, prefix in ((COMMENTS, "m"), (SUGGESTIONS, "s"), (TASKS, "t")):
         try:
             lines = (quilt / log).read_text(encoding="utf-8").splitlines()
@@ -327,8 +336,13 @@ def read(quilt: Path) -> Records:
                         redoes, name, variant = (str(e.get(k, "")) for k in (REDOES, NAME, VARIANT))
                         out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name, variant=variant)
                 elif rid in held and event == "replied":
-                    said = Reply(e["by"], e["time"], e["body"], str(e.get(NAME, "")))
+                    said = Reply(e["by"], e["time"], e["body"], str(e.get(NAME, "")), replies.get(rid, 0))
+                    replies[rid] = said.n + 1
                     held[rid] = replace(held[rid], thread=(*held[rid].thread, said))
+                elif rid in held and event == "withdrawn":
+                    if not any(x.n == e["reply"] for x in held[rid].thread):
+                        raise ValueError(f"withdrawn reply {e['reply']!r} of {rid}, which stands in no thread")
+                    held[rid] = replace(held[rid], thread=tuple(x for x in held[rid].thread if x.n != e["reply"]))
                 elif rid in held:
                     if UNIT in e:
                         if not (
@@ -779,12 +793,41 @@ def reply(quilt: Path, id: str, body: str, *, by: str) -> str:
             kind, state = ("comment", "resolved" if r.resolved else "deleted") if isinstance(r, Comment) else ("suggestion", "kept" if r.kept else "discarded" if r.discarded else "redone")  # fmt: skip
             raise Refused("not-now", f"this {kind} is {state}, so no one would read a reply")
         door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "replied", by), "body": body})  # fmt: skip
-        agents = r.by != PERSON or any(x.by != PERSON for x in r.thread)
-        if by != PERSON or not agents or logs.answering(id) is not None:
+        if by != PERSON or not spoken(r) or logs.answering(id) is not None:
             return ""
         made = door.draw("t", logs.tasks)
         door.append(quilt / TASKS, {**_event(made, "asked", by), "document": r.document, "kind": "reply", "record": id})
         return made
+
+
+def withdraw(quilt: Path, id: str, n: int, *, by: str) -> None:
+    """Take back reply `n` of record `id`'s thread, a `withdrawn` event; the task it asked of an agent, where no reply of theirs is left waiting for an answer, is dropped with it.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    id : str
+        The comment or the suggestion.
+    n : int
+        The reply's place among the record's replies (`Reply.n`).
+    by : str
+        Who takes it back, who must have written it.
+
+    Raises
+    ------
+    Refused
+        `no-such-record` where the record holds no such reply standing, or it is not `by`'s.
+    """
+    with door.lock(quilt):
+        logs = read(quilt)
+        r: Comment | Suggestion | None = logs.comments.get(id) or logs.suggestions.get(id)
+        if r is None or not any(x.n == n and x.by == by for x in r.thread):
+            raise Refused("no-such-record", "this thread holds no such reply of yours")
+        task = logs.answering(id)
+        door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "withdrawn", by), "reply": n})  # fmt: skip
+        if task is not None and read(quilt).answering(id) is None:
+            door.append(quilt / TASKS, _event(task.id, "dropped", by))
 
 
 def _not_now(r: Comment | Suggestion | Task, logs: Records, event: str) -> str:

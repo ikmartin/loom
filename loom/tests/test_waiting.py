@@ -260,36 +260,34 @@ def test_a_reply_to_an_agent_waits_for_an_agent_in_its_record_s_place_until_an_a
 ) -> None:
     ids, before = q.ids, q.main.read_bytes()  # type: ignore[attr-defined]
 
-    def waits(rid: str) -> tuple[object, ...] | None:
-        got = next((i for i in q.listed() if rid in (i["id"], i.get("record"))), None)
-        return got and (got["kind"], got.get("asks"), [r["by"] for r in got["thread"]])  # type: ignore[union-attr]
+    def waits(rid: str) -> list[tuple[object, ...]]:
+        got = [i for i in q.listed() if rid in (i["id"], i.get("record"))]
+        return [(i["kind"], i.get("asks"), [r["by"] for r in i["thread"]]) for i in got]  # type: ignore[attr-defined]
 
     def agent(rid: str, *more: str) -> str:
         done = CliRunner().invoke(main, ["comment", "--quilt", str(q.root), "--reply", rid, "--says", "As (2) gives.", *more])  # fmt: skip
         return f"{done.exit_code} {done.output}"
 
     task = records.reply(q.root, ids["agent"], "Why three?", by="person")
-    assert waits(ids["agent"]) == ("task", "reply", ["person"]) and records.read(q.root).tasks[task].kind == "reply"
+    assert waits(ids["agent"]) == [("task", "reply", ["person"])] and records.read(q.root).tasks[task].kind == "reply"
     assert records.reply(q.root, ids["agent"], "Or four?", by="person") == ""  # one task waits already
     assert agent(ids["agent"]).startswith("0 Replied in the thread of m-")
-    assert waits(ids["agent"]) == (
-        "comment",
-        None,
-        ["person", "person", "agent"],
-    )  # the agent's word last, it waits for the person
+    assert waits(ids["agent"]) == [("comment", None, ["person", "person", "agent"])]  # it waits for the person again
     with pytest.raises(Refused, match="^this task is closed$"):
         records.act(q.root, task, "dropped", by="person")
-    # the person's own comment waits for them once an agent replies in it; their reply then asks an agent, until dropped
-    assert waits(ids["mine"]) is None and agent(ids["mine"]).startswith("0 ") and waits(ids["mine"])[0] == "comment"  # type: ignore[index]  # fmt: skip
+    # the person's own comment waits for them once an agent replies in it; their reply asks an agent, and a Drop of that task puts it back with them
+    assert waits(ids["mine"]) == [] and agent(ids["mine"]).startswith("0 ")
+    assert waits(ids["mine"]) == [("comment", None, ["agent"])]
     dropped = records.reply(q.root, ids["mine"], "Which (2)?", by="person")
+    assert waits(ids["mine"]) == [("task", "reply", ["agent", "person"])]
     records.act(q.root, dropped, "dropped", by="person")
-    assert waits(ids["mine"]) is None and not records.read(q.root).answering(ids["mine"])
+    assert waits(ids["mine"]) == [("comment", None, ["agent", "person"])] and not records.read(q.root).answering(ids["mine"])  # fmt: skip
     assert q.main.read_bytes() == before
-    # a suggestion the person asks an agent about stands as its task in its place, which a Keep closes
+    # a suggestion the person asks an agent about still waits to be kept or discarded, its task beside it, which a Keep closes
     asked = records.reply(q.root, ids["edit"], "Why even?", by="person")
-    assert waits(ids["edit"]) == ("task", "reply", ["person"])
+    assert waits(ids["edit"]) == [("task", "reply", ["person"]), ("suggestion", None, ["person"])]
     records.keep(q.root, "main.tex", q.out, ids["edit"], by="person")
-    assert waits(ids["edit"]) is None and records.read(q.root).answering(ids["edit"]) is None
+    assert waits(ids["edit"]) == [] and records.read(q.root).answering(ids["edit"]) is None
     with pytest.raises(Refused, match="^this edit is kept already$"):
         records.act(q.root, asked, "dropped", by="person")
     assert "is kept, so no one would read a reply" in agent(ids["edit"])
@@ -363,6 +361,39 @@ def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_ve
         session.stop()
 
 
+def test_the_person_takes_a_reply_back_which_leaves_the_thread_and_drops_the_task_it_asked(q: Review) -> None:
+    ids = q.ids  # type: ignore[attr-defined]
+    first = records.reply(q.root, ids["agent"], "Why three?", by="person")
+    assert records.reply(q.root, ids["agent"], "Or four?", by="person") == ""
+    records.withdraw(q.root, ids["agent"], 1, by="person")  # the second: the first still waits for an answer
+    read = records.read(q.root)
+    assert [(r.n, r.body) for r in read.comments[ids["agent"]].thread] == [(0, "Why three?")]
+    assert read.answering(ids["agent"]) is read.tasks[first]
+    records.withdraw(
+        q.root, ids["agent"], 0, by="person"
+    )  # the one that asked: its task is dropped, the comment back with the person
+    read = records.read(q.root)
+    assert read.comments[ids["agent"]].thread == () and read.tasks[first].dropped
+    assert [i["kind"] for i in q.listed() if ids["agent"] in (i["id"], i.get("record"))] == ["comment"]
+    for n, by in ((0, "person"), (5, "person")):  # withdrawn already, and never made
+        with pytest.raises(Refused, match="no such reply of yours"):
+            records.withdraw(q.root, ids["agent"], n, by=by)
+    records.reply(q.root, ids["agent"], "Three.", by="agent")
+    with pytest.raises(Refused, match="no such reply of yours"):
+        records.withdraw(q.root, ids["agent"], 2, by="person")  # an agent's
+    again = records.reply(q.root, ids["agent"], "Thanks.", by="person")
+    assert [r.n for r in records.read(q.root).comments[ids["agent"]].thread] == [2, 3] and again
+    with open(q.root / records.COMMENTS, "a") as log:
+        log.write(
+            json.dumps({"id": ids["agent"], "event": "withdrawn", "time": "t", "by": "person", "reply": 9}) + "\n"
+        )
+    assert (
+        records.read(q.root)
+        .problems[-1]
+        .endswith("withdrawn reply 9 of " + ids["agent"] + ", which stands in no thread")
+    )
+
+
 def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and_the_task_it_asked(q: Review) -> None:
     ids = q.ids  # type: ignore[attr-defined]
     session = Session(Served(q))  # type: ignore[arg-type]
@@ -386,9 +417,14 @@ def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and
         )
         assert post({"id": ids["agent"], "body": " "})[1]["error"] == "says-nothing"
         assert post({"id": ids["agent"]})[0] == 400 and post({"id": "m-aaaaaaaa", "body": "?"})[0] == 404
+        assert said["reply"]["n"] == 0
+        back = _post(
+            port, "/api/unreply", json.dumps({"id": ids["mine"], "reply": 0}).encode(), f"http://127.0.0.1:{port}"
+        )
+        assert back[0] == 200 and records.read(q.root).comments[ids["mine"]].thread == ()
         shown = {n["id"]: n for n in json.loads(_get(port, "/api/records")[2])["comments"]}
         said = shown[ids["agent"]]["thread"]
-        assert [(r["by"], r["body"]) for r in said] == [("person", "Why three?")] and set(said[0]) == {"by", "time", "body", "name"}  # fmt: skip
+        assert [(r["by"], r["body"]) for r in said] == [("person", "Why three?")] and set(said[0]) == {"by", "time", "body", "name", "n"}  # fmt: skip
         assert shown[ids["agent"]]["answering"] == made["task"] and shown[ids["mine"]]["answering"] is None
     finally:
         server.shutdown()
