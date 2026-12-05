@@ -817,9 +817,12 @@ def noted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatu
         if path == LABEL:
             if u.result is None:
                 raise records.Refused("no-such-result", "a label is given to a result")
-            taken = {*now.report.labels, *(x for r in now.results for x in r.labels)}
-            old, new = notes.label_edit(u.result.text, str(asked["label"]).strip(), taken)
-            why = "A label, so that your notes can link to this result."
+            taken, given = (
+                {*now.report.labels, *(x for r in now.results for x in r.labels)},
+                str(asked["label"]).strip(),
+            )
+            old, new = notes.label_edit(u.result.text, given, taken)
+            why = f"A label, {given}, so that your notes can link to this result."
             got = records.file_suggestion(build.quilt, build.document, now, f"{i}", old, new, body=why, by=PERSON)
             return HTTPStatus.CREATED, {"id": got.id}
         label = u.result.label if u.result is not None else u.heading.label if u.heading is not None else ""

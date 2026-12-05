@@ -178,10 +178,14 @@ def test_an_org_note_s_link_to_a_result_resolves_by_its_label(tmp_path: Path) ->
 
 
 def test_a_label_is_suggested_after_a_result_s_note_else_before_its_first_words_and_never_twice() -> None:
-    assert notes.proposed("lemma", "Existence of embedding data", "", set()) == "lem:existence-of-embedding-data"
-    assert notes.proposed("theorem", "", "\n Let $M$ be a \\emph{closed} manifold of dimension n.", {"thm:let-be-a-closed"}) == "thm:let-be-a-closed-2"  # fmt: skip
+    assert notes.proposed("lemma", "Existence of embedding data", "", set()) == "lem:existence-embedding-data"
+    assert notes.proposed("theorem", "", "\n Let $M$ be a \\emph{closed} manifold of dimension n.", {"thm:closed-manifold-dimension"}) == "thm:closed-manifold-dimension-2"  # fmt: skip
     assert notes.label_edit("[Existence]\nEvery cycle.", "lem:x", set()) == ("[Existence]", "[Existence]\\label{lem:x}")
-    assert notes.label_edit("\nEvery graph has a cycle.\nEvery graph", "lem:x", set()) == ("Every graph has", "\\label{lem:x} Every graph has")  # fmt: skip
+    assert notes.label_edit("\nEvery graph has a cycle.\nEvery graph", "lem:x", set()) == (
+        "Every graph has",
+        "\\label{lem:x} Every graph has",
+    )
+    assert notes.label_edit("Suppose $p \\in X$ is a point. Suppose", "lem:x", set())[0] == "Suppose $p \\in X$"  # fmt: skip
     for label, taken in (("lem:x", {"lem:x"}), ("two words", set()), ("loom:x", set())):
         with pytest.raises(Refused) as no:
             notes.label_edit("Every graph.", label, taken)

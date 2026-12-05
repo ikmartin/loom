@@ -321,6 +321,7 @@ export const docs = {
 		unlabelled: 'It has no label, so a note cannot link back to it.',
 		labelled: (label: string) => `Notes link here by its label, ${label}.`,
 		labelField: 'the label to suggest',
+		labelFieldHint: 'The label loom proposes, from the result’s words; change it before Add a label if you like.',
 		addLabel: 'Add a label',
 		addLabelHint: (label: string) => `Suggest \\label{${label}} at its head. Your file changes only when you keep the suggestion, from its mark on the page.`,
 		suggested: 'Suggested. Keep it from its mark on the page, and the label stands in your file.',

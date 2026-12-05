@@ -49,6 +49,8 @@ _FILE_LINK = re.compile(r"\[\[file:([^\]:]+?)(?:::[^\]]*)?\]|\]\(<?([^)\s>#:]+?)
 _ANCHOR = re.compile(r'<a href="loom:([^"]*)">(.*?)</a>', re.S)
 #: A result's label prefix, by its environment, as authors commonly write them.
 PREFIXES = {"theorem": "thm", "lemma": "lem", "proposition": "prop", "corollary": "cor", "definition": "def", "remark": "rem", "example": "ex", "conjecture": "conj"}  # fmt: skip
+#: Words a proposed label leaves out, beside those of two letters or fewer.
+_SLIGHT = frozenset("the and let for then that this with are its there such suppose".split())
 
 
 class Refused(Exception):
@@ -383,7 +385,7 @@ def proposed(env: str, note: str, statement: str, taken: Collection[str]) -> str
     """A label for a result that has none: a prefix for its environment, then its note's words, else its statement's first words, made unique against `taken`."""
     prefix = PREFIXES.get(env.rstrip("*").lower()) or re.sub(r"[^a-z]", "", env.lower())[:4] or "res"
     plain = re.sub(r"\$[^$]*\$|\\\(.*?\\\)|\\[A-Za-z]+\*?|\[[^\]]*\]|[{}]", " ", statement)
-    words = re.findall(r"[a-z0-9]+", (note or plain).lower())[:4]
+    words = [w for w in re.findall(r"[a-z0-9]+", (note or plain).lower()) if len(w) > 2 and w not in _SLIGHT][:4]
     base = f"{prefix}:{'-'.join(words) or 'result'}"[:60]
     label, n = base, 2
     while label in taken:
@@ -405,6 +407,8 @@ def label_edit(statement: str, label: str, taken: Collection[str]) -> tuple[str,
         return note[1], f"{note[1]}\\label{{{label}}}"
     line = next((x.strip() for x in statement.splitlines() if x.strip()), "")
     for cut in [m.start() for m in re.finditer(r"\s", line) if m.start() >= 12] + [len(line)]:
-        if line and statement.count(line[:cut]) == 1:
-            return line[:cut], f"\\label{{{label}}} {line[:cut]}"
+        old = line[:cut]
+        whole = old.count("$") % 2 == 0 and old.count("\\(") == old.count("\\)")  # no formula cut in two
+        if old and whole and statement.count(old) == 1:
+            return old, f"\\label{{{label}}} {old}"
     raise Refused("no-place", "no words at the head of this result stand once, so loom cannot place a label exactly")

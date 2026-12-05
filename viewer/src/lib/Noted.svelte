@@ -61,7 +61,7 @@
 	{:else}
 		<p class="quiet">{words.unlabelled}</p>
 		<div class="add">
-			<input class="mono" bind:value aria-label={words.labelField} spellcheck="false" disabled={suggested} onkeydown={(e) => e.key === 'Enter' && value.trim() && onlabel(value.trim())} />
+			<input class="mono" bind:value aria-label={words.labelField} spellcheck="false" disabled={suggested} use:hovercard={{ text: words.labelFieldHint, place, delay: QUICK }} onkeydown={(e) => e.key === 'Enter' && value.trim() && onlabel(value.trim())} />
 			<button use:hovercard={{ text: words.addLabelHint(value.trim()), place, delay: QUICK }} onclick={() => onlabel(value.trim())} disabled={busy || suggested || !value.trim()}>{words.addLabel}</button>
 		</div>
 	{/if}
@@ -83,8 +83,8 @@
 		color: var(--ink-faint);
 		font-size: 12px;
 	}
-	/* each note a row: its title, then its path, faint; the whole row opens it */
-	.noted .note {
+	/* each note a row: its title, then its path, faint; the whole row opens it, drawn flat over the cards' own buttons */
+	.noted .note.note {
 		display: flex;
 		align-items: baseline;
 		gap: 8px;
@@ -97,7 +97,7 @@
 		border-color: transparent;
 		border-radius: var(--rad-control);
 	}
-	.noted .note:hover {
+	.noted .note.note:hover {
 		background: var(--neutral-wash);
 	}
 	.title {
