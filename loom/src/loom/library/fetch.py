@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import os
 import posixpath
 import shutil
 import tarfile
@@ -19,8 +20,9 @@ from loom import __version__, fence, person, records
 from loom.library import bib, store
 from loom.library.node import Node
 
-#: Where arXiv serves a paper's source, `<ARXIV>/e-print/<number>`.
+#: Where arXiv serves a paper's source, `<ARXIV>/e-print/<number>`; `STAND_IN` in the environment names a stand-in for a test or a check by hand.
 ARXIV = "https://arxiv.org"
+STAND_IN = "LOOM_ARXIV"
 #: The most a fetch reads, and an unpacked source may hold, in bytes and files.
 DOWNLOAD = 64 * 1024 * 1024
 TOTAL = 256 * 1024 * 1024
@@ -29,7 +31,7 @@ FILES = 4000
 TIMEOUT = 60
 
 
-def fetch(quilt: Path, work: str, *, by: str, base: str = ARXIV) -> str:
+def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
     """Fetch work `work`'s TeX source from arXiv and keep it as its `tex`.
 
     Parameters
@@ -40,8 +42,8 @@ def fetch(quilt: Path, work: str, *, by: str, base: str = ARXIV) -> str:
         The reference's id; its entry must state an arXiv number (`bib.arxiv`).
     by : str
         Who asked.
-    base : str, default ARXIV
-        arXiv's address, a stand-in's in a test.
+    base : str, optional
+        arXiv's address; default `STAND_IN`'s where the environment sets it, else `ARXIV`.
 
     Returns
     -------
@@ -61,6 +63,7 @@ def fetch(quilt: Path, work: str, *, by: str, base: str = ARXIV) -> str:
     number = bib.arxiv(bib.read(ref.body)[0]) if bib.read(ref.body) else ""
     if not number:
         raise records.Refused("no-arxiv", f"{store.entry_key(ref.body)}'s entry states no arXiv number to fetch")
+    base = base or os.environ.get(STAND_IN) or ARXIV
     request = urllib.request.Request(f"{base}/e-print/{number}", headers={"User-Agent": f"loom/{__version__}"})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 (an https address, or a test's)

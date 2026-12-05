@@ -106,7 +106,7 @@ def test_an_archive_is_unpacked_by_loom_alone_and_refused_where_it_reaches_outsi
 
 
 def test_a_source_is_fetched_from_arxiv_only_while_the_person_s_settings_allow_it(
-    tmp_path: Path, arxiv: tuple[str, dict[str, bytes]]
+    tmp_path: Path, arxiv: tuple[str, dict[str, bytes]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     base, served = arxiv
     store.write(tmp_path, [REF], how="gathered", by="loom")
@@ -115,7 +115,8 @@ def test_a_source_is_fetched_from_arxiv_only_while_the_person_s_settings_allow_i
     with pytest.raises(records.Refused, match="off in your settings"):
         fetch.fetch(tmp_path, REF.id, by="agent", base=base)
     person.save({"library": {"fetch": True}})
-    made = fetch.fetch(tmp_path, REF.id, by="agent", base=base)
+    monkeypatch.setenv(fetch.STAND_IN, base)  # as a check by hand names its stand-in
+    made = fetch.fetch(tmp_path, REF.id, by="agent")
     assert store.load(tmp_path).nodes[REF.id].tex == made and store.written(tmp_path)[REF.id][1] == "gathered"
     assert fetch.unpack(store.document(tmp_path, made, ".tar").read_bytes(), "x") == {"2401.01234.tex": WORK.encode()}
     del served["2401.01234"]

@@ -35,7 +35,7 @@ class Digested:
 
 
 def digest(
-    quilt: Path, work: str, *, by: str, scope: str = "used", base: str = fetch.ARXIV, compiled: Path | None = None
+    quilt: Path, work: str, *, by: str, scope: str = "used", base: str | None = None, compiled: Path | None = None
 ) -> Digested:
     """Digest work `work` from its TeX source, by `scope`.
 
@@ -49,7 +49,7 @@ def digest(
         Who asked.
     scope : str, default 'used'
         `used`, what the library's stubs of the work call for, or `all`.
-    base : str, default fetch.ARXIV
+    base : str, optional
         arXiv's address, where the source is fetched.
     compiled : Path, optional
         Where the compile is kept; default a folder of loom's cache named by the source's hash.
