@@ -66,6 +66,20 @@ def test_an_agent_comments_words_of_a_result_or_the_whole_result_named_as_resolv
     assert q.main.read_bytes() == before
 
 
+def test_an_agent_names_a_variant_by_its_name_and_one_the_quilt_lacks_for_that_kind_is_refused_with_its_names(
+    q: Quilt,
+) -> None:
+    assert run(q, "comment", "Lemma 1", "--says", "Reword.", "--variant", "revision")[0] == 0
+    assert run(q, "suggest", "Lemma 1", "--old", "an even cycle", "--new", "a cycle", "--variant", "Suggestion")[0] == 0
+    assert [e.get("variant") for e in logged(q, records.COMMENTS) + logged(q, records.SUGGESTIONS)] == [
+        "revision",
+        "suggestion",
+    ]
+    code, _, err = run(q, "comment", "Lemma 1", "--says", "x", "--variant", "Suggestion")
+    assert code == 2 and "no variant 'Suggestion' for comments" in err and "Name one of Comment, Revision" in err
+    assert len(logged(q, records.COMMENTS)) == 1
+
+
 def test_an_agent_suggests_an_edit_that_waits_for_the_person(q: Quilt) -> None:
     code, out, _ = run(
         q,

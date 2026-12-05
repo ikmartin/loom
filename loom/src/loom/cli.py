@@ -27,6 +27,8 @@ _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to a
 AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI")
 #: Who a record filed by a command is by: an agent, whoever runs it; the person files in the viewer.
 AGENT = "agent"
+#: What `--variant` says, on `loom comment` and `loom suggest`.
+VARIANT = "One of the quilt's variants for {}, by its name, which only tells marks apart; the orientation lists them with when to use each. Default: none."
 
 
 class _Group(click.Group):
@@ -217,6 +219,7 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     metavar="TEXT",
     help="Words of what WHAT names, copied exactly from its source and long enough to stand there once. Default: the whole result, proof or paragraph.",
 )
+@click.option("--variant", default="", metavar="NAME", help=VARIANT.format("comments"))
 @click.option(
     "--quilt",
     default=".",
@@ -224,7 +227,7 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     help="The quilt's folder. Default: the current one.",
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
-def comment(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: str | None) -> None:
+def comment(what: tuple[str, ...], says: str, quote: str, variant: str, quilt: Path, document: str | None) -> None:
     """File an agent's comment on words of the main document, or on a result, a proof or a paragraph whole.
 
     WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save.
@@ -234,9 +237,10 @@ def comment(what: tuple[str, ...], says: str, quote: str, quilt: Path, document:
     says, quote = _stdin(says=says, quote=quote)
     quilt = quilt.resolve()
     document = _document(quilt, document)
+    kept = _variant(quilt, "comment", variant)
     at, u = _target(quilt, document, what, quote, "loom comment")
     try:
-        records.file_comment(quilt, document, at, u.key, says, quote=quote, by=AGENT)
+        records.file_comment(quilt, document, at, u.key, says, quote=quote, variant=kept, by=AGENT)
     except records.Refused as no:
         _refused(no)
     on = (
@@ -263,6 +267,7 @@ def comment(what: tuple[str, ...], says: str, quote: str, quilt: Path, document:
     metavar="ID",
     help="The stale suggestion this one replaces, which the person asked an agent to redo (a task in .loom/tasks.jsonl). Filing it closes the task.",
 )
+@click.option("--variant", default="", metavar="NAME", help=VARIANT.format("suggestions"))
 @click.option(
     "--quilt",
     default=".",
@@ -271,7 +276,7 @@ def comment(what: tuple[str, ...], says: str, quote: str, quilt: Path, document:
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
 def suggest(
-    what: tuple[str, ...], old: str, new: str, why: str, redoes: str, quilt: Path, document: str | None
+    what: tuple[str, ...], old: str, new: str, why: str, redoes: str, variant: str, quilt: Path, document: str | None
 ) -> None:
     """File an agent's suggestion on words of the main document: its words OLD to become NEW.
 
@@ -283,9 +288,10 @@ def suggest(
     quilt = quilt.resolve()
     document = _document(quilt, document)
     words = old if new != old else ""  # an edit that says nothing goes on its unit whole, for the records to refuse
+    kept = _variant(quilt, "suggestion", variant)
     at, u = _target(quilt, document, what, words, "loom suggest")
     try:
-        records.file_suggestion(quilt, document, at, u.key, old, new, body=why, redoes=redoes, by=AGENT)
+        records.file_suggestion(quilt, document, at, u.key, old, new, body=why, redoes=redoes, variant=kept, by=AGENT)
     except records.Refused as no:
         _refused(no)
     click.echo(f"Filed a suggestion on {_head(u, document)}; the person keeps or leaves it in loom's viewer.")
@@ -548,6 +554,18 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
         shown = [f"{resolving.shown(u.file, folder)} lines {u.begin}–{u.end}" for u in current[:4] if u is not None]
         _say(f"{head} does not hold those words", f"Copy them exactly from its source, {', '.join(shown)}")
     _say(f"those words stand {count} times in {head}", "Give more of them, so that they stand once")
+
+
+def _variant(quilt: Path, kind: str, name: str) -> str:
+    """The id of the quilt's variant for `kind` that `name` names, '' for none named; refused, exit 2, where it names none of them."""
+    from loom import quiltfile, variants
+
+    held = quiltfile.read(quilt).settings["variants"]
+    found = variants.named(held, kind, name) if name.strip() else ""
+    if found is None:
+        names = [v["name"] for v in held.values() if v["kind"] == kind]
+        _say(f"this quilt has no variant {name!r} for {kind}s", f"Name one of {', '.join(names)}, or leave --variant out" if names else "It has none; leave --variant out")  # fmt: skip
+    return found or ""
 
 
 def _unit(c: Compiled, key: str) -> Unit:

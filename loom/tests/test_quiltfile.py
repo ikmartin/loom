@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from loom import person, quiltfile, tex
+from loom import person, quiltfile, tex, variants
 
 DOC = "\\documentclass{article}\\begin{document}x\\end{document}\n"
 
@@ -45,12 +45,12 @@ def test_with_no_file_the_defaults_hold_and_a_value_loom_cannot_use_is_its_defau
     tmp_path: Path,
 ) -> None:
     q = _quilt(tmp_path)
-    assert quiltfile.read(q) == person.Read(quiltfile.DEFAULTS, [])
+    assert quiltfile.read(q) == person.Read({**quiltfile.DEFAULTS, "variants": variants.DEFAULTS}, [])
     (q / "quilt.toml").write_text(
         '[tex]\nmain = "gone.tex"\nengine = "context"\n[agents]\ndeny = ["!x"]\n', encoding="utf-8"
     )
     read = quiltfile.read(q)
-    assert read.settings == quiltfile.DEFAULTS
+    assert read.settings == {**quiltfile.DEFAULTS, "variants": variants.DEFAULTS}
     assert [t for t, _ in read.problems] == ["tex", "tex", "agents"]
     assert "gone.tex, which is no .tex file" in read.problems[0][1] and "lets agents back in" in read.problems[2][1]
 

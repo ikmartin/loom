@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-from loom import quiltfile
+from loom import quiltfile, variants
 
 #: The modes loom ships, in the order the person meets them.
 NAMES = ("referee", "review", "simplify", "flow", "audit", "question", "quick", "draft", "formalize", "ingest", "tasks")
@@ -66,10 +66,31 @@ def skill(name: str) -> str:
     return text.replace("---\n", "---\n" + _MARK.format(_digest(text)) + "\n", 1)
 
 
-def orientation() -> str:
-    """The orientation as loom places it, its first line carrying the digest of the rest."""
+def orientation(quilt: Path | None = None) -> str:
+    """The orientation as loom places it, listing the variants of `quilt` (`variants.DEFAULTS` for None) with their lines, its first line carrying the digest of the rest."""
+    held = quiltfile.read(quilt).settings["variants"] if quilt is not None else variants.DEFAULTS
+    kinds = {"comment": "comments", "suggestion": "suggestions"}
+    listed = [f"  - {v['name']}, for {kinds[v['kind']]}{': ' + v['when'] if v['when'] else ''}" for v in held.values()]
+    said = "- `--variant NAME`, optional on either, is one of this quilt's variants, which only tell marks apart:\n"
     text = (ASSETS.parent / "orientation.md").read_text(encoding="utf-8")
+    text = text.replace("- {variants}\n", said + "\n".join(listed) + "\n" if listed else "")
     return _NOTE.format(_digest(text)) + "\n" + text
+
+
+def orient(quilt: Path) -> str:
+    """Bring the orientation placed in `quilt` up to date with its variants, as `place` would; '' where loom has placed none there.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+
+    Returns
+    -------
+    str
+        What `place` says it did with the orientation, or ''.
+    """
+    return _put(quilt / ORIENTATION, orientation(quilt), _NOTED) if (quilt / ORIENTATION).exists() else ""
 
 
 def place(quilt: Path) -> dict[str, str]:
@@ -87,7 +108,7 @@ def place(quilt: Path) -> dict[str, str]:
     """
     done = {name: _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name), _MARKED) for name in NAMES}
     quiltfile.claude(quilt, create=True)
-    return done | {"orientation": _put(quilt / ORIENTATION, orientation(), _NOTED)}
+    return done | {"orientation": _put(quilt / ORIENTATION, orientation(quilt), _NOTED)}
 
 
 def _put(path: Path, text: str, marked: re.Pattern[str]) -> str:

@@ -1,6 +1,6 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it.
+Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from loom import anchoring, door, person, texreport, texsource
+from loom import anchoring, door, person, quiltfile, texreport, texsource
 
 #: The log of comments, quilt-relative.
 COMMENTS = Path(".loom") / "comments.jsonl"
@@ -47,6 +47,8 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
 }
 #: The one field an event may leave out: a suggestion filed to redo another names that one here.
 REDOES = "redoes"
+#: The field a comment or a suggestion filed with a variant adds: the variant's id in `quilt.toml` (`loom.variants`).
+VARIANT = "variant"
 #: Who the person is in an event's `by`, whatever their name.
 PERSON = "person"
 #: The field any event may add beside `by`: the person's name, where they have given one (`signed`).
@@ -107,6 +109,7 @@ class Comment:
     deleted: bool = False
     decided: str = ""
     name: str = ""
+    variant: str = ""
 
 
 @dataclass(frozen=True)
@@ -128,6 +131,7 @@ class Suggestion:
     redone: str = ""
     decided: str = ""
     name: str = ""
+    variant: str = ""
 
     @property
     def pending(self) -> bool:
@@ -259,7 +263,11 @@ def read(quilt: Path) -> Records:
             try:
                 e = json.loads(line)
                 fields = EVENTS[log].get(str(e.get("event"))) if isinstance(e, dict) else None
-                extra = {NAME, REDOES} if log == SUGGESTIONS and e.get("event") == "filed" else {NAME}
+                extra = (
+                    {NAME, VARIANT} | ({REDOES} if log == SUGGESTIONS else set())
+                    if e.get("event") == "filed"
+                    else {NAME}
+                )
                 extra |= {UNIT} if log == SUGGESTIONS and e.get("event") == "kept" else set()
                 if fields is None or not set(fields) <= set(e) <= {*fields, *extra}:
                     raise ValueError("an unknown event or field")
@@ -279,13 +287,13 @@ def read(quilt: Path) -> Records:
                     if log == COMMENTS:
                         span = tuple(e["span"]) if e["span"] is not None else None
                         comment = Comment(rid, e["time"], e["by"], e["document"], on, e["quote"], span, e["body"])
-                        out.comments[rid] = replace(comment, name=str(e.get(NAME, "")))
+                        out.comments[rid] = replace(comment, name=str(e.get(NAME, "")), variant=str(e.get(VARIANT, "")))
                     else:
                         out.suggestions[rid] = Suggestion(
                             rid, e["time"], e["by"], e["document"], on, e["old"], e["new"], e["at"], e["body"]
                         )
-                        redoes, name = str(e.get(REDOES, "")), str(e.get(NAME, ""))
-                        out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name)
+                        redoes, name, variant = (str(e.get(k, "")) for k in (REDOES, NAME, VARIANT))
+                        out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name, variant=variant)
                 elif rid in held:
                     if UNIT in e:
                         if not (
@@ -380,6 +388,7 @@ def file_comment(
     *,
     quote: str = "",
     span: tuple[int, int] | None = None,
+    variant: str = "",
     by: str,
 ) -> Comment:
     """File a comment on a result, a proof or a paragraph of the last good compile.
@@ -400,6 +409,8 @@ def file_comment(
         The words chosen, as source; '' for the unit whole.
     span : tuple of int, optional
         Where `quote` stands in the unit's text; default its one place there.
+    variant : str, default ''
+        The id of one of the quilt's variants for comments; '' for none.
     by : str
         Who files it.
 
@@ -411,9 +422,10 @@ def file_comment(
     Raises
     ------
     Refused
-        Where it says nothing, or the unit does not hold the quote where it says, or holds it more than once and no span says which.
+        Where it says nothing, the unit does not hold the quote where it says, or holds it more than once and no span says which, or the quilt has no such variant for comments.
     """
     text = _unit(at, unit).text
+    _variant(quilt, "comment", variant)
     if not body.strip() and not quote.strip():
         raise Refused("says-nothing", "a comment with no words and no quote says nothing")
     if quote and span is None and text.count(quote) == 1:
@@ -423,7 +435,12 @@ def file_comment(
             "not-there",
             f"the statement does not hold the quote once, or where its span says ({text.count(quote)} found)",
         )
-    entry = {"quote": quote, "span": list(span) if quote and span else None, "body": body}
+    entry = {
+        "quote": quote,
+        "span": list(span) if quote and span else None,
+        "body": body,
+        **({VARIANT: variant} if variant else {}),
+    }
     filed = _file(quilt, COMMENTS, "m", document, at, unit, by, entry)
     return read(quilt).comments[filed]
 
@@ -439,6 +456,7 @@ def file_suggestion(
     offset: int | None = None,
     body: str = "",
     redoes: str = "",
+    variant: str = "",
     by: str,
 ) -> Suggestion:
     """File a suggestion on a result, a proof or a paragraph of the last good compile: its exact old text, standing once there, to become `new`.
@@ -463,6 +481,8 @@ def file_suggestion(
         Why, in words.
     redoes : str, default ''
         The stale suggestion it replaces, which an open task asks to redo (`ask`); filing it closes the task.
+    variant : str, default ''
+        The id of one of the quilt's variants for suggestions; '' for none.
     by : str
         Who files it.
 
@@ -474,9 +494,10 @@ def file_suggestion(
     Raises
     ------
     Refused
-        Where `old` is empty or `new` the same, the unit does not hold `old` exactly once, at `offset` where given, or no open task asks to redo `redoes`.
+        Where `old` is empty or `new` the same, the unit does not hold `old` exactly once, at `offset` where given, no open task asks to redo `redoes`, or the quilt has no such variant for suggestions.
     """
     text = _unit(at, unit).text
+    _variant(quilt, "suggestion", variant)
     if not old or new == old:
         raise Refused("says-nothing", "a suggestion whose old text is empty or whose new text is the same says nothing")
     if text.count(old) != 1 or (offset is not None and text[offset : offset + len(old)] != old):
@@ -484,6 +505,7 @@ def file_suggestion(
             "not-there", f"the old text stands {text.count(old)} times in the statement, not once at its place"
         )
     entry = {"old": old, "new": new, "at": text.index(old), "body": body, **({REDOES: redoes} if redoes else {})}
+    entry |= {VARIANT: variant} if variant else {}
     with door.lock(quilt):
         if redoes and read(quilt).asked(redoes) is None:
             raise Refused("no-task", f"the person has not asked for {redoes} to be redone, or has dropped the task")
@@ -778,6 +800,16 @@ def signed(by: str) -> dict[str, str]:
     """
     name = person.name() if by == PERSON else ""
     return {"by": by, **({NAME: name} if name else {})}
+
+
+def _variant(quilt: Path, kind: str, variant: str) -> None:
+    """Refuse `variant` where it is no id of the quilt's variants for `kind`; '' is none, and always allowed."""
+    there = quiltfile.read(quilt).settings["variants"]
+    if variant and there.get(variant, {}).get("kind") != kind:
+        named = ", ".join(v["name"] for v in there.values() if v["kind"] == kind) or "none"
+        raise Refused(
+            "no-such-variant", f"this quilt has no variant {variant} for {kind}s; its variants for them: {named}"
+        )
 
 
 def _unit(at: Compiled, key: str) -> Unit:

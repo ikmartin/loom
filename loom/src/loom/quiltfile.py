@@ -1,6 +1,6 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the main document, the TeX engine, which a document's own `% !TEX program` line overrides, the prefix the library mints its ids under, which Settings does not show, and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the main document, the TeX engine, which a document's own `% !TEX program` line overrides, the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from loom import person
+from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
@@ -83,7 +83,7 @@ def read(quilt: Path) -> person.Read:
     Returns
     -------
     person.Read
-        Every setting, a default where the file holds none or one loom cannot use, which `problems` names; a file that does not read gives the defaults and says so.
+        Every setting, a default where the file holds none or one loom cannot use, which `problems` names, and the variants by id under `variants` (`variants.read`); a file that does not read gives the defaults and says so.
     """
     settings, problems = copy.deepcopy(DEFAULTS), []
     try:
@@ -102,7 +102,8 @@ def read(quilt: Path) -> person.Read:
                 problems.append((table, f"{table}.{key} {why}; ignored"))
             else:
                 settings[table][key] = held[key]
-    return person.Read(settings, problems)
+    settings["variants"], passed = variants.read(data.get("variants"))
+    return person.Read(settings, problems + passed)
 
 
 def why_not(quilt: Path, table: str, key: str, value: Any) -> str | None:
@@ -138,7 +139,7 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
     quilt : Path
         The quilt's folder.
     changes : dict
-        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a deny list loses its repeats.
+        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a deny list loses its repeats. Or `{"variants": [...]}`, every variant as `variants.save` takes them.
 
     Returns
     -------
@@ -157,7 +158,11 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
         if wrong:  # said as the person reads it, under the field they typed it in
             raise person.Refused(wrong[0])
     with _ACT:
-        person.write(path(quilt), changes, lambda t, k, v: why_not(quilt, t, k, v), FILE)
+        if "variants" in changes:
+            changes = dict(changes)
+            variants.save(path(quilt), changes.pop("variants"), FILE)
+        if changes:
+            person.write(path(quilt), changes, lambda t, k, v: why_not(quilt, t, k, v), FILE)
         return read(quilt), claude(quilt, create=True)
 
 

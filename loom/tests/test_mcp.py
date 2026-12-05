@@ -34,7 +34,7 @@ def test_the_tools_are_the_table_s_commands_with_their_options_as_arguments() ->
     tools = {t["name"]: t for t in mcp.listed()}
     assert set(tools) == {"loom_" + c.replace(" ", "_") for c in AGENT_COMMANDS if c != "mcp"}
     note = tools["loom_comment"]["inputSchema"]
-    assert set(note["properties"]) == {"what", "says", "quote", "main"} and note["required"] == ["what"]
+    assert set(note["properties"]) == {"what", "says", "quote", "variant", "main"} and note["required"] == ["what"]
     assert note["properties"]["what"]["type"] == "string" and not note["additionalProperties"]
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["names"]["type"] == "array"
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["record"]["type"] == "boolean"

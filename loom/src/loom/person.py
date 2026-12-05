@@ -204,29 +204,60 @@ def write(
                 why = check(table, key, value)
                 if why:
                     raise Refused(f"{table}.{key} {why}")
-                text, expected[table][key] = _edit(text, table, key, value), value
+                text, expected[table][key] = edit(text, table, key, value), value
         try:
             same = tomllib.loads(text) == expected
         except tomllib.TOMLDecodeError:
             same = False
         if not same:
             raise Refused(f"{said} is laid out so loom cannot change it line by line; change it there")
-        p.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(dir=p.parent, prefix=f".{p.stem}.", suffix=p.suffix)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as out:
-                out.write(text)
-            if original:
-                os.chmod(temporary, p.stat().st_mode & 0o777)
-            os.replace(temporary, p)
-        finally:
-            Path(temporary).unlink(missing_ok=True)
+        put(p, original, text)
 
 
-def _edit(text: str, table: str, key: str, value: Any) -> str:
+def put(p: Path, original: str, text: str) -> None:
+    """Write `text` over a TOML file through a temporary file and a rename, as `write` and `variants.save` do.
+
+    Parameters
+    ----------
+    p : Path
+        The file's real path, links followed.
+    original : str
+        What it held, '' where it did not exist; its mode is kept where it did.
+    text : str
+        What it holds after.
+    """
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=p.parent, prefix=f".{p.stem}.", suffix=p.suffix)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+        if original:
+            os.chmod(temporary, p.stat().st_mode & 0o777)
+        os.replace(temporary, p)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def edit(text: str, table: str, key: str, value: Any) -> str:
     """`text` with `table.key` set to `value`: its value in place, else a line at the end of its table, else a new table at the end.
 
-    A value in place is a string or word on one line, or an array, its trailing comment kept; an array over several lines, one entry a line, keeps its lines and their comments, an entry it loses taking its line and one it gains a line of its own at its end (`_entries`). `write` parses the result, so a layout this misreads is refused there.
+    A value in place is a string or word on one line, or an array, its trailing comment kept; an array over several lines, one entry a line, keeps its lines and their comments, an entry it loses taking its line and one it gains a line of its own at its end (`_entries`). The caller parses the result, as `write` does, so a layout this misreads is refused there.
+
+    Parameters
+    ----------
+    text : str
+        A TOML file's text.
+    table : str
+        The table, as its head names it: `reader`, or `variants.revision`.
+    key : str
+        The key in it.
+    value : Any
+        A string, boolean, number or list of strings.
+
+    Returns
+    -------
+    str
+        The text edited.
     """
     said = json.dumps(value, ensure_ascii=False)
     head = re.search(rf"(?m)^[ \t]*\[[ \t]*{re.escape(table)}[ \t]*\][ \t]*(?:#.*)?$", text)
@@ -252,7 +283,7 @@ def _edit(text: str, table: str, key: str, value: Any) -> str:
 def _entries(array: str, value: list[Any]) -> str | None:
     """`array`, written over several lines with one entry a line, made `value` line by line: each entry `value` drops loses its line, each it adds after the rest gains one of its own before the bracket, every other line and comment kept.
 
-    None where the array is on one line, a line holds two entries, or `value` reorders what it keeps; `_edit` then writes the array whole.
+    None where the array is on one line, a line holds two entries, or `value` reorders what it keeps; `edit` then writes the array whole.
     """
     lines = array.split("\n")
     entry = re.compile(rf"([ \t]*)({_STRING.pattern})([ \t]*,?)([ \t]*#.*)?")
