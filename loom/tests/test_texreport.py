@@ -254,6 +254,20 @@ def test_natbib_biblatex_and_hyperref_references_are_reported(
     assert [(ref.kind, ref.keys) for ref in rep.references] == expected
 
 
+def test_a_citation_s_last_note_is_reported_as_its_locator(built: Callable[[str], Path], tmp_path: Path) -> None:
+    """natbib's `\\citep[see][p.~2]{key}` gives its second note, a lone note is the locator, and a citation with none gives ''; biblatex's alike."""
+    rep = report(built("article"), "article")
+    assert [(ref.keys, ref.text) for ref in rep.references if ref.kind == "cite"] == [
+        (("knuth",), ""),
+        (("lamport",), "p.~2"),
+    ]
+    text = "\\documentclass{article}\n\\begin{document}\nAs \\cite[Lemma~2.1]{k} and \\cite[see][Thm. 3]{k}.\n\\begin{thebibliography}{9}\\bibitem{k} K.\\end{thebibliography}\n\\end{document}\n"
+    (tmp_path / "doc").mkdir()
+    (tmp_path / "doc" / "cites.tex").write_text(text)
+    compile_tex(tmp_path / "doc", "cites")
+    assert [ref.text for ref in report(tmp_path / "doc", "cites").references] == ["Lemma~2.1", "Thm. 3"]
+
+
 def test_a_paper_defining_todo_itself_has_its_todo_reported_with_its_text(built: Callable[[str], Path]) -> None:
     rep = report(built("article"), "article")
     assert [(ref.text, ref.result) for ref in rep.references if ref.kind == "todo"] == [

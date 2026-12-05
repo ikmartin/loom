@@ -11,8 +11,9 @@
 %   pos|b or e|id|page|x|y                  where it starts and ends: the PDF page counted from 1, then sp from its lower left
 %   label|id|file|line|key|value            a \label in statement id (0 outside every statement) and the value it stands for
 %   ref|id|file|line|key|printed            a \ref, \eqref or \pageref (kind pageref), and what it printed in this run
-%   cite, xref, uses, lean|id|file|line|keys   a citation, a cleveref or hyperref reference, a \uses, a \lean
-%   todo|id|file|line|text                  a \todo and its text
+%   cite, xref|id|file|line|keys|note       a citation, a cleveref or hyperref reference, and its last [note], a citation's locator
+%   uses, lean|id|file|line|keys|           a \uses, a \lean
+%   todo|id|file|line|text|options          a \todo, its text and todonotes' options
 %   section|n|file|line|name                the n-th sectioning command, as \@startsection is called
 %   secnum|n|text                           the number the n-th one printed, once its counter stepped
 %   provided|cs                             \lean or \uses, undefined once the preamble is read, defined here as the no-op the preamble would hold
@@ -118,12 +119,12 @@
 \def\loom@lab#1{\loom@w{label|\loom@where|\detokenize{#1}|\@currentlabel}}
 \def\loom@ld#1{\loom@w{label|\loom@where|\detokenize{#1}|}\loom@o@ld{#1}} % amsmath's in a display, whose number is set after
 \def\loom@setref#1#2#3{\loom@w{\ifx#2\@secondoftwo page\fi\ifx#2\@secondoffive page\fi ref|\loom@where|\detokenize{#3}|\ifx#1\relax\else\expandafter#2#1\fi}\loom@o@setref{#1}{#2}{#3}}
-% \loom@scan{kind}{original}: a star and two [notes] are passed on as they stand, and the argument after them is recorded.
-\def\loom@scan#1#2{\@ifstar{\loom@scana{#1}{#2*}}{\loom@scana{#1}{#2}}}
+% \loom@scan{kind}{original}: a star and two [notes] are passed on as they stand, and the argument after them is recorded with the last note, a citation's locator.
+\def\loom@scan#1#2{\let\loom@note\@empty\@ifstar{\loom@scana{#1}{#2*}}{\loom@scana{#1}{#2}}}
 \def\loom@scana#1#2{\@ifnextchar[{\loom@scanb{#1}{#2}}{\loom@scank{#1}{#2}}}
-\def\loom@scanb#1#2[#3]{\@ifnextchar[{\loom@scanc{#1}{#2[{#3}]}}{\loom@scank{#1}{#2[{#3}]}}}
-\def\loom@scanc#1#2[#3]{\loom@scank{#1}{#2[{#3}]}}
-\long\def\loom@scank#1#2#3{\loom@w{#1|\loom@where|\detokenize{#3}}#2{#3}}
+\def\loom@scanb#1#2[#3]{\def\loom@note{#3}\@ifnextchar[{\loom@scanc{#1}{#2[{#3}]}}{\loom@scank{#1}{#2[{#3}]}}}
+\def\loom@scanc#1#2[#3]{\def\loom@note{#3}\loom@scank{#1}{#2[{#3}]}}
+\long\def\loom@scank#1#2#3{\loom@w{#1|\loom@where|\detokenize{#3}|\detokenize\expandafter{\loom@note}}#2{#3}}
 % \loom@cite{kind}{cs}: \cs takes a star, two notes and its keys, as \cite, natbib's and biblatex's citations do and cleveref's and hyperref's references.
 \def\loom@cite#1#2{\ifcsname #2\endcsname\ifcsname loom@o@#2\endcsname\else
   \expandafter\global\expandafter\let\csname loom@o@#2\expandafter\endcsname\csname #2\endcsname

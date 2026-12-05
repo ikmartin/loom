@@ -94,7 +94,7 @@ class Label:
 class Reference:
     """A `\\ref` (`pageref`, `xref` for cleveref's and hyperref's own), `\\cite`, `\\uses`, `\\lean` or `\\todo` where it stands.
 
-    `keys` are the labels, citation keys or Lean names it names (none for a `\\todo`, whose words are `text`); `result` is the statement it sits in. `printed` is what a `\\ref` printed in this run, None where unknown.
+    `keys` are the labels, citation keys or Lean names it names (none for a `\\todo`, whose words are `text`); a citation's `text` is its last note as written, its locator (`Lemma~2.1` of `\\cite[Lemma~2.1]{key}`), '' for none. `result` is the statement it sits in. `printed` is what a `\\ref` printed in this run, None where unknown.
     """
 
     kind: str
@@ -308,8 +308,10 @@ def read(path: Path) -> Report:
             if kind == "label":
                 labels.setdefault(key, Label(key, value, at, file, int(line)))
                 continue
+            # the hooks write a scanned command's last note after its argument: its keys hold no `|`, a todo's text may
+            key, _, note = key.rpartition("|") if kind == "todo" else key.partition("|") if kind not in ("ref", "pageref") else (key, "", "")  # fmt: skip
             keys = () if kind == "todo" else tuple(k.strip() for k in key.split(",") if k.strip())
-            text, printed = (tail, None) if kind == "todo" else ("", value if kind in ("ref", "pageref") else None)
+            text, printed = (key, None) if kind == "todo" else (note, value if kind in ("ref", "pageref") else None)
             # once a line: TeX sets some text twice (amsmath's align measures first) and some citations make another (\autocite)
             if (kind, keys, at, file, line, text) not in seen:
                 seen.add((kind, keys, at, file, line, text))
