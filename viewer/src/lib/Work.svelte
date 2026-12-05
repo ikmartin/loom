@@ -151,7 +151,7 @@
 						class:held={held === m.r.id}
 						style={`left:${m.x - 6}px; top:${m.y}px`}
 						aria-label={words.mark(m.r.head.replace(/ of .*$/, ''), words.marks[m.mark])}
-						use:hovercard={{ text: words.mark(m.r.head.replace(/ of .*$/, ''), words.marks[m.mark]), delay: QUICK }}
+						use:hovercard={{ text: words.mark(m.r.head.replace(/ of .*$/, ''), words.marks[m.mark]), place: 'above', delay: QUICK }}
 						onclick={() => hold(m.r.id)}><span class="status-mark {m.mark}" aria-hidden="true"></span>{m.r.number}</button
 					>
 				{/each}

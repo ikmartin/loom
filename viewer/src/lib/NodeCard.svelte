@@ -5,7 +5,7 @@
 	import Icon from './Icon.svelte';
 	import { definitions, expand, markOf, pageOf, short, type Brief, type Opened, type Page } from './library';
 	import { shelf } from './shelf.svelte';
-	import { prose } from './tex';
+	import { pieces, prose } from './tex';
 	import Tex from './Tex.svelte';
 	import { library as words } from './words/library';
 
@@ -50,7 +50,15 @@
 		if (!w) return b.head;
 		return b.id.endsWith('-ref') ? short(w) : b.head.replace(` of ${w.key}`, b.work === work.id ? '' : ` of ${short(w)}`);
 	}
-	const rendered = $derived(page ? prose(expand(page.body, definitions(page.macros?.body ?? '')), names) : '');
+	/** A formula drawing a diagram, which MathJax cannot draw: said in words in its place, the page beside it and Plain showing it. */
+	const DIAGRAM = /\\xymatrix|\\xy\b|\\begin\{(?:tikzcd|tikzpicture)\}/;
+	const rendered = $derived.by(() => {
+		if (!page) return '';
+		const tex = pieces(expand(page.body, definitions(page.macros?.body ?? '')))
+			.map((p) => (DIAGRAM.test(p) ? '' : p))
+			.join('');
+		return prose(tex, names).replaceAll('', `<span class="diagram">${escaped(words.page.diagram)}</span>`);
+	});
 	const escaped = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 	const plainHtml = $derived(page ? escaped(page.body).replace(/[A-Za-z0-9]+-[0-9A-Z]{4}(?:-(?:ref|eq[0-9A-Z]{2}|it[0-9A-Z]{2}|proof[0-9A-Z]{2}))?/g, (id) => `<span class="pointer">${escaped(names.refs[id] ?? names.cites[id] ?? id)}</span>`) : '');
 	const usedBy = $derived(page?.neighbours['used by'] ?? []);
@@ -184,6 +192,10 @@
 		font-weight: 400;
 		color: var(--ink-soft);
 	}
+	.link {
+		display: block;
+		margin: 0 0 8px;
+	}
 	.back,
 	.link {
 		flex-basis: 100%;
@@ -231,6 +243,12 @@
 	pre.statement {
 		white-space: pre-wrap;
 		font: 12px/1.5 var(--mono);
+	}
+	.statement :global(.diagram) {
+		display: block;
+		margin: 4px 0;
+		font: 12px var(--sans);
+		color: var(--ink-faint);
 	}
 	.statement :global(.pointer) {
 		padding: 0 4px;

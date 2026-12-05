@@ -32,7 +32,7 @@ async function shelve(page: Page) {
 		const id = new URL(route.request().url()).searchParams.get('id');
 		const said = (state: string) => ({ state, id: state === 'confirmed' ? 'nc-aaaaaaaa' : null, changed: [], time: state === 'confirmed' ? '2026-12-05T09:00:00+00:00' : null, lean: [] });
 		const common = { kind: 'statement', hash: 'sha256:0', macros: { id: 'q-0001-macros', body: '\\newcommand{\\Wid}{\\mathcal{W}}' } };
-		if (id === DEF.id) return route.fulfill({ json: { ...brief(DEF.id, DEF.head, '1.1'), ...common, header: { taxon: 'definition', number: '1.1', title: 'Widget', source: SMITH.id, pages: '1' }, body: 'A \\emph{widget} is a compact set $W \\subset \\Wid$.\n', made: 'extracted', neighbours: { uses: [], 'used by': [brief(LEMMA.id, LEMMA.head, '1.2')], proofs: [] }, confirmations: { matches: said('extracted'), lean: said('unconfirmed') } } });
+		if (id === DEF.id) return route.fulfill({ json: { ...brief(DEF.id, DEF.head, '1.1'), ...common, header: { taxon: 'definition', number: '1.1', title: 'Widget', source: SMITH.id, pages: '1' }, body: 'A \\emph{widget} is a compact set $W \\subset \\Wid$.\n\\[\\xymatrix{W \\ar[r] & V}\\]\n', made: 'extracted', neighbours: { uses: [], 'used by': [brief(LEMMA.id, LEMMA.head, '1.2')], proofs: [] }, confirmations: { matches: said('extracted'), lean: said('unconfirmed') } } });
 		return route.fulfill({ json: { ...brief(LEMMA.id, LEMMA.head, '1.2'), ...common, header: { taxon: 'lemma', number: '1.2', source: SMITH.id, pages: '2' }, body: 'Every widget (Definition~\\ref{q-0002}) is bounded.\n', made: 'transcribed', neighbours: { uses: [brief(DEF.id, DEF.head, '1.1')], 'used by': [], proofs: [] }, confirmations: { matches: said(state.confirmed ? 'confirmed' : 'unconfirmed'), lean: said('unconfirmed') } } });
 	});
 	await page.route('**/api/library/*', async (route: Route) => {
@@ -132,8 +132,10 @@ test('the digest marks, turned on from View ▾, open a result’s page beside i
 	await expect(card.getByRole('heading', { level: 3 })).toHaveText('Definition 1.1 Widget');
 	await expect(card).toContainText('Smith 2024 · page 1 · extracted exactly from its TeX source');
 	await expect(card).not.toContainText('Does loom’s copy match the paper?');
-	// rendered with its paper's own macros, and nowhere over the statement it is about
+	// rendered with its paper's own macros, a diagram the browser cannot draw said in words, and nowhere over the statement it is about
 	await expect(card.locator('.statement mjx-container')).toHaveCount(1);
+	await expect(card.locator('.statement mjx-container [data-mjx-error]')).toHaveCount(0);
+	await expect(card.locator('.statement .diagram')).toHaveText('[a diagram: the page shows it drawn, and Plain its source]');
 	const cardBox = (await card.boundingBox())!;
 	expect(cardBox.y).toBeGreaterThan(markBox.y);
 	await card.getByRole('button', { name: 'Plain' }).click();

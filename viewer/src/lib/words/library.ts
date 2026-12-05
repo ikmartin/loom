@@ -134,6 +134,8 @@ export const library = {
 		renderedHint: 'As it prints, its formulas set with its paper’s own macros',
 		plainHint: 'As loom keeps it: the LaTeX, each pointer by the result it names',
 		notRead: 'Not read yet: loom knows it only from a citation.',
+		/** In a rendered statement, in place of a diagram the browser cannot draw. */
+		diagram: '[a diagram: the page shows it drawn, and Plain its source]',
 		digestIt: 'digest it',
 		digestHint: 'Read it exactly from the work’s TeX source, with what your document uses of it',
 		askIt: 'ask an agent to read it',
