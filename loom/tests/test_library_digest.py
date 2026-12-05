@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import shutil
 import tarfile
 import threading
 from collections.abc import Iterator
@@ -177,6 +178,17 @@ def test_a_digest_of_chosen_results_reads_those_alone_with_what_they_use(tmp_pat
     assert read == {"1.1", "1.2"} and store.load(tmp_path).nodes[STUB.id].stub
     with pytest.raises(records.Refused, match="scope"):
         digest.digest(tmp_path, REF.id, by="person", scope="some")
+    # a compile that sets the PDF anew, as one in an emptied cache does, keeps the work's marks: the work takes the new PDF, since it held its digest's
+    shutil.rmtree(digest._built(store.load(tmp_path).nodes[REF.id].tex))
+    digest.digest(tmp_path, REF.id, by="person", scope="chosen", chosen=(STUB.id,))
+    lib = store.load(tmp_path)
+    assert digest.placed(lib, lib.nodes[REF.id])[1]
+    # a PDF of the person's own is never replaced by a digest
+    fetch.attach(tmp_path, REF.id, b"%PDF-1.5\njournal\n", ".pdf", by="person")
+    digest.digest(tmp_path, REF.id, by="person", scope="all")
+    assert (
+        store.document(tmp_path, store.load(tmp_path).nodes[REF.id].pdf, ".pdf").read_bytes() == b"%PDF-1.5\njournal\n"
+    )
 
 
 def test_a_stand_in_for_arxiv_is_taken_only_on_this_machine_s_own_address(monkeypatch: pytest.MonkeyPatch) -> None:

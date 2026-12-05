@@ -90,9 +90,10 @@ def digest(
     report = texreport.read(build.report)
     plan = _Plan(quilt, ref, folder, build, report)
     done = plan.write(scope, by, chosen)
-    if not ref.pdf:
-        fetch.attach(quilt, work, build.pdf.read_bytes(), ".pdf", by=by)
-    store.log(quilt, "digested", by, work=work, scope=scope, written=done.written, waiting=done.waiting)
+    # the work keeps the PDF this compile made where it kept the one an earlier digest's made, so its marks follow a compile that set it anew
+    made = {x.get("pdf") for x in store.events(quilt) if x.get("event") == "digested" and x.get("work") == work}
+    pdf = fetch.attach(quilt, work, build.pdf.read_bytes(), ".pdf", by=by) if not ref.pdf or ref.pdf in made else None
+    store.log(quilt, "digested", by, work=work, scope=scope, written=done.written, waiting=done.waiting, pdf=pdf)
     return done
 
 
