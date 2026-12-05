@@ -1,7 +1,7 @@
 % loom's report hooks: loaded before \documentclass, never written into the paper; they change nothing on the page.
 % pdflatex -jobname=MAIN '\input{texreport.tex}\input{MAIN}' writes MAIN.loom, read by loom.texreport. One record a line, fields split by |, the last field free text:
 %   loom|1                                  the format
-%   page|pageheight|left|width|top|height   the PDF page's height (\pdfpageheight where set, which pdfTeX's page takes, else \paperheight) and the text block, in sp
+%   page|pageheight|left|width|top|height   the PDF page's height (\pdfpageheight, LuaTeX's \pageheight, where set, which the engine's page takes, else \paperheight) and the text block, in sp
 %   env|name                                a theorem-like environment, from its declaration or its first use
 %   begin|id|parent|file|line|env           a statement opens; parent 0 at top level
 %   head|id|shown|currentlabel              its head is set: shown 0 where the head never prints the number, then the \@currentlabel its labels take
@@ -24,6 +24,9 @@
 \newcount\loom@wrapn
 \newif\ifloom@pending
 \newif\ifloom@needhead
+% pdfTeX and XeTeX name the position and page-height primitives with pdf; LuaTeX without.
+\ifdefined\pdfsavepos\let\loom@savepos\pdfsavepos\let\loom@xpos\pdflastxpos\let\loom@ypos\pdflastypos\else\let\loom@savepos\savepos\let\loom@xpos\lastxpos\let\loom@ypos\lastypos\fi
+\ifdefined\pdfpageheight\let\loom@pageheight\pdfpageheight\else\ifdefined\pageheight\let\loom@pageheight\pageheight\fi\fi
 \def\loom@cur{0}
 \def\loom@file{\ifx\CurrentFilePath\@empty\else\CurrentFilePath/\fi\CurrentFile}
 \def\loom@w#1{\begingroup\let\protect\@unexpandable@protect\immediate\write\loom@out{#1}\endgroup}
@@ -78,7 +81,7 @@
   \or\edef\loom@next{\noexpand\loom@hmark{\penalty\the\lastpenalty\relax\unexpanded{#1}}}\unpenalty
   \else\def\loom@next{\loom@mark{e}#1}\fi\loom@next}
 % Position marks are written at shipout, so the page and the position are the final ones.
-\def\loom@mark#1{\pdfsavepos\edef\loom@tmp{\noexpand\write\loom@out{pos|#1|\loom@cur|\noexpand\the\ReadonlyShipoutCounter|\noexpand\the\pdflastxpos|\noexpand\the\pdflastypos}}\loom@tmp}
+\def\loom@mark#1{\loom@savepos\edef\loom@tmp{\noexpand\write\loom@out{pos|#1|\loom@cur|\noexpand\the\ReadonlyShipoutCounter|\noexpand\the\loom@xpos|\noexpand\the\loom@ypos}}\loom@tmp}
 % An end mark in vertical mode adds no place to break a page: before a last glue or kern it goes between that item and its negative, the glue then held to it, and after a penalty the penalty is repeated.
 \def\loom@vmark{%
   \ifcase\numexpr\lastnodetype-10\relax\loom@mark{e}%
@@ -152,7 +155,7 @@
     \edef\loom@tmp{\noexpand\AddToHookNext{para/begin}{\noexpand\loom@w{secnum|\the\loom@s|\noexpand\csname the#1\noexpand\endcsname}}}\loom@tmp\fi\fi}
 
 \AddToHook{begindocument/end}{%
-  \dimen@\paperheight\ifdefined\pdfpageheight\ifdim\pdfpageheight>\z@\dimen@\pdfpageheight\fi\fi
+  \dimen@\paperheight\ifdefined\loom@pageheight\ifdim\loom@pageheight>\z@\dimen@\loom@pageheight\fi\fi
   \loom@w{page|\number\dimen@|\number\dimexpr1in+\hoffset+\oddsidemargin|\number\textwidth|\number\dimexpr1in+\voffset+\topmargin+\headheight+\headsep|\number\textheight}%
   \loom@wrap{@thm}\loom@starter\loom@wrap{@spthm}\loom@starter\loom@wrap{@Thm}\loom@starter\loom@wrap{@dfn}\loom@starter\loom@wrap{@startsection}\loom@sec
   \let\loom@o@label\label\let\label\loom@label

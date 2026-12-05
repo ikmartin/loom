@@ -26,6 +26,10 @@ LOG_WIDTH = {"max_print_line": "10000"}
 #: Files a compile makes, which a document's folder may hold from the person's own editor and the stage leaves out; a `.bbl` stays where the folder has no `.bib`, as an arXiv source ships only that.
 BUILD_PRODUCTS: tuple[str, ...] = (".aux", ".bbl", ".bcf", ".blg", ".fdb_latexmk", ".fls", ".log", ".out", ".run.xml")
 BUILD_PRODUCTS += (".synctex.gz", ".toc", ".lof", ".lot", ".nav", ".snm", ".idx", ".ilg", ".ind", ".xdv", ".dvi")
+#: The file in a build's output naming the engine that made it.
+ENGINE = ".engine"
+#: Where luaotfload keeps its list of fonts in a TeX cache.
+FONT_NAMES = Path("luatex-cache") / "generic" / "names"
 #: Seconds a compile may run before it is stopped.
 TIMEOUT = 300
 #: A line TeX starts an error with, under `-file-line-error`: the file, its line and the message; or `!` and the message where TeX has no file.
@@ -208,12 +212,14 @@ class Build:
         self.sync()
         run, tmp = self.folder / "run", self.folder / "run" / ".tmp"
         shutil.rmtree(run, ignore_errors=True)
-        if self.out.is_dir():
+        engine = quiltfile.engine(self.quilt, self.document)
+        if self.out.is_dir() and _read(self.out / ENGINE) == engine:  # another engine's aux would mislead this one
             shutil.copytree(self.out, run)
         tmp.mkdir(parents=True, exist_ok=True)
         self.var.mkdir(parents=True, exist_ok=True)
         name = Path(self.document).name
-        argv = [shutil.which("latexmk") or "latexmk", "-norc", "-pdf", "-interaction=nonstopmode", "-halt-on-error"]
+        argv = [shutil.which("latexmk") or "latexmk", "-norc", quiltfile.ENGINES[engine], "-interaction=nonstopmode"]
+        argv += ["-halt-on-error"]
         argv += [
             "-file-line-error",
             "-synctex=1",
@@ -227,10 +233,15 @@ class Build:
             **LIMITS,
             **LOG_WIDTH,
             "TEXMFVAR": str(self.var),
+            "TEXMFCACHE": str(self.var),  # luaotfload's too, whichever of TeX's trees it could write
             "TMPDIR": str(tmp),
             "PWD": str(self.stage),
         }
         env["PAR_GLOBAL_TMPDIR"] = str(biber_folder(env) if _uses_biblatex(self.stage) else tmp)
+        names = self.var / FONT_NAMES
+        if engine == "lualatex" and not names.is_dir() and (made := font_names(env)) is not None:
+            with contextlib.suppress(OSError):
+                shutil.copytree(made, names)
         argv = fence.fenced(argv, env, stage=self.stage, out=run, var=self.var, biber=Path(env["PAR_GLOBAL_TMPDIR"]))
         self._stopped = False
         try:
@@ -262,6 +273,7 @@ class Build:
         )
         if self._proc.returncode == 0 and (run / f"{stem}.pdf").is_file():
             shutil.rmtree(tmp)
+            (run / ENGINE).write_text(engine, encoding="utf-8")
             shutil.rmtree(run / self.sources.name, ignore_errors=True)
             shutil.copytree(self.stage, run / self.sources.name, ignore=_not_tex)
             if self.carry is not None:
@@ -325,6 +337,14 @@ def first_error(log: str, said: str, stage: Path, document: str) -> Outcome:
     return Outcome(False, 0.0, last[-1].strip() if last else "latexmk failed and said nothing")
 
 
+def _read(path: Path) -> str | None:
+    """The text of `path`, or None where it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 def _not_tex(folder: str, names: list[str]) -> list[str]:
     """The names in `folder` that are neither a `.tex` file nor a folder, for `shutil.copytree` to leave out."""
     return [n for n in names if not n.endswith(".tex") and not os.path.isdir(os.path.join(folder, n))]
@@ -338,6 +358,20 @@ def _uses_biblatex(folder: Path) -> bool:
                 if b"biblatex" in f.read_bytes():
                     return True
     return False
+
+
+def font_names(env: dict[str, str]) -> Path | None:
+    """The machine's list of fonts for LuaLaTeX, which `luaotfload-tool --update` makes outside the fence once, reading fonts and no document; a LuaLaTeX document's first compile copies it into its own TeX cache rather than spending half a minute listing every font there. None where it cannot be made, and the compile lists them itself.
+
+    A font installed later is not on it; luaotfload lists the fonts again, in the document's own cache, when a document asks for one it cannot find.
+    """
+    folder = fence.cache_dir() / "luaotfload"
+    tool = shutil.which("luaotfload-tool", path=env.get("PATH"))
+    if not (folder / FONT_NAMES).is_dir() and tool is not None:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            run = {**env, "TEXMFVAR": str(folder), "TEXMFCACHE": str(folder)}
+            subprocess.run([tool, "--update"], env=run, capture_output=True, timeout=300, check=True)
+    return folder / FONT_NAMES if (folder / FONT_NAMES).is_dir() else None
 
 
 def biber_folder(env: dict[str, str]) -> Path:

@@ -159,3 +159,37 @@ def test_a_biblatex_document_compiles_to_the_same_output_fenced_and_unfenced(
     assert b"knuth84" in fenced["main.bbl"]
     monkeypatch.setenv(fence.OFF, "off")
     assert kept(tmp_path / "unfenced") == fenced
+
+
+@pytest.mark.parametrize("engine", ["xelatex", "lualatex"])
+def test_xelatex_and_lualatex_compile_fenced_with_a_font_of_the_person_s_own_and_report_positions(
+    tmp_path: Path, isolated_home: Path, engine: str
+) -> None:
+    """A document `quilt.toml` sets to XeLaTeX or LuaLaTeX compiles fenced with fontspec, reading a font from the person's own `~/Library/Fonts` by its path, and TeX's report places its theorem on the page; a read outside the run still gets nothing. A second LuaLaTeX document starts from the machine's list of fonts rather than listing them again."""
+    font = subprocess.run(["kpsewhich", "texgyrepagella-regular.otf"], capture_output=True, text=True).stdout.strip()
+    if not font:
+        pytest.skip("TeX Gyre Pagella is not installed")
+    mine = fence.fonts()
+    mine.mkdir(parents=True)
+    (mine / "MyFace-Regular.otf").write_bytes(Path(font).read_bytes())
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "quilt.toml").write_text(f'[tex]\nengine = "{engine}"\n', encoding="utf-8")
+    pre = f"\\usepackage{{fontspec}}\\setmainfont{{MyFace-Regular.otf}}[Path={mine}/]\\newtheorem{{theorem}}{{Theorem}}"
+    (q / "main.tex").write_text(
+        f"\\documentclass{{article}}{pre}\\begin{{document}}\\begin{{theorem}}Héllo.\\end{{theorem}}\\end{{document}}\n",
+        encoding="utf-8",
+    )
+    b = Build(q, "main.tex")
+    done = b.compile()
+    assert done.ok, done.message
+    assert (b.out / tex.ENGINE).read_text(encoding="utf-8") == engine
+    assert "MyFace" in (b.out / "main.log").read_text(encoding="utf-8", errors="replace")
+    report = (b.out / "main.loom").read_text(encoding="utf-8")
+    assert "begin|1|0|main.tex|1|theorem" in report and report.count("pos|") == 2, report
+    if engine == "lualatex":
+        assert (b.var / tex.FONT_NAMES).is_dir()
+        again = Build(q, "main.tex", folder=tmp_path / "second")
+        assert again.compile().ok
+        assert "Font names database not found" not in (again.out / "main.log").read_text(encoding="utf-8")
+    assert SECRET not in _compile(q, _reads(_outside(tmp_path))["input of an absolute path"])

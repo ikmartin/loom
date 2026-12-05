@@ -236,10 +236,15 @@ def devdir() -> str:
 
 
 def _argv(argv: list[str], env: dict[str, str], *, stage: Path, out: Path, var: Path, biber: Path) -> list[str]:
-    """`sandbox-exec` running `argv` under the profile, each place a `-D` parameter, resolved: a path is never written into the profile's text. HOOKS is loom's report hooks, which every compile reads."""
-    given = (("STAGE", stage), ("OUT", out), ("TEXMFVAR", var), ("BIBER", biber), ("HOOKS", HOOKS))
+    """`sandbox-exec` running `argv` under the profile, each place a `-D` parameter, resolved: a path is never written into the profile's text. HOOKS is loom's report hooks, which every compile reads, and FONTS the person's own fonts (`fonts`)."""
+    given = (("STAGE", stage), ("OUT", out), ("TEXMFVAR", var), ("BIBER", biber), ("HOOKS", HOOKS), ("FONTS", fonts()))
     places = {**_machine(env), **{k: os.path.realpath(p) for k, p in given}}
     return [SANDBOX, "-f", str(PROFILE), *(x for name, at in places.items() for x in ("-D", f"{name}={at}")), *argv]
+
+
+def fonts() -> Path:
+    """The person's own fonts, `~/Library/Fonts`, which a XeLaTeX or LuaLaTeX compile reads; a document using a font they installed finds it there."""
+    return Path.home() / "Library" / "Fonts"
 
 
 def _machine(env: dict[str, str]) -> dict[str, str]:

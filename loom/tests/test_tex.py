@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -172,6 +174,30 @@ def test_a_save_that_changes_nothing_makes_no_new_pdf(tmp_path: Path) -> None:
     os.utime(q / "main.tex")
     again = b.compile()
     assert again.ok and not again.new_pdf
+
+
+@needs_tex
+@pytest.mark.skipif(shutil.which("xelatex") is None, reason="no xelatex on PATH")
+def test_the_engine_quilt_toml_names_compiles_the_next_save_afresh_and_a_tex_program_line_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change of `[tex] engine` compiles the document again with that engine, from nothing, since one engine's aux can mislead another; the document's own `% !TEX program` line wins over it."""
+    seen: list[list[str]] = []
+    real = tex.subprocess.Popen
+
+    def popen(cmd: list[str], *args: object, **kwargs: object) -> subprocess.Popen[str]:
+        seen.append(list(cmd))
+        return real(cmd, *args, **kwargs)  # type: ignore[call-overload,no-any-return]
+
+    monkeypatch.setattr(tex.subprocess, "Popen", popen)
+    q = _write(tmp_path / "q", {"main.tex": DOC % "x"})
+    b = Build(q, "main.tex")
+    assert b.compile().ok and "-pdf" in seen[-1]
+    (q / "quilt.toml").write_text('[tex]\nengine = "xelatex"\n', encoding="utf-8")
+    assert b.compile().new_pdf and "-xelatex" in seen[-1]
+    assert (b.out / tex.ENGINE).read_text(encoding="utf-8") == "xelatex"
+    (q / "main.tex").write_text("% !TEX program = pdflatex\n" + DOC % "x", encoding="utf-8")
+    assert b.compile().ok and "-pdf" in seen[-1]
 
 
 @needs_tex
