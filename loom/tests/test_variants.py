@@ -57,6 +57,12 @@ def test_each_change_is_written_line_by_line_a_rename_keeps_the_id_and_the_rest_
     ]
     assert tomllib.loads(text)["tex"] == {"engine": "xelatex"} and quiltfile.read(q).problems == []
 
+    # one taken out and given back, as Settings' Undo does, keeps its id, so what carries it keeps its look
+    gone = _listed(q)
+    quiltfile.save(q, {"variants": gone[1:]})
+    quiltfile.save(q, {"variants": gone})
+    assert [v["id"] for v in _listed(q)] == ["revision", "suggestion", "typo-fix"]
+
     # none at all is said in the file, so the defaults do not come back
     quiltfile.save(q, {"variants": []})
     assert _listed(q) == [] and "[variants]" in (q / "quilt.toml").read_text(encoding="utf-8")
@@ -65,7 +71,7 @@ def test_each_change_is_written_line_by_line_a_rename_keeps_the_id_and_the_rest_
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        ({"name": "Comment"}, "Comment has the name of another variant"),
+        ({"name": "Comment"}, "Another variant is called Comment already; give this one another name"),
         ({"name": " "}, "A new variant needs a name"),
         ({"colour": "teal"}, "has a colour of yellow, orange"),
         ({"thickness": 9}, "has a thickness from 1 to 4"),
@@ -145,7 +151,10 @@ def test_the_server_gives_the_variants_as_a_list_and_a_post_of_them_writes_quilt
         assert "  - Typo, for suggestions: A slip." in (q / modes.ORIENTATION).read_text(encoding="utf-8")
         again = json.dumps({"variants": [*shown, {**added, "name": "comment"}]}).encode()
         status, body = _post(port, "/api/quilt", again, origin)
-        assert status == 409 and json.loads(body)["message"] == "comment has the name of another variant"
+        assert (
+            status == 409
+            and json.loads(body)["message"] == "Another variant is called Comment already; give this one another name"
+        )
     finally:
         server.shutdown()
         server.server_close()

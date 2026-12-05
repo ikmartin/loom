@@ -6,6 +6,7 @@ A variant only tells marks apart, so nothing else depends on one: an annotation 
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import tomllib
@@ -121,7 +122,7 @@ def save(file: Path, given: Any, said: str) -> None:
     file : Path
         The quilt's `quilt.toml`, which need not exist; one that is a link is written where it leads.
     given : Any
-        A list of variants as Settings sends them, each its `FIELDS` and, where it has one, the `id` it is kept by; one without an id is given one made from its name. A variant the file holds that `given` lacks is taken out, with its table.
+        A list of variants as Settings sends them, each its `FIELDS` and, where it has one, the `id` it is kept by, which one taken out keeps when it is given back; one without an id is given one made from its name. A variant the file holds that `given` lacks is taken out, with its table.
     said : str
         The file as the person reads it, in what a refusal says.
 
@@ -145,8 +146,13 @@ def save(file: Path, given: Any, said: str) -> None:
     for v in given:
         fields = {k: v[k].strip() if isinstance(v.get(k), str) and k in ("name", "when") else v.get(k) for k in FIELDS}
         kept = v.get("id") if isinstance(v.get("id"), str) else ""
-        vid = kept if kept in now and kept not in after else _made(str(fields["name"]), {*now, *base, *after})
-        why = why_not(vid, fields, {f["name"].casefold() for f in after.values()})
+        back = kept not in base and re.fullmatch(r"[A-Za-z0-9_-]+", kept)  # one taken out and given back keeps its id
+        vid = kept if (kept in now or back) and kept not in after else _made(str(fields["name"]), {*now, *base, *after})
+        name = str(fields["name"]).casefold()
+        twin = next((f["name"] for f in after.values() if f["name"].casefold() == name), None)
+        if twin is not None:
+            raise person.Refused(f"Another variant is called {twin} already; give this one another name")
+        why = why_not(vid, fields, set())
         if why:
             raise person.Refused(f"{fields['name'] or 'A new variant'} {why}")
         after[vid] = fields
@@ -154,8 +160,18 @@ def save(file: Path, given: Any, said: str) -> None:
     for vid in base:
         if vid not in after:
             text = _cut(text, vid)
-    for vid, fields in after.items():
+    order = list(after)
+    for i, (vid, fields) in enumerate(after.items()):
         held: dict[str, Any] = base[vid] if isinstance(base.get(vid), dict) else {}
+        later = next((v for v in order[i + 1 :] if v in base and _head(text, v)), None)
+        if not held and later is not None:  # a new table goes where the list has it, before the next one the file holds
+            at = _head(text, later)
+            assert at is not None
+            table = f"[variants.{vid}]\n" + "".join(
+                f"{k} = {json.dumps(fields[k], ensure_ascii=False)}\n" for k in FIELDS
+            )
+            text = f"{text[: at.start()]}{table}\n{text[at.start() :]}"
+            continue
         for k in FIELDS:
             if k not in held or held[k] != fields[k]:
                 text = person.edit(text, f"variants.{vid}", k, fields[k])
@@ -180,9 +196,14 @@ def _made(name: str, taken: set[str]) -> str:
     return made
 
 
+def _head(text: str, vid: str) -> re.Match[str] | None:
+    """Where variant `vid`'s table head stands in `text`, its line whole; None where it has none."""
+    return re.search(rf"(?m)^[ \t]*\[[ \t]*variants\.{re.escape(vid)}[ \t]*\][ \t]*(?:#.*)?(?:\n|$)", text)
+
+
 def _cut(text: str, vid: str) -> str:
     """`text` without variant `vid`'s table, from its head to the next table's, less the comment lines just above that one, which are its."""
-    head = re.search(rf"(?m)^[ \t]*\[[ \t]*variants\.{re.escape(vid)}[ \t]*\][ \t]*(?:#.*)?(?:\n|$)", text)
+    head = _head(text, vid)
     if head is None:
         return text
     after = re.compile(r"(?m)^[ \t]*\[").search(text, head.end())
