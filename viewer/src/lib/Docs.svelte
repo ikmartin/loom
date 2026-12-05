@@ -18,6 +18,7 @@
 		type Records,
 		type Report,
 		type Result,
+		type Reply,
 		type Reviewed,
 		type State,
 		type Suggestion
@@ -84,8 +85,8 @@
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
 	let confirmRefused = $state<string | null>(null);
-	/** Where the card on screen stands: placed when it shows, again once its height is first known, then fixed at its top left, growing down; `room` is how wide the view lets it grow, `up` whether it stands above its words. */
-	let cardAt = $state<{ id: string; left: number; top: number; room: number; settled: boolean; up: boolean } | null>(null);
+	/** Where the card on screen stands: placed when it shows, again once its height is first known, then fixed at its top left, growing down; `room` is how wide the view lets it grow, `tall` how tall, within the view and off its words, `up` whether it stands above its words. */
+	let cardAt = $state<{ id: string; left: number; top: number; room: number; tall: number; settled: boolean; up: boolean } | null>(null);
 	let pages = $state.raw<PdfPages | null>(null);
 	let reader = $state.raw<typeof PdfPages | null>(null);
 	let file = $state.raw<PdfPages | null>(null);
@@ -397,7 +398,7 @@
 		const edge = Math.max(...(geometry?.pages ?? []).map((p) => p.left + p.width));
 		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: Math.min(scroller.scrollLeft + scroller.clientWidth, edge), bottom: scroller.scrollTop + scroller.clientHeight };
 		const where = float(at, { width: Math.min(CARD, scroller.clientWidth - 24), height }, view);
-		return { id, ...where, room: view.right - 8 - where.left, settled, up: where.top < at.top };
+		return { id, left: where.left, top: where.top, room: view.right - 8 - where.left, tall: where.room, settled, up: where.top < at.top };
 	}
 
 	// a card is placed when it shows and when the pages are laid out anew; it does not follow a scroll, and an act on it, a preview or its height changing never moves it
@@ -601,10 +602,20 @@
 		if (previewing === id) previewing = null;
 	}
 
-	/** Reply in record `id`'s thread from its card, which stays as it is but for the reply; true once loom has filed it. */
-	async function reply(id: string, body: string): Promise<boolean> {
+	/** Reply in record `id`'s thread from its card; the reply as filed, null where refused. */
+	async function reply(id: string, body: string): Promise<Reply | null> {
 		busy = id;
 		const answer = await send('/api/reply', { id, body });
+		busy = null;
+		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
+		if (answer.ok) await refresh();
+		return answer.ok ? (answer.body.reply as Reply) : null;
+	}
+
+	/** Take reply `n` of record `id`'s thread back, from its card; true once done. */
+	async function unreply(id: string, n: number): Promise<boolean> {
+		busy = id;
+		const answer = await send('/api/unreply', { id, reply: n });
 		busy = null;
 		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 		if (answer.ok) await refresh();
@@ -630,8 +641,8 @@
 	}
 
 	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move. */
-	function placed(at: { left: number; top: number; room: number }, width: number): string {
-		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${Math.min(CARD, at.room)}px`;
+	function placed(at: { left: number; top: number; room: number; tall: number; settled: boolean }, width: number): string {
+		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${Math.min(CARD, at.room)}px` + (at.settled ? `; --tall:${at.tall}px` : '');
 	}
 
 	/** Whether a press at `t` is elsewhere than the pages, the reader's bar and a hover card, so lets a held card go; one on the pages is the click's to judge. */
@@ -776,6 +787,7 @@
 							onreopen={() => act(id, '/api/reopen', null)}
 							onredo={() => act(id, '/api/redo', null)}
 							onreply={(text) => reply(id, text)}
+							onunreply={(n) => unreply(id, n)}
 							onpreview={() => {
 								previewing = previewing === id ? null : id;
 								if (previewing) void ensureCopy();

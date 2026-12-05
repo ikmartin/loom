@@ -1,69 +1,136 @@
 <script lang="ts">
-	// A comment's or a suggestion's flat thread: each reply, oldest first, its author and day above its words; a line saying so while an agent is left to answer the person's last; and, while the record takes replies (`onreply`), a field and Reply, or ⌘Enter, which empties the field once loom has filed it. The field comes after the replies, so a reply sent grows the thread above it and leaves text, never a control, where the pointer was; once an act closes the record, the field's place, and the line's, are held empty (`room`), so the acts below them stay where they were.
+	// A comment's or a suggestion's flat thread, under the acts that decide it: its last two replies, oldest first, each its author and day above its words, the earlier ones folded behind "N earlier replies", which unfolds in place; then, while its field is open (`replies`, by the record's id, so a draft follows no other record and outlives the card), a field and Send, or ⌘Enter. A reply sent stands in the field's place, in the thread's face, with Undo where Send was, until the card or the row closes; Undo takes it back and puts its words in the field again. While the pointer rests on the card (`hold`) the thread shown waits, so an agent's answer moves nothing under it. A line beneath says so while an agent is left to answer the person's last reply.
+	import { untrack } from 'svelte';
 	import type { Reply } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
+	import { replies } from './replies.svelte';
 	import Tex from './Tex.svelte';
 	import { docs } from './words/docs';
 
 	const words = docs.records;
 
 	let {
+		id,
 		thread = [],
 		waiting = false,
 		busy = false,
 		place = 'below',
-		room = false,
-		onreply
+		hold = false,
+		takes = false,
+		toggle = false,
+		onreply,
+		onundo
 	}: {
+		/** The record's id, which keeps its draft. */
+		id: string;
 		thread?: Reply[];
 		/** Whether an agent is left to answer the person's last reply. */
 		waiting?: boolean;
 		busy?: boolean;
 		place?: Placement;
-		/** Hold the field's place, empty, where it takes no reply now. */
-		room?: boolean;
-		/** Send a reply; true once loom has filed it. */
-		onreply?: (text: string) => Promise<boolean>;
+		/** Whether the pointer rests on the card: the thread shown waits until it leaves. */
+		hold?: boolean;
+		/** Whether the record takes a reply now. */
+		takes?: boolean;
+		/** Whether the thread offers Reply itself, under the replies, where no row of acts holds it. */
+		toggle?: boolean;
+		/** Send a reply; the reply as filed, null where loom refused it. */
+		onreply?: (text: string) => Promise<Reply | null>;
+		/** Take reply `n` back; true once loom has. */
+		onundo?: (n: number) => Promise<boolean>;
 	} = $props();
-	let text = $state('');
+
+	let shown = $state.raw<Reply[]>(untrack(() => thread));
+	let sent = $state<Reply | null>(null);
+	let gone = $state<number[]>([]);
+	let unfolded = $state(false);
+	let field: HTMLTextAreaElement | undefined = $state();
+
+	$effect(() => {
+		const t = thread;
+		if (!hold) shown = t;
+	});
+	$effect(() => {
+		if (replies.open[id]) untrack(() => field?.focus());
+	});
+
+	/** The replies shown: those standing, the one just sent apart, as it stands in the field's place. */
+	const all = $derived(shown.filter((r) => r.n !== sent?.n && !gone.includes(r.n)));
+	const seen = $derived(unfolded || all.length <= 2 ? all : all.slice(-2));
+	const who = (r: Reply) => words.by(r.name || (r.by === 'person' ? words.you : r.by), r.time);
 
 	async function send(): Promise<void> {
+		const text = replies.drafts[id] ?? '';
 		if (!text.trim() || busy || !onreply) return;
-		if (await onreply(text)) text = '';
+		const got = await onreply(text);
+		if (!got) return;
+		sent = got;
+		delete replies.drafts[id];
+		replies.open[id] = false;
+	}
+
+	async function undo(): Promise<void> {
+		const was = sent;
+		if (!was || busy || !onundo || !(await onundo(was.n))) return;
+		gone = [...gone, was.n];
+		sent = null;
+		replies.drafts[id] = was.body;
+		replies.open[id] = true;
 	}
 </script>
 
-{#if thread.length}
-	<ol class="thread" aria-label={words.thread}>
-		{#each thread as r, i (i)}
-			<li><span class="who">{words.by(r.name || r.by, r.time)}</span><Tex tex={r.body} /></li>
-		{/each}
-	</ol>
+{#snippet label(said: string)}
+	<span class="sizer" aria-hidden="true">{words.send}</span><span class="sizer" aria-hidden="true">{words.undo}</span><span>{said}</span>
+{/snippet}
+
+{#if all.length}
+	<div class="replies">
+		{#if seen.length < all.length}
+			<button class="earlier" use:hovercard={{ text: words.earlierHint, place, delay: QUICK }} onclick={() => (unfolded = true)}>{words.earlier(all.length - seen.length)}</button>
+		{/if}
+		<ol class="thread" aria-label={words.thread}>
+			{#each seen as r (r.n)}
+				<li><span class="who">{who(r)}</span><Tex tex={r.body} /></li>
+			{/each}
+		</ol>
+	</div>
 {/if}
-{#if waiting}<p class="waiting" class:held={!onreply && room}>{words.answering}</p>{/if}
-{#if onreply || room}
-	<div class="reply" class:held={!onreply} aria-hidden={!onreply} inert={!onreply}>
+{#if sent}
+	<div class="answer">
+		<div class="said"><span class="who">{who(sent)}</span><Tex tex={sent.body} /></div>
+		<button use:hovercard={{ text: words.unreplyHint, place, delay: QUICK }} disabled={busy} onclick={() => void undo()}>{@render label(words.undo)}</button>
+	</div>
+{:else if takes && replies.open[id]}
+	<div class="answer">
 		<textarea
-			bind:value={text}
+			bind:this={field}
+			value={replies.drafts[id] ?? ''}
 			rows="2"
 			aria-label={words.replyField}
 			placeholder={words.replyField}
+			oninput={(e) => (replies.drafts[id] = e.currentTarget.value)}
 			onkeydown={(e) => {
 				if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
 				e.preventDefault();
 				void send();
 			}}
 		></textarea>
-		<button use:hovercard={{ text: words.replyHint, place, delay: QUICK }} disabled={busy || !text.trim()} onclick={() => void send()}>{words.reply}</button>
+		<button use:hovercard={{ text: words.sendHint, place, delay: QUICK }} disabled={busy || !(replies.drafts[id] ?? '').trim()} onclick={() => void send()}>{@render label(words.send)}</button>
 	</div>
+{:else if takes && toggle}
+	<button class="quiet" use:hovercard={{ text: words.replyHint, place, delay: QUICK }} onclick={() => (replies.open[id] = true)}>{words.reply}</button>
 {/if}
+{#if waiting}<p class="waiting">{words.answering}</p>{/if}
 
 <style>
 	.thread {
-		margin: 6px 0 0;
+		margin: 0;
 		padding: 0 0 0 8px;
 		list-style: none;
 		border-left: 2px solid var(--rule);
+	}
+	.replies {
+		margin-top: 6px;
 	}
 	.thread li + li {
 		margin-top: 6px;
@@ -73,33 +140,54 @@
 		color: var(--ink-faint);
 		font-size: 12px;
 	}
+	.earlier {
+		all: unset;
+		display: inline-flex;
+		align-items: center;
+		min-height: 28px;
+		padding: 0 6px;
+		margin: -4px 0 0 4px;
+		color: var(--link);
+		font-size: 12px;
+		cursor: pointer;
+	}
+	.earlier:hover,
+	.earlier:focus-visible {
+		text-decoration: underline;
+	}
 	.waiting {
 		margin: 4px 0 0;
 		color: var(--ink-soft);
 		font-size: 12px;
 	}
-	.reply {
+	/* the field and the reply sent in its place: one row, its button at the top right, so Undo stands where Send was */
+	.answer {
 		display: flex;
 		gap: var(--gap-tight, 6px);
-		align-items: flex-end;
+		align-items: flex-start;
 		margin-top: 6px;
 	}
-	.held {
-		visibility: hidden;
+	.said {
+		flex: 1;
+		min-width: 0;
+		padding: 0 0 0 8px;
+		border-left: 2px solid var(--rule);
 	}
 	textarea {
 		flex: 1;
 		min-width: 0;
 		min-height: 28px;
 		resize: none;
-		font: inherit;
 		padding: 4px 6px;
+		font-family: var(--text-face);
+		font-size: var(--card-text);
+		line-height: 1.5;
 		border: 1px solid var(--rule-strong);
 		border-radius: var(--rad-pill);
 		background: var(--sheet);
 		color: var(--ink);
 	}
-	button {
+	button:not(.earlier) {
 		min-height: 28px;
 		padding: 3px 10px;
 		font: inherit;
@@ -109,8 +197,25 @@
 		color: var(--ink);
 		cursor: pointer;
 	}
+	button.quiet {
+		margin-top: 6px;
+		border-color: transparent;
+		background: none;
+		color: var(--ink-soft);
+	}
 	button:disabled {
 		opacity: 0.5;
 		cursor: default;
+	}
+	/* Send and Undo sized alike, each to the wider of the two, so one stands exactly where the other was */
+	.answer button {
+		display: inline-grid;
+		justify-items: center;
+	}
+	.answer button > span {
+		grid-area: 1 / 1;
+	}
+	.sizer {
+		visibility: hidden;
 	}
 </style>

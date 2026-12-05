@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { Item } from './api';
+	import type { Item, Reply } from './api';
 
 	/** The acts a row offers at its right while it waits: none on a confirmation opened, whose act is in what it opens to. */
 	export function offered(item: Item, open: boolean): string[] {
@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with a field to reply in while it waits for the person (`Thread`).
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
@@ -41,6 +41,7 @@
 		ontoggle,
 		onact,
 		onreply,
+		onunreply,
 		onsee
 	}: {
 		item: Item;
@@ -54,14 +55,18 @@
 		document?: string;
 		ontoggle: () => void;
 		onact: (act: string) => void;
-		/** Reply in the row's record's thread; true once loom has filed it. */
-		onreply?: (text: string) => Promise<boolean>;
+		/** Reply in the row's record's thread; the reply as filed, null where refused. */
+		onreply?: (text: string) => Promise<Reply | null>;
+		/** Take reply `n` of the row's record's thread back; true once loom has. */
+		onunreply?: (n: number) => Promise<boolean>;
 		onsee: () => void;
 	} = $props();
 
 	/** What the row stands for: its kind, or, a task to answer a reply, the kind of the record replied in. */
 	const about = $derived(item.asks === 'reply' ? (item.record?.startsWith('s-') ? 'suggestion' : 'comment') : item.kind);
 	const edit = $derived(about === 'suggestion' || (item.kind === 'task' && !item.asks));
+	/** An act's hover card; Drop on a reply's task its own. */
+	const hint = (a: string) => (a === 'drop' && item.asks === 'reply' ? words.hints.dropReply : words.hints[a]);
 	/** The last reply, which a comment's gist and a reply's task show in place of their words. */
 	const last = $derived(about === 'comment' || item.asks === 'reply' ? item.thread?.at(-1) : undefined);
 	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
@@ -79,11 +84,11 @@
 
 {#snippet talk()}
 	{@const mine = item.kind === 'comment' || item.kind === 'suggestion'}
-	<div class="talk"><Thread thread={item.thread ?? []} {busy} room={mine && (!done || !!pressed)} onreply={mine && !done && !moved ? onreply : undefined} /></div>
+	<div class="talk"><Thread id={item.record ?? item.id} thread={item.thread ?? []} {busy} toggle takes={mine && !done && !moved} {onreply} onundo={onunreply} /></div>
 {/snippet}
 
 {#snippet undo(a: string)}
-	<button use:hovercard={{ text: words.hints[a], delay: QUICK }} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
+	<button use:hovercard={{ text: hint(a), delay: QUICK }} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
 {/snippet}
 
 <article class="item" class:open class:done={!!done && done !== 'asked' && done !== 'dropped'} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
@@ -104,7 +109,7 @@
 				{#each back && !(open && confirming) ? trail : [] as t (t)}<span class="slot" aria-hidden="true">{words.acts[t]}</span>{/each}
 			{:else}
 				{#each offered(item, open) as a (a)}
-					<button use:hovercard={{ text: words.hints[a], delay: QUICK }} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : onact(a))}>{words.acts[a]}</button>
+					<button use:hovercard={{ text: hint(a), delay: QUICK }} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : onact(a))}>{words.acts[a]}</button>
 				{/each}
 			{/if}
 		</span>

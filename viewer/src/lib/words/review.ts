@@ -28,10 +28,10 @@ export const review = {
 		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
 	hovers: {
-		all: 'All that waits for you, in one list: suggestions, comments an agent had the last word on, and Lean to confirm.',
+		all: 'All that waits for you, in one list: suggestions, comments an agent has spoken in, and Lean to confirm.',
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
-		comments: 'Open comments whose last word is an agent’s: a comment an agent left, or its reply to one. Answer, resolve or delete each. One whose last word is yours waits for an agent instead.',
+		comments: 'Open comments an agent left, or replied to, unless your reply in one is left for an agent to answer. Reply to, resolve or delete each. A comment only you have written in never waits for you.',
 		todos: 'Results with a \\todo in their statement or a proof, which the paper itself holds. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
 		decided: 'What you decided in the last seven days, newest first. Any of it can be taken back here.'
@@ -124,6 +124,7 @@ export const review = {
 		reopen: 'Open it again, to wait for you as before',
 		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
+		dropReply: 'Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again',
 		confirm: 'Record that its Lean states what the statement states, as both stand now',
 		open: 'Open it to read the statement beside its Lean, then confirm',
 		withdraw: 'Take this confirmation back, as made by mistake; the one before it, if any, stands again'

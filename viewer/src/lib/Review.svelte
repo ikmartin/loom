@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
 	import { tick, untrack } from 'svelte';
-	import { send, waiting, type Item, type Reply, type State, type Waiting } from './api';
+	import { send, waiting, type Answer, type Item, type Reply, type State, type Waiting } from './api';
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
 	import { ui } from './ui.svelte';
@@ -101,8 +101,8 @@
 		return out;
 	});
 
-	/** Do `what` to `item` as its POST asks (a `reply` saying `said`), then pin its row where it stood, saying what was done; true once done. A reply that leaves an agent to answer it pins its row as replied, and one that leaves none pins it waiting still, its thread grown, until the list is read again. */
-	async function act(item: Item, what: string, said = ''): Promise<boolean> {
+	/** Do `what` to `item` as its POST asks (a `reply` saying `said`, an `unreply` taking back reply `said`), then pin its row where it stood, saying what was done; the POST's answer where done, null where refused. A comment's reply that leaves an agent to answer it pins its row as replied; any other reply, or one taken back, pins it waiting still, its thread as it now stands, until the list is read again. */
+	async function act(item: Item, what: string, said: string | number = ''): Promise<Answer['body'] | null> {
 		const { id } = item;
 		const record = item.record ?? id;
 		const done = doneOf(item);
@@ -120,23 +120,24 @@
 			drop: ['/api/drop', { id }],
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
 			reply: ['/api/reply', { id: record, body: said }],
+			unreply: ['/api/unreply', { id: record, reply: said }],
 			confirm: ['/api/confirm', { v: list?.pdf, result: item.result }]
 		}[what] as [string, object];
 		busy = id;
 		const answer = await send(path, body);
 		busy = null;
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
-		if (!answer.ok) return false;
+		if (!answer.ok) return null;
 		const at = all.findIndex((i) => i.id === id);
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', reply: answer.body.task ? 'replied' : null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
-		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []), answer.body.reply as Reply] } : item;
+		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.n !== said) } : item;
 		const held = was?.done ? was : { pressed: what, trail: shown.includes(what) ? shown.slice(shown.indexOf(what) + 1) : [] };
 		const near = { before: was?.before ?? all[at - 1]?.id ?? null, after: was?.after ?? all[at + 1]?.id ?? null };
 		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made, queue: was?.queue ?? ui.queue });
 		await load();
-		return true;
+		return answer.body;
 	}
 
 	async function toggle(item: Item): Promise<void> {
@@ -180,7 +181,8 @@
 				document={now?.document ?? ''}
 				ontoggle={() => void toggle(item)}
 				onact={(what) => void act(item, what)}
-				onreply={(said) => act(item, 'reply', said)}
+				onreply={async (said) => ((await act(item, 'reply', said))?.reply as Reply | undefined) ?? null}
+				onunreply={async (n) => !!(await act(pinOf(item.id)?.item ?? item, 'unreply', n))}
 				onsee={() => (seeing = item.at ?? null)}
 			/>
 		{:else}

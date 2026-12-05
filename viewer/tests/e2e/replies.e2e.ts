@@ -2,119 +2,241 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// Replies, against a stand-in for `loom serve` (`stand-in.ts`) that keeps each record's thread as the viewer's POSTs to `/api/reply` add to it: a card shows its thread under its words and takes a reply from its field, leaving text and never a control where the pointer was; Review gives a comment its last word as its gist, opens its thread in place, and holds a row replied from where it stood, saying an agent is left to answer.
+// Replies, against a stand-in for `loom serve` (`stand-in.ts`) that keeps each record's thread as the viewer's POSTs to `/api/reply` and `/api/unreply` change it: a card no one has replied to gains only a quiet Reply among its acts, which opens a field under them; a draft is kept by its record, so it follows no other card and outlives the card's closing; a reply sent stands in the field's place with Undo where Send was; an agent's answer waits while the pointer rests on the card; a long thread shows its last two replies, the card held inside the window with its thread scrolling; and Review keeps a suggestion replied to under Waiting for you, with its task beside it under Waiting for an agent.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
 const T = '2026-12-05T10:00:00+00:00';
 const TEXT = 'Let \\(X\\) be a stack over a field.';
-type Reply = { by: string; name?: string; time: string; body: string };
+type Reply = { by: string; name?: string; time: string; body: string; n: number };
+type Box = [number, number, number, number, number];
+type Rec = { id: string; kind: 'comment' | 'suggestion'; by: string; thread: Reply[]; boxes: Box[]; dropped?: boolean };
 
-/** The stand-in's agent's comment on Lemma 1, its thread, and the replies the viewer sent; a reply of the person's leaves an agent to answer it, and the records' version moves on. */
-async function threaded(page: Page, next: (change: object) => void, thread: Reply[] = []) {
-	const state = { records: 1, task: null as string | null };
-	const comment = () => ({ id: 'm-aaaaaaaa', by: 'agent', time: T, body: 'Which stack?', quote: 'a stack', state: 'placed', result: 1, span: [11, 18], now: 'a stack', boxes: [[1, 72, 590, 300, 640]], thread, answering: state.task });
-	const sent: Record<string, unknown>[] = [];
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [comment()], suggestions: [], confirmations: [], problems: [] } }));
+/** The stand-in's records, each with its thread, and the POSTs the viewer sent, by path; a reply of the person's where an agent has spoken leaves a task for one, and the records' version moves on with each change. */
+async function threaded(page: Page, next: (change: object) => void, held: Rec[]) {
+	const state = { records: 1 };
+	const sent: Record<string, Record<string, unknown>[]> = {};
+	const spoken = (r: Rec) => r.by !== 'person' || r.thread.some((x) => x.by !== 'person');
+	const task = (r: Rec) => (r.thread.at(-1)?.by === 'person' && spoken(r) && !r.dropped ? `t-${r.id.slice(2)}` : null);
+	const spot = (r: Rec) => ({ id: r.id, by: r.by, time: T, body: 'Which stack?', state: 'placed', result: 1, span: [11, 18], now: 'a stack', boxes: r.boxes, thread: r.thread, answering: task(r) });
+	await page.route('**/api/records*', (route: Route) =>
+		route.fulfill({
+			json: {
+				comments: held.filter((r) => r.kind === 'comment').map((r) => ({ ...spot(r), quote: 'a stack' })),
+				suggestions: held.filter((r) => r.kind === 'suggestion').map((r) => ({ ...spot(r), old: 'a stack', new: 'a stack \\(X\\)', task: null, made: false })),
+				confirmations: [],
+				problems: []
+			}
+		})
+	);
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/waiting', (route: Route) => {
-		const where = { head: 'Lemma 1', text: TEXT, file: 'draft.tex', lines: [4, 6], at: { page: 1, y: 640 }, span: [11, 18] };
-		const item = { ...comment(), kind: 'comment', ...where };
-		const items = state.task ? [{ ...item, kind: 'task', id: state.task, record: 'm-aaaaaaaa', asks: 'reply' }] : [item];
+		const where = { head: 'Lemma 1', text: TEXT, file: 'draft.tex', lines: [4, 6], at: { page: 1, y: 640 } };
+		const items = held.flatMap((r) => {
+			const item = { ...spot(r), kind: r.kind, record: r.id, quote: 'a stack', old: 'a stack', new: 'a stack \\(X\\)', ...where };
+			const asked = task(r) ? [{ ...item, kind: 'task', id: task(r), asks: 'reply' }] : [];
+			return r.kind === 'suggestion' ? [...asked, item] : asked.length ? asked : spoken(r) ? [item] : [];
+		});
 		return route.fulfill({ json: { pdf: 1, items, decided: [] } });
 	});
-	await page.route('**/api/resolve', (route: Route) => route.fulfill({ json: {} }));
-	await page.route('**/api/reply', (route: Route) => {
-		const body = route.request().postDataJSON() as { id: string; body: string };
-		sent.push(body);
-		const reply = { by: 'person', name: 'Ada Lovelace', time: T, body: body.body };
-		thread.push(reply);
-		state.task = 't-aaaaaaaa';
+	await page.route('**/api/{reply,unreply,resolve,drop}', (route: Route) => {
+		const path = new URL(route.request().url()).pathname;
+		const body = route.request().postDataJSON() as { id: string; body?: string; reply?: number };
+		(sent[path] ??= []).push(body);
+		const r = held.find((x) => x.id === body.id || task(x) === body.id)!;
+		let answer: object = {};
+		if (path === '/api/reply') {
+			const reply = { by: 'person', time: T, body: String(body.body), n: r.thread.length ? Math.max(...r.thread.map((x) => x.n)) + 1 : 0 };
+			r.thread.push(reply);
+			r.dropped = false;
+			answer = { task: task(r), reply };
+		} else if (path === '/api/unreply') r.thread = r.thread.filter((x) => x.n !== body.reply);
+		else if (path === '/api/drop') r.dropped = true;
 		next({ records: ++state.records });
-		return route.fulfill({ status: 201, json: { task: state.task, reply } });
+		return route.fulfill({ status: path === '/api/reply' ? 201 : 200, json: answer });
 	});
-	return sent;
+	/** An agent answers in record `id`'s thread, as `loom comment --reply` does, heard by the page as the records' version moving on. */
+	const answers = (id: string, body: string) => {
+		const r = held.find((x) => x.id === id)!;
+		r.thread.push({ by: 'agent', time: T, body, n: r.thread.length });
+		next({ records: ++state.records });
+	};
+	return { sent, answers };
 }
 
-test('a card shows its thread under its words and takes a reply, which leaves an agent to answer it and text where the pointer was', async ({ page }) => {
+async function open(page: Page, held: Rec[], size = { width: 1440, height: 900 }) {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
-	const sent = await threaded(page, (c) => server.next(c), [{ by: 'person', name: 'Ada Lovelace', time: T, body: 'The one of Lemma 1.' }, { by: 'agent', time: T, body: 'Then say so: \\(X\\) is algebraic.' }]);
-	await page.setViewportSize({ width: 1440, height: 900 });
+	const stand = await threaded(page, (c) => server.next(c), held);
+	await page.setViewportSize(size);
 	await page.goto('/');
-	const mark = (await page.locator('.page[data-page="1"] .mark.comment').boundingBox())!;
+	await expect(page.locator('.page[data-page="1"] .mark').first()).toBeAttached();
+	return { errors, ...stand };
+}
+
+const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
+const comment = (id: string, top: number, thread: Reply[] = []): Rec => ({ id, kind: 'comment', by: 'agent', thread, boxes: [[1, 72, top - 40, 300, top]] });
+
+test('a card no one has replied to gains only Reply among its acts, whose field opens under them and keeps its draft by its record, and a reply sent can be taken back where Send was', async ({ page }) => {
+	const { errors, sent } = await open(page, [comment('m-aaaaaaaa', 640), comment('m-bbbbbbbb', 440)]);
+	const first = page.locator('.card[data-record="m-aaaaaaaa"]');
+	const mark = await box(page, '.mark[data-record="m-aaaaaaaa"]');
 	await page.mouse.click(mark.x + 20, mark.y + mark.height / 2);
-	const card = page.getByRole('dialog', { name: 'comment' });
-	const thread = card.getByRole('list', { name: 'replies' });
-	await expect(thread.locator('li')).toHaveCount(2);
-	await expect(thread.locator('li').first()).toContainText('Ada Lovelace · 2026-12-05');
-	await expect(thread.locator('li').last()).toContainText('agent · 2026-12-05');
-	await expect(thread.locator('li').last().locator('mjx-container')).toBeAttached();
-	await expect(card).not.toContainText('Left for an agent');
+	await expect(first.getByRole('button', { name: 'Resolve' })).toBeVisible();
+	// at rest the card holds no field, no thread and no empty room: Reply is one quiet act beside Resolve and Delete
+	await expect(first.getByRole('textbox')).toHaveCount(0);
+	await expect(first.getByRole('list', { name: 'replies' })).toHaveCount(0);
+	await expect(first.locator('.actions button')).toHaveCount(3);
+	await expect(first.locator('.actions .lead').getByRole('button')).toHaveText('Reply');
+	const actsBottom = (await box(page, '.card[data-record="m-aaaaaaaa"] .actions')).y + (await box(page, '.card[data-record="m-aaaaaaaa"] .actions')).height;
+	const cardBottom = (await first.boundingBox())!.y + (await first.boundingBox())!.height;
+	expect(cardBottom - actsBottom).toBeLessThan(12);
+	await first.getByRole('button', { name: 'Reply' }).hover();
+	await expect(page.getByRole('tooltip')).toHaveText('Write a reply, kept in a thread under this. Where an agent has spoken here, your reply is left for an agent to answer.');
 
-	// Reply explains itself, and waits for words
-	const send = card.getByRole('button', { name: 'Reply', exact: true });
-	await expect(send).toBeDisabled();
-	await card.getByRole('textbox', { name: 'your reply' }).fill('Algebraic in which sense?');
-	await send.hover();
-	await expect(page.getByRole('tooltip')).toContainText('Add your reply below the others');
-	const box = (await send.boundingBox())!;
-	const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-	const top = (await card.boundingBox())!.y;
-	await page.mouse.click(at.x, at.y);
-	await expect.poll(() => sent).toEqual([{ id: 'm-aaaaaaaa', body: 'Algebraic in which sense?' }]);
-	await expect(thread.locator('li')).toHaveCount(3);
-	await expect(thread.locator('li').last()).toContainText('Algebraic in which sense?');
-	await expect(card).toContainText('Left for an agent to answer. Tell one “do the tasks I left you in loom”.');
-	await expect(card.getByRole('textbox', { name: 'your reply' })).toHaveValue('');
-	// the card holds its place, and grew below the pointer: what is under it now is words, not a control
-	expect((await card.boundingBox())!.y).toBe(top);
-	expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button, textarea') ?? null, at)).toBeNull();
+	// pressed, its field opens under the acts, which stay where they were
+	const resolve = await box(page, '.card[data-record="m-aaaaaaaa"] .actions button:has-text("Resolve")');
+	await first.getByRole('button', { name: 'Reply' }).click();
+	const field = first.getByRole('textbox', { name: 'your reply' });
+	await expect(field).toBeFocused();
+	expect((await field.boundingBox())!.y).toBeGreaterThan(resolve.y + resolve.height);
+	expect(await box(page, '.card[data-record="m-aaaaaaaa"] .actions button:has-text("Resolve")')).toEqual(resolve);
+	await page.keyboard.type('Meant for the first only');
 
-	// ⌘Enter sends as well
-	await card.getByRole('textbox', { name: 'your reply' }).fill('Or as a stack?');
-	await page.keyboard.press('ControlOrMeta+Enter');
-	await expect(thread.locator('li')).toHaveCount(4);
-	expect(sent.at(-1)).toEqual({ id: 'm-aaaaaaaa', body: 'Or as a stack?' });
+	// the next card keeps no draft of the first's; back on the first, its draft stands
+	await page.getByRole('button', { name: /^Next comment or suggestion/ }).click();
+	const second = page.locator('.card[data-record="m-bbbbbbbb"]');
+	await expect(second).toBeVisible();
+	await expect(second.getByRole('textbox')).toHaveCount(0);
+	await second.getByRole('button', { name: 'Reply' }).click();
+	await expect(second.getByRole('textbox', { name: 'your reply' })).toHaveValue('');
+	await page.getByRole('button', { name: /^Previous comment or suggestion/ }).click();
+	await expect(first.getByRole('textbox', { name: 'your reply' })).toHaveValue('Meant for the first only');
+	// Escape closes the card; opened again, the draft is still there
+	await page.keyboard.press('Escape');
+	await expect(first).toHaveCount(0);
+	const again = await box(page, '.mark[data-record="m-aaaaaaaa"]'); // the arrows scrolled to each card's words
+	await page.mouse.click(again.x + 20, again.y + again.height / 2);
+	await expect(first.getByRole('textbox', { name: 'your reply' })).toHaveValue('Meant for the first only');
 
-	// Resolve closes it, the field's place and the line's held empty, so Reopen stands where Resolve was
-	const resolve = (await card.getByRole('button', { name: 'Resolve' }).boundingBox())!;
-	await card.getByRole('button', { name: 'Resolve' }).click();
-	await expect(card).toContainText('Resolved.');
-	await expect(card.getByRole('textbox', { name: 'your reply' })).toBeHidden();
-	expect(await card.getByRole('button', { name: 'Reopen' }).boundingBox()).toEqual(resolve);
+	// sent, the reply stands in the field's place, signed "you", with Undo where Send was
+	const send = await box(page, '.card[data-record="m-aaaaaaaa"] .answer button');
+	const held = await box(page, '.card[data-record="m-aaaaaaaa"] .actions button:has-text("Resolve")');
+	await first.getByRole('button', { name: 'Send' }).hover();
+	await expect(page.getByRole('tooltip')).toHaveText('Send this reply (⌘Enter)');
+	await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
+	await expect.poll(() => sent['/api/reply']).toEqual([{ id: 'm-aaaaaaaa', body: 'Meant for the first only' }]);
+	await expect(first.locator('.answer')).toContainText('you · 2026-12-05');
+	await expect(first.locator('.answer')).toContainText('Meant for the first only');
+	await expect(first.getByRole('button', { name: 'Undo' })).toBeVisible();
+	expect(await box(page, '.card[data-record="m-aaaaaaaa"] .answer button')).toEqual(send);
+	await expect(first).toContainText('Left for an agent to answer.');
+	expect(await box(page, '.card[data-record="m-aaaaaaaa"] .actions button:has-text("Resolve")')).toEqual(held);
+	// Undo takes it back and puts its words in the field again, Send where Undo was
+	await first.getByRole('button', { name: 'Undo' }).click();
+	await expect.poll(() => sent['/api/unreply']).toEqual([{ id: 'm-aaaaaaaa', reply: 0 }]);
+	await expect(first.getByRole('textbox', { name: 'your reply' })).toHaveValue('Meant for the first only');
+	expect(await box(page, '.card[data-record="m-aaaaaaaa"] .answer button')).toEqual(send);
+	await expect(first).not.toContainText('Left for an agent to answer.');
 	expect(errors).toEqual([]);
 });
 
-test('Review gives a comment its last word as its gist, opens its thread in place, and holds a row replied from where it stood', async ({ page }) => {
-	const errors: Error[] = [];
-	page.on('pageerror', (error) => errors.push(error));
-	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
-	const sent = await threaded(page, (c) => server.next(c), [{ by: 'person', name: 'Ada Lovelace', time: T, body: 'The one of Lemma 1.' }, { by: 'agent', time: T, body: 'Then say so.' }]);
-	await page.setViewportSize({ width: 1440, height: 900 });
-	await page.goto('/');
+test('an agent’s answer waits while the pointer rests on the card, and shows once it leaves', async ({ page }) => {
+	const { errors, answers } = await open(page, [comment('m-aaaaaaaa', 640, [{ by: 'person', time: T, body: 'Which one?', n: 0 }])]);
+	const card = page.locator('.card[data-record="m-aaaaaaaa"]');
+	const mark = await box(page, '.mark[data-record="m-aaaaaaaa"]');
+	await page.mouse.click(mark.x + 20, mark.y + mark.height / 2);
+	await expect(card.getByRole('list', { name: 'replies' }).locator('li')).toHaveCount(1);
+	await expect(card.locator('.who').first()).toHaveText('you · 2026-12-05');
+	const resolve = await box(page, '.card[data-record="m-aaaaaaaa"] .actions button:has-text("Resolve")');
+	await page.mouse.move(resolve.x + 10, resolve.y + resolve.height / 2);
+	answers('m-aaaaaaaa', 'The stack of Lemma 1.');
+	await page.waitForTimeout(600);
+	await expect(card.getByRole('list', { name: 'replies' }).locator('li')).toHaveCount(1);
+	expect(await box(page, '.card[data-record="m-aaaaaaaa"] .actions button:has-text("Resolve")')).toEqual(resolve);
+	await card.locator('header').hover(); // still on the card
+	await page.waitForTimeout(300);
+	await expect(card.getByRole('list', { name: 'replies' }).locator('li')).toHaveCount(1);
+	await page.mouse.move(resolve.x + resolve.width + 400, resolve.y - 200); // off it, the card held
+	await expect(card.getByRole('list', { name: 'replies' }).locator('li')).toHaveCount(2);
+	await expect(card.getByRole('list', { name: 'replies' }).locator('li').last()).toContainText('agent · 2026-12-05');
+	expect(errors).toEqual([]);
+});
+
+for (const size of [
+	{ width: 1440, height: 900 },
+	{ width: 720, height: 900 }
+]) {
+	test(`a long thread shows its last two replies, unfolds the rest in place, and keeps the card inside the window at ${size.width}`, async ({ page }) => {
+		const thread = Array.from({ length: 8 }, (_, n) => ({ by: n % 2 ? 'agent' : 'person', time: T, body: `Reply ${n + 1}: ${'a longer line of words to fill the card, '.repeat(3)}`, n }));
+		const { errors } = await open(page, [comment('m-aaaaaaaa', 200, thread)], size);
+		// the window's foot just under the words
+		const scroller = page.locator('.reader.pages');
+		const mark = await box(page, '.mark[data-record="m-aaaaaaaa"]');
+		await scroller.evaluate((el, by) => (el.scrollTop += by), mark.y + mark.height - (size.height - 60));
+		const at = await box(page, '.mark[data-record="m-aaaaaaaa"]');
+		await page.mouse.click(at.x + 20, at.y + at.height / 2);
+		const card = page.locator('.card[data-record="m-aaaaaaaa"]');
+		const list = card.getByRole('list', { name: 'replies' });
+		await expect(list.locator('li')).toHaveCount(2);
+		await expect(list.locator('li').last()).toContainText('Reply 8');
+		await card.getByRole('button', { name: '6 earlier replies' }).click();
+		await expect(list.locator('li')).toHaveCount(8);
+		await card.getByRole('button', { name: 'Reply', exact: true }).click();
+		await expect(card.getByRole('textbox', { name: 'your reply' })).toBeVisible();
+		const c = (await card.boundingBox())!;
+		// inside the window, off its words, its head, acts and field in view, the thread scrolling
+		expect(c.y).toBeGreaterThanOrEqual(0);
+		expect(c.y + c.height).toBeLessThanOrEqual(size.height);
+		expect(c.y + c.height).toBeLessThanOrEqual(at.y + 1);
+		for (const part of ['header', '.actions', '.answer']) {
+			const b = await box(page, `.card[data-record="m-aaaaaaaa"] ${part}`);
+			expect(b.y).toBeGreaterThanOrEqual(c.y);
+			expect(b.y + b.height).toBeLessThanOrEqual(c.y + c.height + 1);
+		}
+		const scrolls = await card.locator('.replies').evaluate((el) => el.scrollHeight > el.clientHeight);
+		expect(scrolls).toBe(true);
+		await page.screenshot({ path: `test-results/replies-long-${size.width}.png` });
+		expect(errors).toEqual([]);
+	});
+}
+
+test('Review keeps a suggestion replied to under Waiting for you, with Keep and Discard, its task beside it, and a comment replied to under Waiting for an agent', async ({ page }) => {
+	const edit: Rec = { id: 's-aaaaaaaa', kind: 'suggestion', by: 'agent', thread: [], boxes: [[1, 72, 590, 300, 640]] };
+	const { errors, sent } = await open(page, [edit, comment('m-cccccccc', 440, [{ by: 'person', time: T, body: 'Which one?', n: 0 }, { by: 'agent', time: T, body: 'Then say so.', n: 1 }])]);
 	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
-	const row = page.locator('.item[data-id="m-aaaaaaaa"]');
-	await expect(row.locator('.gist')).toHaveText('An agent replied: Then say so.');
+	const note = page.locator('.item[data-id="m-cccccccc"]');
+	await expect(note.locator('.gist')).toHaveText('An agent replied: Then say so.');
+	const row = page.locator('.item[data-id="s-aaaaaaaa"]');
 	await row.getByRole('button', { name: 'Show what it stands on' }).click();
-	await expect(row.getByRole('list', { name: 'replies' }).locator('li')).toHaveCount(2);
-	await row.getByRole('textbox', { name: 'your reply' }).fill('Done; resolve it?');
-	const before = (await row.boundingBox())!.y;
+	await expect(row.getByRole('textbox')).toHaveCount(0); // folded behind Reply
 	await row.getByRole('button', { name: 'Reply', exact: true }).click();
-	await expect.poll(() => sent).toEqual([{ id: 'm-aaaaaaaa', body: 'Done; resolve it?' }]);
-	// the row stays where it stood, its thread grown and its reply field gone, saying an agent is left to answer
-	await expect(row.locator('.acts')).toHaveText('Replied; left for an agent to answer.');
-	await expect(row.getByRole('list', { name: 'replies' }).locator('li')).toHaveCount(3);
-	await expect(row.getByRole('textbox', { name: 'your reply' })).toHaveCount(0);
-	expect((await row.boundingBox())!.y).toBe(before);
-	// once the pointer leaves, the list says what waits for an agent, the reply's task in the comment's place
+	await row.getByRole('textbox', { name: 'your reply' }).fill('Why name it?');
+	await row.getByRole('button', { name: 'Send' }).click();
+	await expect.poll(() => sent['/api/reply']).toEqual([{ id: 's-aaaaaaaa', body: 'Why name it?' }]);
+	await expect(row.getByRole('button', { name: 'Undo' })).toBeVisible();
+	await expect(row.locator('.acts button')).toHaveText(['Keep', 'Discard']);
 	await page.mouse.move(5, 5);
 	await expect(page.locator('.whole')).toContainText('Waiting for an agent: 1 reply to answer.');
+	await expect(page.locator('.item[data-id="s-aaaaaaaa"] .acts button')).toHaveText(['Keep', 'Discard']);
+	// the comment, replied to from its row, waits for an agent, its row held where it stood
+	await note.getByRole('button', { name: 'Show what it stands on' }).click();
+	await expect(note.getByRole('list', { name: 'replies' }).locator('li')).toHaveCount(2);
+	await note.getByRole('button', { name: 'Reply', exact: true }).click();
+	await note.getByRole('textbox', { name: 'your reply' }).fill('Done; resolve it?');
+	const before = (await note.boundingBox())!.y;
+	await note.getByRole('button', { name: 'Send' }).click();
+	await expect(note.locator('.acts')).toHaveText('Replied; left for an agent to answer.');
+	expect((await note.boundingBox())!.y).toBe(before);
+	await page.mouse.move(5, 5);
 	await page.getByRole('button', { name: /Waiting for an agent/ }).click();
-	const task = page.locator('.item[data-id="t-aaaaaaaa"]');
+	const tasks = page.locator('.item[data-kind="task"]');
+	await expect(tasks).toHaveCount(2);
+	const task = page.locator('.item[data-id="t-cccccccc"]');
 	await expect(task.locator('.kind')).toHaveText('Left for an agent: answer your reply');
 	await expect(task.locator('.gist')).toHaveText('You replied: Done; resolve it?');
-	await expect(task.getByRole('button', { name: 'Drop' })).toBeVisible();
+	await task.getByRole('button', { name: 'Drop' }).hover();
+	await expect(page.getByRole('tooltip')).toHaveText('Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again');
 	expect(errors).toEqual([]);
 });

@@ -216,11 +216,17 @@ export const docs = {
 		deleteHint: 'Delete this comment; it leaves the page and Review, and Review’s Decided brings it back for seven days.',
 		deleted: 'Deleted.',
 		undeleteHint: 'Bring the comment back, as it was before',
-		/** A record's thread of replies: its accessible name, the field and its button, and what it says while an agent is left to answer the person's last reply. */
+		/** A record's thread of replies: its accessible name; Reply, which opens its field, the field and Send; Undo on a reply just sent; the fold over earlier replies; who the person is where they have given no name; and what it says while an agent is left to answer the person's last reply. */
 		thread: 'replies',
-		replyField: 'your reply',
 		reply: 'Reply',
-		replyHint: 'Add your reply below the others (⌘Enter). Where an agent has spoken in this thread, an agent is left to answer it.',
+		replyHint: 'Write a reply, kept in a thread under this. Where an agent has spoken here, your reply is left for an agent to answer.',
+		replyField: 'your reply',
+		send: 'Send',
+		sendHint: 'Send this reply (⌘Enter)',
+		unreplyHint: 'Take this reply back out of the thread, and from any agent it was left for',
+		earlier: (n: number) => `${n} earlier ${n === 1 ? 'reply' : 'replies'}`,
+		earlierHint: 'Show the earlier replies here, above the last two',
+		you: 'you',
 		answering: 'Left for an agent to answer. Tell one “do the tasks I left you in loom”.',
 		/** Taking back a Discard or a Resolve. */
 		reopen: 'Reopen',

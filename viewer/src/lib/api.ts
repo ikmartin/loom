@@ -138,8 +138,8 @@ export async function openInApp(path: string, get: typeof fetch = fetch): Promis
 /** Where a record's words print: the page, then left, bottom, right and top in PDF points. */
 export type Box = [number, number, number, number, number];
 
-/** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, and its words. */
-export type Reply = { by: string; name?: string; time: string; body: string };
+/** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, its words, and its place among the record's replies, those taken back counted (`n`), which names it to take it back. */
+export type Reply = { by: string; name?: string; time: string; body: string; n: number };
 
 /** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), the variant it carries by its id ('' for none), its `thread` of replies, oldest first, with the task left for an agent to answer the person's last (`answering`, null for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
 type Spot = { id: string; by: string; name?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
