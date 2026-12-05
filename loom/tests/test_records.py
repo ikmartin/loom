@@ -1,4 +1,4 @@
-"""Notes and suggested edits (`loom.records`): filed on the last good compile, carried from compile to compile, kept into the person's file and undone through the door.
+"""Comments and suggestions (`loom.records`): filed on the last good compile, carried from compile to compile, kept into the person's file and undone through the door.
 
 The compiles here are written by hand, as a build leaves them: the sources it read and a report with each result's lines; the real paper is compiled with latexmk as `loom serve` compiles it, in an isolated TeX tree, where a copy is at hand (`test_texreport.paper`).
 """
@@ -87,8 +87,10 @@ class Quilt:
     def spots(self) -> dict[str, records.Spot]:
         return records.place(self.root, "main.tex", self.out)[1]
 
-    def note(self, statement: int | str = 0, quote: str = "contains an even cycle", body: str = "Why?") -> str:
-        return records.file_note(self.root, "main.tex", self.now(), str(statement), body, quote=quote, by="person").id
+    def comment(self, statement: int | str = 0, quote: str = "contains an even cycle", body: str = "Why?") -> str:
+        return records.file_comment(
+            self.root, "main.tex", self.now(), str(statement), body, quote=quote, by="person"
+        ).id
 
     def suggest(self, statement: int | str = 0, old: str = "an even cycle", new: str = "a cycle of even length") -> str:
         return records.file_suggestion(self.root, "main.tex", self.now(), str(statement), old, new, by="person").id
@@ -108,10 +110,10 @@ def quoted(q: Quilt, spot: records.Spot) -> str:
 # ---------------------------------------------------------------- filing
 
 
-def test_a_note_and_a_suggestion_are_one_line_each_in_their_own_log_and_stand_where_filed(q: Quilt) -> None:
-    n, s = q.note(), q.suggest()
-    assert re.fullmatch(r"n-[a-z2-7]{8}", n) and re.fullmatch(r"s-[a-z2-7]{8}", s)
-    for log, rid in ((records.NOTES, n), (records.SUGGESTIONS, s)):
+def test_a_comment_and_a_suggestion_are_one_line_each_in_their_own_log_and_stand_where_filed(q: Quilt) -> None:
+    n, s = q.comment(), q.suggest()
+    assert re.fullmatch(r"m-[a-z2-7]{8}", n) and re.fullmatch(r"s-[a-z2-7]{8}", s)
+    for log, rid in ((records.COMMENTS, n), (records.SUGGESTIONS, s)):
         (line,) = (q.root / log).read_text().splitlines()
         e = json.loads(line)
         assert e["id"] == rid and tuple(e) == records.EVENTS[log]["filed"] and e["on"]["label"] == "cycle"
@@ -124,9 +126,9 @@ def test_a_note_and_a_suggestion_are_one_line_each_in_their_own_log_and_stand_wh
 @pytest.mark.parametrize(
     "kind, args, code",
     [
-        ("note", {"quote": "", "body": " "}, "says-nothing"),
-        ("note", {"quote": "an odd cycle"}, "not-there"),
-        ("note", {"statement": 1, "quote": "e"}, "not-there"),  # standing many times, with no span
+        ("comment", {"quote": "", "body": " "}, "says-nothing"),
+        ("comment", {"quote": "an odd cycle"}, "not-there"),
+        ("comment", {"statement": 1, "quote": "e"}, "not-there"),  # standing many times, with no span
         ("suggestion", {"old": "an even cycle", "new": "an even cycle"}, "says-nothing"),
         ("suggestion", {"old": "", "new": "x"}, "says-nothing"),
         ("suggestion", {"statement": 2, "old": "n", "new": "m"}, "not-there"),
@@ -137,19 +139,19 @@ def test_a_record_that_says_nothing_or_names_words_its_result_lacks_is_refused(
     q: Quilt, kind: str, args: dict[str, object], code: str
 ) -> None:
     with pytest.raises(Refused) as no:
-        q.note(**args) if kind == "note" else q.suggest(**args)  # type: ignore[arg-type]
+        q.comment(**args) if kind == "comment" else q.suggest(**args)  # type: ignore[arg-type]
     assert no.value.code == code and not (q.root / ".loom").exists()
 
 
 def test_ids_drawn_at_once_from_many_threads_are_all_distinct_and_every_line_reads(q: Quilt) -> None:
     got: list[str] = []
-    threads = [threading.Thread(target=lambda: got.extend(q.note() for _ in range(10))) for _ in range(4)]
+    threads = [threading.Thread(target=lambda: got.extend(q.comment() for _ in range(10))) for _ in range(4)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     read = records.read(q.root)
-    assert len(set(got)) == 40 and set(read.notes) == set(got) and read.problems == []
+    assert len(set(got)) == 40 and set(read.comments) == set(got) and read.problems == []
 
 
 def test_a_line_loom_cannot_read_is_reported_and_an_id_filed_twice_is_neither_placed_nor_kept(q: Quilt) -> None:
@@ -169,7 +171,7 @@ def test_a_line_loom_cannot_read_is_reported_and_an_id_filed_twice_is_neither_pl
     read = records.read(q.root)
     assert s not in read.suggestions and len(read.problems) == 4
     assert [p.split(":")[0] for p in read.problems] == [f".loom/suggestions.jsonl line {n}" for n in (2, 3, 4, 5)]
-    with pytest.raises(Refused, match="no such suggested edit"):
+    with pytest.raises(Refused, match="no such suggestion"):
         records.keep(q.root, "main.tex", q.out, s, by="person")
 
 
@@ -187,7 +189,7 @@ def test_a_keep_whose_unit_is_not_two_fingerprints_is_reported_and_not_read(q: Q
 
 
 def test_a_result_inserted_above_moves_nothing_off_its_words(q: Quilt) -> None:
-    n, s = q.note(), q.suggest()
+    n, s = q.comment(), q.suggest()
     q.edit("\\begin{document}\n", "\\begin{document}\n\\begin{lemma}\nA new lemma, put in above.\n\\end{lemma}\n")
     q.compile()
     spots = q.spots()
@@ -195,8 +197,8 @@ def test_a_result_inserted_above_moves_nothing_off_its_words(q: Quilt) -> None:
     assert quoted(q, spots[n]) == "contains an even cycle" and quoted(q, spots[s]) == "an even cycle"
 
 
-def test_an_unlabelled_result_edited_twice_between_compiles_keeps_its_note_through_each(q: Quilt) -> None:
-    n = q.note(statement=2, quote="at least two leaves")
+def test_an_unlabelled_result_edited_twice_between_compiles_keeps_its_comment_through_each(q: Quilt) -> None:
+    n = q.comment(statement=2, quote="at least two leaves")
     q.edit("has n minus one edges", "has exactly n minus one edges")
     q.compile()
     q.edit("and at least two leaves.", "and at least two leaves, when n is two or more.")
@@ -205,10 +207,10 @@ def test_an_unlabelled_result_edited_twice_between_compiles_keeps_its_note_throu
     assert spot.statement == "2" and quoted(q, spot) == "at least two leaves"
 
 
-def test_an_unlabelled_result_rewritten_past_likeness_keeps_a_note_by_its_quote_and_its_suggestion_goes_stale(
+def test_an_unlabelled_result_rewritten_past_likeness_keeps_a_comment_by_its_quote_and_its_suggestion_goes_stale(
     q: Quilt,
 ) -> None:
-    n, s = q.note(statement=1, quote="vertex of degree at most five"), q.suggest(1, "at most five", "at most 5")
+    n, s = q.comment(statement=1, quote="vertex of degree at most five"), q.suggest(1, "at most five", "at most 5")
     q.edit(
         "Every planar graph has a vertex of degree at most five, by counting edges.",
         "Rewritten: Euler's formula gives a vertex of degree at most five in it.",
@@ -222,7 +224,7 @@ def test_an_unlabelled_result_rewritten_past_likeness_keeps_a_note_by_its_quote_
 def test_a_record_no_compile_carried_is_found_by_its_label_else_its_fingerprint_else_on_a_removed_statement(
     q: Quilt,
 ) -> None:
-    labelled, plain = q.note(), q.note(statement=2, quote="two leaves")
+    labelled, plain = q.comment(), q.comment(statement=2, quote="two leaves")
     q.edit(LEMMA, LEMMA.replace("Every", "Each"))
     q.edit("\\begin{lemma}\nA tree", "\\begin{lemma}\nIndeed a tree")
     q.compile()
@@ -241,9 +243,9 @@ def test_records_on_a_proof_and_on_prose_stand_on_their_words_through_edits_abov
         "p1": "finite and simple",  # Section 1's first paragraph
         "p2": "their lengths",  # its second
     }
-    notes = {k: q.note(k, quote=w) for k, w in words.items()}
+    notes = {k: q.comment(k, quote=w) for k, w in words.items()}
     s = q.suggest("0/0", "a longest path", "a maximal path"), q.suggest("p2", "their lengths", "their parities")
-    on = json.loads((q.root / records.NOTES).read_text().splitlines()[2])["on"]
+    on = json.loads((q.root / records.COMMENTS).read_text().splitlines()[2])["on"]
     assert (on["env"], on["section"], on["paragraph"]) == ("prose", ["section", "sec:graphs", "Graphs"], 0)
     q.edit("\\label{sec:graphs}\n", "\\label{sec:graphs}\nA paragraph put in above.\n\n")
     q.edit("\\begin{proof}\n", "\\begin{proof}\nA first step put in above.\n\n")
@@ -270,7 +272,7 @@ def test_records_on_a_proof_and_on_prose_stand_on_their_words_through_edits_abov
 
 def test_a_record_on_a_proof_or_prose_no_compile_carried_is_found_by_its_result_or_its_section(tmp_path: Path) -> None:
     q = Quilt(tmp_path, PROSE)
-    proof, prose = q.note("0/0", quote="its last vertex"), q.note("p1", quote="finite and simple")
+    proof, prose = q.comment("0/0", quote="its last vertex"), q.comment("p1", quote="finite and simple")
     q.edit("\\label{sec:graphs}\n", "\\label{sec:graphs}\nA paragraph put in above.\n\n")
     q.edit(LEMMA, LEMMA.replace("Every", "Each"))
     q.compile()
@@ -443,7 +445,7 @@ def test_on_relloc_records_follow_an_edit_and_keep_and_undo_change_only_what_the
     words = " ".join(r.text.split()[10:14])
     if r.text.count(words) != 1:
         pytest.skip("no run of four words stands once in the chosen result")
-    n = records.file_note(quilt, "draft3.tex", now, str(i), "Is this sharp?", quote=words, by="person").id
+    n = records.file_comment(quilt, "draft3.tex", now, str(i), "Is this sharp?", quote=words, by="person").id
     s = records.file_suggestion(quilt, "draft3.tex", now, str(i), words, words.upper(), by="person").id
     text = main.read_text(encoding="utf-8")
     body = text.index("\\begin{document}") + len("\\begin{document}")
@@ -505,17 +507,17 @@ def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_
         reported = q.now().results[0].report
         assert reported is not None
         lemma = reported.id  # its id in /api/report, which outlines only what TeX placed on a page
-        status, note = post("/api/notes", {"v": 1, "result": lemma, "quote": "an even cycle", "body": "Why?"})
+        status, note = post("/api/comments", {"v": 1, "result": lemma, "quote": "an even cycle", "body": "Why?"})
         assert status == 201
         status, made = post("/api/suggestions", {"v": 1, "result": lemma, "old": "an even cycle", "new": "a cycle"})
         assert status == 201
         assert post("/api/suggestions", {"v": 2, "result": lemma, "old": "an", "new": "a"})[1]["error"] == "stale-pdf"
-        assert post("/api/notes", {"v": 1, "result": 99, "body": "x"})[0] == 404
+        assert post("/api/comments", {"v": 1, "result": 99, "body": "x"})[0] == 404
         assert post("/api/keep", {"id": made["id"]}, origin="http://attacker.example")[0] == 403
         assert q.main.read_text() == SOURCE
         listed = json.loads(_get(port, "/api/records?v=1")[2])
         at = q.now().results[0].text.index("an even cycle")
-        assert [(n["id"], n["state"], n["result"], n["span"]) for n in listed["notes"]] == [
+        assert [(n["id"], n["state"], n["result"], n["span"]) for n in listed["comments"]] == [
             (note["id"], "placed", lemma, [at, at + 13])
         ]
         assert [(s["old"], s["new"], s["state"]) for s in listed["suggestions"]] == [
@@ -549,12 +551,12 @@ def test_what_the_person_files_or_acts_on_carries_their_name_beside_by_and_an_ag
     try:
         reported = q.now().results[0].report
         assert reported is not None
-        unnamed = post("/api/notes", {"v": 1, "result": reported.id, "body": "Before my name."})["id"]
+        unnamed = post("/api/comments", {"v": 1, "result": reported.id, "body": "Before my name."})["id"]
         post("/api/settings", {"author": {"name": "Ada Lovelace"}})
-        note = post("/api/notes", {"v": 1, "result": reported.id, "quote": "an even cycle", "body": "Why?"})["id"]
+        note = post("/api/comments", {"v": 1, "result": reported.id, "quote": "an even cycle", "body": "Why?"})["id"]
         post("/api/resolve", {"id": note})
-        agent = records.file_note(q.root, "main.tex", q.now(), "0", "An agent's.", by="agent").id
-        lines = [json.loads(line) for line in (q.root / records.NOTES).read_text().splitlines()]
+        agent = records.file_comment(q.root, "main.tex", q.now(), "0", "An agent's.", by="agent").id
+        lines = [json.loads(line) for line in (q.root / records.COMMENTS).read_text().splitlines()]
         assert [(e["id"], e["event"], e["by"], e.get("name")) for e in lines] == [
             (unnamed, "filed", "person", None),
             (note, "filed", "person", "Ada Lovelace"),
@@ -562,9 +564,9 @@ def test_what_the_person_files_or_acts_on_carries_their_name_beside_by_and_an_ag
             (agent, "filed", "agent", None),
         ]
         logs = records.read(q.root)
-        assert logs.problems == [] and logs.notes[note].name == "Ada Lovelace" and logs.notes[agent].name == ""
+        assert logs.problems == [] and logs.comments[note].name == "Ada Lovelace" and logs.comments[agent].name == ""
         post("/api/reopen", {"id": note})
-        shown = {n["id"]: (n["by"], n["name"]) for n in json.loads(_get(port, "/api/records?v=1")[2])["notes"]}
+        shown = {n["id"]: (n["by"], n["name"]) for n in json.loads(_get(port, "/api/records?v=1")[2])["comments"]}
         assert shown == {unnamed: ("person", ""), note: ("person", "Ada Lovelace"), agent: ("agent", "")}
     finally:
         server.shutdown()

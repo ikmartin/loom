@@ -14,7 +14,7 @@ const stale = { ...placed, id: 's-bbbbbbbb', state: 'stale', span: null, now: ''
 async function reviewing(page: Page) {
 	const asked: string[] = [];
 	const gate: { hold: Promise<void> | null; basis: number; drop: number } = { hold: null, basis: 1, drop: 0 };
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [placed, stale], problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [placed, stale], problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/review', async (route: Route) => {
 		asked.push(route.request().method());

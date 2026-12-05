@@ -24,7 +24,7 @@ export const frame = {
 		review: {
 			name: 'Review',
 			/** Hover card on the view name Review. */
-			hover: 'One list of what waits for your decision: suggested edits to keep or discard, notes to resolve, the Lean of a result to confirm or confirm again, each \\todo in a result, and edits you asked an agent to redo. Each opens in place to show what it stands on, and is decided there.'
+			hover: 'One list of what waits for your decision: suggestions to keep or discard, agents’ comments to answer or resolve, the Lean of a result to confirm or confirm again, each \\todo in a result, and edits you asked an agent to redo. Each opens in place to show what it stands on, and is decided there.'
 		}
 	},
 	/** A view with nothing in it yet: what it will hold, then that this version of loom does not have it. */
@@ -75,11 +75,11 @@ export const frame = {
 		taken: '⌘K goes to a result; choose another key.',
 		/** The button that puts back the leader loom starts with. */
 		reset: (key: string) => `Back to ${key}`,
-		/** Whether notes, suggestions and the Lean glyphs are marked on the pages, as View ▾ sets it. */
+		/** Whether comments, suggestions and the Lean glyphs are marked on the pages, as View ▾ sets it. */
 		marks: 'Marks on the page',
 		shown: 'Shown',
 		hidden: 'Hidden',
-		marksHint: 'Notes and suggestions marked on their words, and the Lean glyphs in the margin by each result whose \\lean names its Lean, their cards opening on hover. Hidden, the cards of notes and suggestions still open from the reader’s arrows.',
+		marksHint: 'Comments and suggestions marked on their words, and the Lean glyphs in the margin by each result whose \\lean names its Lean, their cards opening on hover. Hidden, the cards of comments and suggestions still open from the reader’s arrows.',
 		/** The reader's zoom, as its bar leaves it. */
 		zoom: 'Zoom',
 		fit: 'Fit to width',

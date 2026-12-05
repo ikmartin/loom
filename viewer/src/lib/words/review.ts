@@ -2,7 +2,7 @@
 import { day } from './docs';
 
 /** The person's queues in Review's column: Everything first, then the rest by name. Below a rule come what waits for an agent (`tasks`) and, at the column's foot, what was decided lately (`decided`). */
-export const QUEUES = ['all', 'confirmations', 'notes', 'suggestions', 'todos'] as const;
+export const QUEUES = ['all', 'confirmations', 'comments', 'suggestions', 'todos'] as const;
 export type Queue = (typeof QUEUES)[number] | 'tasks' | 'decided';
 
 /** How many items, as the sentences count them. */
@@ -20,7 +20,7 @@ export const review = {
 		head: 'Waiting for you',
 		all: 'Everything',
 		confirmations: 'Confirmations to make or renew',
-		notes: 'Notes to resolve',
+		comments: 'Comments to answer or resolve',
 		suggestions: 'Suggestions to keep or discard',
 		todos: 'To-dos to finish',
 		tasks: 'Waiting for an agent',
@@ -29,7 +29,7 @@ export const review = {
 	hovers: {
 		all: 'All that waits for you, in one list.',
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
-		notes: 'Notes on your document, an agent’s or your own, still open. Read each, and resolve it.',
+		comments: 'Comments on your document, an agent’s or your own, still open. Read each, and resolve it.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
 		todos: 'Results with a \\todo in their statement or a proof. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
@@ -38,8 +38,8 @@ export const review = {
 	/** The sentence atop the list, stating the whole before the list breaks it down; then, beside it, what waits for an agent, '' for nothing. */
 	whole: (n: Partial<Record<Queue, number>>) => {
 		const mine = [
-			n.suggestions && count(n.suggestions, 'suggested edit', 'suggested edits'),
-			n.notes && count(n.notes, 'note', 'notes'),
+			n.suggestions && count(n.suggestions, 'suggestion', 'suggestions'),
+			n.comments && count(n.comments, 'comment', 'comments'),
 			n.confirmations && count(n.confirmations, 'confirmation', 'confirmations'),
 			n.todos && count(n.todos, 'to-do', 'to-dos')
 		].filter((x): x is string => !!x);
@@ -58,11 +58,11 @@ export const review = {
 	/** Each row's kind, before what it stands on. */
 	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null } = {}) =>
 		({
-			suggestion: `Suggested edit · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
+			suggestion: `Suggestion · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
-			note: `Note · ${who(by)}`,
+			comment: `Comment · ${who(by)}`,
 			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Lean to confirm',
-			gap: 'To-do'
+			todo: 'To-do'
 		})[kind] ?? kind,
 	/** What a record on a removed statement stood on. */
 	gone: (env: string, label: string) => `${env === 'prose' ? 'A paragraph' : `A ${env}`}${label ? ` (${label})` : ''} no longer in the document`,
@@ -73,7 +73,7 @@ export const review = {
 	since: (changed: string[]) => `Since you confirmed it: ${changed.join('; ')}.`,
 	declared: (names: string[]) => `Its Lean: ${names.join(', ')}`,
 	todo: (g: { line: number; text: string }) => g.text || `a to-do with no words, at line ${g.line}`,
-	/** Opened: where it stands, the PDF at that place, a note's own words, and what a stale edit, a task and a to-do ask. */
+	/** Opened: where it stands, the PDF at that place, a comment's own words, and what a stale edit, a task and a to-do ask. */
 	lines: (file: string, lines: [number, number]) => `${file}, lines ${lines[0]}–${lines[1]}`,
 	see: (document: string) => `see it in ${document}`,
 	seeHint: 'Show the PDF at this place, over Review',
@@ -108,7 +108,7 @@ export const review = {
 	hints: {
 		keep: 'Write the new text into the source in place of the old',
 		discard: 'Close it without changing the source',
-		resolve: 'Close the note; its mark leaves the page',
+		resolve: 'Close the comment; its mark leaves the page',
 		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
 		confirm: 'Record that its Lean states what the statement states, as both stand now',

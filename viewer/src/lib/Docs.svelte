@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a note or a suggested edit, kept as the LaTeX they came from. Nothing stands in a column beside the page: each note and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed shows a faint ○ there while the pointer is over it. A result naming no Lean has no glyph. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed shows a faint ○ there while the pointer is over it. A result naming no Lean has no glyph. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -12,7 +12,7 @@
 		send,
 		sourceAt,
 		type Listing,
-		type Note,
+		type Comment,
 		type Page as Rendered,
 		type Picked,
 		type Records,
@@ -79,7 +79,7 @@
 	let over = $state<number | null>(null);
 	let leaving: ReturnType<typeof setTimeout> | undefined;
 	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it places it again. */
-	let decided = $state.raw(new Map<string, { done: Done; note?: Note; suggestion?: Suggestion; marks: Mark[]; on: number | null }>());
+	let decided = $state.raw(new Map<string, { done: Done; comment?: Comment; suggestion?: Suggestion; marks: Mark[]; on: number | null }>());
 	let previewing = $state<string | null>(null);
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
@@ -358,14 +358,14 @@
 		const got = await recordsOf(version).catch(() => null);
 		if (!got || version !== shown) return;
 		recs = got;
-		if (got.notes.length || got.suggestions.length) preload();
+		if (got.comments.length || got.suggestions.length) preload();
 		// an undone Keep is placed again by the compile after it: from then on its card is the edit as it stands
 		const placed = [...decided].filter(([, d]) => d.done === 'undone' && d.on !== null && version > d.on);
 		if (placed.length) decided = new Map([...decided].filter(([id]) => !placed.some(([p]) => p === id)));
 	}
 
 	/** The records drawn on the page: all but those acted on from a card still on screen. */
-	const drawn = $derived(recs && { ...recs, notes: recs.notes.filter((n) => !decided.has(n.id)), suggestions: recs.suggestions.filter((x) => !decided.has(x.id)) });
+	const drawn = $derived(recs && { ...recs, comments: recs.comments.filter((n) => !decided.has(n.id)), suggestions: recs.suggestions.filter((x) => !decided.has(x.id)) });
 	$effect(() => pages?.mark(drawn));
 
 	/** The card on screen: the one the pointer rests on, else the one held; a record as the last records give it, or as it was when an act on its card was done. */
@@ -374,10 +374,10 @@
 		if (!id) return null;
 		if (id.startsWith('lean:')) return { id, confirming: Number(id.slice(5)) };
 		const was = decided.get(id);
-		if (was) return { id, note: was.note ?? null, suggestion: was.suggestion ?? null, done: was.done };
-		const note = recs?.notes.find((n) => n.id === id);
+		if (was) return { id, comment: was.comment ?? null, suggestion: was.suggestion ?? null, done: was.done };
+		const comment = recs?.comments.find((n) => n.id === id);
 		const suggestion = recs?.suggestions.find((s) => s.id === id && (s.state === 'placed' || s.state === 'stale'));
-		return note || suggestion ? { id, note: note ?? null, suggestion: suggestion ?? null, done: null } : null;
+		return comment || suggestion ? { id, comment: comment ?? null, suggestion: suggestion ?? null, done: null } : null;
 	});
 
 	/** Where a card's words stand on the pages, in their pixels: a record's marks, or a result's statement on its head's page. */
@@ -562,20 +562,20 @@
 			i = by > 0 ? (below < 0 ? order.length : below) - 1 : below < 0 ? order.length : below;
 		}
 		const id = order[(i + by + order.length) % order.length];
-		const record = recs?.notes.find((n) => n.id === id) ?? recs?.suggestions.find((s) => s.id === id);
+		const record = recs?.comments.find((n) => n.id === id) ?? recs?.suggestions.find((s) => s.id === id);
 		const at = record && anchorOf(record, outlined);
 		if (at) pages?.goTo(at.page, at.y + 40);
 		hovered = null;
 		held = id;
 	}
 
-	async function fileOn(kind: 'note' | 'suggestion', text: string, why: string): Promise<string | null> {
+	async function fileOn(kind: 'comment' | 'suggestion', text: string, why: string): Promise<string | null> {
 		const p = composing?.picked;
 		if (!p || (p.result === null && p.paragraph == null)) return null;
 		const on = { v: shown, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null };
 		const answer =
-			kind === 'note'
-				? await send('/api/notes', { ...on, quote: p.quote, span: p.quote ? p.span : null, body: text })
+			kind === 'comment'
+				? await send('/api/comments', { ...on, quote: p.quote, span: p.quote ? p.span : null, body: text })
 				: await send('/api/suggestions', { ...on, old: p.quote, new: text, at: p.span?.[0], body: why });
 		if (!answer.ok) return words.records.refused(answer.body.error, answer.body.message);
 		composing = null;
@@ -593,7 +593,7 @@
 		if (!answer.ok) return;
 		const was = decided.get(id);
 		const next = new Map(decided);
-		if (done) next.set(id, { done, note: was?.note ?? recs?.notes.find((n) => n.id === id), suggestion: was?.suggestion ?? recs?.suggestions.find((s) => s.id === id), marks: was?.marks ?? marks.filter((m) => m.id === id), on: shown });
+		if (done) next.set(id, { done, comment: was?.comment ?? recs?.comments.find((n) => n.id === id), suggestion: was?.suggestion ?? recs?.suggestions.find((s) => s.id === id), marks: was?.marks ?? marks.filter((m) => m.id === id), on: shown });
 		else next.delete(id);
 		if (!done) await refresh();
 		decided = next;
@@ -749,7 +749,7 @@
 					{:else}
 						{@const id = card.id}
 						<RecordCard
-							note={card.note}
+							comment={card.comment}
 							suggestion={card.suggestion}
 							done={card.done}
 							busy={busy === id}
@@ -1066,14 +1066,14 @@
 	.reader :global(.textLayer.selecting .endOfContent) {
 		top: 0;
 	}
-	/* a record at rest: a note's words washed, a pending suggestion's underlined, a note on its unit whole that unit's first line underlined, a stale suggestion's dashed; none while View ▾ hides them */
+	/* a record at rest: a comment's words washed, a pending suggestion's underlined, a comment on its unit whole that unit's first line underlined, a stale suggestion's dashed; none while View ▾ hides them */
 	.reader :global(.mark) {
 		position: absolute;
 		pointer-events: none;
 		border-radius: 2px;
 		mix-blend-mode: multiply;
 	}
-	.reader :global(.mark.note) {
+	.reader :global(.mark.comment) {
 		background: var(--mark-note);
 	}
 	.reader :global(.mark.suggestion) {

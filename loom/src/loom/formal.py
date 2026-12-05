@@ -1,6 +1,6 @@
 """A paper's link to its Lean, how that Lean stands, and the leanblueprint blueprint loom exports from the paper.
 
-A result names the declarations that formalize it by `\\lean{A, B}` in its statement, as leanblueprint writes it; where the mention stands names the result, so no label is needed. Its Lean status is Lean's latest verdict on each of them (`lean.latest`), in the Lean check's words, with whether lean/ is still as that check read it (`status`); the person reads each beside the statement as lean/ writes it (`shown`), to confirm that it says what the paper says (`loom.confirmations`). A paper that uses `\\lean` or `\\uses` without defining either compiles in loom, whose hooks define them as no-ops and say so in TeX's report, and loom offers the paper their definitions as a suggested edit on its preamble (`offer`), which the person keeps or leaves. The blueprint (`blueprint`) is a standard leanblueprint `blueprint/src/`, its content written afresh from the paper on each run, its `\\leanok` set from loom's records alone (`marks`), never from the paper.
+A result names the declarations that formalize it by `\\lean{A, B}` in its statement, as leanblueprint writes it; where the mention stands names the result, so no label is needed. Its Lean status is Lean's latest verdict on each of them (`lean.latest`), in the Lean check's words, with whether lean/ is still as that check read it (`status`); the person reads each beside the statement as lean/ writes it (`shown`), to confirm that it says what the paper says (`loom.confirmations`). A paper that uses `\\lean` or `\\uses` without defining either compiles in loom, whose hooks define them as no-ops and say so in TeX's report, and loom offers the paper their definitions as a suggestion on its preamble (`offer`), which the person keeps or leaves. The blueprint (`blueprint`) is a standard leanblueprint `blueprint/src/`, its content written afresh from the paper on each run, its `\\leanok` set from loom's records alone (`marks`), never from the paper.
 """
 
 from __future__ import annotations
@@ -241,7 +241,7 @@ def marks(quilt: Path, document: str, results: list[Result], report: texreport.R
 
 
 def offer(quilt: Path, document: str, out: Path) -> records.Suggestion | None:
-    """File loom's suggested edit of the no-op definitions of `\\lean` and `\\uses`, just before `\\begin{document}`, after a compile whose report says loom defined one the paper uses.
+    """File loom's suggestion of the no-op definitions of `\\lean` and `\\uses`, just before `\\begin{document}`, after a compile whose report says loom defined one the paper uses.
 
     Parameters
     ----------

@@ -68,7 +68,7 @@ class Ui {
 		const z = mine.settings.reader.zoom;
 		return z === 'fit' ? null : clampZoom(z);
 	}
-	/** Whether notes and suggestions are marked on the pages. */
+	/** Whether comments and suggestions are marked on the pages. */
 	get marks(): boolean {
 		return mine.settings.reader.marks;
 	}

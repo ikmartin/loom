@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 #: What `--main` says, wherever a command takes it.
 MAIN = "The document, a .tex file in the quilt. Default: the main document quilt.toml names, else the one .tex file that begins a document, with \\documentclass and \\begin{document}."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
+AGENT_COMMANDS = ("resolve", "comment", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
@@ -86,7 +86,7 @@ def main() -> None:
     help="The built viewer to serve, for work on it.",
 )
 def serve(quilt: Path, document: str | None, port: int | None, open_browser: bool, viewer: Path | None) -> None:
-    r"""Show a quilt's main document as its PDF, compiled again on every save, and its notes, until interrupted.
+    r"""Show a quilt's main document as its PDF, compiled again on every save, with its comments and suggestions, until interrupted.
 
     The main document is the one quilt.toml names, chosen in the viewer's Settings and followed as it changes; --main shows another for this run alone, and a quilt with several documents and none named shows its files until one is chosen. It compiles with latexmk, pdfLaTeX, XeLaTeX or LuaLaTeX as quilt.toml or the document's own % !TEX program line says, and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while the pointer is over it and you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement. A quilt with no document shows its files alone.
 
@@ -210,7 +210,7 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
 
 @main.command()
 @click.argument("what", nargs=-1, required=True)
-@click.option("--says", default="", metavar="TEXT", help="What the note says. Default: nothing, a highlight.")
+@click.option("--says", default="", metavar="TEXT", help="What the comment says. Default: nothing, a highlight.")
 @click.option(
     "--quote",
     default="",
@@ -224,19 +224,19 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     help="The quilt's folder. Default: the current one.",
 )
 @click.option("--main", "document", metavar="FILE", help=MAIN)
-def note(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: str | None) -> None:
-    """File an agent's note on words of the main document, or on a result, a proof or a paragraph whole.
+def comment(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: str | None) -> None:
+    """File an agent's comment on words of the main document, or on a result, a proof or a paragraph whole.
 
-    WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the note is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The note shows on its words in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save.
+    WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save.
     """
     from loom import records
 
     says, quote = _stdin(says=says, quote=quote)
     quilt = quilt.resolve()
     document = _document(quilt, document)
-    at, u = _target(quilt, document, what, quote, "loom note")
+    at, u = _target(quilt, document, what, quote, "loom comment")
     try:
-        records.file_note(quilt, document, at, u.key, says, quote=quote, by=AGENT)
+        records.file_comment(quilt, document, at, u.key, says, quote=quote, by=AGENT)
     except records.Refused as no:
         _refused(no)
     on = (
@@ -244,7 +244,7 @@ def note(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: st
         if quote
         else f"on the whole {'paragraph' if u.result is None else 'proof' if u.proof is not None else 'result'}"
     )
-    click.echo(f"Filed a note on {_head(u, document)}, {on}.")
+    click.echo(f"Filed a comment on {_head(u, document)}, {on}.")
 
 
 @main.command()
@@ -261,7 +261,7 @@ def note(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: st
     "--redoes",
     default="",
     metavar="ID",
-    help="The stale suggested edit this one replaces, which the person asked an agent to redo (a task in .loom/tasks.jsonl). Filing it closes the task.",
+    help="The stale suggestion this one replaces, which the person asked an agent to redo (a task in .loom/tasks.jsonl). Filing it closes the task.",
 )
 @click.option(
     "--quilt",
@@ -273,9 +273,9 @@ def note(what: tuple[str, ...], says: str, quote: str, quilt: Path, document: st
 def suggest(
     what: tuple[str, ...], old: str, new: str, why: str, redoes: str, quilt: Path, document: str | None
 ) -> None:
-    """File an agent's suggested edit on words of the main document: its words OLD to become NEW.
+    """File an agent's suggestion on words of the main document: its words OLD to become NEW.
 
-    WHAT is what loom resolve takes, as loom note takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the edit or leaves it in loom's viewer; keeping, undoing and discarding are theirs alone, and no command does any of them.
+    WHAT is what loom resolve takes, as loom comment takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the suggestion or leaves it in loom's viewer; keeping, undoing and discarding are theirs alone, and no command does any of them.
     """
     from loom import records
 
@@ -288,7 +288,7 @@ def suggest(
         records.file_suggestion(quilt, document, at, u.key, old, new, body=why, redoes=redoes, by=AGENT)
     except records.Refused as no:
         _refused(no)
-    click.echo(f"Filed a suggested edit on {_head(u, document)}; the person keeps or leaves it in loom's viewer.")
+    click.echo(f"Filed a suggestion on {_head(u, document)}; the person keeps or leaves it in loom's viewer.")
 
 
 @main.command("add-modes")
@@ -296,7 +296,7 @@ def suggest(
 def add_modes(quilt: Path) -> None:
     """Place loom's modes in a quilt as skills its agents read, in .claude/skills, and its orientation, .claude/rules/loom.md, which Claude Code reads in every session there; or bring them up to date.
 
-    The modes are referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one only when you name it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as notes and suggested edits on the page. The orientation tells an agent, in a few lines, which of loom's commands it may run and where its findings go; no file of yours, CLAUDE.md among them, is touched. A file of these you have edited is yours: it is kept as you left it, and loom's text is written beside it with .new added to its name.
+    The modes are referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one only when you name it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as comments and suggestions on the page. The orientation tells an agent, in a few lines, which of loom's commands it may run and where its findings go; no file of yours, CLAUDE.md among them, is touched. A file of these you have edited is yours: it is kept as you left it, and loom's text is written beside it with .new added to its name.
     """
     from loom import modes
 
@@ -348,7 +348,7 @@ def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
 def mcp(quilt: Path) -> None:
     """Offer an agent's client the agent's commands as MCP tools over stdio, for QUILT, until the client closes the connection.
 
-    Each tool is the command of its name, loom_note for loom note and loom_lean_check for loom lean check, its options its arguments; it runs in the quilt under an agent's marker, and loom here's crop comes back as an image. A client starts it where the person has told it of loom, as Claude Code does after claude mcp add loom -- loom mcp, run in the quilt's folder: its default scope keeps that to the folder, in Claude Code's own settings, and nothing in the quilt names it.
+    Each tool is the command of its name, loom_comment for loom comment and loom_lean_check for loom lean check, its options its arguments; it runs in the quilt under an agent's marker, and loom here's crop comes back as an image. A client starts it where the person has told it of loom, as Claude Code does after claude mcp add loom -- loom mcp, run in the quilt's folder: its default scope keeps that to the folder, in Claude Code's own settings, and nothing in the quilt names it.
     """
     from loom import mcp as serving
 
@@ -515,7 +515,7 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
         if isinstance(f, Heading):
             if not words:
                 _say(
-                    f"a note on {resolving.section(f)} quotes its words",
+                    f"a comment on {resolving.section(f)} quotes its words",
                     "Give --quote, or name one paragraph by FILE:LINE",
                 )
             mine = resolving.within(now.prose, now.prose.headings.index(f))
@@ -572,7 +572,7 @@ def _where(file: str, line: int, document: str) -> str:
 
 
 def _refused(no: Exception) -> NoReturn:
-    """Say why the records refused a note or a suggested edit, and exit 2."""
+    """Say why the records refused a comment or a suggestion, and exit 2."""
     _say(str(no), "")
 
 

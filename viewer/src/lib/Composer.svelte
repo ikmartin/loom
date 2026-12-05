@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The box that files a note or a suggested edit on a selection: it shows the LaTeX the selection maps to, which is what is kept, and for a suggestion the new text as it will read. It stands below the selected words, never on them.
+	// The box that files a comment or a suggestion on a selection: it shows the LaTeX the selection maps to, which is what is kept, and for a suggestion the new text as it will read. It stands below the selected words, never on them.
 	import { untrack } from 'svelte';
 	import type { Picked } from './api';
 	import Tex from './Tex.svelte';
@@ -17,11 +17,11 @@
 		picked: Picked;
 		printed: string;
 		style: string;
-		onfile: (kind: 'note' | 'suggestion', text: string, why: string) => Promise<string | null>;
+		onfile: (kind: 'comment' | 'suggestion', text: string, why: string) => Promise<string | null>;
 		onclose: () => void;
 	} = $props();
-	let kind = $state<'note' | 'suggestion'>('note');
-	let note = $state('');
+	let kind = $state<'comment' | 'suggestion'>('comment');
+	let comment = $state('');
 	let changed = $state(untrack(() => picked.quote));
 	let why = $state('');
 	let refused = $state<string | null>(null);
@@ -32,7 +32,7 @@
 
 	async function file(): Promise<void> {
 		busy = true;
-		refused = await onfile(kind, kind === 'note' ? note : changed, why);
+		refused = await onfile(kind, kind === 'comment' ? comment : changed, why);
 		busy = false;
 	}
 </script>
@@ -48,11 +48,11 @@
 		</header>
 		{#if picked.quote}<pre class="source">{picked.quote}</pre>{/if}
 		<div class="kinds">
-			<button aria-pressed={kind === 'note'} onclick={() => (kind = 'note')}>{words.note}</button>
+			<button aria-pressed={kind === 'comment'} onclick={() => (kind = 'comment')}>{words.comment}</button>
 			<button aria-pressed={kind === 'suggestion'} onclick={() => (kind = 'suggestion')} disabled={!picked.quote}>{words.suggest}</button>
 		</div>
-		{#if kind === 'note'}
-			<textarea bind:this={field} bind:value={note} aria-label={words.noteField} placeholder={words.noteField} rows="3"></textarea>
+		{#if kind === 'comment'}
+			<textarea bind:this={field} bind:value={comment} aria-label={words.commentField} placeholder={words.commentField} rows="3"></textarea>
 		{:else}
 			<textarea bind:value={changed} aria-label={words.newField} rows="3" spellcheck="false" class="mono"></textarea>
 			<div class="preview"><span class="label">{words.preview}</span> <Tex tex={changed} /></div>
@@ -62,7 +62,7 @@
 		{#if refused}<p class="refused">{refused}</p>{/if}
 		<div class="actions">
 			<button onclick={onclose}>{words.cancel}</button>
-			<button class="primary" onclick={file} disabled={busy || (kind === 'note' ? !note.trim() : changed === picked.quote)}>{words.save}</button>
+			<button class="primary" onclick={file} disabled={busy || (kind === 'comment' ? !comment.trim() : changed === picked.quote)}>{words.save}</button>
 		</div>
 	{/if}
 </div>

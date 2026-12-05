@@ -47,13 +47,13 @@ def q(tmp_path: Path) -> Review:
     _project(q.root / "lean", "g", "G", LEAN)
     lean_ran(q)
     q.ids = {  # type: ignore[attr-defined]
-        "agent": records.file_note(
+        "agent": records.file_comment(
             q.root, "main.tex", q.now(), "1", "Why three?", quote="minimum degree three", by="agent"
         ).id,
-        "mine": records.file_note(
+        "mine": records.file_comment(
             q.root, "main.tex", q.now(), f"{MAIN}/0", "Say which.", quote="Its minimum degree", by="person"
         ).id,
-        "gone": q.note(2, quote="at most five"),
+        "gone": q.comment(2, quote="at most five"),
         "edit": records.file_suggestion(
             q.root, "main.tex", q.now(), "1", "has a cycle", "has an even cycle", by="agent"
         ).id,
@@ -76,13 +76,13 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
     before = q.main.read_bytes()
     assert q.kinds() == [
         ("suggestion", "Lemma 1", "stale"),
-        ("note", "Lemma 2", "placed"),
+        ("comment", "Lemma 2", "placed"),
         ("suggestion", "Lemma 2", "placed"),
         ("confirmation", "Lemma 3", "stale"),
-        ("note", "the proof of Lemma 3", "placed"),
-        ("gap", "Lemma 4", "blocked"),
+        ("comment", "the proof of Lemma 3", "placed"),
+        ("todo", "Lemma 4", "blocked"),
         ("confirmation", "Lemma 4", "stale"),
-        ("note", "", "removed"),
+        ("comment", "", "removed"),
     ]
     items = q.listed()
     note, edit, check, gap, plain, gone = items[1], items[2], items[3], items[5], items[6], items[7]
@@ -96,7 +96,7 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
     assert (edit["old"], edit["new"], edit["record"]) == ("has a cycle", "has an even cycle", edit["id"])
     assert check["changed"] == ["Lemma 2, which it uses, changed", "Lemma 1, which Lemma 2 uses, changed"] and check["proofs"] == []  # fmt: skip
     assert check["lean"][0]["text"] == "theorem cubic : Cubic 3" and check["unready"] == ""  # type: ignore[index]
-    assert gap["gaps"] == [{"file": "main.tex", "line": 21, "text": "base"}] and gap["id"] == "main.tex:17"
+    assert gap["todos"] == [{"file": "main.tex", "line": 21, "text": "base"}] and gap["id"] == "main.tex:17"
     assert plain["changed"] == ["its statement changed"] and plain["id"] != gap["id"]
     assert gone["gone"] == {"env": "lemma", "label": "other"} and gone["quote"] == "at most five"
     # a stale confirmation says what changed, each part as confirmed and as it stands
@@ -132,19 +132,19 @@ def test_a_stale_edit_whose_new_text_was_made_by_hand_is_said_so_and_left_to_no_
 
 def test_each_act_is_an_event_appended_to_its_log_and_a_closed_record_is_listed_and_drawn_nowhere(q: Review) -> None:
     ids, before = q.ids, q.main.read_bytes()  # type: ignore[attr-defined]
-    logs = {log: (q.root / log).read_text() for log in (records.NOTES, records.SUGGESTIONS)}
+    logs = {log: (q.root / log).read_text() for log in (records.COMMENTS, records.SUGGESTIONS)}
     records.act(q.root, ids["agent"], "resolved", by="person")
     records.act(q.root, ids["edit"], "discarded", by="person")
     for log, was in logs.items():
         now = (q.root / log).read_text()
         assert now.startswith(was) and [json.loads(line)["event"] for line in now[len(was) :].splitlines()] == [
-            "resolved" if log == records.NOTES else "discarded"
+            "resolved" if log == records.COMMENTS else "discarded"
         ]
     read = records.read(q.root)
-    assert read.notes[ids["agent"]].resolved and read.suggestions[ids["edit"]].discarded and read.problems == []
+    assert read.comments[ids["agent"]].resolved and read.suggestions[ids["edit"]].discarded and read.problems == []
     assert [i["id"] for i in q.listed() if i["head"] == "Lemma 2"] == []
     shown = serve.shown(Session(Served(q)))  # type: ignore[arg-type]
-    assert ids["agent"] not in {n["id"] for n in shown["notes"]} and ids["edit"] not in {
+    assert ids["agent"] not in {n["id"] for n in shown["comments"]} and ids["edit"] not in {
         s["id"] for s in shown["suggestions"]
     }
     with pytest.raises(Refused) as no:
@@ -162,11 +162,14 @@ def test_each_act_is_an_event_appended_to_its_log_and_a_closed_record_is_listed_
         assert no.value.code == ("no-such-record" if rid == "n-aaaaaaaa" else "not-now")
     # what was decided lately is listed, newest first, the confirmations made with it, until taken back
     decided = [d for d in q.decided() if d[0] != "confirmation"]
-    assert set(decided) == {("suggestion", ids["edit"], "discarded"), ("note", ids["agent"], "resolved")}  # one second
+    assert set(decided) == {
+        ("suggestion", ids["edit"], "discarded"),
+        ("comment", ids["agent"], "resolved"),
+    }  # one second
     assert {d[2] for d in q.decided() if d[0] == "confirmation"} == {"confirmed"}
     records.act(q.root, ids["agent"], "reopened", by="person")
     records.act(q.root, ids["edit"], "reopened", by="person")
-    assert [i["kind"] for i in q.listed() if i["head"] == "Lemma 2"] == ["note", "suggestion"]
+    assert [i["kind"] for i in q.listed() if i["head"] == "Lemma 2"] == ["comment", "suggestion"]
     assert q.main.read_bytes() == before
 
 
@@ -209,7 +212,7 @@ def test_an_agent_asked_to_redo_a_stale_suggestion_closes_the_task_with_its_repl
     read = records.read(q.root)
     new = next(s for s in read.suggestions.values() if s.redoes == ids["stale"])
     assert read.suggestions[ids["stale"]].redone == new.id and read.asked(ids["stale"]) is None and again in read.tasks
-    assert q.kinds()[:2] == [("suggestion", "Lemma 1", "placed"), ("note", "Lemma 2", "placed")]
+    assert q.kinds()[:2] == [("suggestion", "Lemma 1", "placed"), ("comment", "Lemma 2", "placed")]
     assert q.listed()[0]["id"] == new.id and new.by == "agent" and q.listed()[0]["redoes"] == ids["stale"]
     for rid, event in ((again, "dropped"), (ids["stale"], "discarded")):  # acts on what the agent's redo closed
         with pytest.raises(Refused, match="^an agent already redid this edit$") as no:
@@ -264,7 +267,15 @@ def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_ve
             time.sleep(0.05)
         assert session.state()["records"] > version
         got = json.loads(_get(port, "/api/waiting")[2])["items"]
-        assert [i["kind"] for i in got] == ["suggestion", "note", "confirmation", "note", "gap", "confirmation", "note"]
+        assert [i["kind"] for i in got] == [
+            "suggestion",
+            "comment",
+            "confirmation",
+            "comment",
+            "todo",
+            "confirmation",
+            "comment",
+        ]
         assert q.main.read_bytes() == before
     finally:
         server.shutdown()

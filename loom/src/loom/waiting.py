@@ -1,6 +1,6 @@
 """What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
-An item is a pending suggestion; an open note, an agent's or the person's own; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `gap`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
+An item is a pending suggestion; an open comment, an agent's or the person's own; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `note`, `confirmation`, `gap`, `task`), its `id` (a task's, else the record's or confirmation's; a gap's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`). Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`). Then what was decided, newest first, each with `done` (`resolved`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
     """
     now, spots = records.place(quilt, document, out)
     if now is None:
@@ -43,10 +43,12 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     folder = Path(document).parent.as_posix().removeprefix(".")
     since = (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
 
-    def on(r: records.Note | records.Suggestion) -> dict[str, Any]:
+    def on(r: records.Comment | records.Suggestion) -> dict[str, Any]:
         spot = spots.get(r.id, records.Spot("removed"))
         u, span = now.unit(spot.statement), spot.span
-        made: dict[str, Any] = {"kind": "note", "quote": r.quote, "body": r.body} if isinstance(r, records.Note) else {}
+        made: dict[str, Any] = (
+            {"kind": "comment", "quote": r.quote, "body": r.body} if isinstance(r, records.Comment) else {}
+        )
         if isinstance(r, records.Suggestion):
             made = {"kind": "suggestion", "old": r.old, "new": r.new, "body": r.body, "redoes": r.redoes}
             made["made"] = r.pending and spot.state == "stale" and u is not None and r.made(u.text)
@@ -64,7 +66,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
 
     items: list[dict[str, Any]] = []
     decided: list[dict[str, Any]] = []
-    for n in logs.notes.values():
+    for n in logs.comments.values():
         if n.document == document and not n.resolved:
             items.append(on(n))
         elif n.document == document and n.decided >= since:
@@ -95,12 +97,12 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
 
     for i, got in confirmations.todos(quilt, document, current, now.report).items():
         r = current[i]
-        items.append({**result(i, True), "kind": "gap", "id": f"{r.file}:{r.begin}", "state": "blocked", "gaps": [vars(t) for t in got]})  # fmt: skip
+        items.append({**result(i, True), "kind": "todo", "id": f"{r.file}:{r.begin}", "state": "blocked", "todos": [vars(t) for t in got]})  # fmt: skip
     for i, said in confirmations.shown(quilt, document, current, now.report).items():
         # one never made that waits on an agent, its Lean unwritten or unread, is the card's to say, not the person's to act on
         if said["state"] == "stale" or (said["state"] == "unconfirmed" and said["waits"] not in AGENTS):
             r, made = current[i], {k: said[k] for k in ("state", "time", "changed", "lean", "unready", "uses", "parts", "proof")}  # fmt: skip
-            items.append({**result(i, False), **made, "kind": "confirmation", "id": said["id"] or f"lean:{r.file}:{r.begin}", "gaps": []})  # fmt: skip
+            items.append({**result(i, False), **made, "kind": "confirmation", "id": said["id"] or f"lean:{r.file}:{r.begin}", "todos": []})  # fmt: skip
     found = confirmations.found(quilt, document, current, now.report)
     for c in confirmations.read(quilt)[0]:
         if c.document == document and c.by == "person" and c.time >= since:

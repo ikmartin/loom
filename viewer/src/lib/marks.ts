@@ -1,11 +1,11 @@
-// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page: each note's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing.
+// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page: each comment's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing.
 
 import type { Box, Report, Records } from './api';
 
 /** One mark, in PDF points from its page's lower left. */
 export type Mark = {
 	id: string;
-	kind: 'note' | 'suggestion' | 'whole' | 'stale';
+	kind: 'comment' | 'suggestion' | 'whole' | 'stale';
 	page: number;
 	left: number;
 	bottom: number;
@@ -36,8 +36,8 @@ export function marksOf(records: Records | null, report: Report | null): Mark[] 
 		return head ? [{ id: r.id, kind, page: head.page, left: block.left, right: block.left + block.width, bottom: head.y - HEAD.below, top: head.y + HEAD.above }] : [];
 	};
 	const out: Mark[] = [];
-	for (const n of records.notes) {
-		if (n.boxes.length) out.push(...n.boxes.map((b) => at(b, n.id, 'note')));
+	for (const n of records.comments) {
+		if (n.boxes.length) out.push(...n.boxes.map((b) => at(b, n.id, 'comment')));
 		else if (n.state === 'whole' || n.state === 'placed') out.push(...tab(n, 'whole'));
 	}
 	for (const s of records.suggestions) {

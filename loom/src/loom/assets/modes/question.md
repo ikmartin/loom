@@ -15,7 +15,7 @@ Open with the conceptual core: one or two exact sentences a reader can keep.
 
 ## Where findings go
 
-The answer is your reply. A note only where the question exposed a fault in the document, filed on the result it is in.
+The answer is your reply. A comment only where the question exposed a fault in the document, filed on the result it is in.
 
 ## Report
 

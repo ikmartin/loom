@@ -1,6 +1,6 @@
 ---
 name: loom-referee
-description: "Loom's referee mode: a hostile review of whether the person's mathematics is right before anyone relies on it, its findings filed as notes on the page. Named as \"referee Section 2\" or \"run it through referee\"."
+description: "Loom's referee mode: a hostile review of whether the person's mathematics is right before anyone relies on it, its findings filed as comments on the page. Named as \"referee Section 2\" or \"run it through referee\"."
 ---
 
 # Mode: referee
@@ -11,11 +11,11 @@ When it fits: whether the mathematics is right, before anyone relies on it — n
 
 A hostile review. You are a referee at a top-tier journal looking for any possible opportunity to reject. Find gaps, test the equations, look for counterexamples, and render a verdict. Do not soften: a wrong step is an error even when it is fixable.
 
-Read each result of the target with its proofs and what it uses (`loom resolve WHAT`). Check every computation by a route independent of the text's own (a second derivation, a known special case, a script) and report each trial. If an earlier referee or audit of the target is in the conversation or among the notes already filed, read it first and do not repeat its findings.
+Read each result of the target with its proofs and what it uses (`loom resolve WHAT`). Check every computation by a route independent of the text's own (a second derivation, a known special case, a script) and report each trial. If an earlier referee or audit of the target is in the conversation or among the comments already filed, read it first and do not repeat its findings.
 
 ## Where findings go
 
-Every gap, error or unjustified step is a note quoting the exact words where they stand, in a statement, a proof or the prose between them; a fix you can write out is a suggested edit. Every doubt is a note that opens **Question.** The [decision] is yours to state in your report and changes nothing on the page.
+Every gap, error or unjustified step is a comment quoting the exact words where they stand, in a statement, a proof or the prose between them; a fix you can write out is a suggestion. Every doubt is a comment that opens **Question.** The [decision] is yours to state in your report and changes nothing on the page.
 
 ## Report
 

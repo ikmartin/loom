@@ -1,7 +1,7 @@
 <script lang="ts">
-	// A record's card over the page: a note (its words, its author, the words it was filed on where the page now differs) with Resolve; or a suggested edit, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. The preview opens under the acts, so they stay where they are; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
+	// A record's card over the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. The preview opens under the acts, so they stay where they are; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
 	import type { Snippet } from 'svelte';
-	import type { Note, Suggestion } from './api';
+	import type { Comment, Suggestion } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { changed, fragment } from './tex';
@@ -12,7 +12,7 @@
 	const words = docs.records;
 
 	let {
-		note = null,
+		comment = null,
 		suggestion = null,
 		done = null,
 		refused = null,
@@ -33,7 +33,7 @@
 		onpointerleave,
 		place = 'below'
 	}: {
-		note?: Note | null;
+		comment?: Comment | null;
 		suggestion?: Suggestion | null;
 		/** What the person did on this card, still on screen: `kept`, `discarded`, `resolved`, or `undone` until the compile places the edit again. */
 		done?: 'kept' | 'discarded' | 'resolved' | 'undone' | null;
@@ -73,12 +73,12 @@
 	<button class:primary use:hovercard={{ text: hint, place, delay: QUICK }} {onclick} disabled={busy}>{label}</button>
 {/snippet}
 
-{#if note}
-	<div class="card note" role="dialog" tabindex="-1" aria-label={words.opened} data-record={note.id} {style} bind:clientHeight={height} {onpointerenter} {onpointerleave}>
-		{@render head(words.by(note.name || note.by, note.time))}
-		{#if note.body}<p><Tex tex={note.body} /></p>{/if}
-		{#if note.quote && note.quote !== note.now}
-			<p class="was"><span class="label">{words.originally}</span> <Tex tex={note.quote} /></p>
+{#if comment}
+	<div class="card comment" role="dialog" tabindex="-1" aria-label={words.opened} data-record={comment.id} {style} bind:clientHeight={height} {onpointerenter} {onpointerleave}>
+		{@render head(words.by(comment.name || comment.by, comment.time))}
+		{#if comment.body}<p><Tex tex={comment.body} /></p>{/if}
+		{#if comment.quote && comment.quote !== comment.now}
+			<p class="was"><span class="label">{words.originally}</span> <Tex tex={comment.quote} /></p>
 		{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
 		<div class="actions">

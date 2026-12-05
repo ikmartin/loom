@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, notes and suggestions on the PDF, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, and ⌘K's box.
+// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, and ⌘K's box.
 
 /** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
 export function day(time: string): string {
@@ -60,9 +60,9 @@ export const docs = {
 		zoom: 'Zoom',
 		zoomHint: 'The zoom. Type a percentage and press Enter; it is kept until you fit the pages to the width again.',
 		fit: (keys: string) => `Fit the pages to the pane’s width (${keys})`,
-		/** The stepper over notes and suggestions in the paper's order, each held open in turn. */
-		previous: (keys: string) => `Previous note or suggestion, its card held open (${keys})`,
-		next: (keys: string) => `Next note or suggestion, its card held open (${keys})`,
+		/** The stepper over comments and suggestions in the paper's order, each held open in turn. */
+		previous: (keys: string) => `Previous comment or suggestion, its card held open (${keys})`,
+		next: (keys: string) => `Next comment or suggestion, its card held open (${keys})`,
 		/** The review copy's toggle, by what it would show. */
 		copy: (keys: string) => `The review copy: the paper compiled with every pending suggestion in red, at the same place (${keys}). Your files are not changed.`,
 		paper: (keys: string) => `Back to the paper, at the same place (${keys})`,
@@ -81,8 +81,8 @@ export const docs = {
 			marks: 'show or hide the marks',
 			showMarks: 'show the marks',
 			hideMarks: 'hide the marks',
-			next: 'next note or suggestion',
-			previous: 'previous note or suggestion',
+			next: 'next comment or suggestion',
+			previous: 'previous comment or suggestion',
 			copy: 'review copy or paper',
 			beside: 'paper and review copy side by side'
 		}
@@ -116,8 +116,8 @@ export const docs = {
 		/** The marks' item, by what it will do, and its hover card. */
 		hideMarks: 'Hide marks',
 		showMarks: 'Show marks',
-		hideMarksHint: (keys: string) => `Hide the marks of notes and suggestions on their words, and the Lean glyphs in the margin (${keys}). Notes and suggestions still open from the reader’s arrows.`,
-		showMarksHint: (keys: string) => `Show the marks of notes and suggestions on their words, and the Lean glyphs in the margin (${keys})`,
+		hideMarksHint: (keys: string) => `Hide the marks of comments and suggestions on their words, and the Lean glyphs in the margin (${keys}). Comments and suggestions still open from the reader’s arrows.`,
+		showMarksHint: (keys: string) => `Show the marks of comments and suggestions on their words, and the Lean glyphs in the margin (${keys})`,
 		/** Hover text of Rendered where a file has no rendered page. */
 		sourceOnly: 'This .tex file is not part of the document, so it has no PDF.',
 		/** The leader's command, by what it would show. */
@@ -155,17 +155,17 @@ export const docs = {
 		/** While loom defines commands the paper uses and leaves undefined, such as `\lean`. */
 		supplies: (names: string[]) => `loom supplies ${names.map((n) => `\\${n}`).join(' and ')}, which this paper does not define; elsewhere it will not compile`
 	},
-	/** Notes and suggested edits on the page: the box that files one on a selection, an opened note, a suggestion's card. */
+	/** Comments and suggestions on the page: the box that files one on a selection, an opened comment, a suggestion's card. */
 	records: {
 		/** The filing box: its accessible name, and what it says of where the selection came from. */
-		file: 'note or suggestion on the selection',
+		file: 'comment or suggestion on the selection',
 		whole: 'the whole statement',
 		display: 'the whole display',
 		nowhere: 'loom finds no source for these words, as for a running head or a page number.',
 		/** The filing box's two kinds, and its fields. */
-		note: 'Note',
+		comment: 'Comment',
 		suggest: 'Suggest an edit',
-		noteField: 'your note',
+		commentField: 'your comment',
 		newField: 'the new text, as LaTeX',
 		whyField: 'why (optional)',
 		/** Under the new text: how it will read. */
@@ -174,16 +174,16 @@ export const docs = {
 		noWords: 'A suggestion replaces words; select the words it changes.',
 		cancel: 'Cancel',
 		save: 'File',
-		/** An opened note: its accessible name, its author and time, the words it was filed on where the page now differs, and its close button. */
-		opened: 'note',
+		/** An opened comment: its accessible name, its author and time, the words it was filed on where the page now differs, and its close button. */
+		opened: 'comment',
 		/** A card's ×, and its hover card. */
 		closeHint: 'Close this card (Escape)',
 		by: (who: string, when: string) => `${who} · ${day(when)}`,
 		originally: 'Filed on',
 		close: 'Close',
 		/** A suggestion's card. */
-		card: 'suggested edit',
-		suggestion: 'Suggested edit',
+		card: 'suggestion',
+		suggestion: 'Suggestion',
 		keep: 'Keep',
 		keepHint: 'Write this edit into the source, where its old words stand; Undo takes it back out.',
 		undo: 'Undo',
@@ -200,9 +200,9 @@ export const docs = {
 		discard: 'Discard',
 		discardHint: 'Set this edit aside without changing the source; Reopen brings it back.',
 		discarded: 'Discarded.',
-		/** A note's act, and what its card says once it is done. */
+		/** A comment's act, and what its card says once it is done. */
 		resolve: 'Resolve',
-		resolveHint: 'Mark this note answered; it leaves the page, and Reopen brings it back.',
+		resolveHint: 'Mark this comment answered; it leaves the page, and Reopen brings it back.',
 		resolved: 'Resolved.',
 		/** Taking back a Discard or a Resolve. */
 		reopen: 'Reopen',
@@ -212,7 +212,7 @@ export const docs = {
 			({
 				'stale-pdf': 'A newer PDF replaced this one; select again.',
 				'not-there': 'These words stand more than once in the statement; select more of them.',
-				'says-nothing': 'Write a note, or change the text.'
+				'says-nothing': 'Write a comment, or change the text.'
 			})[code ?? ''] ??
 			message ??
 			'loom serve did not answer.'

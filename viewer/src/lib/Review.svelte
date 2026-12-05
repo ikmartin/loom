@@ -21,7 +21,7 @@
 	let seeing = $state<{ page: number; y: number } | null>(null);
 	let section: HTMLElement;
 
-	const queueOf = (i: Item): Queue => (i.kind === 'gap' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
+	const queueOf = (i: Item): Queue => (i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
 	const deciding = $derived(ui.queue === 'decided');
 
 	// what waits, read afresh when a log, the PDF or a save changes

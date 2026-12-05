@@ -9,20 +9,20 @@ const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', 
 const theorem = { ...lemma, id: 2, env: 'theorem', printed: 'Theorem 2.10 (Localization for stacks with many words)', start: { page: 3, x: 72, y: 640 }, stop: { page: 3, x: 300, y: 560 } };
 const spot = { by: 'agent', time: '2026-12-02T10:00:00+00:00', body: 'Why?', state: 'placed', span: [0, 5] as [number, number], now: 'Let X' };
 const notes = [
-	{ ...spot, id: 'n-aaaaaaaa', result: 1, quote: 'Let X', boxes: [[1, 72, 590, 300, 640]] },
-	{ ...spot, id: 'n-bbbbbbbb', result: 2, quote: 'Let X', boxes: [[3, 72, 590, 300, 640]] },
-	{ ...spot, id: 'n-cccccccc', result: 2, quote: 'Let X', boxes: [[9, 72, 590, 300, 640]] }
+	{ ...spot, id: 'm-aaaaaaaa', result: 1, quote: 'Let X', boxes: [[1, 72, 590, 300, 640]] },
+	{ ...spot, id: 'm-bbbbbbbb', result: 2, quote: 'Let X', boxes: [[3, 72, 590, 300, 640]] },
+	{ ...spot, id: 'm-cccccccc', result: 2, quote: 'Let X', boxes: [[9, 72, 590, 300, 640]] }
 ];
 const suggestion = { ...spot, id: 's-aaaaaaaa', result: 1, old: 'Let X', new: 'Let Y', boxes: [[1, 72, 590, 300, 640]] };
 const lines = Array.from({ length: 12 }, (_, i) => (i === 0 ? 'Let X be a stack' : i === 2 || i === 8 ? 'Let X be three' : `page ${i + 1}`));
 
 async function open(page: Page, width: number, height: number) {
 	const server = await serve(page, { 1: pdf(lines) }, { 1: { block, results: [lemma, theorem] } });
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes, suggestions: [suggestion], problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: notes, suggestions: [suggestion], problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.setViewportSize({ width, height });
 	await page.goto('/');
-	await expect(page.locator('.reader.pages .page[data-page="1"] .mark.note')).toHaveCount(1);
+	await expect(page.locator('.reader.pages .page[data-page="1"] .mark.comment')).toHaveCount(1);
 	return server;
 }
 
@@ -63,14 +63,14 @@ for (const [width, height, column] of [
 		expect((await measured(page)).aside).toBe(0);
 		if (column !== 'opened') expect((await measured(page)).page).toBeGreaterThanOrEqual(width >= 720 ? 480 : 440);
 		// a note's card held open stands within the pane
-		const at = (await page.locator('.page[data-page="1"] .mark.note').boundingBox())!;
+		const at = (await page.locator('.page[data-page="1"] .mark.comment').boundingBox())!;
 		await page.mouse.click(at.x + 10, at.y + at.height / 2);
-		const card = (await page.getByRole('dialog', { name: 'note' }).boundingBox())!;
+		const card = (await page.getByRole('dialog', { name: 'comment' }).boundingBox())!;
 		const pane = (await page.locator('.reader.pages').boundingBox())!;
 		expect(card.x).toBeGreaterThanOrEqual(pane.x);
 		expect(card.x + card.width).toBeLessThanOrEqual(pane.x + pane.width);
 		// its × a 16-pixel glyph on its 28-pixel target
-		const close = page.getByRole('dialog', { name: 'note' }).getByRole('button', { name: 'Close' });
+		const close = page.getByRole('dialog', { name: 'comment' }).getByRole('button', { name: 'Close' });
 		expect((await close.boundingBox())!.width).toBe(28);
 		expect((await close.locator('svg').boundingBox())!.width).toBe(16);
 		if (process.env.LOOM_SHOTS) await page.screenshot({ path: `${process.env.LOOM_SHOTS}/stand-in-${width}x${height}-${column}.png` });
@@ -165,7 +165,7 @@ test('the zoom and fit to width work by pointer and by the leader, a step from f
 
 test('the marks hide and show from View ▾, the leader and Settings, and the arrows hold each card in turn from where the reader is', async ({ page }) => {
 	await open(page, 1280, 800);
-	const marks = page.locator('.reader.pages .mark.note');
+	const marks = page.locator('.reader.pages .mark.comment');
 	await expect(marks.first()).toBeVisible();
 	// no eye in the bar: an item beneath Rendered and Verbatim, saying what it will do, with its keys and a hover card
 	await expect(bar(page).getByRole('button', { name: /marks/i })).toHaveCount(0);
@@ -187,7 +187,7 @@ test('the marks hide and show from View ▾, the leader and Settings, and the ar
 	expect(rows.map((r) => r.inside)).toEqual([true, true]);
 	expect(new Set(rows.map((r) => r.right)).size).toBe(1);
 	await items.nth(2).hover();
-	await expect(page.getByRole('tooltip')).toContainText('Hide the marks of notes and suggestions on their words, and the Lean glyphs in the margin (Ctrl-l m)');
+	await expect(page.getByRole('tooltip')).toContainText('Hide the marks of comments and suggestions on their words, and the Lean glyphs in the margin (Ctrl-l m)');
 	await items.nth(2).click();
 	await expect(page.getByRole('menu', { name: 'View' })).toBeHidden();
 	await expect(marks.first()).toBeHidden();
@@ -208,22 +208,22 @@ test('the marks hide and show from View ▾, the leader and Settings, and the ar
 
 	// the arrows hold each record's card in turn, in the paper's order, scrolled to its words, hidden marks or not
 	const card = page.locator('.cards .card');
-	await bar(page).getByRole('button', { name: /^Next note or suggestion/ }).click();
-	await expect(card).toHaveAttribute('data-record', 'n-aaaaaaaa');
+	await bar(page).getByRole('button', { name: /^Next comment or suggestion/ }).click();
+	await expect(card).toHaveAttribute('data-record', 'm-aaaaaaaa');
 	await expect(bar(page)).toContainText('1 / 4');
 	await page.keyboard.press('Control+l');
 	await page.keyboard.press('n');
 	await expect(card).toHaveAttribute('data-record', 's-aaaaaaaa');
 	await page.keyboard.press('Control+l');
 	await page.keyboard.press('n');
-	await expect(card).toHaveAttribute('data-record', 'n-bbbbbbbb');
+	await expect(card).toHaveAttribute('data-record', 'm-bbbbbbbb');
 	await expect(bar(page).getByRole('textbox', { name: 'Page' })).toHaveValue('3');
 	await expect(card).toBeInViewport();
 	// closed, the next is the one after it, not the first
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Control+l');
 	await page.keyboard.press('n');
-	await expect(card).toHaveAttribute('data-record', 'n-cccccccc');
+	await expect(card).toHaveAttribute('data-record', 'm-cccccccc');
 	// from a place the reader went to, the next is the first after it, the previous the last before it
 	await page.keyboard.press('Escape');
 	const field = bar(page).getByRole('textbox', { name: 'Page' });
@@ -231,13 +231,13 @@ test('the marks hide and show from View ▾, the leader and Settings, and the ar
 	await field.press('Enter');
 	await page.keyboard.press('Control+l');
 	await page.keyboard.press('p');
-	await expect(card).toHaveAttribute('data-record', 'n-bbbbbbbb');
+	await expect(card).toHaveAttribute('data-record', 'm-bbbbbbbb');
 	await page.keyboard.press('Escape');
 	await field.fill('6');
 	await field.press('Enter');
 	await page.keyboard.press('Control+l');
 	await page.keyboard.press('n');
-	await expect(card).toHaveAttribute('data-record', 'n-cccccccc');
+	await expect(card).toHaveAttribute('data-record', 'm-cccccccc');
 });
 
 test('nothing in the bar moves when a control is pressed or while a compile runs', async ({ page }) => {
@@ -255,7 +255,7 @@ test('nothing in the bar moves when a control is pressed or while a compile runs
 	await expect(page.locator('header .status')).toHaveText('compiling');
 	await same();
 	server.next({ compiling: false });
-	for (const name of [/^The review copy/, /side by side/, /review copy alone/, /^Back to the paper/, /^Zoom in/, /^Fit the pages/, /^Next note/]) {
+	for (const name of [/^The review copy/, /side by side/, /review copy alone/, /^Back to the paper/, /^Zoom in/, /^Fit the pages/, /^Next comment/]) {
 		await bar(page).getByRole('button', { name }).click();
 		await page.mouse.move(5, 5);
 		await same();
@@ -319,9 +319,9 @@ test('as many controls as fit show, the rest behind ⋯ in their order, and thos
 	await expect(spill).toBeHidden();
 	await more.click();
 	await expect(spill.getByRole('button', { name: /^Fit the pages/ })).toHaveAttribute('aria-pressed', 'false');
-	await spill.getByRole('button', { name: /^Next note/ }).click();
+	await spill.getByRole('button', { name: /^Next comment/ }).click();
 	await expect(spill).toBeHidden();
-	await expect(page.getByRole('dialog', { name: 'note' })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: 'comment' })).toBeVisible();
 });
 
 test('with the column folded, Settings opens from the strip’s gear and from the leader', async ({ page }) => {

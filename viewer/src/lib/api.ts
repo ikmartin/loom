@@ -4,7 +4,7 @@ import type { Names } from './tex';
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its notes, suggestions, tasks and confirmations, that of the person's own settings, and that of the source and suggestions a review copy stands for. */
+/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, that of the person's own settings, and that of the source and suggestions a review copy stands for. */
 export type State = {
 	version: number;
 	document: string | null;
@@ -140,7 +140,7 @@ export type Box = [number, number, number, number, number];
 
 /** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
 type Spot = { id: string; by: string; name?: string; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
-export type Note = Spot & { quote: string };
+export type Comment = Spot & { quote: string };
 /** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
 export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };
 /** A declaration a result's `\lean` names: Lean's latest verdict on it, in the Lean check's words; its statement as lean/ writes it ('' where lean/ does not hold it); and each of the project's own declarations that statement names. */
@@ -148,12 +148,12 @@ export type Declared = { name: string; said: string; text: string; uses: { name:
 /** A part of a confirmation that changed since it was made: its statement, a result it uses (`name` its head, `via` the head of the result through which it uses it, '' where directly), a declaration its `\lean` names, or one of the project's that declaration's statement names (`meant`); its text as confirmed and now, '' where it is gone. */
 export type Part = { kind: 'statement' | 'result' | 'lean' | 'meant'; name: string; via: string; was: string; now: string };
 /** A result whose `\lean` names its Lean, by its id in `/api/report`: how the person's confirmation that the Lean states what it states stands (`unconfirmed`; `confirmed`, Lean not yet accepting it on its standard axioms; `formalized`; `stale` with what `changed` since, part by part in `parts`; or `blocked` by each `\todo` in its statement, `todos`), the confirmation's `id` and `time` (null for none), why Confirm would be refused now (`unready`, '' for not), its statement's source and each result it uses with its head and source, its Lean, and whether that Lean states a proof (`proof`, false for definitions alone). */
-export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' | 'formalized' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; parts: Part[]; todos: Gap[]; unready: string; statement: string; uses: Used[]; lean: Declared[]; proof: boolean };
+export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' | 'formalized' | 'stale' | 'blocked'; id: string | null; time: string | null; changed: string[]; parts: Part[]; todos: Todo[]; unready: string; statement: string; uses: Used[]; lean: Declared[]; proof: boolean };
 /** A result a statement uses: its head and its source. */
 export type Used = { head: string; text: string };
 
-/** `/api/records`: the document's notes and suggestions on one PDF, and each result whose `\lean` names its Lean. */
-export type Records = { notes: Note[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[] };
+/** `/api/records`: the document's comments and suggestions on one PDF, and each result whose `\lean` names its Lean. */
+export type Records = { comments: Comment[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[] };
 
 /** The records of PDF `version`; throws once a newer compile has replaced it. */
 export async function records(version: number, get: typeof fetch = fetch): Promise<Records> {
@@ -163,11 +163,11 @@ export async function records(version: number, get: typeof fetch = fetch): Promi
 }
 
 /** A `\todo` in a result: its file, line and words. */
-export type Gap = { file: string; line: number; text: string };
+export type Todo = { file: string; line: number; text: string };
 
-/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A note carries its quote and words, an edit (and a task) its old and new text and why, a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a gap or a confirmation its result's id in `/api/report`, and a gap its proofs' source. */
+/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
 export type Item = {
-	kind: 'suggestion' | 'task' | 'note' | 'confirmation' | 'gap';
+	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo';
 	id: string;
 	state: string;
 	head: string;
@@ -187,7 +187,7 @@ export type Item = {
 	result?: number | null;
 	proofs?: string[];
 	changed?: string[];
-	gaps?: Gap[];
+	todos?: Todo[];
 	lean?: Declared[];
 	uses?: Used[];
 	unready?: string;

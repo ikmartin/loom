@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Note, Records, Report, Suggestion } from '../../src/lib/api';
+import type { Comment, Records, Report, Suggestion } from '../../src/lib/api';
 import { HEAD, PAD, anchorOf, marksOf, ordered } from '../../src/lib/marks';
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
@@ -8,25 +8,25 @@ const report: Report = {
 	results: [{ id: 3, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'main.tex', lines: [4, 6], start: { page: 2, x: 72, y: 600 }, stop: null }]
 };
 const spot = { by: 'person', time: '2026-12-02T10:00:00+00:00', body: '', result: 3, span: null, now: '' };
-const note = (id: string, state: string, boxes: Note['boxes'] = []): Note => ({ ...spot, id, state, boxes, quote: boxes.length ? 'x' : '' });
+const comment = (id: string, state: string, boxes: Comment['boxes'] = []): Comment => ({ ...spot, id, state, boxes, quote: boxes.length ? 'x' : '' });
 const suggestion = (id: string, state: string, boxes: Suggestion['boxes'] = []): Suggestion => ({ ...spot, id, state, boxes, old: 'a', new: 'b' });
 
 describe('records at rest', () => {
-	it('mark a note on its words, one on its result whole on the result’s first line, a pending suggestion on its old words and a stale one on the first line too, never beside the page', () => {
+	it('mark a comment on its words, one on its result whole on the result’s first line, a pending suggestion on its old words and a stale one on the first line too, never beside the page', () => {
 		const records: Records = {
-			notes: [note('n-1', 'placed', [[2, 100, 590, 200, 600]]), note('n-2', 'whole')],
+			comments: [comment('m-1', 'placed', [[2, 100, 590, 200, 600]]), comment('m-2', 'whole')],
 			suggestions: [suggestion('s-1', 'placed', [[2, 120, 570, 180, 580]]), suggestion('s-2', 'stale'), suggestion('s-3', 'kept')],
 			problems: []
 		};
 		expect(marksOf(records, report)).toEqual([
-			{ id: 'n-1', kind: 'note', page: 2, left: 100 - PAD, bottom: 590 - PAD, right: 200 + PAD, top: 600 + PAD },
-			{ id: 'n-2', kind: 'whole', page: 2, left: 72, right: 72 + 468, bottom: 600 - HEAD.below, top: 600 + HEAD.above },
+			{ id: 'm-1', kind: 'comment', page: 2, left: 100 - PAD, bottom: 590 - PAD, right: 200 + PAD, top: 600 + PAD },
+			{ id: 'm-2', kind: 'whole', page: 2, left: 72, right: 72 + 468, bottom: 600 - HEAD.below, top: 600 + HEAD.above },
 			{ id: 's-1', kind: 'suggestion', page: 2, left: 120 - PAD, bottom: 570 - PAD, right: 180 + PAD, top: 580 + PAD },
 			{ id: 's-2', kind: 'stale', page: 2, left: 72, right: 72 + 468, bottom: 600 - HEAD.below, top: 600 + HEAD.above }
 		]);
 		expect(marksOf(null, report)).toEqual([]);
 		// stepped through in the paper's order: by page, then down it
-		expect(ordered(marksOf(records, report))).toEqual(['n-2', 's-2', 'n-1', 's-1']);
+		expect(ordered(marksOf(records, report))).toEqual(['m-2', 's-2', 'm-1', 's-1']);
 	});
 
 	it('anchor a card at its words, else at the head of what it stands on, else at its result’s head, else nowhere', () => {
@@ -36,13 +36,13 @@ describe('records at rest', () => {
 		expect(anchorOf({ boxes: [], result: 9 }, report)).toBeNull();
 	});
 
-	it('mark a note on a proof or a paragraph whole on its own first line, not its result’s', () => {
-		const onProof = { ...note('n-3', 'whole'), at: { page: 3, y: 500 } };
-		const onProse = { ...note('n-4', 'whole'), result: null, at: { page: 4, y: 300 } };
+	it('mark a comment on a proof or a paragraph whole on its own first line, not its result’s', () => {
+		const onProof = { ...comment('m-3', 'whole'), at: { page: 3, y: 500 } };
+		const onProse = { ...comment('m-4', 'whole'), result: null, at: { page: 4, y: 300 } };
 		const [left, right] = [72, 72 + 468];
-		expect(marksOf({ notes: [onProof, onProse], suggestions: [], problems: [] }, report)).toEqual([
-			{ id: 'n-3', kind: 'whole', page: 3, left, right, bottom: 500 - HEAD.below, top: 500 + HEAD.above },
-			{ id: 'n-4', kind: 'whole', page: 4, left, right, bottom: 300 - HEAD.below, top: 300 + HEAD.above }
+		expect(marksOf({ comments: [onProof, onProse], suggestions: [], problems: [] }, report)).toEqual([
+			{ id: 'm-3', kind: 'whole', page: 3, left, right, bottom: 500 - HEAD.below, top: 500 + HEAD.above },
+			{ id: 'm-4', kind: 'whole', page: 4, left, right, bottom: 300 - HEAD.below, top: 300 + HEAD.above }
 		]);
 	});
 

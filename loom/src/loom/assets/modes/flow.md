@@ -1,6 +1,6 @@
 ---
 name: loom-flow
-description: "Loom's flow mode: reading order and clarity for a named reader, with the same mathematics; sentence changes filed as suggested edits on the page, structural ones as notes. Named as \"a flow pass on Section 2\" or \"run it through flow\"."
+description: "Loom's flow mode: reading order and clarity for a named reader, with the same mathematics; sentence changes filed as suggestions on the page, structural ones as comments. Named as \"a flow pass on Section 2\" or \"run it through flow\"."
 ---
 
 # Mode: flow
@@ -11,7 +11,7 @@ When it fits: reading order and clarity for a named reader, with the same mathem
 
 Revise a passage for the order it is read in and the clarity of each sentence, for the reader the person names — "someone who knows the paper's earlier sections", "me". With nobody named, the reader is the person.
 
-**The mathematics does not change.** No hypothesis is added, dropped or weakened; no argument is replaced by a citation; no statement changes (those are simplify and referee). An error that surfaces is flagged at the top and its passage left untouched. Every original sentence is kept or its removal recorded, and the exact words a note quotes stay as they are, so that it stays where it is, unless the note asks for them to change.
+**The mathematics does not change.** No hypothesis is added, dropped or weakened; no argument is replaced by a citation; no statement changes (those are simplify and referee). An error that surfaces is flagged at the top and its passage left untouched. Every original sentence is kept or its removal recorded, and the exact words a comment quotes stay as they are, so that it stays where it is, unless the comment asks for them to change.
 
 **Structure before sentences.** When the passage's organization is in question, settle [structure-map] and the structural changes first, then polish sentences once, in their final place. The document's order is its source's; `loom resolve WHAT` gives each result's consumers.
 
@@ -31,7 +31,7 @@ The changes, by type — name a new one in the same style and define it in one c
 
 ## Where changes go
 
-The sentence-level types are suggested edits carrying the new text. A structural one — dissolve, a reordering, a hypothesis moved between results — is a note on the first result it touches, describing the move and the new order, beside suggested edits for the sentences it changes in place; never move text yourself.
+The sentence-level types are suggestions carrying the new text. A structural one — dissolve, a reordering, a hypothesis moved between results — is a comment on the first result it touches, describing the move and the new order, beside suggestions for the sentences it changes in place; never move text yourself.
 
 ## Report
 

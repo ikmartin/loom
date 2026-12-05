@@ -15,7 +15,7 @@ Write the statement first and check it against the plan. Then the proof: cite ea
 
 ## Where it goes
 
-In your reply, as LaTeX the person can paste, saying where it belongs. A change to an existing result's own text is a suggested edit on that result. Into a file only when the person asks for one, the file they name; never into their document.
+In your reply, as LaTeX the person can paste, saying where it belongs. A change to an existing result's own text is a suggestion on that result. Into a file only when the person asks for one, the file they name; never into their document.
 
 ## Report
 

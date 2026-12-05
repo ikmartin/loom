@@ -11,7 +11,7 @@ When it fits: a question asked in passing whose answer is worth finding again â€
 
 A short, durable answer. Prioritize brevity, clarity and accuracy, in that order, and check the answer once against the source or a work's own text before writing it.
 
-If the answer needs worked examples, edge cases or a stress test, that is the question mode. If it turns up a fault in the document, file it as a note on the result it is in, and say so.
+If the answer needs worked examples, edge cases or a stress test, that is the question mode. If it turns up a fault in the document, file it as a comment on the result it is in, and say so.
 
 ## Report
 

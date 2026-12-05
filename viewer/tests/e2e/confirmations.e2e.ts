@@ -22,7 +22,7 @@ const leaned = (result: number, more: Partial<Confirmation> = {}): Confirmation 
 /** The stand-in's confirmations, which the test changes as an edit or a Lean check would, and the POSTs to `/api/confirm` and `/api/withdraw`, a withdrawal leaving the result unconfirmed. */
 async function confirming(page: Page, results: number[] = [1]) {
 	const kept: { confirmations: Confirmation[]; sent: Record<string, unknown>[] } = { confirmations: results.map((r) => leaned(r)), sent: [] };
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations: kept.confirmations, problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], confirmations: kept.confirmations, problems: [] } }));
 	await page.route('**/api/confirm', (route: Route) => {
 		kept.sent.push(route.request().postDataJSON() as Record<string, unknown>);
 		kept.confirmations = kept.confirmations.map((c) => (c.result === 1 ? { ...c, state: 'formalized', id: 'c-aaaaaaaa', time: TIME } : c));
@@ -320,7 +320,7 @@ test('a glyph never covers the paper’s ink: past a note in the right margin, e
 	const drawn = Object.fromEntries(notes.map((boxes, i) => [i, fill(...boxes)]));
 	await serve(page, { 1: pdf(['one', 'two', 'three'], drawn) }, { 1: { block, results: [at(1), at(2), at(3)] } });
 	const confirmations = [1, 2, 3].map((result) => leaned(result, { state: 'formalized', id: `c-${result}`, time: TIME, proof: result !== 3 }));
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations, problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], confirmations, problems: [] } }));
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 

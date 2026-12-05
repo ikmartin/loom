@@ -1,4 +1,4 @@
-"""The one door into a person's file: Keep writes a suggested edit's new text in place of its old, and an undo takes one Keep back out.
+"""The one door into a person's file: Keep writes a suggestion's new text in place of its old, and an undo takes one Keep back out.
 
 Every act holds the one lock all loom processes take (`LOCK`), settles any act cut short before it, and journals itself, the bytes it replaces among it, before it writes (`JOURNAL`, this machine's alone and never committed). It writes the file whole: a temporary file beside it, the file read once more and the act refused if it changed meanwhile, a rename. Loom keeps no versions, git does; the journal undoes each Keep once, where the text it wrote and the `CONTEXT` lines either side still stand in the file once, as that Keep left them.
 """

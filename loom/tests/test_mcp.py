@@ -33,14 +33,14 @@ def calling(n: int, name: str, **arguments: Any) -> dict[str, Any]:
 def test_the_tools_are_the_table_s_commands_with_their_options_as_arguments() -> None:
     tools = {t["name"]: t for t in mcp.listed()}
     assert set(tools) == {"loom_" + c.replace(" ", "_") for c in AGENT_COMMANDS if c != "mcp"}
-    note = tools["loom_note"]["inputSchema"]
+    note = tools["loom_comment"]["inputSchema"]
     assert set(note["properties"]) == {"what", "says", "quote", "main"} and note["required"] == ["what"]
     assert note["properties"]["what"]["type"] == "string" and not note["additionalProperties"]
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["names"]["type"] == "array"
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["record"]["type"] == "boolean"
     assert tools["loom_resolve"]["description"].startswith("Show the result of the main document that WHAT names")
-    assert mcp.argv("loom_note", {"what": "Lemma 1", "says": "Why?"}, Path("/q")) == [
-        "note", "--quilt", "/q", "--says", "Why?", "--", "Lemma 1"
+    assert mcp.argv("loom_comment", {"what": "Lemma 1", "says": "Why?"}, Path("/q")) == [
+        "comment", "--quilt", "/q", "--says", "Why?", "--", "Lemma 1"
     ]  # fmt: skip
 
 
@@ -53,11 +53,11 @@ def test_a_client_lists_the_tools_and_each_call_runs_its_command_as_an_agent_s(t
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
         calling(2, "loom_resolve", what="Lemma 1"),
-        calling(3, "loom_note", what="Lemma 1", quote="an even cycle", says="Why even?"),
-        calling(4, "loom_note", what="Lemma 1", says="-"),
+        calling(3, "loom_comment", what="Lemma 1", quote="an even cycle", says="Why even?"),
+        calling(4, "loom_comment", what="Lemma 1", says="-"),
         calling(5, "loom_resolve", what="Lemma 9"),
         calling(6, "loom_keep", id="s-aaaaaaaa"),
-        calling(7, "loom_note", what="Lemma 1", quilt="/elsewhere"),
+        calling(7, "loom_comment", what="Lemma 1", quilt="/elsewhere"),
         {"jsonrpc": "2.0", "id": 8, "method": "resources/list"},
         "not json",
     )
@@ -66,12 +66,12 @@ def test_a_client_lists_the_tools_and_each_call_runs_its_command_as_an_agent_s(t
     assert len(answers[1]["result"]["tools"]) == len(AGENT_COMMANDS) - 1
     resolved = answers[2]["result"]
     assert not resolved["isError"] and resolved["content"][0]["text"].startswith("Lemma 1, main.tex lines 4–6")
-    assert answers[3]["result"]["content"][0]["text"] == "Filed a note on Lemma 1 (main.tex:4), on the words quoted."
-    [note] = records.read(q.root).notes.values()
+    assert answers[3]["result"]["content"][0]["text"] == "Filed a comment on Lemma 1 (main.tex:4), on the words quoted."
+    [note] = records.read(q.root).comments.values()
     assert (note.by, note.quote, note.body) == ("agent", "an even cycle", "Why even?")
     assert "is -, which a shell reads from stdin" in answers[4]["error"]["message"]
     assert answers[5]["result"]["isError"] and "names no result" in answers[5]["result"]["content"][0]["text"]
-    assert answers[6]["error"]["code"] == -32602 and answers[7]["error"]["message"] == "loom_note takes no quilt"
+    assert answers[6]["error"]["code"] == -32602 and answers[7]["error"]["message"] == "loom_comment takes no quilt"
     assert answers[8]["error"]["code"] == -32601 and answers[9]["error"]["code"] == -32700
 
 

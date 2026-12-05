@@ -13,7 +13,7 @@ Apply this framework to the paper's source, focusing on verbal intuition in ever
 
 ## Where findings go
 
-The four blocks are your reply. A fault you find in the quilt's own document is a note on the result it is in; one in another paper goes in your reply.
+The four blocks are your reply. A fault you find in the quilt's own document is a comment on the result it is in; one in another paper goes in your reply.
 
 ## Report
 

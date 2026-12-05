@@ -1,6 +1,6 @@
 ---
 name: loom-review
-description: "Loom's review mode: the person's text improved before someone else reads it — errors, citations, wording and clarity, every finding graded with drop-in text — filed as notes and suggested edits on the page. Named as \"review Section 3\" or \"run it through review\"."
+description: "Loom's review mode: the person's text improved before someone else reads it — errors, citations, wording and clarity, every finding graded with drop-in text — filed as comments and suggestions on the page. Named as \"review Section 3\" or \"run it through review\"."
 ---
 
 # Mode: review
@@ -11,7 +11,7 @@ When it fits: improving a text before someone else reads it — errors, citation
 
 A referee aiming to improve the source rather than to reject it. Where referee hunts for a reason the result is wrong, review reads for everything that would make the text better. Work through the target in order, reading each result with what it uses (`loom resolve WHAT`), and look for each of these in turn:
 
-- **new citations**: an argument that a citation could replace. Verify the source; citing from memory, say so in the finding and grade it `memory-grade`. A work the bibliography lacks is named in a note.
+- **new citations**: an argument that a citation could replace. Verify the source; citing from memory, say so in the finding and grade it `memory-grade`. A work the bibliography lacks is named in a comment.
 - **bad citations**: a citation that is wrong, or that does not cover the use made of it.
 - **unnecessary hypotheses**: a hypothesis no step consumes.
 - **merge-or-delete**: redundant lemmas, duplicated arguments, scaffolding.
@@ -23,7 +23,7 @@ A referee aiming to improve the source rather than to reject it. Where referee h
 
 ## Where findings go
 
-Every finding says how serious it is, by how bad the fault is: a grammar fault is minor because the fault is small. A fault you can fix is a suggested edit carrying the drop-in text; one you cannot fix is a note. The person reads them in place on the page, and [referee-review] lists them all, grouped by how serious each is.
+Every finding says how serious it is, by how bad the fault is: a grammar fault is minor because the fault is small. A fault you can fix is a suggestion carrying the drop-in text; one you cannot fix is a comment. The person reads them in place on the page, and [referee-review] lists them all, grouped by how serious each is.
 
 ## Report
 

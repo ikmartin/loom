@@ -18,13 +18,13 @@ type Item = Record<string, unknown> & { kind: string; id: string };
 /** What waits, in the paper's order, as `/api/waiting` lists it. */
 function items(): Item[] {
 	return [
-		{ kind: 'note', id: 'n-aaaaaaaa', state: 'placed', by: 'agent', time: T, span: at('a stack'), quote: 'a stack', now: 'a stack', body: '**Question.** Which stack? The rest of a long note, read whole once opened.', ...where },
+		{ kind: 'comment', id: 'm-aaaaaaaa', state: 'placed', by: 'agent', time: T, span: at('a stack'), quote: 'a stack', now: 'a stack', body: '**Question.** Which stack? The rest of a long note, read whole once opened.', ...where },
 		{ kind: 'suggestion', id: 's-aaaaaaaa', record: 's-aaaaaaaa', state: 'placed', by: 'agent', time: T, span: at('a field'), old: 'a field', new: 'a field \\(k\\)', body: 'Name it, as in Lemma~\\ref{stack}.', now: 'a field', ...where },
 		{ kind: 'suggestion', id: 's-bbbbbbbb', record: 's-bbbbbbbb', state: 'stale', by: 'agent', time: T, span: null, old: 'over k', new: 'over \\(k\\)', body: '', made: false, ...where },
 		{ kind: 'suggestion', id: 's-cccccccc', record: 's-cccccccc', state: 'stale', by: 'agent', time: T, span: null, old: 'e_T(E_0)', new: 'e_T(E^0)', body: '', made: true, ...where },
-		{ kind: 'confirmation', id: 'c-aaaaaaaa', state: 'stale', time: T, result: 2, head: 'Theorem 2', text: 'Every \\(X\\) has a point, by Lemma~\\ref{stack}. \\lean{X.point}', span: null, proofs: [], file: 'draft.tex', lines: [10, 14], at: { page: 1, y: 500 }, changed: ['Lemma 1, which it uses, changed'], gaps: [], lean: [{ name: 'X.point', said: 'Lean accepted X.point, resting on no axiom (incremental check of 2026-12-02, current)', text: 'theorem point (X : Stack) : Nonempty X', uses: [] }], unready: '', uses: [{ head: 'Lemma 1', text: 'Let \\(X\\) be a scheme.' }], parts: [{ kind: 'result', name: 'Lemma 1', via: '', was: 'Let \\(X\\) be a stack.', now: 'Let \\(X\\) be a scheme.' }] },
-		{ kind: 'gap', id: 'draft.tex:20', state: 'blocked', time: null, result: 3, head: 'Lemma 3', text: 'A gap.\\todo{fill this}', span: null, proofs: [], file: 'draft.tex', lines: [20, 22], at: null, changed: [], gaps: [{ file: 'draft.tex', line: 21, text: 'fill this' }] },
-		{ kind: 'confirmation', id: 'lean:draft.tex:24', state: 'unconfirmed', time: null, result: 4, head: 'Lemma 4', text: 'Every \\(G\\) acts. \\lean{G.acts}', span: null, proofs: [], file: 'draft.tex', lines: [24, 26], at: null, changed: [], gaps: [], lean: [{ name: 'G.acts', said: 'no Lean check has read G.acts; loom lean check G.acts reads it', text: '', uses: [] }], unready: 'Lean has not read G.acts as lean/ stands now; ask an agent to run loom lean check, then confirm' }
+		{ kind: 'confirmation', id: 'c-aaaaaaaa', state: 'stale', time: T, result: 2, head: 'Theorem 2', text: 'Every \\(X\\) has a point, by Lemma~\\ref{stack}. \\lean{X.point}', span: null, proofs: [], file: 'draft.tex', lines: [10, 14], at: { page: 1, y: 500 }, changed: ['Lemma 1, which it uses, changed'], todos: [], lean: [{ name: 'X.point', said: 'Lean accepted X.point, resting on no axiom (incremental check of 2026-12-02, current)', text: 'theorem point (X : Stack) : Nonempty X', uses: [] }], unready: '', uses: [{ head: 'Lemma 1', text: 'Let \\(X\\) be a scheme.' }], parts: [{ kind: 'result', name: 'Lemma 1', via: '', was: 'Let \\(X\\) be a stack.', now: 'Let \\(X\\) be a scheme.' }] },
+		{ kind: 'todo', id: 'draft.tex:20', state: 'blocked', time: null, result: 3, head: 'Lemma 3', text: 'A gap.\\todo{fill this}', span: null, proofs: [], file: 'draft.tex', lines: [20, 22], at: null, changed: [], todos: [{ file: 'draft.tex', line: 21, text: 'fill this' }] },
+		{ kind: 'confirmation', id: 'lean:draft.tex:24', state: 'unconfirmed', time: null, result: 4, head: 'Lemma 4', text: 'Every \\(G\\) acts. \\lean{G.acts}', span: null, proofs: [], file: 'draft.tex', lines: [24, 26], at: null, changed: [], todos: [], lean: [{ name: 'G.acts', said: 'no Lean check has read G.acts; loom lean check G.acts reads it', text: '', uses: [] }], unready: 'Lean has not read G.acts as lean/ stands now; ask an agent to run loom lean check, then confirm' }
 	];
 }
 
@@ -34,12 +34,12 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 	const decided: Item[] = [];
 	const sent: Record<string, Record<string, unknown>[]> = {};
 	const state = { records: 1, pdf: 1 };
-	const notes = () => list.filter((i) => i.kind === 'note').map((i) => ({ ...i, result: 1, boxes: [[1, 72, 590, 300, 640]] }));
+	const notes = () => list.filter((i) => i.kind === 'comment').map((i) => ({ ...i, result: 1, boxes: [[1, 72, 590, 300, 640]] }));
 	const edits = () => list.filter((i) => i.kind === 'suggestion' || i.kind === 'task').map((i) => ({ ...i, id: i.record, result: 1, boxes: i.state === 'placed' ? [[1, 72, 540, 300, 560]] : [], task: i.kind === 'task' ? i.id : null }));
 	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: state.pdf, items: list, decided } }));
 	await page.route('**/api/records*', (route: Route) => {
 		if (Number(new URL(route.request().url()).searchParams.get('v')) !== state.pdf) return route.fulfill({ status: 409, body: 'a newer PDF replaced it' });
-		return route.fulfill({ json: { notes: notes(), suggestions: edits(), confirmations: [], problems: [] } });
+		return route.fulfill({ json: { comments: notes(), suggestions: edits(), confirmations: [], problems: [] } });
 	});
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/{resolve,reopen,discard,redo,drop,keep,undo,confirm,withdraw}', (route: Route) => {
@@ -90,7 +90,7 @@ async function open(page: Page) {
 	const stand = await waiting(page, server);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/');
-	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
+	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
 	const views = page.getByRole('navigation', { name: 'Views' });
 	return { errors, late, drawn, server, stand, views };
 }
@@ -102,9 +102,9 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 
 	const review = page.getByRole('region', { name: 'Review' });
-	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggested edits, 1 note, 2 confirmations and 1 to-do.');
+	await expect(review.locator('.whole')).toHaveText('Waiting for you: 3 suggestions, 1 comment, 2 confirmations and 1 to-do.');
 	expect(await review.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id))).toEqual(items().map((i) => i.id));
-	await expect(row(page, 'n-aaaaaaaa').locator('.gist strong')).toHaveText('Question.');
+	await expect(row(page, 'm-aaaaaaaa').locator('.gist strong')).toHaveText('Question.');
 	await expect(row(page, 's-aaaaaaaa').locator('.gist ins mjx-container')).toBeAttached(); // an insertion: nothing struck
 	await expect(row(page, 's-cccccccc')).toContainText('already made');
 	await expect(row(page, 's-cccccccc').locator('.acts button')).toHaveText(['Discard']);
@@ -119,7 +119,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	expect(await queues.getByRole('button').evaluateAll((els) => els.map((e) => e.textContent))).toEqual([
 		'Everything7',
 		'Confirmations to make or renew2',
-		'Notes to resolve1',
+		'Comments to answer or resolve1',
 		'Suggestions to keep or discard3',
 		'To-dos to finish1',
 		'Waiting for an agent0',
@@ -133,13 +133,13 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await queues.getByRole('button', { name: /Everything/ }).click();
 
 	// a note opens to its whole words first, then what it stands on with its words marked, the gist gone
-	const fold = row(page, 'n-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' });
+	const fold = row(page, 'm-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' });
 	expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(28);
 	await fold.click();
-	await expect(row(page, 'n-aaaaaaaa').locator('.said-whole')).toContainText('The rest of a long note, read whole once opened.');
-	await expect(row(page, 'n-aaaaaaaa').locator('.gist')).toHaveCount(0);
-	await expect(row(page, 'n-aaaaaaaa').locator('.source mark')).toHaveText('a stack');
-	await expect(row(page, 'n-aaaaaaaa').locator('.source')).toContainText('[Rom05]'); // a citation as the PDF prints it
+	await expect(row(page, 'm-aaaaaaaa').locator('.said-whole')).toContainText('The rest of a long note, read whole once opened.');
+	await expect(row(page, 'm-aaaaaaaa').locator('.gist')).toHaveCount(0);
+	await expect(row(page, 'm-aaaaaaaa').locator('.source mark')).toHaveText('a stack');
+	await expect(row(page, 'm-aaaaaaaa').locator('.source')).toContainText('[Rom05]'); // a citation as the PDF prints it
 
 	// an edit opens to its statement, the old struck and the new in place, its reason with its reference printed
 	await row(page, 's-aaaaaaaa').getByRole('button', { name: 'Show what it stands on' }).click();
@@ -178,11 +178,11 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	// j and k move between rows; the sentence stays atop
 	await page.locator('body').click({ position: { x: 1300, y: 880 } });
 	await page.keyboard.press('j');
-	await expect(row(page, 'n-aaaaaaaa').getByRole('button', { name: /what it stands on/ })).toBeFocused();
+	await expect(row(page, 'm-aaaaaaaa').getByRole('button', { name: /what it stands on/ })).toBeFocused();
 	await page.keyboard.press('j');
 	await expect(row(page, 's-aaaaaaaa').getByRole('button', { name: /what it stands on/ })).toBeFocused();
 	await page.keyboard.press('k');
-	await expect(row(page, 'n-aaaaaaaa').getByRole('button', { name: /what it stands on/ })).toBeFocused();
+	await expect(row(page, 'm-aaaaaaaa').getByRole('button', { name: /what it stands on/ })).toBeFocused();
 	await review.evaluate((el) => (el.scrollTop = 400));
 	expect((await review.locator('.whole').boundingBox())!.y).toBeLessThan(40);
 	await expect(page.locator('body')).not.toContainText(/verif|standing/i);
@@ -196,14 +196,14 @@ test('each act is a POST from the page, its row holding still with the act that 
 	const { sent } = stand;
 
 	// a row acted on holds still, and so does the one after it
-	const y = [await top(page, 'n-aaaaaaaa'), await top(page, 's-aaaaaaaa')];
-	await act('n-aaaaaaaa', 'Resolve');
-	await expect(row(page, 'n-aaaaaaaa')).toContainText('Resolved.');
-	expect([await top(page, 'n-aaaaaaaa'), await top(page, 's-aaaaaaaa')]).toEqual(y);
-	expect(sent['/api/resolve']).toEqual([{ id: 'n-aaaaaaaa' }]);
-	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggested edits, 2 confirmations and 1 to-do.');
-	await act('n-aaaaaaaa', 'Reopen');
-	await expect(row(page, 'n-aaaaaaaa').getByRole('button', { name: 'Resolve' })).toBeVisible();
+	const y = [await top(page, 'm-aaaaaaaa'), await top(page, 's-aaaaaaaa')];
+	await act('m-aaaaaaaa', 'Resolve');
+	await expect(row(page, 'm-aaaaaaaa')).toContainText('Resolved.');
+	expect([await top(page, 'm-aaaaaaaa'), await top(page, 's-aaaaaaaa')]).toEqual(y);
+	expect(sent['/api/resolve']).toEqual([{ id: 'm-aaaaaaaa' }]);
+	await expect(page.locator('.whole')).toHaveText('Waiting for you: 3 suggestions, 2 confirmations and 1 to-do.');
+	await act('m-aaaaaaaa', 'Reopen');
+	await expect(row(page, 'm-aaaaaaaa').getByRole('button', { name: 'Resolve' })).toBeVisible();
 
 	// Keep, then a recompile, then Undo: the row says it is undone, offers nothing, and holds until the list places it again
 	await act('s-aaaaaaaa', 'Keep');
@@ -244,16 +244,16 @@ test('each act is a POST from the page, its row holding still with the act that 
 	expect(sent['/api/withdraw']).toEqual([{ id: 'c-cccccccc' }]);
 
 	// what was decided, taken back from the column's foot after leaving Review
-	await act('n-aaaaaaaa', 'Resolve');
+	await act('m-aaaaaaaa', 'Resolve');
 	await act('s-cccccccc', 'Discard');
 	await views.getByRole('button', { name: 'Docs', exact: true }).click();
-	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(0); // the resolved note's mark is gone at once
+	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(0); // the resolved note's mark is gone at once
 	await views.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Decided/ }).click();
 	await expect(page.locator('.whole')).toHaveText(/^Decided in the last seven days: \d items, newest first/);
-	await act('n-aaaaaaaa', 'Reopen');
-	await expect(row(page, 'n-aaaaaaaa')).toContainText('Taken back.');
-	expect(sent['/api/reopen']).toEqual([{ id: 'n-aaaaaaaa' }, { id: 'n-aaaaaaaa' }]);
+	await act('m-aaaaaaaa', 'Reopen');
+	await expect(row(page, 'm-aaaaaaaa')).toContainText('Taken back.');
+	expect(sent['/api/reopen']).toEqual([{ id: 'm-aaaaaaaa' }, { id: 'm-aaaaaaaa' }]);
 
 	// Docs: the stale card, held from its tab, leaves the edit for an agent
 	await views.getByRole('button', { name: 'Docs', exact: true }).click();
@@ -280,7 +280,7 @@ test('a row decided beside one decided before the list was read again holds its 
 	await expect(row(page, 's-bbbbbbbb')).toContainText('Discarded.');
 	expect(await beneath(page, discarded)).toBe('Undo');
 	expect([await top(page, 's-aaaaaaaa'), await top(page, 's-bbbbbbbb')]).toEqual(y);
-	expect((await order()).slice(0, 3)).toEqual(['n-aaaaaaaa', 's-aaaaaaaa', 's-bbbbbbbb']);
+	expect((await order()).slice(0, 3)).toEqual(['m-aaaaaaaa', 's-aaaaaaaa', 's-bbbbbbbb']);
 
 	// an agent redoes an edit while the pointer rests on the list: its row says so and offers nothing, until the pointer leaves
 	const slot = await top(page, 's-cccccccc');

@@ -137,7 +137,7 @@ def describe_prose(found: Heading | Paragraph, prose: Prose, root: Path, folder:
     str
         A heading's name, number, title, place, label and the lines of the prose it holds; a paragraph's section, lines and source.
     """
-    say = "Quote its words to loom note or loom suggest, naming {}."
+    say = "Quote its words to loom comment or loom suggest, naming {}."
     if isinstance(found, Heading):
         k = prose.headings.index(found)
         held = [prose.paragraphs[j] for j in within(prose, k)]
@@ -305,7 +305,7 @@ def title(r: Result) -> str:
 
 
 def named(u: Unit) -> str:
-    """What a note or a suggested edit stands on, as the viewer and the agent's commands name it.
+    """What a comment or a suggestion stands on, as the viewer and the agent's commands name it.
 
     Parameters
     ----------

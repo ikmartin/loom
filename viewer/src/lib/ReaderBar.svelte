@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The reader's controls, quiet in the pane's head: the page and its stepper, the zoom with fit to width, the stepper over notes and suggestions, and the review copy in place of the paper or beside it. Each has a hover card naming the leader's keys that do the same, the first quick and the next at once as the pointer sweeps the bar. As many as fit the bar's width show, measured, in the order `FIRST` gives, the rest in the menu its ⋯ opens; a control is drawn pressed or greyed rather than taken away, so nothing in the bar moves when one is pressed. A typed page or zoom is taken on Enter or on leaving the box, and put back on Escape.
+	// The reader's controls, quiet in the pane's head: the page and its stepper, the zoom with fit to width, the stepper over comments and suggestions, and the review copy in place of the paper or beside it. Each has a hover card naming the leader's keys that do the same, the first quick and the next at once as the pointer sweeps the bar. As many as fit the bar's width show, measured, in the order `FIRST` gives, the rest in the menu its ⋯ opens; a control is drawn pressed or greyed rather than taken away, so nothing in the bar moves when one is pressed. A typed page or zoom is taken on Enter or on leaving the box, and put back on Escape.
 	import type { ComponentProps } from 'svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
@@ -28,7 +28,7 @@
 	}: {
 		/** Where the reader is in the PDF on screen; null hides the page and the zoom. */
 		view: Reading | null;
-		/** The stepper over notes and suggestions: the one held open, counted from 1 (0 for none), of how many, and whether it is greyed (`off`, the paper not on screen); null hides it. */
+		/** The stepper over comments and suggestions: the one held open, counted from 1 (0 for none), of how many, and whether it is greyed (`off`, the paper not on screen); null hides it. */
 		steps?: { at: number; count: number; off?: boolean } | null;
 		/** The review copy's toggle: greyed with no suggestion pending (`none`), off, compiling or on; null hides it. */
 		copy?: 'none' | 'off' | 'busy' | 'on' | null;
@@ -154,7 +154,7 @@
 	{:else if g === 'steps' && steps}
 		<span class="group">
 			{@render control('left', words.previous(keys('previous')), () => onstep(-1), { off: !steps.count || steps.off })}
-			<span class="count" class:off={steps.off}><Icon name="note" size={13} />{steps.at ? `${steps.at} / ${steps.count}` : steps.count}</span>
+			<span class="count" class:off={steps.off}><Icon name="comment" size={13} />{steps.at ? `${steps.at} / ${steps.count}` : steps.count}</span>
 			{@render control('right', words.next(keys('next')), () => onstep(1), { off: !steps.count || steps.off })}
 		</span>
 	{:else if g === 'copy' && copy}

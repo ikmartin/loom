@@ -265,14 +265,14 @@ def test_the_server_maps_a_selection_and_draws_each_record_on_its_words(out: Pat
         )
         assert post("/api/selection", {"v": 1, "page": 1, "x": 300, "y": 400, "text": "x"})[1]["result"] is None
         assert (
-            post("/api/notes", {"v": 1, "result": 1, "quote": got["quote"], "span": got["span"], "body": "Why?"})[0]
+            post("/api/comments", {"v": 1, "result": 1, "quote": got["quote"], "span": got["span"], "body": "Why?"})[0]
             == 201
         )
-        assert post("/api/notes", {"v": 1, "result": 2, "body": "The whole lemma."})[0] == 201
+        assert post("/api/comments", {"v": 1, "result": 2, "body": "The whole lemma."})[0] == 201
         status, made = post("/api/suggestions", {"v": 1, "result": 2, "old": "unit section", "new": "identity"})
         assert status == 201, made
         listed = json.loads(_get(port, "/api/records?v=1")[2])
-        quoted, whole = sorted(listed["notes"], key=lambda n: n["result"])
+        quoted, whole = sorted(listed["comments"], key=lambda n: n["result"])
         assert quoted["now"] == "an even cycle" and len(quoted["boxes"]) == 1
         page, left, bottom, right, top = quoted["boxes"][0]
         assert page == 1 and bottom < 688 < top and left < 80
@@ -305,7 +305,7 @@ Take a longest path and look at the neighbours of its last vertex.
 
 
 @needs_tex
-def test_a_selection_in_a_proof_or_in_prose_maps_to_its_words_and_a_note_there_is_drawn_on_them(
+def test_a_selection_in_a_proof_or_in_prose_maps_to_its_words_and_a_comment_there_is_drawn_on_them(
     tmp_path: Path,
 ) -> None:
     quilt = tmp_path / "quilt"
@@ -329,9 +329,9 @@ def test_a_selection_in_a_proof_or_in_prose_maps_to_its_words_and_a_note_there_i
             status, got = serve.selection(session, "/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text})
             assert status == 200 and (got["head"], got["paragraph"], got["quote"]) == (head, paragraph, quote)
             asked = {k: got[k] for k in ("result", "proof", "paragraph", "quote", "span")}
-            status, made = serve.record(session, "/api/notes", {"v": 1, **asked, "body": f"On {head}."})
+            status, made = serve.record(session, "/api/comments", {"v": 1, **asked, "body": f"On {head}."})
             assert status == 201, made
-            [note] = [n for n in serve.shown(session)["notes"] if n["id"] == made["id"]]
+            [note] = [n for n in serve.shown(session)["comments"] if n["id"] == made["id"]]
             assert (note["state"], note["now"]) == ("placed", quote) and note["at"]["page"] == 1
             assert any(b[1] - 1 <= x <= b[3] + 1 and b[2] - 1 <= y <= b[4] + 1 for b in note["boxes"]), note["boxes"]
     finally:

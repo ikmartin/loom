@@ -1,4 +1,4 @@
-"""An agent's commands: `loom note` and `loom suggest` file on the words of a result, a proof or the prose that `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggested edit, or confirms a result's Lean.
+"""An agent's commands: `loom comment` and `loom suggest` file on the words of a result, a proof or the prose that `loom resolve` names, marked as an agent's, and no route an agent has keeps or undoes a suggestion, or confirms a result's Lean.
 
 The compiles are written by hand where `tex.Build` keeps them, as `test_records.Quilt` writes them, so the commands find them as they find a compile `loom serve` made.
 """
@@ -44,16 +44,18 @@ def logged(q: Quilt, log: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
 
 
-def test_an_agent_notes_words_of_a_result_or_the_whole_result_named_as_resolve_names_it(q: Quilt) -> None:
+def test_an_agent_comments_words_of_a_result_or_the_whole_result_named_as_resolve_names_it(q: Quilt) -> None:
     before = q.main.read_bytes()
-    assert run(q, "note", "Lemma", "1", "--quote", "an even cycle", "--says", "Why even?") == (
+    assert run(q, "comment", "Lemma", "1", "--quote", "an even cycle", "--says", "Why even?") == (
         0,
-        "Filed a note on Lemma 1 (main.tex:4), on the words quoted.\n",
+        "Filed a comment on Lemma 1 (main.tex:4), on the words quoted.\n",
         "",
     )
-    assert run(q, "note", "cycle", "--says", "State the girth.")[1].endswith("on the whole result.\n")
-    assert run(q, "note", "main.tex:14", "--says", "-", stdin="Which $n$?\n")[1].startswith("Filed a note on Lemma 3 ")
-    filed = logged(q, records.NOTES)
+    assert run(q, "comment", "cycle", "--says", "State the girth.")[1].endswith("on the whole result.\n")
+    assert run(q, "comment", "main.tex:14", "--says", "-", stdin="Which $n$?\n")[1].startswith(
+        "Filed a comment on Lemma 3 "
+    )
+    filed = logged(q, records.COMMENTS)
     assert [(e["by"], e["on"]["statement"], e["quote"], e["body"]) for e in filed] == [  # type: ignore[index]
         (AGENT, 0, "an even cycle", "Why even?"),
         (AGENT, 0, "", "State the girth."),
@@ -80,7 +82,7 @@ def test_an_agent_suggests_an_edit_that_waits_for_the_person(q: Quilt) -> None:
     )
     assert (
         code == 0
-        and out == "Filed a suggested edit on Lemma 1 (main.tex:4); the person keeps or leaves it in loom's viewer.\n"
+        and out == "Filed a suggestion on Lemma 1 (main.tex:4); the person keeps or leaves it in loom's viewer.\n"
     )
     (e,) = logged(q, records.SUGGESTIONS)
     assert (e["by"], e["old"], e["new"], e["body"]) == (AGENT, "an even cycle", "a cycle of even length", "Clearer.")
@@ -91,7 +93,7 @@ def test_an_agent_files_on_a_proof_s_words_and_on_prose_named_by_its_section_or_
     q = Quilt(tmp_path, PROSE, out=Build(tmp_path / "quilt", "main.tex").out)
     asked = [
         (
-            ["note", "cycle", "--quote", "its last vertex", "--says", "Why?"],
+            ["comment", "cycle", "--quote", "its last vertex", "--says", "Why?"],
             "the proof of Lemma 1 (main.tex:13), on the words quoted",
         ),
         (
@@ -99,26 +101,26 @@ def test_an_agent_files_on_a_proof_s_words_and_on_prose_named_by_its_section_or_
             "the proof of Lemma 1 (main.tex:13)",
         ),
         (
-            ["note", "sec:graphs", "--quote", "finite and simple", "--says", "x"],
+            ["comment", "sec:graphs", "--quote", "finite and simple", "--says", "x"],
             "Section 1 (Graphs) (main.tex:7), on the words quoted",
         ),
         (
-            ["note", "Section 2", "--quote", "no cycle at all", "--says", "x"],
+            ["comment", "Section 2", "--quote", "no cycle at all", "--says", "x"],
             "Section 2 (Trees) (main.tex:18), on the words quoted",
         ),
         (["suggest", "graphs", "--old", "their lengths", "--new", "their parities"], "Section 1 (Graphs) (main.tex:9)"),
-        (["note", "main.tex:4", "--says", "x"], "the front matter (main.tex:4), on the whole paragraph"),
-        (["note", "main.tex:14", "--says", "x"], "the proof of Lemma 1 (main.tex:13), on the whole proof"),
+        (["comment", "main.tex:4", "--says", "x"], "the front matter (main.tex:4), on the whole paragraph"),
+        (["comment", "main.tex:14", "--says", "x"], "the proof of Lemma 1 (main.tex:13), on the whole proof"),
     ]
     for words, on in asked:
         code, out, err = run(q, *words)
         assert code == 0 and on in out, (words, out, err)
     spots = q.spots()
-    filed = [*logged(q, records.NOTES), *logged(q, records.SUGGESTIONS)]
+    filed = [*logged(q, records.COMMENTS), *logged(q, records.SUGGESTIONS)]
     assert all(spots[str(e["id"])].state in ("placed", "whole") for e in filed)
     assert [spots[str(e["id"])].statement for e in filed] == ["0/0", "p1", "p3", "p0", "0/0", "0/0", "p2"]
-    code, _, err = run(q, "note", "sec:graphs", "--says", "x")
-    assert code == 2 and "a note on Section 1 (Graphs) quotes its words" in err
+    code, _, err = run(q, "comment", "sec:graphs", "--says", "x")
+    assert code == 2 and "a comment on Section 1 (Graphs) quotes its words" in err
     code, out, _ = run(q, "resolve", "Section", "1")
     assert code == 0 and out.startswith("Section 1 (Graphs), main.tex line 6\n  label sec:graphs\n")
     code, out, _ = run(q, "resolve", "main.tex:7")
@@ -129,24 +131,24 @@ def test_an_agent_files_on_a_proof_s_words_and_on_prose_named_by_its_section_or_
     "words, said",
     [
         (
-            ["note", "Lemma 1", "--quote", "an odd cycle"],
+            ["comment", "Lemma 1", "--quote", "an odd cycle"],
             "Lemma 1 (main.tex:4) does not hold those words.\n"
             "  Copy them exactly from its source, main.tex lines 4–6, main.tex lines 7–9.",
         ),
         (
-            ["note", "Lemma 1", "--quote", "e"],
+            ["comment", "Lemma 1", "--quote", "e"],
             "those words stand 19 times in Lemma 1 (main.tex:4).\n  Give more of them, so that they stand once.",
         ),
         (
-            ["note", "Lemma 1", "--quote", "degree"],
+            ["comment", "Lemma 1", "--quote", "degree"],
             "those words stand 2 times in Lemma 1 (main.tex:4).\n  Give more of them, so that they stand once.",
         ),
         (
-            ["note", "main.tex:8", "--quote", "an even cycle"],
+            ["comment", "main.tex:8", "--quote", "an even cycle"],
             "the proof of Lemma 1 (main.tex:7) does not hold those words.\n"
             "  Copy them exactly from its source, main.tex lines 7–9.",
         ),
-        (["note", "Lemma 1"], "a note with no words and no quote says nothing."),
+        (["comment", "Lemma 1"], "a comment with no words and no quote says nothing."),
         (
             ["suggest", "Lemma 1", "--old", "cycle", "--new", "cycle"],
             "a suggestion whose old text is empty or whose new text is the same says nothing.",
@@ -157,26 +159,26 @@ def test_words_a_statement_lacks_or_holds_twice_are_refused_with_what_to_do_and_
     q: Quilt, words: list[str], said: str
 ) -> None:
     assert run(q, *words) == (2, "", f"Refused: {said}\n")
-    assert not (q.root / records.NOTES).exists() and not (q.root / records.SUGGESTIONS).exists()
+    assert not (q.root / records.COMMENTS).exists() and not (q.root / records.SUGGESTIONS).exists()
 
 
 def test_a_result_named_by_none_or_by_several_is_refused_as_resolve_refuses_it(q: Quilt, tmp_path: Path) -> None:
     code, _, err = run(q, "suggest", "Lemma 9", "--old", "a", "--new", "b")
     assert code == 2 and err.startswith("'Lemma 9' names no result or section of main.tex")
-    assert not (q.root / records.NOTES).exists() and not (q.root / records.SUGGESTIONS).exists()
+    assert not (q.root / records.COMMENTS).exists() and not (q.root / records.SUGGESTIONS).exists()
     (tmp_path / "several").mkdir()
     results, rep = document(tmp_path / "several")
-    said = resolve.refusal("Remark", resolve.find(results, rep, "Remark"), "main.tex", "", "loom note")
-    assert said.splitlines()[1:] == ["  Remark  loom note main.tex:8", "  Remark  loom note main.tex:9"]
+    said = resolve.refusal("Remark", resolve.find(results, rep, "Remark"), "main.tex", "", "loom comment")
+    assert said.splitlines()[1:] == ["  Remark  loom comment main.tex:8", "  Remark  loom comment main.tex:9"]
 
 
 def test_a_result_no_compile_has_read_and_a_quilt_never_compiled_are_refused(q: Quilt, tmp_path: Path) -> None:
     q.edit("\\end{document}", "\\begin{lemma}\nA new lemma.\n\\end{lemma}\n\\end{document}")
-    code, _, err = run(q, "note", "main.tex:16", "--says", "x")
+    code, _, err = run(q, "comment", "main.tex:16", "--says", "x")
     assert code == 1 and "the lemma at main.tex:16 was written since the last good compile" in err
     (tmp_path / "bare").mkdir()
     bare = Quilt(tmp_path / "bare", SOURCE)  # its compile is not where Build looks
-    code, _, err = run(bare, "note", "Lemma 1", "--says", "x")
+    code, _, err = run(bare, "comment", "Lemma 1", "--says", "x")
     assert (
         code == 1
         and err
@@ -221,7 +223,7 @@ def test_under_an_agent_marker_a_command_outside_the_table_refuses_before_readin
     assert (
         done.exit_code == 2 and done.stdout == "" and "CURSOR_AGENT is set, as an agent's client sets it" in done.stderr
     )
-    assert f"Ask the person to run loom {path}; an agent runs loom resolve, note, suggest" in done.stderr
+    assert f"Ask the person to run loom {path}; an agent runs loom resolve, comment, suggest" in done.stderr
     for command in AGENT_COMMANDS:  # the table's own run, and fail on the missing quilt instead
         words = [*command.split(), "--quilt", "/no/such", "x"][: 4 if "lean" in command else 5]
         got = CliRunner().invoke(main, ["mcp", "/no/such"] if command == "mcp" else words)
@@ -280,7 +282,7 @@ def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
         code, _, err = run(q, verb, sid)
         assert code == 2 and f"No such command '{verb}'" in err
     assert {c.split()[0] for c in AGENT_COMMANDS} <= set(main.commands) and not {"keep", "undo"} & set(main.commands)
-    for command in ("note", "suggest"):
+    for command in ("comment", "suggest"):
         assert run(q, command, "Lemma 1", "--as", "person", "--says", "x")[0] == 2  # no name is taken
 
     def tried(path: str) -> None:
@@ -299,7 +301,7 @@ def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
     tried("/api/undo")
     for words in (
         ["suggest", "Lemma 1", "--old", "a cycle", "--new", "an even cycle"],
-        ["note", "Lemma 1", "--says", "undo it"],
+        ["comment", "Lemma 1", "--says", "undo it"],
     ):
         run(q, *words)
     assert q.main.read_bytes() == kept and records.read(q.root).suggestions[sid].kept
@@ -346,17 +348,17 @@ def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_
     q, port = served
     own = f"http://127.0.0.1:{port}"
     monkeypatch.setenv("CLAUDECODE", "1")
-    run(q, "note", "Lemma 1", "--says", "Why even?")
+    run(q, "comment", "Lemma 1", "--says", "Why even?")
     run(q, "suggest", "Lemma 1", "--old", "an even cycle", "--new", "a cycle")
-    nid, sid = str(logged(q, records.NOTES)[0]["id"]), str(logged(q, records.SUGGESTIONS)[0]["id"])
-    logs = [records.NOTES, records.SUGGESTIONS, records.TASKS, confirmations.CONFIRMATIONS]
+    nid, sid = str(logged(q, records.COMMENTS)[0]["id"]), str(logged(q, records.SUGGESTIONS)[0]["id"])
+    logs = [records.COMMENTS, records.SUGGESTIONS, records.TASKS, confirmations.CONFIRMATIONS]
     before = q.main.read_bytes(), [logged(q, log) for log in logs]
     for verb in ("discard", "dismiss", "reopen", "drop", "close", "done", "redo", "ask", "accept", "withdraw"):
         for rid in (nid, sid, "c-aaaaaaaa", "t-aaaaaaaa"):
             code, _, err = run(q, verb, rid)
             assert code == 2 and f"No such command '{verb}'" in err
     assert run(q, "resolve", nid)[0] == 2  # resolve names a result; it resolves no note
-    assert run(q, "note", "Lemma 1", "--says", "x", "--resolve", nid)[0] == 2
+    assert run(q, "comment", "Lemma 1", "--says", "x", "--resolve", nid)[0] == 2
     assert run(q, "suggest", "Lemma 1", "--old", "a", "--new", "b", "--discard", sid)[0] == 2
     code, _, err = run(q, "suggest", "Lemma 1", "--old", "Every finite", "--new", "Each finite", "--redoes", sid)
     assert code == 2 and "has not asked for" in err  # replacing closes only what the person asked to redo
@@ -376,4 +378,9 @@ def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_
                 assert _post(port, path, body, origin, site=how["site"])[0] == 403, (path, how, name)
     assert (q.main.read_bytes(), [logged(q, log) for log in logs]) == before
     assert _post(port, "/api/resolve", json.dumps({"id": nid}).encode(), own)[0] == 200  # the person, from the page
-    assert logged(q, records.NOTES)[-1] | {"time": ""} == {"id": nid, "event": "resolved", "time": "", "by": "person"}
+    assert logged(q, records.COMMENTS)[-1] | {"time": ""} == {
+        "id": nid,
+        "event": "resolved",
+        "time": "",
+        "by": "person",
+    }

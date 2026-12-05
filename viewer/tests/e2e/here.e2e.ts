@@ -15,7 +15,7 @@ test('the viewer tells the server the edges of the view on the PDF, the selected
 		told.push(route.request().postDataJSON() as Told);
 		return route.fulfill({ status: 204, body: '' });
 	});
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], problems: [] } }));
 	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: 1, items: [], decided: [] } }));
 	await page.route('**/api/selection', (route: Route) => route.fulfill({ json: { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 3], quote: 'Let', display: false } }));
 	await page.setViewportSize({ width: 1280, height: 800 });

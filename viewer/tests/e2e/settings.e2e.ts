@@ -113,13 +113,13 @@ test('each setting changes what it says at once, is sent to be written, and hold
 
 /** A note and a suggestion marked on the stand-in's line of text, on page 1. */
 const spot = { by: 'person', time: '2026-12-02T10:00:00+00:00', body: '', state: 'placed', result: null, span: [0, 4], now: 'one', boxes: [[1, 72, 590, 300, 640]] };
-const marked = { notes: [{ ...spot, id: 'n-aaaaaaaa', quote: 'one' }], suggestions: [{ ...spot, id: 's-aaaaaaaa', old: 'one', new: 'won', boxes: [[1, 72, 560, 300, 590]] }], problems: [] };
+const marked = { comments: [{ ...spot, id: 'm-aaaaaaaa', quote: 'one' }], suggestions: [{ ...spot, id: 's-aaaaaaaa', old: 'one', new: 'won', boxes: [[1, 72, 560, 300, 590]] }], problems: [] };
 
 test('the PDF’s pages turn dark only where the person asks and the dark theme shows, their marks lightened onto them rather than sunk, and the switch says it waits for Dark', async ({ page }) => {
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: marked }));
 	await stand(page, 1440, { 1: { block: { paper: 792, left: 72, width: 468, top: 72, height: 648 }, results: [] } });
 	const canvas = page.locator('.reader.pages .page canvas').first();
-	const note = page.locator('.reader.pages .mark.note').first();
+	const note = page.locator('.reader.pages .mark.comment').first();
 	const suggestion = page.locator('.reader.pages .mark.suggestion').first();
 	await expect(canvas).toBeAttached();
 	await expect(note).toBeAttached();

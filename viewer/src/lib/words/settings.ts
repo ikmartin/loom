@@ -95,7 +95,7 @@ export const settings = {
 	removeHint: 'Let agents write here again.',
 	always: 'Always',
 	alwaysWhat: 'This quilt’s settings and loom’s own records, which no agent writes.',
-	alwaysHint: (path: string) => (path === 'quilt.toml' ? 'The quilt’s settings: only you change them, here.' : 'loom’s own records of notes, suggestions and checks: agents add to them only through loom’s commands.'),
+	alwaysHint: (path: string) => (path === 'quilt.toml' ? 'The quilt’s settings: only you change them, here.' : 'loom’s own records of comments, suggestions and confirmations: agents add to them only through loom’s commands.'),
 	told: 'How agents are held to it',
 	toldWhat: 'Claude Code: loom rewrites its permission file, `.claude/settings.json`, with each change, beside your own rules there. Other agents: loom’s orientation tells them to read this list.',
 	/** Where Claude Code's file could not be written to match. */
@@ -105,7 +105,7 @@ export const settings = {
 	keysWhat: 'Each key runs its command once the leader is pressed; the list shows a moment after the leader, with those the view on screen offers.',
 	recordHint: 'Click, then press the chord you want as the leader.',
 	resetHint: 'Put back the leader loom starts with.',
-	marksHints: ['Notes and suggestions are marked on their words', 'The marks are hidden; their cards still open from the reader’s arrows'],
+	marksHints: ['Comments and suggestions are marked on their words', 'The marks are hidden; their cards still open from the reader’s arrows'],
 	zoomHints: (zoom: string) => ['The pages fill the pane’s width', `The pages at ${zoom}, as the reader’s bar last set it`],
 	besideHints: ['The review copy opens in the paper’s place', 'The review copy opens beside the paper where the pane is wide enough'],
 	/** Each command in the list of the leader's keys, where the frame's own words name it by what it would do now. */

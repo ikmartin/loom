@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// Notes and suggested edits on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words; hovering a mark shows its card over the page, by its words and never on them, and a click holds it until ×, Escape or a click elsewhere; a note's card resolves it, a suggestion's keeps, undoes and discards it, and nothing takes a column beside the page.
+// Comments and suggestions on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words; hovering a mark shows its card over the page, by its words and never on them, and a click holds it until ×, Escape or a click elsewhere; a note's card resolves it, a suggestion's keeps, undoes and discards it, and nothing takes a column beside the page.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -18,17 +18,17 @@ const inLemma = { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span
 async function keeping(page: Page, suggestions: (Spot & { old: string; new: string })[] = [], picked: Record<string, unknown> = inLemma) {
 	const notes: (Spot & { quote: string })[] = [];
 	const sent: Record<string, Record<string, unknown>[]> = {};
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: notes.filter((n) => n.state !== 'resolved'), suggestions: suggestions.filter((x) => x.state !== 'discarded'), problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: notes.filter((n) => n.state !== 'resolved'), suggestions: suggestions.filter((x) => x.state !== 'discarded'), problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: { cX: '\\mathcal{X}' } }));
-	await page.route('**/api/{selection,notes,suggestions,keep,undo,resolve,reopen,discard}', async (route: Route) => {
+	await page.route('**/api/{selection,comments,suggestions,keep,undo,resolve,reopen,discard}', async (route: Route) => {
 		const path = new URL(route.request().url()).pathname;
 		const body = route.request().postDataJSON() as Record<string, unknown>;
 		(sent[path] ??= []).push(body);
 		if (path === '/api/selection') return route.fulfill({ json: picked });
-		if (path === '/api/notes') {
+		if (path === '/api/comments') {
 			const result = (body.result as number | null) ?? null;
-			notes.push({ id: 'n-aaaaaaaa', by: 'person', name: 'Ada Lovelace', time: '2026-12-02T10:00:00+00:00', body: String(body.body), state: 'placed', result, span: [0, 18], now: String(body.quote), boxes: [words], quote: String(body.quote) });
-			return route.fulfill({ status: 201, json: { id: 'n-aaaaaaaa' } });
+			notes.push({ id: 'm-aaaaaaaa', by: 'person', name: 'Ada Lovelace', time: '2026-12-02T10:00:00+00:00', body: String(body.body), state: 'placed', result, span: [0, 18], now: String(body.quote), boxes: [words], quote: String(body.quote) });
+			return route.fulfill({ status: 201, json: { id: 'm-aaaaaaaa' } });
 		}
 		const s = suggestions.find((x) => x.id === body.id) as ((typeof suggestions)[number] & { made?: boolean }) | undefined;
 		// an undone Keep reads as already made until the compile after it places the edit again, as loom serve says
@@ -74,7 +74,7 @@ async function middleOf(page: Page, kind: string): Promise<{ x: number; y: numbe
 /** The first page's note mark, read in one step, since each refresh of the records draws it anew in the same place: its box in the view, and its edges as fractions of its page. */
 function noteMark(page: Page) {
 	return page.evaluate(() => {
-		const el = document.querySelector('.page[data-page="1"] .mark.note')!;
+		const el = document.querySelector('.page[data-page="1"] .mark.comment')!;
 		const m = el.getBoundingClientRect();
 		const p = el.closest('.page')!.getBoundingClientRect();
 		return { box: { x: m.x, y: m.y, width: m.width, height: m.height }, left: (m.left - p.left) / p.width, top: (m.top - p.top) / p.height, bottom: (m.bottom - p.top) / p.height };
@@ -91,7 +91,7 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 
 	expect(await select(page, 'Let', 'be a')).toContain('Let');
-	const box = page.getByRole('dialog', { name: 'note or suggestion on the selection' });
+	const box = page.getByRole('dialog', { name: 'comment or suggestion on the selection' });
 	await expect(box).toContainText('Lemma 1');
 	await expect(box.locator('.source')).toHaveText('Let \\(\\cX\\) be a');
 	expect(sent['/api/selection'][0]).toMatchObject({ v: 1, page: 1 });
@@ -107,21 +107,21 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	const wide = (await page.locator('.page[data-page="1"]').boundingBox())!.width;
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();
-	expect(sent['/api/notes']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
+	expect(sent['/api/comments']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
 
 	// drawn on its words, at rest, and nothing else; the pages keep their width, as nothing is kept beside them
-	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
+	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
 	const placed = await noteMark(page);
 	expect(placed.left).toBeCloseTo(71 / 612, 2);
 	expect(placed.top).toBeCloseTo((792 - 641) / 792, 2);
 	expect(placed.bottom).toBeCloseTo((792 - 589) / 792, 2);
-	await expect(page.getByRole('dialog', { name: 'note' })).not.toBeAttached();
+	await expect(page.getByRole('dialog', { name: 'comment' })).not.toBeAttached();
 	await expect(page.locator('.card')).toHaveCount(0);
 	expect(await filedOn!.evaluate((sheet) => sheet.isConnected)).toBe(true);
 	expect((await page.locator('.page[data-page="1"]').boundingBox())!.width).toBe(wide);
 
 	// hovered, its card shows over the page, by its words and not on them, and goes once the pointer leaves both
-	const opened = page.getByRole('dialog', { name: 'note' });
+	const opened = page.getByRole('dialog', { name: 'comment' });
 	await page.mouse.move(placed.box.x + 20, placed.box.y + placed.box.height / 2);
 	await expect(opened).toContainText('Is X algebraic?');
 	// filed by the person, it names them as their settings do
@@ -150,13 +150,13 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	// its card resolves it, says so, and reopens it in the same place
 	await page.mouse.click(placed.box.x + 20, placed.box.y + placed.box.height / 2);
 	await opened.getByRole('button', { name: 'Resolve' }).click();
-	expect(sent['/api/resolve']).toEqual([{ id: 'n-aaaaaaaa' }]);
+	expect(sent['/api/resolve']).toEqual([{ id: 'm-aaaaaaaa' }]);
 	await expect(opened).toContainText('Resolved.');
-	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(0);
+	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(0);
 	await opened.getByRole('button', { name: 'Reopen' }).click();
-	expect(sent['/api/reopen']).toEqual([{ id: 'n-aaaaaaaa' }]);
+	expect(sent['/api/reopen']).toEqual([{ id: 'm-aaaaaaaa' }]);
 	await expect(opened.getByRole('button', { name: 'Resolve' })).toBeVisible();
-	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
+	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
 	expect(errors).toEqual([]);
 });
 
@@ -233,21 +233,21 @@ test('words in the prose outside every result file a note on their paragraph, na
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 
 	await select(page, 'Let', 'be a');
-	const box = page.getByRole('dialog', { name: 'note or suggestion on the selection' });
+	const box = page.getByRole('dialog', { name: 'comment or suggestion on the selection' });
 	await expect(box).toContainText('Subsection 3.1 (Euler classes)');
 	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toBeEnabled();
 	// the kind chosen is drawn pressed
-	await expect(box.getByRole('button', { name: 'Note' })).toHaveAttribute('aria-pressed', 'true');
+	await expect(box.getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'true');
 	await box.getByRole('button', { name: 'Suggest an edit' }).click();
 	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toHaveAttribute('aria-pressed', 'true');
-	await expect(box.getByRole('button', { name: 'Note' })).toHaveAttribute('aria-pressed', 'false');
-	const [on, off] = await Promise.all(['Suggest an edit', 'Note'].map((name) => box.getByRole('button', { name }).evaluate((el) => getComputedStyle(el).backgroundColor)));
+	await expect(box.getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'false');
+	const [on, off] = await Promise.all(['Suggest an edit', 'Comment'].map((name) => box.getByRole('button', { name }).evaluate((el) => getComputedStyle(el).backgroundColor)));
 	expect(on).not.toBe(off);
-	await box.getByRole('button', { name: 'Note' }).click();
+	await box.getByRole('button', { name: 'Comment' }).click();
 	await page.keyboard.type('Which letters?');
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();
-	expect(sent['/api/notes']).toEqual([{ v: 1, result: null, proof: null, paragraph: 4, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Which letters?' }]);
-	await expect(page.locator('.page[data-page="1"] .mark.note')).toHaveCount(1);
+	expect(sent['/api/comments']).toEqual([{ v: 1, result: null, proof: null, paragraph: 4, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Which letters?' }]);
+	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
 	expect(errors).toEqual([]);
 });

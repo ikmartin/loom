@@ -11,7 +11,7 @@ const MARKUP: [RegExp, string, string][] = [
 	[/\\(?:emph|textit)\{([^{}]*)\}/g, '<em>', '</em>'],
 	[/\\textbf\{([^{}]*)\}/g, '<strong>', '</strong>'],
 	[/\\texttt\{([^{}]*)\}/g, '<code>', '</code>'],
-	// an agent's note opens with its kind in Markdown's bold, as the modes ask: **Gap, minor.**
+	// an agent's comment opens with its kind in Markdown's bold, as the modes ask: **Gap, minor.**
 	[/\*\*([^*\n]+)\*\*/g, '<strong>', '</strong>']
 ];
 /** Environments MathJax typesets; any other `\begin` stays as written. */
