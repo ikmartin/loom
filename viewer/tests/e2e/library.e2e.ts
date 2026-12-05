@@ -99,8 +99,9 @@ for (const width of [1440, 720]) {
 		// what loom holds of each is a quiet column of its own, as Zotero shows attachments, and the authors where the pane is wide enough
 		if (width > 1000) await expect(library(page).locator('tbody tr').last()).toContainText('PDF · TeX');
 		if (width > 1000) await expect(library(page).locator('tbody tr').first()).toContainText('Okafor et al.');
-		// the list is never wider than its pane
+		// the list is never wider than its pane, and each header stands on one line
 		expect(await library(page).locator('.works').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+		expect(await library(page).locator('th button:visible').evaluateAll((bs) => bs.every((b) => b.getBoundingClientRect().height < 22))).toBe(true);
 
 		const column = page.getByRole('region', { name: 'Works' });
 		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1', 'Cited by works you digested1']);

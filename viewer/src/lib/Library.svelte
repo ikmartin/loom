@@ -205,6 +205,7 @@
 	}
 	th button {
 		padding: 0 10px;
+		white-space: nowrap;
 		font: inherit;
 		font-size: 11.5px;
 		color: var(--ink-faint);

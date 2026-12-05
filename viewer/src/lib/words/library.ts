@@ -67,7 +67,7 @@ export const library = {
 		matches: 'matches the paper',
 		compare: 'an agent’s copy, waiting for you to compare it with the paper',
 		changed: 'changed since you confirmed it matched the paper',
-		stub: 'cited, and not read yet'
+		stub: 'not read yet'
 	} as Record<Mark, string>,
 	/** A mark's hover card on the page, its result's name before it. */
 	mark: (name: string, said: string) => `${name}: ${said}. Click to open its page.`,
@@ -76,7 +76,7 @@ export const library = {
 		hover: 'What the pages show: the digest marks, off unless you turn them on.',
 		show: 'Show digest marks',
 		hide: 'Hide digest marks',
-		showHint: 'Mark each result loom holds of this work by its place on the page: filled where it matches the paper, a ring where an agent’s copy waits for you to compare it, ↻ where it changed since you confirmed it, dashed where it is cited and not read. Click a mark for its page.',
+		showHint: 'Mark each result loom holds of this work by its place on the page: filled where it matches the paper, a ring where an agent’s copy waits for you to compare it, ↻ where it changed since you confirmed it, dashed where it is not read yet. Click a mark for its page.',
 		hideHint: 'Take the marks off the pages; the column still lists the results.'
 	},
 	/** The digest menu, on a work's row and in its tab's head: its button, its two parts, its items, and the line at its foot saying who does the work. */
@@ -150,7 +150,7 @@ export const library = {
 		close: 'Close',
 		closeHint: 'Close this result’s page (Esc)',
 		back: (name: string) => `Back to ${name}`,
-		made: { extracted: 'extracted exactly from its TeX source', transcribed: 'transcribed by an agent from its pages', edited: 'edited since loom wrote it', 'another hand': 'written by another hand', stub: 'cited, and not read yet' } as Record<string, string>,
+		made: { extracted: 'extracted exactly from its TeX source', transcribed: 'transcribed by an agent from its pages', edited: 'edited since loom wrote it', 'another hand': 'written by another hand', stub: 'not read yet' } as Record<string, string>,
 		page: (pages: string) => (pages.includes('-') ? `pages ${pages.replace('-', '–')}` : `page ${pages}`),
 		rendered: 'Rendered',
 		plain: 'Plain',
