@@ -68,7 +68,7 @@
 		aria-disabled={!toggles}
 		data-path={path}
 		use:hovercard={{ text: hint(m, name, folder), place: 'beside', delay: QUICK }}
-		onclick={() => toggles && void shared.toggle(path, folder)}><span>AI</span></button
+		onclick={() => toggles && void shared.toggle(path, folder)}><span>{words.tree.glyph}</span></button
 	>
 {/snippet}
 

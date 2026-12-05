@@ -15,6 +15,8 @@ export const docs = {
 		inApp: 'Opens in its own application',
 		/** A row's mark: its accessible name, a toggle pressed where agents may not write the row, and its hover card, which names the row, by what keeps them out. */
 		mark: 'Keep agents out',
+		/** The mark's glyph, v0.1's, struck through where agents may not write. */
+		glyph: 'AI',
 		agentsMay: (name: string, folder: boolean) => `Agents may write ${folder ? `anything in ${name}` : name}. Click to keep them out.`,
 		agentsMayNot: (name: string, folder: boolean) => `Agents may not write ${folder ? `anything in ${name}` : name}. Click to let them.`,
 		always: 'No agent writes quilt.toml: the quilt’s settings are yours alone.',
