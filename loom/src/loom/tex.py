@@ -157,7 +157,7 @@ class Build:
     def files(self) -> dict[str, tuple[int, int]]:
         """Each file of the document's folder the stage mirrors, by its path there: its modification time and size.
 
-        Left out: hidden folders, `BUILD_PRODUCTS`, and a link that reaches outside the quilt or into a hidden folder of it, which the fence would refuse anyway; a link inside the quilt is mirrored as what it reaches.
+        Left out: hidden folders, `BUILD_PRODUCTS`, the quilt's own settings, whose change compiles nothing, and a link that reaches outside the quilt or into a hidden folder of it, which the fence would refuse anyway; a link inside the quilt is mirrored as what it reaches.
         """
         out: dict[str, tuple[int, int]] = {}
         has_bib = False
@@ -171,6 +171,8 @@ class Build:
                 with contextlib.suppress(OSError):
                     st = path.stat()
                     out[path.relative_to(self.source).as_posix()] = (st.st_mtime_ns, st.st_size)
+        if self.source == self.quilt:
+            out.pop(quiltfile.FILE, None)
         return {f: s for f, s in out.items() if not f.endswith(BUILD_PRODUCTS) or (f.endswith(".bbl") and not has_bib)}
 
     def _reachable(self, path: Path) -> bool:

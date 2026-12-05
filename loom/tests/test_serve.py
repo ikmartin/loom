@@ -607,14 +607,15 @@ def test_serve_serves_a_quilt_without_a_document_and_resolve_refuses_one(
 def test_settings_choose_the_main_document_and_a_mark_in_the_tree_denies_a_folder_in_claude_code_s_file(
     tmp_path: Path,
 ) -> None:
-    """Of two drafts and none named, the session shows the files alone; `/api/quilt` names the drafts, and a POST naming one shows and compiles it at once, a hand-written comment in `quilt.toml` kept. A POST to `/api/deny` keeps agents out of a folder, in `/api/files`' marks and in Claude Code's permission file, and a second lets them back."""
+    """Of two drafts and none named, the session shows the files alone; `/api/quilt` names the drafts, and a POST naming one shows and compiles it at once, a hand-written comment in `quilt.toml` kept. A POST to `/api/deny` keeps agents out of a folder, in `/api/files`' marks and in Claude Code's permission file, and a second lets them back, neither compiling the paper again."""
     q = tmp_path / "q"
     (q / "notes").mkdir(parents=True)
     for name in ("a.tex", "b.tex"):
         (q / name).write_text("\\documentclass{article}\\begin{document}" + name + "\\end{document}", encoding="utf-8")
     (q / "notes/x.md").write_text("x\n", encoding="utf-8")
     (q / "quilt.toml").write_text("# shared with my coauthors\n", encoding="utf-8")
-    session = Session(None, quilt=q, poll=0.05, look=0.05)
+    compiled: list[Outcome] = []
+    session = Session(None, quilt=q, poll=0.05, look=0.05, told=compiled.append)
     session.start()
     server = listen(session, tmp_path, 0)
     port = server.server_address[1]
@@ -636,6 +637,8 @@ def test_settings_choose_the_main_document_and_a_mark_in_the_tree_denies_a_folde
         assert "Edit(/notes/**)" not in (q / ".claude/settings.json").read_text(encoding="utf-8")
         assert _post(port, "/api/deny", b'{"path": "elsewhere", "folder": true}', origin)[0] == 404
         assert _post(port, "/api/deny", b'{"path": "quilt.toml"}', origin)[0] == 409
+        time.sleep(0.5)
+        assert len(compiled) == 1  # where agents may write is no source of the paper's
     finally:
         server.shutdown()
         server.server_close()

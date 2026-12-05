@@ -134,6 +134,7 @@ class Session:
         self.pinned = pinned
         #: Why Claude Code's permission file lags `quilt.toml`, as `quiltfile.claude` last said it; '' where it does not.
         self.lags = ""
+        self._compiled: tuple[str, str] | None = None
         self.quilt = build.quilt if build is not None else (quilt or Path(".")).resolve()
         self.poll = poll
         self.look = look
@@ -172,7 +173,7 @@ class Session:
         """Show the last good PDF of an earlier session, if there is one, and compile now and on every save."""
         if self.build is not None and self.build.pdf.is_file():
             self._pdf, self._report, self._pdf_version = self.build.pdf.read_bytes(), outlines(self.build.report), 1
-        self.lags = quiltfile.claude(self.quilt)
+        self.lags, self._compiled = quiltfile.claude(self.quilt), self._shown()
         for work in (self._watch, self._work):
             t = threading.Thread(target=work, name=f"loom-{work.__name__.strip('_')}", daemon=True)
             self._threads.append(t)
@@ -197,7 +198,14 @@ class Session:
                 self.switch(main_document(self.quilt))
             except NoMainDocument:
                 self.switch(None)
-        self.want()
+        if self._shown() != self._compiled:  # a change of where agents may write compiles nothing
+            self._compiled = self._shown()
+            self.want()
+
+    def _shown(self) -> tuple[str, str] | None:
+        """The document shown and the engine it compiles with, as `quilt.toml` and its own first lines say now."""
+        build = self.build
+        return None if build is None else (build.document, quiltfile.engine(self.quilt, build.document))
 
     def switch(self, document: str | None) -> None:
         """Show `document` in place of the one shown, from its last good PDF of an earlier session where there is one, and compile it on every save; None shows the quilt's files alone."""
