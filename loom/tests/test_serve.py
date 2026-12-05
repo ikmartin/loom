@@ -456,28 +456,36 @@ def test_a_quilt_s_saves_reach_the_served_pdf(tmp_path: Path) -> None:
         session.stop()
 
 
-@pytest.mark.parametrize(
-    ("files", "args", "said"),
-    [
-        (
-            {
-                "a.tex": "\\documentclass{article}\\begin{document}\\end{document}",
-                "b.tex": "\\documentclass{article}\\begin{document}\\end{document}",
-            },
-            [],
-            "2 files begin a document: a.tex, b.tex; pass --main FILE",
-        ),
-        ({}, ["--main", "nothere.tex"], "nothere.tex is not a file in"),
-    ],
-    ids=["two documents", "no such file"],
-)
-def test_serve_refuses_what_names_no_one_document(
-    tmp_path: Path, files: dict[str, str], args: list[str], said: str
+def test_serve_refuses_a_main_that_names_no_file(tmp_path: Path) -> None:
+    result = CliRunner().invoke(main, ["serve", str(tmp_path), "--main", "nothere.tex"])
+    assert result.exit_code == 2 and "nothere.tex is not a file in" in result.output, result.output
+
+
+def test_serve_shows_the_main_document_quilt_toml_names_and_with_none_named_of_two_shows_the_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name, text in files.items():
-        (tmp_path / name).write_text(text, encoding="utf-8")
-    result = CliRunner().invoke(main, ["serve", str(tmp_path), *args])
-    assert result.exit_code == 2 and said in result.output, result.output
+    """Of two drafts, `loom serve` shows the one `quilt.toml` names, follows it there, and is held to `--main` for one run; with none named it starts with no document and says how to choose one."""
+    for name in ("a.tex", "b.tex"):
+        (tmp_path / name).write_text("\\documentclass{article}\\begin{document}\\end{document}", encoding="utf-8")
+    monkeypatch.setattr("loom.cli.shutil.which", lambda name: "/bin/latexmk")
+    started: list[Session] = []
+
+    def refuse(session: Session, *args: Any, **kwargs: Any) -> None:
+        started.append(session)
+        raise OSError("stop")
+
+    monkeypatch.setattr("loom.serve.listen", refuse)
+    result = CliRunner().invoke(main, ["serve", str(tmp_path)])
+    assert (
+        "2 files begin a document and quilt.toml names none: a.tex, b.tex; choose the main one in Settings"
+        in result.output
+    )
+    assert started[-1].build is None and not started[-1].pinned
+    (tmp_path / "quilt.toml").write_text('[tex]\nmain = "b.tex"\n', encoding="utf-8")
+    CliRunner().invoke(main, ["serve", str(tmp_path)])
+    assert started[-1].build is not None and started[-1].build.document == "b.tex" and not started[-1].pinned
+    CliRunner().invoke(main, ["serve", str(tmp_path), "--main", "a.tex"])
+    assert started[-1].build is not None and started[-1].build.document == "a.tex" and started[-1].pinned
 
 
 def test_serve_says_at_start_that_the_viewer_is_not_built_and_still_starts(
@@ -593,3 +601,42 @@ def test_serve_serves_a_quilt_without_a_document_and_resolve_refuses_one(
     assert result.exit_code == 0 and "(no document; Ctrl-C to stop)" in result.output, result.output
     result = CliRunner().invoke(main, ["resolve", "--quilt", str(tmp_path), "Lemma 1"])
     assert result.exit_code == 2 and "no .tex file in" in result.output
+
+
+@needs_tex
+def test_settings_choose_the_main_document_and_a_mark_in_the_tree_denies_a_folder_in_claude_code_s_file(
+    tmp_path: Path,
+) -> None:
+    """Of two drafts and none named, the session shows the files alone; `/api/quilt` names the drafts, and a POST naming one shows and compiles it at once, a hand-written comment in `quilt.toml` kept. A POST to `/api/deny` keeps agents out of a folder, in `/api/files`' marks and in Claude Code's permission file, and a second lets them back."""
+    q = tmp_path / "q"
+    (q / "notes").mkdir(parents=True)
+    for name in ("a.tex", "b.tex"):
+        (q / name).write_text("\\documentclass{article}\\begin{document}" + name + "\\end{document}", encoding="utf-8")
+    (q / "notes/x.md").write_text("x\n", encoding="utf-8")
+    (q / "quilt.toml").write_text("# shared with my coauthors\n", encoding="utf-8")
+    session = Session(None, quilt=q, poll=0.05, look=0.05)
+    session.start()
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = f"http://127.0.0.1:{port}"
+    try:
+        shown = json.loads(_get(port, "/api/quilt")[2])
+        assert shown["documents"] == ["a.tex", "b.tex"] and shown["document"] is None
+        status, body = _post(port, "/api/quilt", b'{"tex": {"main": "b.tex"}}', origin)
+        assert status == 200 and json.loads(body)["settings"]["tex"]["main"] == "b.tex"
+        _until(session, lambda s: s["document"] == "b.tex" and s["pdf"] is not None and not s["compiling"], 60)
+        assert (q / "quilt.toml").read_text(encoding="utf-8") == '# shared with my coauthors\n\n[tex]\nmain = "b.tex"\n'
+        status, body = _post(port, "/api/deny", b'{"path": "notes", "folder": true}', origin)
+        assert status == 200 and json.loads(body)["denied"]["notes"] == {"by": "/notes/", "always": False, "own": True}
+        rules = json.loads((q / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+        assert "Edit(/notes/**)" in rules and "Edit(/quilt.toml)" in rules
+        assert json.loads(_get(port, "/api/files")[2])["denied"]["notes/x.md"]["by"] == "/notes/"
+        assert _post(port, "/api/deny", b'{"path": "notes", "folder": true}', origin)[0] == 200
+        assert "Edit(/notes/**)" not in (q / ".claude/settings.json").read_text(encoding="utf-8")
+        assert _post(port, "/api/deny", b'{"path": "elsewhere", "folder": true}', origin)[0] == 404
+        assert _post(port, "/api/deny", b'{"path": "quilt.toml"}', origin)[0] == 409
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()

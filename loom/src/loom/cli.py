@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from loom.records import Compiled, Unit
 
 #: What `--main` says, wherever a command takes it.
-MAIN = "The document, a .tex file in the quilt. Default: the one .tex file that begins a document, with \\documentclass and \\begin{document}."
+MAIN = "The document, a .tex file in the quilt. Default: the main document quilt.toml names, else the one .tex file that begins a document, with \\documentclass and \\begin{document}."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
 AGENT_COMMANDS = ("resolve", "note", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
@@ -88,7 +88,7 @@ def main() -> None:
 def serve(quilt: Path, document: str | None, port: int | None, open_browser: bool, viewer: Path | None) -> None:
     r"""Show a quilt's main document as its PDF, compiled again on every save, and its notes, until interrupted.
 
-    The document compiles with latexmk and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while the pointer is over it and you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement. A quilt with no document shows its files alone.
+    The main document is the one quilt.toml names, chosen in the viewer's Settings and followed as it changes; --main shows another for this run alone, and a quilt with several documents and none named shows its files until one is chosen. It compiles with latexmk, pdfLaTeX, XeLaTeX or LuaLaTeX as quilt.toml or the document's own % !TEX program line says, and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while the pointer is over it and you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement. A quilt with no document shows its files alone.
 
     Beside it are the quilt's files: a PDF opens in the same reader, a Markdown or Org file as its page, rendered again on every save, and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
@@ -97,7 +97,12 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
     from loom.tex import Build
 
     quilt = quilt.resolve()
-    document = _document(quilt, document, needed=False)
+    pinned = document is not None
+    try:
+        document = _document(quilt, document, needed=False)
+    except _Several as several:
+        document = None
+        click.echo(f"loom serve: {several}; choose the main one in Settings, under Quilt", err=True)
     if document is not None and shutil.which("latexmk") is None:
         raise click.ClickException("latexmk is not on PATH: install TeX Live, or put its programs on PATH")
     viewer = viewer or VIEWER
@@ -108,7 +113,7 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
     if document is not None:
         document = Path(document).as_posix()
         build = Build(quilt, document, carry=records.carry(quilt, document))
-    session = Session(build, quilt=quilt, told=say)
+    session = Session(build, quilt=quilt, told=say, pinned=pinned)
     try:
         server = listen(session, viewer, port)
     except OSError as exc:
@@ -587,12 +592,23 @@ def _stdin(**texts: str) -> tuple[str, ...]:
     return tuple(texts.values())
 
 
+class _Several(click.UsageError):
+    """Several .tex files begin a document and `quilt.toml` names none of them."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(f"{message}; pass --main FILE, or the person chooses the main one in the viewer's Settings")
+        self.said = message
+
+    def __str__(self) -> str:
+        return self.said
+
+
 @overload
 def _document(quilt: Path, document: str | None) -> str: ...
 @overload
 def _document(quilt: Path, document: str | None, needed: bool) -> str | None: ...
 def _document(quilt: Path, document: str | None, needed: bool = True) -> str | None:
-    """The quilt's main document, quilt-relative: `--main`'s, checked, else the one .tex file that begins a document; refused where there are several, and where there is none unless the document is not `needed`."""
+    """The quilt's main document, quilt-relative: `--main`'s, checked, else the one `quilt.toml` names, else the one .tex file that begins a document; refused where there are several, and where there is none unless the document is not `needed`."""
     from loom.tex import NoMainDocument, main_document
 
     if document is None:
@@ -604,7 +620,7 @@ def _document(quilt: Path, document: str | None, needed: bool = True) -> str | N
             if not none.found:
                 raise click.UsageError(f"no .tex file in {quilt} begins a document; pass --main FILE") from None
             listed = ", ".join(none.found[:5]) + (f" and {len(none.found) - 5} more" if len(none.found) > 5 else "")
-            raise click.UsageError(f"{len(none.found)} files begin a document: {listed}; pass --main FILE") from None
+            raise _Several(f"{len(none.found)} files begin a document and quilt.toml names none: {listed}") from None
     if not (quilt / document).is_file() or not (quilt / document).resolve().is_relative_to(quilt):
         raise click.BadParameter(f"{document} is not a file in {quilt}", param_hint="--main")
     return document
