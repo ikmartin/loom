@@ -63,7 +63,18 @@ def main_document(quilt: Path) -> str:
 
 
 def documents(quilt: Path) -> list[str]:
-    """Each `.tex` file of the quilt that begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments, quilt-relative and sorted; hidden folders are not looked in."""
+    """The quilt's documents, which its main one is chosen from.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder; its hidden folders are not looked in.
+
+    Returns
+    -------
+    list of str
+        Each `.tex` file that begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments, quilt-relative and sorted.
+    """
     found = []
     for folder, dirs, files in os.walk(quilt):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))

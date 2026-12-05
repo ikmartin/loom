@@ -150,7 +150,20 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
 
 
 def engine(quilt: Path, document: str) -> str:
-    """The engine `document` compiles with: its own `% !TEX program` line where that names one of `ENGINES`, else `[tex] engine`."""
+    """The engine a document compiles with.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The document, quilt-relative.
+
+    Returns
+    -------
+    str
+        One of `ENGINES`: the document's own `% !TEX program` line's (`program`) where it names one, else `[tex] engine`.
+    """
     return program(quilt, document) or str(read(quilt).settings["tex"]["engine"])
 
 
@@ -210,9 +223,19 @@ def patterns(read: person.Read) -> list[Pattern]:
 
 
 def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
-    """Each of the listed `files`, and each folder holding one, that agents may not write, by its quilt-relative path.
+    """What the file tree marks: each listed file, and each folder holding one, that agents may not write.
 
-    Each says `by`, the entry that keeps agents out, or `quilt.toml` itself; `always` where nothing in Settings changes that; and `own` where a click on its mark lets agents write it again: every entry keeping them out names nothing listed outside it.
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    files : list of str
+        The files the tree lists, quilt-relative.
+
+    Returns
+    -------
+    dict
+        By quilt-relative path: `by`, the entry that keeps agents out, or `quilt.toml` itself; `always` where nothing in Settings changes that; `own` where a click on its mark lets agents write it again, as every entry keeping them out names nothing listed outside it. A path agents may write is absent.
     """
     denying = patterns(read(quilt))
     reach = {p.text: [f for f in files if p.hits(f)] for p in denying}
@@ -230,9 +253,28 @@ def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
 
 
 def toggle(quilt: Path, rel: str, folder: bool, files: list[str]) -> tuple[person.Read, str]:
-    """Let agents write the quilt-relative `rel` (a folder where `folder`) where they may not, or keep them out where they may, as a click on its mark in the file tree does; `files` is what the tree lists.
+    """Keep agents out of a file or folder they may write, or let them back into one they may not, as a click on its mark in the file tree does.
 
-    Keeping them out adds `rel` from the quilt's top, `/rel` or `/rel/`, its glob characters escaped; letting them in removes the entries that keep them out, which `marks` must say are its `own`. Returns what `save` does, and refuses (`person.Refused`) where `marks` says the click cannot change it.
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    rel : str
+        The file or folder, quilt-relative.
+    folder : bool
+        Whether `rel` is a folder.
+    files : list of str
+        The files the tree lists, against which `marks` judges.
+
+    Returns
+    -------
+    tuple of person.Read and str
+        What `save` returns. Keeping agents out adds `/rel`, or `/rel/` for a folder, its glob characters escaped; letting them back removes every entry that keeps them out.
+
+    Raises
+    ------
+    person.Refused
+        `rel` is always kept from agents, or an entry keeping them out names more than it (`marks`' `own`); nothing is written.
     """
     with _ACT:
         mark = marks(quilt, files).get(rel)
@@ -256,9 +298,21 @@ def claude_rules(denying: list[Pattern]) -> list[str]:
 
 
 def claude(quilt: Path, *, create: bool = False) -> str:
-    """Make Claude Code's project permission file deny agents every place `quilt.toml` keeps them from, and nothing loom denied before that it no longer does.
+    """Make Claude Code's project permission file deny agents just the places `quilt.toml` keeps them from (`claude_rules`).
 
-    The person's own rules and settings in the file are kept; loom's are those its record says it wrote (`RECORD`), so a rule the person had before loom wrote the same is never taken out. Nothing is written where the file holds them already, nor, unless `create`, where the quilt has no `.claude/` folder. Returns '' where the file holds them now, else why loom left it.
+    The person's own rules and settings in the file are kept: loom's rules are those its record says it wrote (`RECORD`), so a rule the person wrote before loom wrote the same is never taken out.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    create : bool, default False
+        Write the file where the quilt has no `.claude/` folder; otherwise such a quilt is left as it is.
+
+    Returns
+    -------
+    str
+        '' where the file holds those rules now, written or already so; else why loom left it, as for a file that does not read as Claude Code's settings.
     """
     file, record = quilt / CLAUDE, quilt / RECORD
     if not create and not file.parent.is_dir():
