@@ -8,6 +8,7 @@ from __future__ import annotations
 import gzip
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -25,6 +26,11 @@ _WRITTEN = re.compile(
 _CITED = re.compile(r"\\[A-Za-z]*cite[a-z]*\*?\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}")
 _REF = re.compile(r"\\(?:ref|eqref)\*?\s*\{([^{}]*)\}")
 _RECORD = re.compile(r"([xgk$])(\d+),(\d+):(-?\d+),(-?\d+)")
+#: TeX's accents, as the combining marks Unicode gives them: a name an 8-bit file or babel spells Th\'eor\`eme prints Théorème.
+_ACCENT = re.compile(r"""\\([`'^"~=.]|[cuvHk](?![A-Za-z]))\s*(\{\s*)?(\\i(?![A-Za-z])|[A-Za-z])(?(2)\s*\})""")
+_MARK = dict(
+    zip("`'^~=u.\"Hvck", "\u0300\u0301\u0302\u0303\u0304\u0306\u0307\u0308\u030b\u030c\u0327\u0328", strict=True)
+)
 
 
 def pretex(hooks: Path = HOOKS) -> str:
@@ -359,10 +365,11 @@ def same_file(near: str, file: str) -> bool:
 
 
 def _plain(tex: str, labels: dict[str, Label]) -> str:
-    """A head's name or number as it prints: a citation as its keys in brackets, a `\\ref` as its label's value, fonts and braces dropped, ties as spaces."""
+    """A head's name or number as it prints: a citation as its keys in brackets, a `\\ref` as its label's value, an accent on its letter, fonts and braces dropped, ties as spaces."""
     tex = _CITED.sub(lambda m: "[" + m[1] + "]", tex)
     tex = _REF.sub(lambda m: labels[m[1]].value if m[1] in labels else "??", tex)
     tex = re.sub(r"\\protect\s*", "", tex)
+    tex = _ACCENT.sub(lambda m: m[3].replace("\\i", "i") + _MARK[m[1]], tex)  # before ties, since \~ is an accent
     tex = re.sub(r"\\no(?:break|nbreaking)space\s*(?:\{\})?|~|\\[ ,;:]", " ", tex)
     tex = re.sub(r"\\[A-Za-z@]+\s*|[{}]", "", tex)
-    return " ".join(tex.split())
+    return unicodedata.normalize("NFC", " ".join(tex.split()))

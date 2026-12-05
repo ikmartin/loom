@@ -293,18 +293,20 @@ def test_a_name_a_macro_sets_is_reported_as_the_head_prints_it(built: Callable[[
 def test_a_name_set_for_each_of_babel_s_languages_is_reported_in_the_one_in_force(tmp_path: Path) -> None:
     text = (
         "\\documentclass[french,ngerman]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amsthm}\n"
-        "\\newtheorem{thm}{\\protect\\theoremname}\n\\newtheorem{lem}[thm]{\\protect\\lemmaname}\n\\usepackage{babel}\n"
+        "\\newtheorem{thm}{\\protect\\theoremname}\n\\newtheorem{lem}[thm]{\\protect\\lemmaname}\n"
+        "\\newtheorem{defn}[thm]{\\protect\\definitionname}\n\\usepackage{babel}\n"
         "\\addto\\captionsngerman{\\renewcommand{\\lemmaname}{Hilfssatz}\\renewcommand{\\theoremname}{Satz}}\n"
         "\\addto\\captionsfrench{\\renewcommand{\\lemmaname}{Lemme}\\renewcommand{\\theoremname}{Théorème}}\n"
-        "\\providecommand{\\lemmaname}{Lemma}\\providecommand{\\theoremname}{Theorem}\n"
+        "\\addto\\captionsfrench{\\renewcommand{\\definitionname}{D\\'efinition}}\n"  # an 8-bit file's é, as TeX reads it
+        "\\providecommand{\\lemmaname}{Lemma}\\providecommand{\\theoremname}{Theorem}\\providecommand{\\definitionname}{Definition}\n"
         "\\begin{document}\n\\begin{thm}A.\\end{thm}\n\\begin{lem}B.\\end{lem}\n"
-        "\\selectlanguage{french}\n\\begin{thm}C.\\end{thm}\n\\begin{lem}D.\\end{lem}\n\\end{document}\n"
+        "\\selectlanguage{french}\n\\begin{thm}C.\\end{thm}\n\\begin{lem}D.\\end{lem}\n\\begin{defn}E.\\end{defn}\n\\end{document}\n"
     )
     (tmp_path / "doc").mkdir()
     (tmp_path / "doc" / "babel.tex").write_text(text, encoding="utf-8")
     compile_tex(tmp_path / "doc", "babel")
     rep = report(tmp_path / "doc", "babel")
-    assert [r.printed for r in rep.results] == ["Satz 1", "Hilfssatz 2", "Théorème 3", "Lemme 4"]
+    assert [r.printed for r in rep.results] == ["Satz 1", "Hilfssatz 2", "Théorème 3", "Lemme 4", "Définition 5"]
 
 
 def test_a_style_that_prints_no_number_reports_none(built: Callable[[str], Path]) -> None:
