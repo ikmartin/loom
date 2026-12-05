@@ -1,7 +1,7 @@
 // Settings' words: its window, its sections and every setting's name, what it does and each choice's hover card. The leader's own words, and the reader's marks, zoom and review copy, are the frame's (`frame.settings`).
 
 /** Settings' sections, in the order the window lists them: the person's own, then the quilt's. */
-export const SECTIONS = ['profile', 'appearance', 'files', 'reader'] as const;
+export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library'] as const;
 export const QUILT_SECTIONS = ['documents', 'agents', 'variants'] as const;
 export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number];
 
@@ -31,10 +31,15 @@ export const settings = {
 		appearance: { name: 'Appearance', hint: 'The theme, how rendered text reads in Markdown and Org pages and on the cards over the page, and whether the PDF’s pages turn dark.' },
 		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists.' },
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
+		library: { name: 'Library', hint: 'Whether loom may fetch a work’s TeX source from arXiv, to digest it exactly.' },
 		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, and the TeX engine it compiles with.' },
 		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
+	/** Library's one setting. */
+	fetch: 'Fetch TeX sources from arXiv',
+	fetchWhat: 'Where a work’s entry names an arXiv number, loom fetches its TeX source from arXiv to digest it exactly, when you or an agent digests that work. It fetches from arXiv only, and nothing else.',
+	fetchHint: (on: boolean) => (on ? 'Loom fetches a work’s TeX source from arXiv when it is digested. Click to stop it.' : 'Loom fetches nothing; a work is digested only from a source it already holds. Click to let it fetch from arXiv.'),
 	/** Profile's one setting. */
 	name: 'Your name',
 	nameWhat: 'Shown on what you file and do. Without it, they say “person”.',

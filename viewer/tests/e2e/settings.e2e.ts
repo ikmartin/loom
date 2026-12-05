@@ -35,8 +35,8 @@ for (const width of [1440, 720]) {
 		await gear.click();
 		await expect(window(page)).toBeVisible();
 		const names = await window(page).getByRole('navigation').getByRole('button').allTextContents();
-		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader', 'Documents', 'Agents', 'Variants']);
-		for (const name of names.slice(0, 4)) {
+		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader', 'Library', 'Documents', 'Agents', 'Variants']);
+		for (const name of names.slice(0, 5)) {
 			await section(page, name.trim()).click();
 			await expect(window(page).getByRole('heading', { level: 2, name: name.trim() })).toBeVisible();
 			await expect(window(page)).toContainText('Kept for you on this computer in ~/.config/loom/config.toml, for every quilt.');
@@ -100,6 +100,11 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await window(page).getByRole('switch', { name: 'Hide aux LaTeX files' }).uncheck();
 	await expect.poll(() => server.settings().files).toEqual({ hide_aux: false, hide_agent_config: true });
 	await expect.poll(() => server.settings().appearance).toEqual({ theme: 'dark', typeface: 'sans', size: 'large', width: 'wide', dark_pages: false });
+	// fetching from arXiv is on until the person turns it off, and says it fetches from arXiv alone
+	await section(page, 'Library').click();
+	await expect(window(page)).toContainText('It fetches from arXiv only, and nothing else.');
+	await window(page).getByRole('switch', { name: 'Fetch TeX sources from arXiv' }).uncheck();
+	await expect.poll(() => server.settings().library).toEqual({ fetch: false });
 	await page.keyboard.press('Escape');
 
 	await page.reload();
@@ -109,6 +114,8 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await expect(window(page).getByRole('textbox', { name: 'Your name' })).toHaveValue('Ada Lovelace');
 	await section(page, 'Files').click();
 	await expect(window(page).getByRole('switch', { name: 'Hide aux LaTeX files' })).not.toBeChecked();
+	await section(page, 'Library').click();
+	await expect(window(page).getByRole('switch', { name: 'Fetch TeX sources from arXiv' })).not.toBeChecked();
 });
 
 /** A note and a suggestion marked on the stand-in's line of text, on page 1. */
