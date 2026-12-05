@@ -239,10 +239,10 @@
 		color: var(--ink-soft);
 		background: linear-gradient(to top right, transparent calc(50% - 0.7px), currentColor calc(50% - 0.7px), currentColor calc(50% + 0.7px), transparent calc(50% + 0.7px)) center / 80% 90% no-repeat;
 	}
-	/* a folder agents may write that holds what they may not: faint, its stroke only half across */
+	/* a folder agents may write that holds what they may not: faint, the full mark's stroke drawn only its first half, from the top left to the middle */
 	.ai.part span {
 		color: var(--ink-faint);
-		background: linear-gradient(to top right, transparent calc(50% - 0.7px), currentColor calc(50% - 0.7px), currentColor calc(50% + 0.7px), transparent calc(50% + 0.7px)) right top / 45% 50% no-repeat;
+		background: linear-gradient(to top right, transparent calc(50% - 0.7px), currentColor calc(50% - 0.7px), currentColor calc(50% + 0.7px), transparent calc(50% + 0.7px)) 16.7% 9.1% / 40% 45% no-repeat;
 	}
 	.ai.off.fixed span {
 		color: var(--ink-faint);
