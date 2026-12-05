@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from loom import lean, records, resolve, tex, texreport, texsource
+from loom import lean, quiltfile, records, resolve, tex, texreport, texsource
 from loom.texsource import Mention, Result
 
 #: Who files the suggestion of the definitions.
@@ -292,7 +292,7 @@ class Blueprint:
     unlisted: list[str]
 
 
-def blueprint(quilt: Path, document: str, to: Path | None = None) -> Blueprint:
+def blueprint(quilt: Path, document: str, to: Path | None = None, *, agent: bool = False) -> Blueprint:
     """Write the document's leanblueprint blueprint, `blueprint/src/` under `to`, from the paper as it stands and loom's records.
 
     Parameters
@@ -303,6 +303,8 @@ def blueprint(quilt: Path, document: str, to: Path | None = None) -> Blueprint:
         The main document, quilt-relative.
     to : Path, optional
         The folder to hold `blueprint/`, as a Lean project's root holds it for leanblueprint; default the document's folder in loom's cache.
+    agent : bool, default False
+        Whether an agent asks, which may not write where `quilt.toml` keeps agents out (`quiltfile.keeps`).
 
     Returns
     -------
@@ -312,7 +314,7 @@ def blueprint(quilt: Path, document: str, to: Path | None = None) -> Blueprint:
     Raises
     ------
     Refused
-        Before a compile of the document has reported its results, and where a file it would write is one the document's compile read.
+        Before a compile of the document has reported its results, where a file it would write is one the document's compile read, and for an agent where it would write a file agents may not.
     """
     build = tex.Build(quilt, document)
     at = records.compiled(build.out, document)
@@ -326,6 +328,9 @@ def blueprint(quilt: Path, document: str, to: Path | None = None) -> Blueprint:
         raise Refused(
             f"{src / clash[0]} is read by the compile of {document}, and the blueprint never touches the paper"
         )
+    barred = [(n, by) for n in [*DERIVED, *_FILES] if agent and (by := quiltfile.keeps(quilt, src / n))]
+    if barred:
+        raise Refused(f"{src / barred[0][0]} is kept from agents by {barred[0][1]} in quilt.toml; write it elsewhere")
     now = records.current(quilt, document, build.out, at)
     results, marked = now.results, marks(quilt, document, now.results, now.report)
     spans = [(r.file, *r.span) for r in results] + [(p.file, *p.span) for r in results for p in r.proofs]

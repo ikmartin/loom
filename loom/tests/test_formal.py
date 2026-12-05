@@ -264,6 +264,13 @@ def test_the_blueprint_is_written_outside_the_paper_by_default_and_never_over_a_
     refused = CliRunner().invoke(main, ["blueprint", str(quilt), "--quilt", str(quilt)])
     assert refused.exit_code == 2 and "content.tex is read by the compile of paper.tex" in refused.stderr
     assert (quilt / "blueprint" / "src" / "content.tex").read_text() == "Words.\n"
+    # an agent writes no blueprint where quilt.toml keeps agents out, and anywhere else as the person does
+    (quilt / "quilt.toml").write_text('[agents]\ndeny = ["/lean/"]\n')
+    agent = CliRunner(env={"CLAUDECODE": "1"})
+    kept = agent.invoke(main, ["blueprint", str(quilt / "lean"), "--quilt", str(quilt)])
+    assert kept.exit_code == 2 and "is kept from agents by /lean/" in kept.stderr
+    assert not (quilt / "lean" / "blueprint").exists()
+    assert agent.invoke(main, ["blueprint", str(quilt / "elsewhere"), "--quilt", str(quilt)]).exit_code == 0
 
 
 @needs_tex

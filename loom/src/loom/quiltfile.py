@@ -222,6 +222,17 @@ def patterns(read: person.Read) -> list[Pattern]:
     return [p for v in read.settings["agents"]["deny"] if isinstance(p := compile_pattern(v), Pattern)]
 
 
+def keeps(quilt: Path, path: Path) -> str | None:
+    """What keeps agents from writing `path`, a file in the quilt or out of it: `quilt.toml`, `.loom/` or the first entry of the list naming it; None where agents may write it, and for any path outside the quilt."""
+    real = Path(os.path.realpath(path))
+    if not real.is_relative_to(top := Path(os.path.realpath(quilt))):
+        return None
+    rel = real.relative_to(top).as_posix()
+    if rel == FILE or rel.startswith(".loom/"):
+        return FILE if rel == FILE else ".loom/"
+    return next((p.text for p in patterns(read(quilt)) if p.hits(rel)), None)
+
+
 def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
     """What the file tree marks: each listed file, and each folder holding one, that agents may not write.
 

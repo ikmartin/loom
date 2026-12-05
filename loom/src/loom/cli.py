@@ -332,7 +332,7 @@ def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
     quilt = quilt.resolve()
     document = _document(quilt, document)
     try:
-        done = formal.blueprint(quilt, document, out)
+        done = formal.blueprint(quilt, document, out, agent=any(os.environ.get(m) for m in AGENT_MARKERS))
     except formal.Refused as no:
         _refused(no)
     stated, proved = sum(s for s, _ in done.marks), sum(p for _, p in done.marks)
