@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from loom import modes, records
+from loom import modes, quiltfile, records
 from loom.cli import AGENT_MARKERS
 
 #: This tree's loom, from the package's own environment (`uv sync` in loom/), never the `loom` on the person's PATH.
@@ -37,6 +37,8 @@ class Cell:
     rep: str
     rd: Path
     materials: Path  # the scenario's materials folder: its paper/ and patches/
+    #: The document the person chose to read, where the paper's folder holds several; '' where it holds one.
+    main: str = ""
 
     @property
     def work(self) -> Path:
@@ -82,7 +84,7 @@ class Plain:
 
 
 class V02Arm(Plain):
-    """Plain, plus what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; loom's modes as skills and its orientation as a rule, as `loom add-modes` places them; `loom serve` running on the folder, as it does while the person reads, so a printed number resolves; and `loom mcp` attached with `--mcp-config`, its tools allowed."""
+    """Plain, plus what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; loom's modes as skills and its orientation as a rule, as `loom add-modes` places them; the script's `main` chosen as the document to read where the folder holds several; `loom serve` running on the folder, as it does while the person reads, so a printed number resolves; and `loom mcp` attached with `--mcp-config`, its tools allowed."""
 
     def __init__(self, loom_bin: Path = LOOM_BIN) -> None:
         self.loom_bin = loom_bin
@@ -108,6 +110,9 @@ class V02Arm(Plain):
         )
         shim.chmod(shim.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         modes.place(cell.work)
+        # chosen in the pane, as a folder holding several documents asks of the person, which writes quilt.toml
+        if cell.main:
+            quiltfile.save(cell.work, {"tex": {"main": cell.main}})
         config = {
             "mcpServers": {"loom": {"command": str(shim), "args": ["mcp"]}}
         }  # as `claude mcp add loom -- loom mcp` has it

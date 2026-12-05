@@ -364,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
                     shutil.rmtree(rd)
                 rd.mkdir(parents=True)
                 script = json.loads((a.scripts / f"{sc}.json").read_text())
-                cell = Cell(sc, arm, rep, rd, a.materials / script.get("materials", sc))
+                cell = Cell(sc, arm, rep, rd, a.materials / script.get("materials", sc), script.get("main", ""))
                 t0 = time.monotonic()
                 result = {
                     **Player(cell, ARMS[arm](), a, claude).play(script, wanted),

@@ -226,6 +226,22 @@ def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_its_mode
         assert arm.served is None
 
 
+def test_where_the_paper_s_folder_holds_several_documents_v02_reads_the_one_the_script_names_as_the_person_chooses_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from loom import tex
+
+    arms = load("arms", monkeypatch)
+    m = tmp_path / "m"
+    (m / "paper" / "refs" / "1112.1548").mkdir(parents=True)
+    (m / "paper" / "draft.tex").write_text(PAPER)
+    (m / "paper" / "refs" / "1112.1548" / "main.tex").write_text(PAPER)  # a cited work's source, a document too
+    cell = arms.Cell("C", "v02", "1", tmp_path / "rd", m, "draft.tex")
+    arms.V02Arm(loom_bin=Path("/usr/bin/env")).setup(cell)
+    assert tex.main_document(cell.work) == "draft.tex"
+    assert json.loads((TOOLS / "scenarios" / "C.json").read_text())["main"] == "draft.tex"  # its refs/ hold four more
+
+
 def test_v02_files_an_agent_s_comment_replies_to_it_as_the_person_through_the_server_and_counts_the_replies_answered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
