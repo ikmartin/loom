@@ -10,13 +10,12 @@ import json
 import os
 import re
 import secrets
-import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from loom import door, records
+from loom import door, quiltfile, records
 from loom.library import node
 from loom.library.node import Node
 
@@ -86,12 +85,8 @@ def load(quilt: Path) -> Library:
 
 
 def prefix(quilt: Path) -> str:
-    """The prefix the library's ids are minted under: `[library] prefix` in the quilt's `quilt.toml` where it names one of letters and digits, else `PREFIX`."""
-    with contextlib.suppress(OSError, tomllib.TOMLDecodeError, AttributeError):
-        named = tomllib.loads((quilt / "quilt.toml").read_text(encoding="utf-8")).get("library", {}).get("prefix")
-        if isinstance(named, str) and re.fullmatch(r"[A-Za-z0-9]+", named):
-            return named
-    return PREFIX
+    """The prefix the library's ids are minted under: `[library] prefix` in the quilt's `quilt.toml` (`quiltfile`) where it names one of letters and digits, else `PREFIX`."""
+    return str(quiltfile.read(quilt).settings["library"]["prefix"]) or PREFIX
 
 
 def events(quilt: Path) -> list[dict[str, Any]]:

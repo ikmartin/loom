@@ -66,6 +66,18 @@ def test_the_main_document_is_the_one_quilt_toml_names_else_the_one_that_begins_
         quiltfile.save(q, {"tex": {"main": "../a.tex"}})
 
 
+def test_the_library_s_prefix_is_a_key_of_quilt_toml_read_here_and_one_it_cannot_use_is_a_problem(
+    tmp_path: Path,
+) -> None:
+    from loom.library import store
+
+    q = _quilt(tmp_path, '[library]\nprefix = "rl"\n')
+    assert store.prefix(q) == "rl" and quiltfile.read(q).settings["library"]["prefix"] == "rl"
+    (q / "quilt.toml").write_text('[library]\nprefix = "r-l"\n', encoding="utf-8")
+    assert store.prefix(q) == store.PREFIX
+    assert quiltfile.read(q).problems == [("library", "library.prefix is letters and digits; ignored")]
+
+
 def test_a_document_s_own_tex_program_line_overrides_the_quilt_s_engine(tmp_path: Path) -> None:
     q = _quilt(tmp_path, '[tex]\nengine = "lualatex"\n')
     assert quiltfile.engine(q, "a.tex") == "lualatex"
