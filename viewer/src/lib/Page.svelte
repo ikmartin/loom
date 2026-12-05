@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), one within the page scrolls to its anchor, one to the web opens in a new tab. Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
+	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), its hover card naming the head the paper prints now, one within the page scrolls to its anchor, one to the web opens in a new tab. Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
 	import { tick } from 'svelte';
 	import { page, type Note, type Page } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -29,6 +29,11 @@
 	let drawn = false;
 	let wanted: number | null = null;
 	let refused = $state<string[]>([]);
+	/** The hover cards of the page's links to results, made again with each render. */
+	const cards: { destroy(): void }[] = [];
+	$effect(() => () => {
+		for (const card of cards.splice(0)) card.destroy();
+	});
 
 	$effect(() => {
 		const file = path;
@@ -41,9 +46,15 @@
 				refused = got.refused;
 				if (got.html === null) return;
 				const at = drawn ? lineOf(scroller) : wanted;
+				for (const card of cards.splice(0)) card.destroy();
 				body.innerHTML = got.html;
 				for (const el of body.querySelectorAll<HTMLElement>('[data-why]')) el.title = words.page.why[el.dataset.why ?? ''] ?? '';
-				for (const el of body.querySelectorAll<HTMLElement>('a[data-label]')) el.title = words.notes.toResult(el.textContent ?? '');
+				// a link to a result names its head as the paper prints it now, in loom's hover card
+				for (const el of body.querySelectorAll<HTMLElement>('a[data-label]')) {
+					const head = el.getAttribute('title') || el.textContent || '';
+					el.removeAttribute('title');
+					cards.push(hovercard(el, { text: words.notes.toResult(head), delay: QUICK }));
+				}
 				drawn = true;
 				await tick();
 				await typeset(body);

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Notes: the person's new-note command, which loom runs with no shell when they choose New note. Set… sends it, and loom keeps it only once they choose Set in a dialog of its own outside the browser, which no page or agent can answer. Clear removes it, asking nothing. Under them, on a line kept for it, what is set, that loom's dialog waits, or why the command was not set.
+	// Settings › Notes: the person's new-note command, which loom runs with no shell when they choose New note. Set… sends it, and loom keeps it only once they choose Set in a dialog of its own outside the browser, which no page or agent can answer. Clear removes it, asking nothing. Under them, on a line kept for it, what is set, that loom's dialog waits, or why the command was not set; under the card, where the notes folder is set, since it is the quilt's.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { mine } from '../mine.svelte';
 	import { settings as words } from '../words/settings';
@@ -40,6 +40,7 @@
 		<p class="said" class:why role="status">{waiting ? words.commandWaiting : why || words.commandKept(kept)}</p>
 	</Row>
 </div>
+<p class="elsewhere">{words.folderElsewhereWhat}</p>
 
 <style>
 	.add {
@@ -77,6 +78,11 @@
 		line-height: 18px;
 		color: var(--ink-soft);
 		overflow-wrap: anywhere;
+	}
+	.elsewhere {
+		margin: 0 4px;
+		font-size: 12.5px;
+		color: var(--ink-soft);
 	}
 	.said.why {
 		color: var(--state-incomplete);

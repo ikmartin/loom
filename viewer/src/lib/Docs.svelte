@@ -445,9 +445,9 @@
 		return hits[0]?.el ?? null;
 	}
 
-	/** The record or Lean under the pointer: the Lean glyph it is on, or the smallest mark it is in; null for neither. */
+	/** The record or result under the pointer: the glyph it is on, or whose cell it is in while the marks show (a faint ○ or ¶ is drawn only once the pointer is there, so it never received the pointer itself), else the smallest mark it is in; null for none. */
 	function pointedAt(e: PointerEvent): string | null {
-		const glyph = (e.target as HTMLElement).closest<HTMLElement>('.glyph');
+		const glyph = (e.target as HTMLElement).closest<HTMLElement>('.glyph') ?? (ui.marks ? under(e, '.glyph') : null);
 		return glyph ? `lean:${glyph.dataset.result}` : under(e, '.mark')?.dataset.record || null;
 	}
 
@@ -668,10 +668,10 @@
 		if (got) proposals = { ...proposals, [`${v}:${id}`]: got.label };
 	}
 
-	/** Make a new note on the result `id`, from its card: the note written opens over the paper; what the person's command did is said on the card. */
-	async function noteOn(id: number): Promise<void> {
+	/** Make a new note on the result `id`, from its card, linking by `label` where it has none (the one its card shows): the note written opens over the paper; what the person's command did is said on the card. */
+	async function noteOn(id: number, label: string): Promise<void> {
 		busy = `lean:${id}`;
-		const got = await noted.make({ v: shown, result: id }, '', '');
+		const got = await noted.make({ v: shown, result: id, ...(label ? { label } : {}) }, '', '');
 		busy = null;
 		if (got.path) {
 			close();
@@ -833,7 +833,7 @@
 						made={madeOn?.id === id ? madeOn.made : null}
 						suggested={suggested(id)}
 						place={cardAt?.up ? 'above' : 'below'}
-						onnote={() => noteOn(id)}
+						onnote={(label) => noteOn(id, label)}
 						onlabel={(label) => labelOn(id, label)}
 						onopen={(path) => {
 							close();
@@ -911,6 +911,7 @@
 						<Composer
 							picked={composing.picked}
 							printed={results.find((r) => r.id === composing?.picked.result)?.printed ?? ''}
+							selected={composing.sel.text}
 							unlabelled={results.find((r) => r.id === composing?.picked.result)?.labels.length === 0}
 							style={composerStyle(composing)}
 							onfile={fileOn}

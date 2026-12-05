@@ -142,7 +142,7 @@ export const docs = {
 			scheme: 'A link loom does not follow.',
 			'no-id': 'No note in this quilt has this id.',
 			'no-cite': 'No note in this quilt has this citation key.',
-			'no-label': 'No result of the document has this label, as its last good compile read it.',
+			'no-label': 'No result of the document has this label, as its last good compile read it. A label loom suggested stands once you keep it.',
 			macro: 'A macro that runs code, which loom does not run.'
 		} as Record<string, string>
 	},
@@ -313,29 +313,32 @@ export const docs = {
 		/** The notes linking here: none yet, and each row's hover card. */
 		none: 'No note of yours links here yet.',
 		open: (path: string) => `Open ${path} here, over the paper`,
-		/** New note: its words, and its hover card by whether the person set a command and whether the result has a label to link back by. */
+		/** New note: its words, and its hover card by whether the person set a command and the label the note links back by: the result's own, or, where it has none, the one loom suggests with the note (`proposed`). */
 		newNote: 'New note',
-		newHint: (head: string, folder: string, command: boolean, linked: boolean) =>
-			`${command ? `Run your new-note command for a note on ${head}` : `Write a note on ${head} in ${folder}/ and open it here`}${linked ? ', linking back to it by its label.' : `. ${head} has no label yet, so the note will not link back to it.`}`,
+		newHint: (head: string, folder: string, command: boolean, label: string, proposed: boolean) =>
+			`${command ? `Run your new-note command for a note on ${head}` : `Write a note on ${head} in ${folder}/ and open it here`}, linking back to it by ${proposed ? `${label}. ${head} has no label yet, so loom also suggests that one; the link reaches ${head} once you keep the suggestion.` : `its label, ${label}.`}`,
 		/** A result without a label: what its card says, the field holding the label loom proposes, and Add a label with its hover card; once filed, what it says. */
-		unlabelled: 'It has no label, so a note cannot link back to it.',
+		unlabelled: 'It has no label yet. A new note links to the one below, which loom suggests with it.',
 		labelled: (label: string) => `Notes link here by its label, ${label}.`,
 		labelField: 'the label to suggest',
 		labelFieldHint: 'The label loom proposes, from the result’s words; change it before Add a label if you like.',
 		addLabel: 'Add a label',
 		addLabelHint: (label: string) => `Suggest \\label{${label}} at its head. Your file changes only when you keep the suggestion, from its mark on the page.`,
 		suggested: 'Suggested. Keep it from its mark on the page, and the label stands in your file.',
-		/** What New note says once done: the person's command ran (with what it said), or loom wrote the note. */
-		ran: (said: string) => (said ? `Your new-note command ran: ${said}` : 'Your new-note command ran.'),
+		/** What New note says once done: the person's command ran, or loom wrote the note; and, where the result had no label, the one loom suggested with it. */
+		ran: 'Your new-note command ran.',
 		wrote: (path: string) => `Wrote ${path}.`,
+		suggestedWith: (label: string) => `Its link reaches the result once you keep the suggested label ${label}, from its mark on the page.`,
 		/** Why loom refused, by its code; the server's own message otherwise. */
 		refused: (code: string | undefined, message: string | undefined) =>
 			({ 'stale-pdf': 'A newer PDF replaced this one; try again.' })[code ?? ''] ?? message ?? 'loom serve did not answer.',
-		/** In the filing box: New note beside the two kinds, its hover card, the title field, the act, and what it says where the words' result has no label. */
+		/** In the filing box: New note beside the two kinds, its hover card, the title field's label and hover card, the act, Close once nothing is left to cancel, and what it says where the words' result has no label. */
 		hint: 'Start a note of your own on these words, quoting their source, with a link back to the result by its label.',
-		title: 'the note’s title',
+		title: 'Title',
+		titleHint: 'The note’s title: the words you selected, until you change it.',
 		make: 'Make the note',
-		noLink: (head: string) => `${head} has no label, so this note will not link back to it; its ¶ in the margin offers one.`,
+		close: 'Close',
+		noLink: (head: string) => `${head} has no label yet, so loom suggests one with the note; the note’s link reaches ${head} once you keep it.`,
 		/** At the foot of a note's page: the notes that link to it, and each one's hover card. */
 		linkedFrom: 'Linked from',
 		/** Hover text on a link to a result. */

@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-	// Settings, v0.1's window over the page: its sections down the left under their group, Loom's then the Quilt's, each name with a hover card, and the open section's page, its title and, under it, where its settings are kept. Escape, a click outside it or its × closes it. Every setting is changed at once and saved as it is made: Loom's in the person's own file (`mine.svelte.ts`), the Quilt's in its `quilt.toml` (`quilt.svelte.ts`); what loom passed over in that file, or a change it did not write, is said above the page. In a narrow window the sections are a row above the page.
+	// Settings, v0.1's window over the page: its sections down the left under their group, Loom's then the Quilt's, each name with a hover card, and the open section's page, its title and, under it, where its settings are kept. Escape, a click outside it or its × closes it. Every setting is changed at once and saved as it is made: Loom's in the person's own file (`mine.svelte.ts`), the Quilt's in its `quilt.toml` (`quilt.svelte.ts`); what loom passed over in that file, or a change it did not write, is said above the page. In a narrow window the sections are a row above the page, wrapping, so every one stays in reach.
 	import { onMount } from 'svelte';
 	import { hovercard, hovercards, QUICK } from '../hovercards.svelte';
 	import Icon from '../Icon.svelte';
@@ -251,9 +251,8 @@
 			display: flex;
 			align-items: center;
 			gap: 4px;
+			flex-wrap: wrap;
 			padding: 8px;
-			overflow-x: auto;
-			overflow-y: hidden;
 			border-right: 0;
 			border-bottom: 1px solid var(--rule);
 		}

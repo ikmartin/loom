@@ -243,6 +243,9 @@ def test_new_note_and_add_a_label_through_the_server(tmp_path: Path, asked: list
         assert [x.new.split("}")[0] for x in waiting] == ["\\label{lem:every-planar-graph-has"]
         assert json.loads(_get(port, f"/api/label?v=1&result={second}")[2]) == {"label": "lem:every-planar-graph-has"}
         assert post("/api/discard", {"id": waiting[0].id})[0] == 200
+        written = sorted((q.root / "notes").iterdir())
+        assert post("/api/note", {"v": 1, "result": second, "label": "cycle"})[1]["error"] == "bad-label"
+        assert sorted((q.root / "notes").iterdir()) == written, "a label refused writes no note"
         status, filed = post("/api/label", {"v": 1, "result": second, "label": "lem:planar"})
         assert status == 201 and q.main.read_text() == before
         assert post("/api/label", {"v": 1, "result": second, "label": "cycle"})[1]["error"] == "bad-label"

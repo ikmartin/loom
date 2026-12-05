@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Documents: the quilt's main document, chosen from the `.tex` files that begin one, the TeX engine it compiles with, and the folder New note writes in; each written into `quilt.toml` at once, and `loom serve` shows and compiles as they say. Where the command line named the document, the row says so and its choice waits for the next start; where the document names its own engine, the switch is dimmed on that engine and the row says once that the document's line wins.
+	// Settings › Documents: the quilt's main document, chosen from the `.tex` files that begin one, the TeX engine it compiles with, and the folder New note writes in; each written into `quilt.toml` at once, a folder outside the quilt refused under its field, which keeps what was typed, and `loom serve` shows and compiles as they say. Where the command line named the document, the row says so and its choice waits for the next start; where the document names its own engine, the switch is dimmed on that engine and the row says once that the document's line wins.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { shared, type Engine } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
@@ -20,6 +20,13 @@
 		const kept = shared.settings.notes.folder;
 		if (kept !== seen) folder = seen = kept;
 	});
+	/** Why the folder typed was not saved, said under the field on a line kept for it, what was typed kept; '' while there is nothing to say. */
+	let why = $state('');
+
+	async function save(): Promise<void> {
+		const typed = folder.trim();
+		if (typed !== shared.settings.notes.folder) why = await shared.folder(typed);
+	}
 </script>
 
 <div class="card">
@@ -35,16 +42,20 @@
 		<Seg label={words.engine} options={words.engines} current={line ?? tex.engine} dim={!!line} pick={(v) => line || void shared.set('tex', 'engine', v as Engine)} />
 	</Row>
 	<Row name={words.folder} what={words.folderWhat}>
-		<input
-			class="text mono"
-			aria-label={words.folder}
-			spellcheck="false"
-			autocomplete="off"
-			bind:value={folder}
-			use:hovercard={{ text: words.folderHint, delay: QUICK }}
-			onchange={() => folder.trim() && folder.trim() !== shared.settings.notes.folder && void shared.set('notes', 'folder', folder.trim())}
-			onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-		/>
+		<span class="field">
+			<input
+				class="text mono"
+				aria-label={words.folder}
+				spellcheck="false"
+				autocomplete="off"
+				bind:value={folder}
+				oninput={() => (why = '')}
+				use:hovercard={{ text: words.folderHint, delay: QUICK }}
+				onchange={() => void save()}
+				onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+			/>
+			<span class="why" role="status">{why}</span>
+		</span>
 	</Row>
 </div>
 
@@ -77,6 +88,20 @@
 		border: 1px solid var(--rule);
 		border-radius: 8px;
 		cursor: pointer;
+	}
+	/* the folder's field over two lines kept for why it was not saved, so the row never moves */
+	.field {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 4px;
+	}
+	.why {
+		min-height: 32px;
+		max-width: 15rem;
+		font-size: 12px;
+		line-height: 16px;
+		color: var(--state-incomplete);
 	}
 	select:focus-visible {
 		outline: 2px solid var(--link);

@@ -72,6 +72,17 @@ class Shared {
 		return '';
 	}
 
+	/** Write `folder` as where New note writes; '' once written, else why not in the person's words, for the page to say under the field, which keeps what was typed. A folder outside the quilt is refused here, as loom would refuse it. */
+	async folder(folder: string): Promise<string> {
+		const parts = folder.replace(/^\/+|\/+$/g, '').split('/');
+		if (!folder || /^[/~]/.test(folder) || parts.some((p) => !p || p === '..' || p.startsWith('.'))) return words.folderOutside;
+		const answer = await send('/api/quilt', { notes: { folder } });
+		if (!answer.ok) return answer.body.message ?? words.unsaved;
+		this.refused = '';
+		this.#take(answer.body as Said);
+		return '';
+	}
+
 	/** Write `list` as the quilt's variants, each change at once; '' once written, else why not in the person's words, for the page to say where it was made. */
 	async variants(list: Variant[]): Promise<string> {
 		this.settings = { ...this.settings, variants: list };

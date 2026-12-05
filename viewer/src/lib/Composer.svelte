@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The box that files a comment or a suggestion on a selection, or starts a note of the person's own on it: it shows the LaTeX the selection maps to, which is what is kept, the variants of the kind chosen where it has two or more, each its name in its look with a hover card saying when to use it, the first chosen (a kind's one variant is filed with it unasked), for a suggestion the new text as it will read, and for a note its title, saying where the words' result has no label to link back by. Its act keeps one width whatever it says. It stands below the selected words, never on them.
+	// The box that files a comment or a suggestion on a selection, or starts a note of the person's own on it: it shows the LaTeX the selection maps to, which is what is kept, the variants of the kind chosen where it has two or more, each its name in its look with a hover card saying when to use it, the first chosen (a kind's one variant is filed with it unasked), for a suggestion the new text as it will read, and for a note its title, the words selected until the person types another, saying where the words' result has no label yet. Its two buttons keep one width whatever they say, and what a note's making did is said under them, so nothing moves under the pointer; once a note is made, nothing is left to cancel and the first reads Close. It stands below the selected words, never on them.
 	import { untrack } from 'svelte';
 	import type { Picked } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -15,6 +15,7 @@
 	let {
 		picked,
 		printed,
+		selected = '',
 		unlabelled = false,
 		style,
 		onfile,
@@ -23,6 +24,8 @@
 	}: {
 		picked: Picked;
 		printed: string;
+		/** The words selected, as the PDF prints them: a new note's title until the person types another. */
+		selected?: string;
 		/** Whether the words' result has no label, so a note on them cannot link back to it. */
 		unlabelled?: boolean;
 		style: string;
@@ -33,7 +36,7 @@
 	} = $props();
 	const head = $derived((picked.head || printed).replace(/^./, (c) => c.toUpperCase()));
 	let kind = $state<'comment' | 'suggestion' | 'note'>('comment');
-	let title = $state(untrack(() => head));
+	let title = $state(untrack(() => short(selected)));
 	let made = $state<Made | null>(null);
 	let comment = $state('');
 	let changed = $state(untrack(() => picked.quote));
@@ -50,12 +53,21 @@
 
 	async function file(): Promise<void> {
 		busy = true;
-		if (kind === 'note') made = await onnote(title.trim() || head);
+		if (kind === 'note') made = await onnote(title.trim());
 		else refused = await onfile(kind, kind === 'comment' ? comment : changed, why, variant?.id ?? '');
 		busy = false;
 	}
-	/** The act's words, each in the same cell so the button keeps the widest's width. */
+	/** The buttons' words, each in the same cell so a button keeps its widest's width. */
 	const acts = [words.save, notes.make];
+	const leaves = [words.cancel, notes.close];
+	/** Whether a note is made, so nothing is left to cancel. */
+	const done = $derived(kind === 'note' && !!made && !made.refused);
+
+	/** Selected words as a title: one line, cut at a word within 80 characters. */
+	function short(words: string): string {
+		const line = words.split(/\s+/).join(' ').trim();
+		return line.length <= 80 ? line : `${line.slice(0, 80).replace(/\s+\S*$/, '')}…`;
+	}
 </script>
 
 <div class="composer card" role="dialog" tabindex="-1" aria-label={words.file} {style} onkeydown={(e) => e.key === 'Escape' && onclose()}>
@@ -88,18 +100,18 @@
 			<div class="preview"><span class="label">{words.preview}</span> <Tex tex={changed} /></div>
 			<input bind:value={why} aria-label={words.whyField} placeholder={words.whyField} />
 		{:else}
-			<input bind:value={title} aria-label={notes.title} placeholder={notes.title} onkeydown={(e) => e.key === 'Enter' && !busy && !made && void file()} />
+			<label class="titled"><span class="label">{notes.title}</span><input bind:value={title} use:hovercard={{ text: notes.titleHint, delay: QUICK }} onkeydown={(e) => e.key === 'Enter' && !busy && !done && void file()} /></label>
 			{#if unlabelled}<p class="hint">{notes.noLink(head)}</p>{/if}
 		{/if}
 		{#if !picked.quote && kind !== 'note'}<p class="hint">{words.noWords}</p>{/if}
 		{#if refused && kind !== 'note'}<p class="refused">{refused}</p>{/if}
-		{#if made && kind === 'note'}<p class:refused={made.refused} class="hint" role="status">{made.said}</p>{/if}
 		<div class="actions">
-			<button onclick={onclose}>{words.cancel}</button>
-			<button class="primary act" onclick={file} disabled={busy || (kind === 'note' ? !!made && !made.refused : kind === 'comment' ? !comment.trim() : changed === picked.quote)}>
+			<button class="act" onclick={onclose}>{#each leaves as label (label)}<span class:shown={label === (done ? notes.close : words.cancel)}>{label}</span>{/each}</button>
+			<button class="primary act" onclick={file} disabled={busy || (kind === 'note' ? done : kind === 'comment' ? !comment.trim() : changed === picked.quote)}>
 				{#each acts as label (label)}<span class:shown={label === (kind === 'note' ? notes.make : words.save)}>{label}</span>{/each}
 			</button>
 		</div>
+		{#if made && kind === 'note'}<p class:refused={made.refused} class="hint said" role="status">{made.said}</p>{/if}
 	{/if}
 </div>
 
@@ -170,11 +182,24 @@
 	.refused {
 		color: var(--state-incomplete);
 	}
+	/* the title's field beside its name */
+	.titled {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.titled input {
+		flex: 1;
+		min-width: 0;
+	}
+	.said {
+		margin: 6px 0 0;
+	}
 	/* New note stands apart from the two kinds of annotation */
 	.kinds .note {
 		margin-left: 8px;
 	}
-	/* the act's words stacked in one cell, the one shown visible: the button keeps its width whichever it says */
+	/* a button's words stacked in one cell, the one shown visible: it keeps its width whichever it says */
 	.act {
 		display: inline-grid;
 	}

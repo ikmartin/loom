@@ -56,6 +56,10 @@ export const settings = {
 	folder: 'Notes folder',
 	folderWhat: 'Where New note writes a note, a folder inside this quilt, made with its first note. A note loom writes is Org where the folder’s notes are mostly Org, else Markdown.',
 	folderHint: 'Type a folder inside this quilt, then press Enter or leave the field to save it.',
+	/** Under the folder's field, keeping what was typed, where it names no folder inside the quilt. */
+	folderOutside: 'The notes folder must be inside this quilt.',
+	/** Notes' line saying where the folder is set. */
+	folderElsewhereWhat: 'Where new notes go is this quilt’s own setting, under Quilt › Documents.',
 	/** Profile's one setting. */
 	name: 'Your name',
 	nameWhat: 'Shown on what you file and do. Without it, they say “person”.',

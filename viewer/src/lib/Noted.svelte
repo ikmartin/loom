@@ -35,7 +35,8 @@
 		/** Whether Add a label has filed its suggestion. */
 		suggested?: boolean;
 		place?: Placement;
-		onnote: () => void;
+		/** Make a note, given the label the field holds for a result with none. */
+		onnote: (label: string) => void;
 		onlabel: (label: string) => void;
 		onopen: (path: string) => void;
 	} = $props();
@@ -49,7 +50,7 @@
 <section class="noted" aria-label={words.section}>
 	<div class="head">
 		<span>{words.section}</span>
-		<button class="new" use:hovercard={{ text: words.newHint(printed, folder, command, labels.length > 0), place, delay: QUICK }} onclick={onnote} disabled={busy}>{words.newNote}</button>
+		<button class="new" use:hovercard={{ text: words.newHint(printed, folder, command, labels[0] ?? (value.trim() || proposed), !labels.length), place, delay: QUICK }} onclick={() => onnote(labels.length ? '' : value.trim())} disabled={busy}>{words.newNote}</button>
 	</div>
 	{#each linking as n (n.path)}
 		<button class="note" use:hovercard={{ text: words.open(n.path), place, delay: QUICK }} onclick={() => onopen(n.path)}><span class="title">{n.title}</span><span class="path">{n.path}</span></button>
@@ -82,6 +83,10 @@
 		margin-bottom: 4px;
 		color: var(--ink-faint);
 		font-size: 12px;
+	}
+	/* New note on a 28-pixel target, as tall as the rows under it */
+	.noted .new.new {
+		min-height: 28px;
 	}
 	/* each note a row: its title, then its path, faint; the whole row opens it, drawn flat over the cards' own buttons */
 	.noted .note.note {
