@@ -27,6 +27,9 @@
 	const rows = $derived(shelf.shelf ? shelf.listed() : []);
 	const hint = (c: Column) => [c === 'holds' ? words.list.holdsHint : c === 'digested' ? words.list.digestedHint : '', words.list.sort(words.list.columns[c])].filter(Boolean).join(' ');
 
+	/** Whether a title is cut short, so its hover card gives the whole of it. */
+	const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+
 	/** A file dragged from outside the browser over work `id`'s row or tab: take it on a drop. */
 	function over(e: DragEvent, id: string): void {
 		if (!carriesFiles(e)) return;
@@ -78,7 +81,7 @@
 					<tbody>
 						{#each rows as w (w.id)}
 							<tr onclick={() => shelf.open(w.id)} class:open={shelf.tabs.includes(w.id)} class:drop={target === w.id} ondragover={(e) => over(e, w.id)} ondragleave={() => (target = null)} ondrop={(e) => dropped(e, w.id)}>
-								<td class="title"><button aria-label={words.list.open(short(w))} onclick={(e) => (e.stopPropagation(), shelf.open(w.id))}>{decode(w.title) || w.key}</button></td>
+								<td class="title"><button aria-label={words.list.open(short(w))} use:hovercard={{ text: decode(w.title) || w.key, delay: QUICK, when: cut }} onclick={(e) => (e.stopPropagation(), shelf.open(w.id))}>{decode(w.title) || w.key}</button></td>
 								<td class="authors">{byline(w.authors)}</td>
 								<td class="year">{w.year}</td>
 								<td class="holds">{words.list.holds(!!w.pdf, w.tex)}</td>
@@ -291,7 +294,12 @@
 		outline: 2px dashed var(--link);
 		outline-offset: -2px;
 	}
-	/* a narrow pane keeps the title wide: the year shows in a work's column, and narrower still what it holds and its authors */
+	/* a narrow pane keeps the title wide: Digested narrows first, then the year shows in a work's column instead, and narrower still what it holds and its authors */
+	@container (width < 1000px) {
+		.digested {
+			width: 160px;
+		}
+	}
 	@container (width < 820px) {
 		.year {
 			display: none;
@@ -301,6 +309,9 @@
 		.holds,
 		.authors {
 			display: none;
+		}
+		.digested {
+			width: 128px;
 		}
 	}
 	.foot {

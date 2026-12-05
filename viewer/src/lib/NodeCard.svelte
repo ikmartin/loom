@@ -18,6 +18,7 @@
 	let busy = $state(false);
 	let refused = $state('');
 	let height = $state(0);
+	let box = $state<HTMLElement>();
 	/** Where the document cites the result on screen, read with it. */
 	let cited = $state.raw<Rest[]>([]);
 
@@ -33,7 +34,11 @@
 		void pageOf(id).then((p) => current === id && (page = p), () => {});
 		void restsOf().then((r) => current === id && (cited = r.filter((x) => x.id === id)), () => {});
 	});
-	$effect(() => onheight(height));
+	// its whole height, scrolled part and all, once its result is read, so it is placed where all of it fits
+	$effect(() => {
+		void height;
+		if (page && box) onheight(box.scrollHeight);
+	});
 
 	const nameOf = (p: Page) => [p.header.taxon.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), p.header.number].filter(Boolean).join(' ');
 	/** How each pointer of its body is named: a result of this work by its number, one of another work by its head, an anchor by the number its paper prints, a work by its key. */
@@ -57,9 +62,9 @@
 	const DIAGRAM = /\\xymatrix|\\xy\b|\\begin\{(?:tikzcd|tikzpicture)\}/;
 	const rendered = $derived.by(() => {
 		if (!page) return '';
-		// outside formulas, a diagram stands aside as one mark, and a line break `\\` as another
+		// outside formulas, a diagram stands aside as one mark and a line break `\\` as another, and a control space `\ ` is the space after it
 		const tex = pieces(expand(page.body, definitions(page.macros?.body ?? '')))
-			.map((p) => (DIAGRAM.test(p) ? '' : /^\\\(|^\\\[|^\$|^\\begin/.test(p) ? p : p.replace(/\\\\(?:\[[^\]]*\])?/g, '')))
+			.map((p) => (DIAGRAM.test(p) ? '' : /^\\\(|^\\\[|^\$|^\\begin/.test(p) ? p : p.replace(/\\\\(?:\[[^\]]*\])?/g, '').replace(/(?<!\\)\\$/, '')))
 			.join('');
 		return prose(tex, names).replaceAll('', `<span class="diagram">${escaped(words.page.diagram)}</span>`).replaceAll('', '<br>');
 	});
@@ -102,7 +107,7 @@
 	{/if}
 {/snippet}
 
-<article class="node-card" {style} bind:clientHeight={height} aria-label={page ? nameOf(page) : ''}>
+<article class="node-card" {style} bind:this={box} bind:clientHeight={height} aria-label={page ? nameOf(page) : ''}>
 	<header>
 		{#if stack.length > 1}
 			<button class="back" onclick={back}>‹ {words.page.back(left.at(-1) ?? '')}</button>
@@ -127,7 +132,7 @@
 			<p>{words.page.notRead(!!w?.tex)}</p>
 			{#if w}
 				{@const readable = shelf.readable(w)}
-				<button class="act" disabled={!!shelf.busy[w.id]} use:hovercard={{ text: readable ? words.page.digestHint : words.acts.askHint, delay: QUICK }} onclick={() => shelf.act(w.id, readable ? 'used' : 'stubs')}>{readable ? words.page.digestIt : words.page.askIt}</button>
+				<button class="act" disabled={!!shelf.busy[w.id]} use:hovercard={{ text: readable ? words.page.digestHint : words.acts.askHint, delay: QUICK }} onclick={() => shelf.act(w.id, readable ? 'one' : 'stubs', current)}>{readable ? words.page.digestIt : words.page.askIt}</button>
 			{/if}
 		{:else}
 			<div class="seg" role="group">
@@ -165,7 +170,7 @@
 		{#if cited.length}
 			<h4>{words.page.usedHere}</h4>
 			<ul class="cited">
-				{#each cited as c, i (i)}<li>{words.page.citedAt(c.file, c.line, c.within)}</li>{/each}
+				{#each cited as c, i (i)}<li><Tex tex={words.page.citedAt(c.file, c.line, c.within)} /></li>{/each}
 			</ul>
 		{/if}
 	{/if}

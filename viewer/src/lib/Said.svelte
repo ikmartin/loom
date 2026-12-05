@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The Library's one message: what the last act on a work is doing, then what it did or why not, wrapped within its box; it stays until the next act or its ×. It stands at the foot of the Library's column, or of the view while the column is folded.
+	// The Library's one message: what the last act on a work is doing, then what it did or why not, wrapped within its box, with what can be done from it: Replace or Keep where a PDF would replace the one a work's marks stand on, Undo once a PDF replaced another. It stays until the next act or its ×. It stands at the foot of the Library's column, or of the view while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { shelf } from './shelf.svelte';
@@ -7,19 +7,28 @@
 </script>
 
 {#if shelf.said}
-	<p class="said" class:running={shelf.said.running} role="status">
-		<span>{shelf.said.text}</span>
-		{#if !shelf.said.running}<button class="icon-button" aria-label={words.acts.dismiss} use:hovercard={{ text: words.acts.dismiss, delay: QUICK }} onclick={() => (shelf.said = null)}><Icon name="close" /></button>{/if}
-	</p>
+	{@const said = shelf.said}
+	<div class="said" class:running={said.running} role="status">
+		<p>
+			<span>{said.text}</span>
+			{#if !said.running}<button class="icon-button" aria-label={words.acts.dismiss} use:hovercard={{ text: words.acts.dismiss, delay: QUICK }} onclick={() => (shelf.said = null)}><Icon name="close" /></button>{/if}
+		</p>
+		{#if !said.running && (said.replace || said.undo)}
+			<span class="acts">
+				{#if said.replace}
+					<button use:hovercard={{ text: words.acts.replaceHint, delay: QUICK }} onclick={said.replace}>{words.acts.replace}</button>
+					<button use:hovercard={{ text: words.acts.keepHint, delay: QUICK }} onclick={() => (shelf.said = null)}>{words.acts.keep}</button>
+				{:else if said.undo}
+					<button use:hovercard={{ text: words.acts.undoHint, delay: QUICK }} onclick={said.undo}>{words.acts.undo}</button>
+				{/if}
+			</span>
+		{/if}
+	</div>
 {/if}
 
 <style>
 	.said {
-		display: flex;
-		align-items: flex-start;
-		gap: 4px;
-		margin: 0;
-		padding: 6px 4px 6px 10px;
+		padding: 0 4px 6px 10px;
 		font-size: 12px;
 		line-height: 1.45;
 		color: var(--ink);
@@ -28,11 +37,34 @@
 		border-radius: var(--rad-control);
 		overflow-wrap: anywhere;
 	}
-	.said span {
+	p {
+		display: flex;
+		align-items: flex-start;
+		gap: 4px;
+		margin: 0;
+	}
+	p span {
 		flex: 1;
-		padding-top: 5px;
+		padding-top: 6px;
 	}
 	.running {
 		color: var(--ink-soft);
+	}
+	.acts {
+		display: flex;
+		gap: 6px;
+		margin-top: 6px;
+	}
+	.acts button {
+		padding: 2px 10px;
+		font: inherit;
+		color: var(--ink);
+		background: var(--sheet);
+		border: 1px solid var(--rule);
+		border-radius: var(--rad-pill);
+		cursor: pointer;
+	}
+	.acts button:hover {
+		border-color: var(--rule-strong);
 	}
 </style>

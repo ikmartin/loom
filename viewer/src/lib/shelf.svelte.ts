@@ -1,7 +1,7 @@
 // What the Library holds between its parts: the works as loom serve last gave them, the tabs open (the list of works leftmost, then each work opened) and which shows, the list's filter, search and sort, the order its rows stand in, each opened work's answer, the result the column asks a work's tab to show, whether the digest marks are on, the act under way on each work, and the one message the last act left. Rows keep their order while the works change under them, until the person sorts, filters or searches again. The marks start off and, once turned on, are this browser's to keep, as are which works are open in tabs.
 
-import { send } from './api';
-import { short, shelfOf, workOf, type Opened, type Shelf, type Work } from './library';
+import { send, type Answer } from './api';
+import { decode, short, shelfOf, workOf, type Opened, type Shelf, type Work } from './library';
 import { mine } from './mine.svelte';
 import { keep, kept } from './ui.svelte';
 import { library as words } from './words/library';
@@ -16,15 +16,28 @@ export const FILTERS: Record<Filter, (w: Work, cited: Set<string>) => boolean> =
 };
 export type Column = 'title' | 'authors' | 'year' | 'holds' | 'digested';
 /** What the person can ask of a work: a digest by scope, its source fetched, or a task for an agent. */
-export type Act = 'used' | 'all' | 'fetch' | 'digest' | 'stubs';
+export type Act = 'used' | 'all' | 'one' | 'fetch' | 'digest' | 'stubs';
+/** The one message: what the last act on a work said, whether it still runs, and what the person can do from it: put back the PDF a work was given, or replace one its marks stand on. */
+export type Said = { work: string; text: string; running: boolean; undo?: () => void; replace?: () => void };
 
 const MARKS = 'loom.digest-marks';
 const nameOf = (w?: Work) => (w ? short(w) : '');
 const TABS = 'loom.library-tabs';
+const SORT = 'loom.library-sort';
+const PLACES = 'loom.library-places';
+
+/** What this browser kept under `key`, read as JSON; `fallback` where it kept nothing readable. */
+function keptJson<T>(key: string, fallback: T): T {
+	try {
+		return (JSON.parse(kept(key) ?? 'null') as T | null) ?? fallback;
+	} catch {
+		return fallback;
+	}
+}
 
 /** Each column's sort key: the digested column by what it shows, results read and then those not read. */
 const KEYS: Record<Column, (w: Work) => string | number> = {
-	title: (w) => w.title.replace(/[{}\\]/g, '').toLowerCase(),
+	title: (w) => decode(w.title).toLowerCase(),
 	authors: (w) => short(w).toLowerCase(),
 	year: (w) => w.year,
 	holds: (w) => (w.pdf ? 2 : 0) + (w.tex ? 1 : 0),
@@ -38,7 +51,9 @@ class Library {
 	shown = $state<string | null>(null);
 	filter = $state<Filter>('yours');
 	query = $state('');
-	sort = $state<{ by: Column; up: boolean }>({ by: 'title', up: true });
+	sort = $state<{ by: Column; up: boolean }>(keptJson(SORT, { by: 'title', up: true }));
+	/** Where each work's tab was last read, its page and height, kept by this browser so a reload opens it there. */
+	places: Record<string, { page: number; y: number }> = keptJson(PLACES, {});
 	/** The rows' order, by work, as the last sort, filter or search left it; null before the first. */
 	#order = $state<string[] | null>(null);
 	opened = $state.raw<Record<string, Opened>>({});
@@ -50,7 +65,7 @@ class Library {
 	/** The works an act runs on now, whose digest… waits for it. */
 	busy = $state<Record<string, boolean>>({});
 	/** What the last act said, on which work, while it runs and once it is done, until the next act or its ×. */
-	said = $state<{ work: string; text: string; running: boolean } | null>(null);
+	said = $state<Said | null>(null);
 	/** The quilt's own PDFs, by path, to give a work its PDF from. */
 	pdfs = $state<string[]>([]);
 	#restored = false;
@@ -80,6 +95,7 @@ class Library {
 	/** Sort by column `c`, again to reverse; filter; search: each orders the rows anew. */
 	sortBy(c: Column): void {
 		this.sort = { by: c, up: this.sort.by === c ? !this.sort.up : true };
+		keep(SORT, JSON.stringify(this.sort));
 		this.#resort();
 	}
 	show(f: Filter): void {
@@ -120,12 +136,8 @@ class Library {
 		if (first) this.#resort();
 		if (!this.#restored) {
 			this.#restored = true;
-			try {
-				const was = JSON.parse(kept(TABS) ?? 'null') as { tabs: string[]; shown: string | null } | null;
-				if (was && !this.tabs.length) [this.tabs, this.shown] = [was.tabs, was.shown];
-			} catch {
-				// nothing kept, or nothing readable: no tabs to reopen
-			}
+			const was = keptJson<{ tabs: string[]; shown: string | null } | null>(TABS, null);
+			if (was && !this.tabs.length) [this.tabs, this.shown] = [was.tabs, was.shown];
 		}
 		this.tabs = this.tabs.filter((id) => got.works.some((w) => w.id === id));
 		if (this.shown && !this.tabs.includes(this.shown)) this.shown = null;
@@ -135,6 +147,12 @@ class Library {
 	async read(id: string): Promise<void> {
 		const got = await workOf(id).catch(() => null);
 		if (got) this.opened = { ...this.opened, [id]: got };
+	}
+
+	/** Keep where work `id`'s tab is read, for a reload. */
+	keepPlace(id: string, at: { page: number; y: number }): void {
+		this.places[id] = at;
+		keep(PLACES, JSON.stringify(this.places));
 	}
 
 	#keepTabs(): void {
@@ -157,44 +175,61 @@ class Library {
 		this.#keepTabs();
 	}
 
-	/** Run `post` for work `id`, saying while it runs `doing`, then what `done` makes of loom serve's answer, or why it was refused, in the one message; the works read again before it is said. */
-	async #run(id: string, doing: string, post: () => Promise<{ ok: boolean; status: number; body: Record<string, unknown> }>, done: (body: Record<string, unknown>, before: Work | undefined) => string): Promise<void> {
-		const before = this.work(id);
+	/** Run `post` for work `id`, saying in the one message that it runs; the works read again once it is done. */
+	async #run(id: string, doing: string, post: () => Promise<Answer>): Promise<Answer> {
 		this.busy = { ...this.busy, [id]: true };
-		this.said = { work: id, text: words.acts.busy[doing](nameOf(before)), running: true };
+		this.said = { work: id, text: words.acts.busy[doing](nameOf(this.work(id))), running: true };
 		const answer = await post();
 		await this.load();
 		const { [id]: _, ...rest } = this.busy;
 		this.busy = rest;
-		this.said = { work: id, text: answer.ok ? done(answer.body, before) : words.refused(answer.body.error as string | undefined, answer.status), running: false };
+		return answer;
 	}
 
-	/** Do `what` to work `id` as loom serve's POST asks. A digest says how many of the results the document cites it read, apart from the others it read with them: what those use, and results known and not read. */
-	act(id: string, what: Act): Promise<void> {
-		if (what === 'used' || what === 'all')
-			return this.#run(id, 'digest', () => send('/api/library/digest', { work: id, scope: what }), (body, before) => {
-				const after = this.work(id);
-				const cited = (before?.cited_unread ?? 0) - (after?.cited_unread ?? 0);
-				const read = (w?: Work) => (w ? w.results - w.stubs : 0);
-				return words.acts.digested(nameOf(after), cited, read(after) - read(before) - cited, Object.keys((body.waiting as Record<string, string>) ?? {}));
-			});
-		if (what === 'fetch') return this.#run(id, 'fetch', () => send('/api/library/fetch', { work: id }), () => words.acts.fetched(nameOf(this.work(id))));
-		return this.#run(id, 'ask', () => send('/api/library/ask', { kind: what, work: id }), () => (what === 'digest' ? words.acts.askedDigest : words.acts.askedStubs)(nameOf(this.work(id))));
+	/** Say `text` of work `id` in the one message, or why loom refused, by its code. */
+	#say(id: string, answer: Answer, text: () => string, more: Partial<Said> = {}): void {
+		this.said = { work: id, text: answer.ok ? text() : words.refused(answer.body.error as string | undefined, answer.status), running: false, ...(answer.ok ? more : {}) };
 	}
 
-	/** Give work `id` its PDF: a file of the quilt by its path, or a file dropped from outside it, sent as its bytes. */
-	give(id: string, file: string | File): Promise<void> {
+	/** Do `what` to work `id` as loom serve's POST asks: a digest of the results the document cites (`used`), of the whole work, or of one result (`node`); its source fetched; or a task for an agent. A digest says what it read by name or by count, telling the cited results apart from what their statements use. */
+	async act(id: string, what: Act, node?: string): Promise<void> {
+		if (what === 'fetch' || what === 'digest' || what === 'stubs') {
+			const answer = await this.#run(id, what === 'fetch' ? 'fetch' : 'ask', () => (what === 'fetch' ? send('/api/library/fetch', { work: id }) : send('/api/library/ask', { kind: what, work: id })));
+			return this.#say(id, answer, () => (what === 'fetch' ? words.acts.fetched : what === 'digest' ? words.acts.askedDigest : words.acts.askedStubs)(nameOf(this.work(id))));
+		}
+		const read = (o: Opened | null | undefined) => new Map((o?.nodes ?? []).filter((n) => !n.stub).map((n) => [n.id, n.head.replace(/ of .*$/, '')]));
+		const before = { unread: this.work(id)?.cited_unread ?? 0, read: read(this.opened[id] ?? (await workOf(id).catch(() => null))) };
+		const scope = what === 'used' ? 'cited' : what === 'all' ? 'all' : 'chosen';
+		const answer = await this.#run(id, 'digest', () => send('/api/library/digest', { work: id, scope, nodes: node ? [node] : [] }));
+		const after = this.opened[id] ?? (await workOf(id).catch(() => null));
+		const newly = [...read(after)].filter(([n]) => !before.read.has(n));
+		const chosen = node ? (after?.nodes.find((n) => n.id === node)?.head.replace(/ of .*$/, '') ?? '') : '';
+		const cited = what === 'used' ? before.unread - (this.work(id)?.cited_unread ?? 0) : 0;
+		const waiting = Object.keys((answer.body.waiting as Record<string, string>) ?? {});
+		this.#say(id, answer, () => words.acts.digested(nameOf(this.work(id)), newly.map(([, name]) => name), what, cited, chosen, waiting));
+	}
+
+	/** Give work `id` its PDF: a file of the quilt by its path, or a file dropped from outside it, sent as its bytes. Where it would hide the work's digest marks, loom keeps the PDF it has and the message asks first; once given, the message offers to put back the one it replaced. */
+	async give(id: string, file: string | File, replace = false): Promise<void> {
 		const label = typeof file === 'string' ? (file.split('/').pop() ?? file) : file.name;
-		const post = async () => {
-			if (typeof file === 'string') return send('/api/library/attach', { work: id, path: file });
+		const answer = await this.#run(id, 'give', async () => {
+			if (typeof file === 'string') return send('/api/library/attach', { work: id, path: file, replace });
 			try {
-				const res = await fetch(`/api/library/drop?work=${encodeURIComponent(id)}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file });
+				const res = await fetch(`/api/library/drop?work=${encodeURIComponent(id)}${replace ? '&replace=1' : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file });
 				return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
 			} catch {
 				return { ok: false, status: 0, body: {} };
 			}
-		};
-		return this.#run(id, 'give', post, () => words.acts.given(label, nameOf(this.work(id))));
+		});
+		const name = nameOf(this.work(id));
+		if (answer.body.error === 'unplaces') return void (this.said = { work: id, text: words.acts.unplaces(label, name), running: false, replace: () => void this.give(id, file, true) });
+		const was = answer.body.was as string | null | undefined;
+		this.#say(id, answer, () => words.acts.given(label, name), was ? { undo: () => void this.#restore(id, was) } : {});
+	}
+
+	async #restore(id: string, pdf: string): Promise<void> {
+		const answer = await this.#run(id, 'give', () => send('/api/library/restore', { work: id, pdf }));
+		this.#say(id, answer, () => words.acts.restored(nameOf(this.work(id))));
 	}
 }
 

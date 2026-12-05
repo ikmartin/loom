@@ -21,7 +21,7 @@
 	/** Each item: its act, its words, why it cannot be done now ('' where it can), and its hover card. */
 	const items = $derived([
 		{ act: 'used', said: words.acts.used(work.cited_unread), why: !readable ? foot : work.cited_unread ? '' : words.acts.noneUsed, hint: words.acts.usedHint },
-		{ act: 'all', said: words.acts.all, why: readable ? '' : foot, hint: words.acts.allHint },
+		{ act: 'all', said: words.acts.all, why: !readable ? foot : work.whole && !work.stubs ? words.acts.allRead : '', hint: words.acts.allHint },
 		...(!work.tex && work.arxiv ? [{ act: 'fetch', said: words.acts.fetch, why: mine.settings.library.fetch ? '' : words.acts.foot.off, hint: words.acts.fetchHint }] : [])
 	] as { act: Act; said: string; why: string; hint: string }[]);
 	const asks = $derived([
@@ -61,7 +61,7 @@
 			<h3>{words.acts.agent}</h3>
 			{#each asks as x (x.act)}{@render item(x)}{/each}
 			<h3>{words.acts.pdf}</h3>
-			<button role="menuitem" aria-expanded={giving} use:hovercard={{ text: shelf.pdfs.length ? words.acts.giveHint : words.acts.noPdfs, place: 'beside', delay: QUICK }} onclick={() => (giving = !giving)}>{words.acts.give}</button>
+			<button role="menuitem" aria-expanded={giving} use:hovercard={{ text: shelf.pdfs.length ? words.acts.giveHint(!!work.pdf) : words.acts.noPdfs, place: 'beside', delay: QUICK }} onclick={() => (giving = !giving)}>{words.acts.give(!!work.pdf)}</button>
 			{#if giving}
 				<div class="pdfs">
 					{#each shelf.pdfs as path (path)}<button role="menuitem" onclick={() => give(path)}>{path}</button>{:else}<span>{words.acts.noPdfs}</span>{/each}

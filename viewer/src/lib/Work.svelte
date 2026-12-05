@@ -27,10 +27,16 @@
 	let unreadable = $state(false);
 	/** The result whose page is open, and where its card stands, placed once it shows and again once its height is known. */
 	let held = $state<string | null>(null);
-	let cardAt = $state<{ left: number; top: number; width: number; max: number; settled: boolean } | null>(null);
+	/** `top` is the card's top edge, or, where it stands above its statement (`up`), its foot, so it grows upward away from the statement as what it shows comes in. */
+	let cardAt = $state<{ left: number; top: number; width: number; max: number; settled: boolean; up?: boolean } | null>(null);
 	/** Pixels between a card and its statement, and the least room a card takes on a side before it stands at the view's foot. */
 	const GAP = 6;
 	const ROOM = 200;
+	/** Pixels kept above a statement's head when the page is scrolled to fit its card below it. */
+	const HEAD = 24;
+	/** The card's height, once known. */
+	let cardHeight = 180;
+	let keeping: ReturnType<typeof setTimeout> | undefined;
 	/** Whether a file is dragged over the place a work with no PDF would show one. */
 	let dropping = $state(false);
 	let shown = '';
@@ -40,7 +46,7 @@
 		let gone = false;
 		void import('./pdf').then(({ PdfPages }) => {
 			if (gone) return;
-			pages = new PdfPages(scroller, () => (geometry = pages?.geometry() ?? null), { overlay, onreading: (v) => (reading = v) });
+			pages = new PdfPages(scroller, () => (geometry = pages?.geometry() ?? null), { overlay, onreading: (v) => ((reading = v), kept()) });
 			pages.setZoom(untrack(() => ui.zoom));
 		});
 		return () => {
@@ -62,15 +68,21 @@
 		if (url === shown) return;
 		shown = url;
 		unreadable = false;
-		pages.show(url, 1).catch(() => {
-			unreadable = true;
-			shown = '';
-		});
+		const at = shelf.places[id];
+		pages.show(url, 1).then(
+			() => at && pages?.goTo(at.page, at.y),
+			() => {
+				unreadable = true;
+				shown = '';
+			}
+		);
 	});
 
-	/** Where a result's statement stands on the pages, in their pixels; null where loom does not know its place. */
+	/** Where a result's statement stands on the pages, in their pixels, from its head to its end on whichever page that falls; null where loom does not know its place. */
 	function rectFor(r: Row | undefined): Rect | null {
-		return r?.start && opened?.block ? rectOf(boxes(r as unknown as Result, opened.block), geometry) : null;
+		const block = opened?.block;
+		const rects = r?.start && block ? boxes(r as unknown as Result, block).flatMap((b) => rectOf([b], geometry) ?? []) : [];
+		return rects.length ? { ...rects[0], bottom: rects[rects.length - 1].bottom } : null;
 	}
 
 	/** Each placed result's mark and hairline, in the pages' pixels; with the marks off, the one whose page is open alone, so its card says what it is about. */
@@ -86,7 +98,7 @@
 		});
 	});
 
-	/** Where the card for `node` stands, `height` pixels tall, always within the view: below its statement, else above it, else on the side with more room, its height capped there so it scrolls; where neither side has room, as under a statement longer than the view, at the view's foot. Where loom does not know its place, at the view's top. */
+	/** Where the card for `node` stands, `height` pixels tall, never on its statement and always within the view: below it where it fits, else above it where it fits, else below it with the page scrolled so the statement's head sits near the view's top, or, for a statement too long for that, so its end and the card fill the view's foot, the card's height capped so it scrolls inside. Where loom does not know its place, at the view's top. */
 	function place(node: string, height: number, settled: boolean): typeof cardAt {
 		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: scroller.scrollLeft + scroller.clientWidth, bottom: scroller.scrollTop + scroller.clientHeight };
 		const at = rectFor(opened?.nodes.find((n) => n.id === node)) ?? { left: view.left + 24, right: view.left + 24, top: view.top, bottom: view.top + 6 };
@@ -94,18 +106,32 @@
 		const left = Math.max(view.left + 8, Math.min(at.left, view.right - width - 8));
 		const below = view.bottom - 8 - (at.bottom + GAP);
 		const above = at.top - GAP - (view.top + 8);
-		if (height <= below || (below >= above && below >= ROOM)) return { left, top: at.bottom + GAP, width, max: below, settled };
-		if (height <= above || above >= ROOM) return { left, top: at.top - GAP - Math.min(height, above), width, max: above, settled };
-		const max = Math.min(height, Math.max(ROOM, (view.bottom - view.top) * 0.45));
-		return { left, top: view.bottom - 8 - max, width, max, settled };
+		if (height <= below) return { left, top: at.bottom + GAP, width, max: below, settled };
+		if (height <= above) return { left, top: at.top - GAP, width, max: above, settled, up: true };
+		const tall = scroller.clientHeight;
+		const max = Math.min(height, Math.max(ROOM, tall - (at.bottom - at.top) - 2 * GAP - HEAD - 8));
+		// once the card stands there, since the page may not reach so far before it does
+		const want = Math.max(0, Math.max(at.top - HEAD, at.bottom + GAP + max + 8 - tall));
+		requestAnimationFrame(() => (scroller.scrollTop = want));
+		return { left, top: at.bottom + GAP, width, max, settled };
 	}
 
 	$effect(() => {
 		shelf.held[id] = held;
 	});
 
+	/** Keep where the pages are read, a moment after they stop moving, for a reload. */
+	function kept(): void {
+		clearTimeout(keeping);
+		keeping = setTimeout(() => {
+			const at = pages?.here();
+			if (at) shelf.keepPlace(id, at);
+		}, 400);
+	}
+
 	function hold(node: string): void {
 		held = node;
+		cardHeight = 180;
 		cardAt = place(node, 180, false);
 	}
 
@@ -134,7 +160,7 @@
 	$effect(() => {
 		void geometry;
 		const node = untrack(() => held);
-		if (node) cardAt = untrack(() => place(node, cardAt?.settled ? 300 : 180, false));
+		if (node) cardAt = untrack(() => place(node, cardHeight, !!cardAt?.settled));
 	});
 
 	function clicked(e: MouseEvent): void {
@@ -149,10 +175,10 @@
 	<header>
 		<ReaderBar view={work?.pdf ? reading : null} onpage={(n) => pages?.goToPage(n)} onstep={() => {}} oncopy={() => {}} />
 		{#if work}<Acts {work} />{/if}
-		<ViewMenu digest={{ on: shelf.marks, set: (on) => (shelf.marks = on) }} />
+		{#if work?.pdf}<ViewMenu digest={{ on: shelf.marks, set: (on) => (shelf.marks = on) }} />{/if}
 	</header>
+	{#if shelf.marks && opened?.pdf && opened.nodes.length && !opened.block}<p class="band" role="note">{words.work.unplaced}</p>{/if}
 	<div class="view">
-		{#if shelf.marks && opened?.pdf && opened.nodes.length && !opened.block}<p class="over" role="note">{words.work.unplaced}</p>{/if}
 		<div class="reader" bind:this={scroller} onclick={clicked} role="presentation">
 			<div class="cards" bind:this={overlay}>
 				{#each marks as m (m.r.id)}
@@ -170,11 +196,11 @@
 					<NodeCard
 						node={held}
 						work={opened}
-						style={`left:${cardAt.left}px; top:${cardAt.top}px; width:${cardAt.width}px; max-height:${cardAt.max}px`}
+						style={`left:${cardAt.left}px; ${cardAt.up ? `bottom:${-cardAt.top}px` : `top:${cardAt.top}px`}; width:${cardAt.width}px; max-height:${cardAt.max}px`}
 						onclose={() => (held = null)}
 						ongo={go}
 						onheight={(px) => {
-							if (px && held && cardAt && !cardAt.settled) cardAt = place(held, px, true);
+							if (px && held && cardAt && !cardAt.settled) cardAt = place(held, (cardHeight = px), true);
 						}}
 					/>
 				{/if}
@@ -198,7 +224,7 @@
 				<p class="quiet">{work.tex ? words.work.noPdfTex : work.arxiv ? words.work.noPdfArxiv : words.work.noPdfNone}</p>
 				<p class="quiet">{words.work.noPdfGive}</p>
 				<div class="pdfs">
-					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint, delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.acts.noPdfs}</span>{/each}
+					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint(false), delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.acts.noPdfs}</span>{/each}
 				</div>
 			</div>
 		{:else if unreadable}
@@ -242,21 +268,14 @@
 		width: 0;
 		height: 0;
 	}
-	.over {
-		position: absolute;
-		top: 8px;
-		left: 50%;
-		z-index: 40;
-		transform: translateX(-50%);
-		max-width: min(560px, 90%);
+	/* a band atop the pages, which they stand below, so nothing over them is hidden */
+	.band {
 		margin: 0;
-		padding: 6px 12px;
+		padding: 6px var(--gap-wide);
 		font-size: 12.5px;
 		color: var(--ink-soft);
-		background: var(--sheet);
-		border: 1px solid var(--rule);
-		border-radius: var(--rad-control);
-		box-shadow: var(--float-shadow);
+		background: var(--leaf);
+		border-bottom: 1px solid var(--rule);
 	}
 	/* a mark in the margin, right-aligned to just left of the statement's edge, centred on its head's line */
 	.digest {

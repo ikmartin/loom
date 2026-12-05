@@ -2,10 +2,10 @@
 
 import type { Block, Point } from './api';
 
-/** A work as the list shows it: its entry's key, title (or, for an entry a paper's own bibliography printed, its note), authors (as BibTeX writes them) and year, whether a digest made it from a digested work's bibliography, its arXiv number, its kept PDF's hash, whether loom holds its TeX source, how many statements it has (stubs among them), how many of those the document cites are not read, and when it was last digested. */
-export type Work = { id: string; key: string; title: string; authors: string; year: string; cited_by_work: boolean; arxiv: string; pdf: string | null; tex: boolean; results: number; stubs: number; cited_unread: number; proofs: number; digested: string | null };
+/** A work as the list shows it: its entry's key, title (or, for an entry a paper's own bibliography printed, its note), authors (as BibTeX writes them) and year, whether a digest made it from a digested work's bibliography, its arXiv number, its kept PDF's hash, whether loom holds its TeX source, how many statements it has (stubs among them), how many of those the document cites are not read, when it was last digested, and whether it was ever digested whole. */
+export type Work = { id: string; key: string; title: string; authors: string; year: string; cited_by_work: boolean; arxiv: string; pdf: string | null; tex: boolean; results: number; stubs: number; cited_unread: number; proofs: number; digested: string | null; whole: boolean };
 /** A citation of the document's, as `/api/library/rests` gives it: the node cited, its file and line, and the result of the document it stands in, or whose proof it stands in; null in prose. */
-export type Rest = Brief & { file: string; line: number; within: { result: string; proof: boolean } | null };
+export type Rest = Brief & { file: string; line: number; within: { result: string; note: string; proof: boolean } | null };
 /** A task the person asked of an agent in the library, and how it stands. */
 export type Task = { id: string; kind: 'digest' | 'stubs'; work: string; time: string; state: 'open' | 'done' | 'dropped' };
 /** `/api/library`: the works, those the main document cites, whether the person allows fetching from arXiv, the tasks, and the library's files that did not read. */

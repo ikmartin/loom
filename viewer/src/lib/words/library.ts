@@ -23,7 +23,7 @@ export const library = {
 		sort: (column: string) => `Sort by ${column.toLowerCase()}; click again to reverse`,
 		/** The hover cards of the two columns whose values need saying, before how they sort. */
 		holdsHint: 'What loom keeps of each work: its PDF, its TeX source, or both.',
-		digestedHint: 'How much of each work loom has read: its results read, then those known from a citation, yours or the work’s own, and not read yet.',
+		digestedHint: 'How many results loom has read from each work, then how many it knows of and has not read yet.',
 		holds: (pdf: boolean, tex: boolean) => [pdf && 'PDF', tex && 'TeX'].filter(Boolean).join(' · '),
 		digested: (results: number, stubs: number) => [results - stubs > 0 && plural(results - stubs, 'result', 'results'), stubs > 0 && `${stubs} not read`].filter(Boolean).join(' · '),
 		empty: 'No works yet. After your document’s next good compile, loom lists each work its bibliography names here.',
@@ -60,7 +60,7 @@ export const library = {
 		noPdfGive: 'Drop its PDF here from the Finder, or give it one of the quilt’s PDFs:',
 		unreadable: 'This PDF could not be read.',
 		/** Atop the pages while the marks are on where loom cannot place them. */
-		unplaced: 'Loom knows where each result stands only on the PDF its own compile of the work’s TeX source made, so it marks none on this one. The column lists them.'
+		unplaced: 'Loom marks results only on the PDF the work’s TeX source compiled, so none on this one; the column lists them.'
 	},
 	/** The marks on a result, by the vocabulary every surface draws, and each one's words. */
 	marks: {
@@ -92,6 +92,7 @@ export const library = {
 		askStubs: (n: number) => `ask an agent to read the ${plural(n, 'result', 'results')} not read`,
 		usedHint: 'The results your document cites by number and loom has not read, with what their statements point at in the same work, and its other results known and not read.',
 		allHint: 'Every result its TeX source holds.',
+		allRead: 'Loom has read every result its TeX source holds.',
 		fetchHint: 'Fetch its TeX source and keep it, without digesting yet.',
 		askHint: 'An agent reads it when you tell one “do the tasks I left you in loom”. It waits in Review, under Waiting for an agent.',
 		noneUsed: 'None of the results your document cites from it is left to read.',
@@ -104,8 +105,8 @@ export const library = {
 		},
 		/** The menu's part that gives a work its PDF, each of the quilt's PDFs an item. */
 		pdf: 'Its PDF',
-		give: 'give it its PDF…',
-		giveHint: 'Keep one of the quilt’s PDFs as this work’s, to read it here. A PDF dropped from the Finder on its row or its tab does the same.',
+		give: (has: boolean) => (has ? 'replace its PDF…' : 'give it its PDF…'),
+		giveHint: (has: boolean) => `${has ? 'Replace the PDF it has with one of the quilt’s' : 'Keep one of the quilt’s PDFs as this work’s, to read it here'}. A PDF dropped from the Finder on its row or its tab does the same.`,
 		noPdfs: 'The quilt holds no PDF to give it; drop one from the Finder on its row.',
 		/** The one message an act leaves, in the column's foot: while it runs, then what it did, until the next act or its ×. */
 		busy: {
@@ -114,14 +115,36 @@ export const library = {
 			ask: (w: string) => `Leaving ${w} for an agent…`,
 			give: (w: string) => `Keeping the PDF of ${w}…`
 		} as Record<string, (work: string) => string>,
-		digested: (w: string, cited: number, more: number, waiting: string[]) => {
-			const read = [cited && `${plural(cited, 'result', 'results')} your document cites`, more && `${plural(more, 'more result', 'more results')}: what those use, or known and not read before`].filter(Boolean);
-			return (read.length ? `Read from ${w}: ${read.join(', and ')}.` : `Nothing new to read in ${w}.`) + (waiting.length ? ` Not read: ${waiting.join(', ')}.` : '');
+		/** What a digest read, `read` by name: one result by its name, else a count, the results the document cites told apart from what their statements use, and the one asked for apart from what its statement uses; then what it could not read. */
+		digested: (w: string, read: string[], asked: string, cited: number, chosen: string, waiting: string[]) => {
+			const n = read.length;
+			const said =
+				n === 0
+					? `Nothing new to read in ${w}.`
+					: asked === 'one' && chosen && n > 1
+						? `Read ${chosen} from ${w}, with ${plural(n - 1, 'result', 'results')} its statement uses.`
+						: n === 1
+							? `Read ${read[0]} from ${w}.`
+							: asked === 'used' && cited === n
+								? `Read the ${n} results your document cites from ${w}.`
+								: asked === 'used' && cited > 0
+									? `Read ${n} results from ${w}: the ${plural(cited, 'result', 'results')} your document cites, and ${n - cited} their statements use.`
+									: `Read ${n} results from ${w}.`;
+			return said + (waiting.length ? ` Not read: ${waiting.join(', ')}.` : '');
 		},
 		fetched: (w: string) => `Fetched the TeX source of ${w} from arXiv.`,
 		askedDigest: (w: string) => `Left ${w} for an agent to digest; it waits in Review, under Waiting for an agent.`,
 		askedStubs: (w: string) => `Left the results of ${w} not read for an agent to read; it waits in Review, under Waiting for an agent.`,
 		given: (file: string, w: string) => `Kept ${file} as the PDF of ${w}.`,
+		/** Asked before a PDF replaces the one a work's marks stand on, with the two answers; and said once one is put back. */
+		unplaces: (file: string, w: string) => `${file} would replace the PDF of ${w} that its TeX source compiled, and its digest marks, which stand only on that one, would no longer show.`,
+		replace: 'Replace',
+		keep: 'Keep',
+		replaceHint: 'Keep the new PDF as its own; the one it replaces can be put back from here',
+		keepHint: 'Keep the PDF it has, and its marks',
+		undo: 'Undo',
+		undoHint: 'Put back the PDF it had',
+		restored: (w: string) => `Put back the PDF ${w} had.`,
 		/** The message's ×. */
 		dismiss: 'Clear this message'
 	},
@@ -159,14 +182,15 @@ export const library = {
 		notRead: (source: boolean) => (source ? 'Known from the TeX source and not read.' : 'Not read yet: loom knows it only from a citation.'),
 		/** In a rendered statement, in place of a diagram the browser cannot draw. */
 		diagram: '[a diagram: the page shows it drawn, and Plain its source]',
-		digestIt: 'digest it',
-		digestHint: 'Read it exactly from the work’s TeX source, with what your document uses of it',
+		digestIt: 'read this result',
+		digestHint: 'Read it exactly from the work’s TeX source, with what its statement uses',
 		askIt: 'ask an agent to read it',
 		uses: 'Uses',
 		usedBy: 'Used by',
 		/** Where your document cites it, as text: going there would leave the Library. */
 		usedHere: 'Cited in your document',
-		citedAt: (file: string, line: number, within: { result: string; proof: boolean } | null) => `${file}, line ${line}${within ? `, in ${within.proof ? 'the proof of ' : ''}${within.result}` : ''}`,
+		citedAt: (file: string, line: number, within: { result: string; note: string; proof: boolean } | null) =>
+			`${file}, line ${line}${within ? `, in ${within.proof ? 'the proof of ' : ''}${within.result}${within.note ? ` (${within.note.replace(/^\((.*)\)$/s, '$1')})` : ''}` : ''}`,
 		go: 'show it on its page',
 		goHint: 'Move the page to where it stands',
 		elsewhere: (work: string) => `open ${work} at it`,

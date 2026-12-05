@@ -62,11 +62,11 @@ class HoverCards {
 
 export const hovercards = new HoverCards();
 
-/** `use:hovercard={{ text, place, delay }}`: the element's hover card. */
-export function hovercard(node: HTMLElement, params: { text: string; place?: Placement; delay?: number }) {
+/** `use:hovercard={{ text, place, delay, when }}`: the element's hover card, shown only while `when` holds where it is given, as for a title cut short. */
+export function hovercard(node: HTMLElement, params: { text: string; place?: Placement; delay?: number; when?: (node: HTMLElement) => boolean }) {
 	let current = params;
 	node.setAttribute('aria-description', params.text);
-	const arm = () => hovercards.arm(node, current.text, current.place ?? 'below', current.delay);
+	const arm = () => (current.when?.(node) ?? true) && hovercards.arm(node, current.text, current.place ?? 'below', current.delay);
 	const disarm = () => hovercards.disarm();
 	const events = [
 		['pointerenter', arm],
@@ -78,7 +78,7 @@ export function hovercard(node: HTMLElement, params: { text: string; place?: Pla
 	for (const [name, fn] of events) node.addEventListener(name, fn);
 	return {
 		/** New words; an owner the pointer is on shows them, as a control an act turned into another (Delete into Undo) says what it does now. */
-		update(next: { text: string; place?: Placement; delay?: number }) {
+		update(next: { text: string; place?: Placement; delay?: number; when?: (node: HTMLElement) => boolean }) {
 			const changed = next.text !== current.text;
 			current = next;
 			node.setAttribute('aria-description', next.text);

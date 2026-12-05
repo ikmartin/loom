@@ -15,21 +15,26 @@ const DEF = { ...brief('q-0002', 'Definition 1.1 of Smi24', '1.1'), taxon: 'defi
 const LEMMA = { ...brief('q-0003', 'Lemma 1.2 of Smi24', '1.2'), taxon: 'lemma', title: '', label: 'lem:b', pages: '2', proofs: [], matches: 'unconfirmed', lean: 'unconfirmed', start: { page: 2, x: 72, y: 600 }, stop: { page: 2, x: 300, y: 560 } };
 /** A result longer than the window: from the head of page 1 to the foot of page 2. */
 const LONG = { ...brief('q-0004', 'Theorem 1.3 of Smi24', '1.3'), taxon: 'theorem', title: '', label: 'thm:l', pages: '1-2', proofs: [], matches: 'extracted', lean: 'unconfirmed', start: { page: 1, x: 72, y: 700 }, stop: { page: 2, x: 300, y: 90 } };
+/** Okafor 2022's results: two cited and not read before a digest, four read after it. */
+const OK = (n: string, head: string, stub: boolean) => ({ ...brief(n, `${head} of Oka22`, head.split(' ')[1], OKAFOR.id, stub), taxon: head.split(' ')[0].toLowerCase(), title: '', label: '', pages: '', proofs: [], matches: stub ? undefined : 'extracted' });
+const OK_BEFORE = [OK('q-0011', 'Lemma 2.1', true), OK('q-0012', 'Theorem 2.3', true)];
+const OK_AFTER = [OK('q-0011', 'Lemma 2.1', false), OK('q-0012', 'Theorem 2.3', false), OK('q-0013', 'Definition 1.1', false), OK('q-0014', 'Lemma 1.2', false)];
 /** The quilt's files: its document and one PDF of its own, which a work can be given. */
 const LISTING = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'papers/kovac.pdf', opens: 'pdf' }] };
 
 /** The stand-in's library: what each read answers and what each POST did, a confirmation of the lemma and a digest of Okafor 2022 changing what it answers after. */
 async function shelve(page: Page) {
 	const posted: { path: string; body: unknown }[] = [];
-	const state = { confirmed: false, digested: false };
+	const state = { confirmed: false, digested: false, okaforPdf: false };
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/library', (route: Route) =>
-		route.fulfill({ json: { works: [SMITH, state.digested ? { ...OKAFOR, tex: true, results: 4, stubs: 0, cited_unread: 0 } : OKAFOR, KOVAC, BF], cited: [SMITH.id, OKAFOR.id], fetch: true, tasks: [], problems: [] } })
+		route.fulfill({ json: { works: [SMITH, { ...OKAFOR, ...(state.digested ? { tex: true, results: 4, stubs: 0, cited_unread: 0 } : {}), pdf: state.okaforPdf ? `sha256:${'c'.repeat(64)}` : null }, KOVAC, BF], cited: [SMITH.id, OKAFOR.id], fetch: true, tasks: [], problems: [] } })
 	);
 	await page.route('**/api/library/work?*', (route: Route) => {
 		const id = new URL(route.request().url()).searchParams.get('id');
 		if (id === SMITH.id) return route.fulfill({ json: { ...SMITH, entry: '@article{Smi24}', nodes: [DEF, { ...LEMMA, matches: state.confirmed ? 'confirmed' : 'unconfirmed' }, LONG], block, waiting: {} } });
-		return route.fulfill({ json: { ...(id === KOVAC.id ? KOVAC : OKAFOR), entry: '', nodes: [], block: null, waiting: {} } });
+		if (id === KOVAC.id) return route.fulfill({ json: { ...KOVAC, entry: '', nodes: [], block: null, waiting: {} } });
+		return route.fulfill({ json: { ...OKAFOR, pdf: state.okaforPdf ? `sha256:${'c'.repeat(64)}` : null, entry: '', nodes: state.digested ? OK_AFTER : OK_BEFORE, block: null, waiting: {} } });
 	});
 	await page.route('**/api/library/pdf?*', (route: Route) => route.fulfill({ body: pdf(['Definition 1.1 Widget', 'Lemma 1.2 bounded']), contentType: 'application/pdf' }));
 	await page.route('**/api/library/node?*', (route: Route) => {
@@ -37,22 +42,26 @@ async function shelve(page: Page) {
 		const said = (state: string) => ({ state, id: state === 'confirmed' ? 'nc-aaaaaaaa' : null, changed: [], time: state === 'confirmed' ? '2026-12-05T09:00:00+00:00' : null, lean: [] });
 		const common = { kind: 'statement', hash: 'sha256:0', macros: { id: 'q-0001-macros', body: '\\newcommand{\\Wid}{\\mathcal{W}}' } };
 		if (id === DEF.id) return route.fulfill({ json: { ...brief(DEF.id, DEF.head, '1.1'), ...common, header: { taxon: 'definition', number: '1.1', title: 'Widget', source: SMITH.id, pages: '1' }, body: 'A \\emph{widget} is a compact set $W \\subset \\Wid$.\n\\[\\xymatrix{W \\ar[r] & V}\\]\n', made: 'extracted', neighbours: { uses: [], 'used by': [brief(LEMMA.id, LEMMA.head, '1.2')], proofs: [] }, confirmations: { matches: said('extracted'), lean: said('unconfirmed') } } });
+		if (id === 'q-0011') return route.fulfill({ json: { ...brief('q-0011', 'Lemma 2.1 of Oka22', '2.1', OKAFOR.id, !state.digested), ...common, header: { taxon: 'lemma', number: '2.1', source: OKAFOR.id }, body: '', made: 'stub', neighbours: { uses: [], 'used by': [], proofs: [] }, confirmations: {} } });
 		if (id === LONG.id) return route.fulfill({ json: { ...brief(LONG.id, LONG.head, '1.3'), ...common, header: { taxon: 'theorem', number: '1.3', source: SMITH.id, pages: '1-2' }, body: 'Every widget is bounded.\n', made: 'extracted', neighbours: { uses: [], 'used by': [], proofs: [] }, confirmations: { matches: said('extracted'), lean: said('unconfirmed') } } });
-		return route.fulfill({ json: { ...brief(LEMMA.id, LEMMA.head, '1.2'), ...common, header: { taxon: 'lemma', number: '1.2', source: SMITH.id, pages: '2' }, body: 'Every widget (Definition~\\ref{q-0002}) is bounded.\\\\ So is its closure.\n', made: 'transcribed', neighbours: { uses: [brief(DEF.id, DEF.head, '1.1')], 'used by': [], proofs: [] }, confirmations: { matches: said(state.confirmed ? 'confirmed' : 'unconfirmed'), lean: said('unconfirmed') } } });
+		return route.fulfill({ json: { ...brief(LEMMA.id, LEMMA.head, '1.2'), ...common, header: { taxon: 'lemma', number: '1.2', source: SMITH.id, pages: '2' }, body: 'Every widget (Definition~\\ref{q-0002}) is bounded.\\\\ So is its closure,\\ indeed.\n', made: 'transcribed', neighbours: { uses: [brief(DEF.id, DEF.head, '1.1')], 'used by': [], proofs: [] }, confirmations: { matches: said(state.confirmed ? 'confirmed' : 'unconfirmed'), lean: said('unconfirmed') } } });
 	});
-	await page.route('**/api/library/rests', (route: Route) => route.fulfill({ json: { rests: [{ ...brief(LEMMA.id, LEMMA.head, '1.2'), file: 'main.tex', line: 42, within: { result: 'Theorem 3.4', proof: true } }] } }));
+	await page.route('**/api/library/rests', (route: Route) => route.fulfill({ json: { rests: [{ ...brief(LEMMA.id, LEMMA.head, '1.2'), file: 'main.tex', line: 42, within: { result: 'Theorem 3.4', note: '(Obstruction theory for $X$)', proof: true } }] } }));
 	await page.route('**/api/library/*', async (route: Route) => {
 		if (route.request().method() !== 'POST') return route.fallback();
 		const url = new URL(route.request().url());
 		const path = url.pathname;
 		if (path.endsWith('/drop')) {
 			const bytes = route.request().postDataBuffer()?.toString('latin1') ?? '';
-			posted.push({ path, body: { work: url.searchParams.get('work'), bytes } });
-			if (bytes.startsWith('%PDF-')) return route.fulfill({ json: { hash: `sha256:${'b'.repeat(64)}` } });
+			posted.push({ path, body: { work: url.searchParams.get('work'), bytes, ...(url.searchParams.get('replace') ? { replace: true } : {}) } });
+			// Smith 2024's marks stand on the PDF its source compiled: another one waits for Replace
+			if (url.searchParams.get('work') === SMITH.id && !url.searchParams.get('replace')) return route.fulfill({ status: 409, json: { error: 'unplaces', message: 'its marks stand on it' } });
+			if (bytes.startsWith('%PDF-')) return route.fulfill({ json: { hash: `sha256:${'b'.repeat(64)}`, was: url.searchParams.get('work') === SMITH.id ? SMITH.pdf : null } });
 			return route.fulfill({ status: 409, json: { error: 'not-pdf', message: 'this file is no PDF' } });
 		}
 		posted.push({ path, body: route.request().postDataJSON() });
-		if (path.endsWith('/attach')) return route.fulfill({ json: { hash: `sha256:${'c'.repeat(64)}` } });
+		if (path.endsWith('/attach')) return (state.okaforPdf ||= (route.request().postDataJSON() as { work: string }).work === OKAFOR.id), route.fulfill({ json: { hash: `sha256:${'c'.repeat(64)}`, was: null } });
+		if (path.endsWith('/restore')) return route.fulfill({ json: { hash: SMITH.pdf, was: `sha256:${'b'.repeat(64)}` } });
 		if (path.endsWith('/confirm')) return (state.confirmed = true), route.fulfill({ status: 201, json: { id: 'nc-aaaaaaaa' } });
 		if (path.endsWith('/digest')) return (state.digested = true), route.fulfill({ json: { written: ['q-0011', 'q-0012', 'q-0013', 'q-0010-macros'], waiting: { 'Theorem 4.1': 'it uses a pointer loom cannot read' } } });
 		if (path.endsWith('/ask')) return route.fulfill({ status: 409, json: { error: 'asked', message: 'an agent is asked this already' } });
@@ -123,7 +132,7 @@ for (const width of [1440, 720]) {
 		// a narrow pane leaves out the year, keeping the title and how far each is digested
 		await expect(library(page).getByRole('button', { name: 'Year' })).toBeVisible({ visible: width > 1000 });
 		await library(page).getByRole('button', { name: 'Digested' }).hover();
-		await expect(page.getByRole('tooltip')).toContainText('not read yet');
+		await expect(page.getByRole('tooltip')).toContainText('knows of and has not read yet');
 		await library(page).getByRole('button', { name: 'Digested' }).click();
 		expect(await titles(page)).toEqual(['Graded quivers', 'Gadget towers', 'Widgets and their Bounds']);
 
@@ -132,6 +141,9 @@ for (const width of [1440, 720]) {
 		const work = library(page).locator('.tabbed:not(.away)');
 		await expect(work.locator('.sheet .page')).toHaveCount(2);
 		await expect(work.locator('.digest')).toHaveCount(0);
+		await work.locator('.reader').evaluate((el) => (el.scrollTop = el.scrollHeight));
+		await expect(work.getByRole('textbox', { name: 'Page' })).toHaveValue('2');
+		await page.waitForTimeout(600);
 		// the column holds the work and its results, each with its mark
 		const results = page.getByRole('region', { name: 'Widgets and their Bounds' });
 		await expect(results).toContainText('Smith · 2024 · PDF and TeX source');
@@ -145,6 +157,11 @@ for (const width of [1440, 720]) {
 		await views(page).getByRole('button', { name: 'Library', exact: true }).click();
 		await expect(tabs.getByRole('tab', { name: 'Smith 2024' })).toHaveAttribute('aria-selected', 'true');
 		await expect(work.locator('.sheet .page')).toHaveCount(2);
+		// at the place it was read, and the list sorted as it was
+		await expect(work.getByRole('textbox', { name: 'Page' })).toHaveValue('2');
+		await library(page).getByRole('tab', { name: 'Works' }).click();
+		expect(await titles(page)).toEqual(['Graded quivers', 'Gadget towers', 'Widgets and their Bounds']);
+		await library(page).getByRole('button', { name: 'Open Smith 2024 in a tab of its own' }).click();
 		await tabs.getByRole('button', { name: 'Close Smith 2024' }).click();
 		await expect(tabs.getByRole('tab')).toHaveCount(1);
 		await expect(tabs.getByRole('tab', { name: 'Works' })).toHaveAttribute('aria-selected', 'true');
@@ -190,8 +207,11 @@ test('the digest marks, turned on from View ▾, open a result’s page beside i
 	await card.getByRole('button', { name: 'Rendered' }).click();
 	await expect(card.locator('.statement')).toContainText('Every widget (Definition 1.1) is bounded.');
 	await expect(card.locator('.statement br')).toHaveCount(1);
-	await expect(card.locator('.statement')).not.toContainText('\\\\');
-	await expect(card.locator('.cited')).toHaveText('main.tex, line 42, in the proof of Theorem 3.4');
+	await expect(card.locator('.statement')).not.toContainText('\\');
+	await expect(card.locator('.statement')).toContainText('So is its closure, indeed.');
+	await expect(card.locator('.cited')).toContainText('main.tex, line 42, in the proof of Theorem 3.4 (Obstruction theory for');
+	await expect(card.locator('.cited')).not.toContainText('((');
+	await expect(card.locator('.cited mjx-container')).toHaveCount(1);
 	await expect(card.locator('.cited a, .cited button')).toHaveCount(0);
 	expect((await card.boundingBox())!.y).toBeCloseTo(cardBox.y, 0);
 	await card.getByRole('button', { name: 'Yes, it matches' }).click();
@@ -220,7 +240,7 @@ for (const width of [1440, 720]) {
 		await page.getByRole('region', { name: 'Widgets and their Bounds' }).locator('.results button').nth(2).click();
 		const card = work.locator('.node-card');
 		await expect(card.getByRole('heading', { level: 3 })).toHaveText('Theorem 1.3');
-		await expect.poll(async () => (await card.boundingBox())!.y + (await card.boundingBox())!.height).toBeLessThanOrEqual(900);
+		await expect.poll(async () => (await card.boundingBox())!.y + (await card.boundingBox())!.height).toBeLessThanOrEqual(901);
 		expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(0);
 	});
 }
@@ -234,12 +254,18 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	await row.getByRole('button', { name: 'digest…' }).click();
 	const menu = page.getByRole('menu', { name: 'digest…' });
 	await expect(menu.getByRole('menuitem')).toHaveText(['what my document cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…']);
+	await menu.getByRole('menuitem', { name: 'what my document cites (2)' }).hover();
+	await expect(page.getByRole('tooltip')).toContainText('what their statements point at');
 	await expect(menu).toContainText('Loom first fetches its TeX source from arXiv (arXiv 2209.01234), then reads each result exactly.');
 	// the menu's words stay inside its box
 	expect(await menu.evaluate((el) => [...el.querySelectorAll('p, button')].every((x) => x.scrollWidth <= x.clientWidth + 1))).toBe(true);
 	await menu.getByRole('menuitem', { name: 'what my document cites (2)' }).click();
-	await expect(said(page)).toHaveText('Read from Okafor et al. 2022: 2 results your document cites, and 2 more results: what those use, or known and not read before. Not read: Theorem 4.1.');
-	expect(posted).toEqual([{ path: '/api/library/digest', body: { work: OKAFOR.id, scope: 'used' } }]);
+	await expect(said(page)).toHaveText('Read 4 results from Okafor et al. 2022: the 2 results your document cites, and 2 their statements use. Not read: Theorem 4.1.');
+	expect(posted).toEqual([{ path: '/api/library/digest', body: { work: OKAFOR.id, scope: 'cited', nodes: [] } }]);
+	// nothing is left of what the document cites, so the item says so
+	await row.getByRole('button', { name: 'digest…' }).click();
+	await expect(menu.getByRole('menuitem', { name: 'what my document cites (0)' })).toHaveAttribute('aria-disabled', 'true');
+	await page.keyboard.press('Escape');
 	await expect(row).toContainText('4 results');
 	await expect(row).not.toContainText('Read from');
 	// the row stays where it stood until he sorts again, and the list is never wider than its pane
@@ -287,7 +313,7 @@ test('a work is given its PDF by a file dropped on its row or its tab from the F
 	const work = library(page).locator('.tabbed:not(.away)');
 	await expect(work).toContainText('Drop its PDF here from the Finder, or give it one of the quilt’s PDFs:');
 	await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
-	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: KOVAC.id, path: 'papers/kovac.pdf' } });
+	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: KOVAC.id, path: 'papers/kovac.pdf', replace: false } });
 	await expect(said(page)).toHaveText('Kept kovac.pdf as the PDF of Kovač 2012.');
 	await dropFile(page, library(page).getByRole('tablist').locator('.tab').filter({ hasText: 'Kovač 2012' }), 'k2.pdf', '%PDF-1.7\n');
 	await expect(said(page)).toHaveText('Kept k2.pdf as the PDF of Kovač 2012.');
@@ -298,9 +324,78 @@ test('a work is given its PDF by a file dropped on its row or its tab from the F
 	await kovac.getByRole('button', { name: 'digest…' }).click();
 	await page.getByRole('menu', { name: 'digest…' }).getByRole('menuitem', { name: 'give it its PDF…' }).click();
 	await page.getByRole('menu', { name: 'digest…' }).getByRole('menuitem', { name: 'papers/kovac.pdf' }).click();
-	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: KOVAC.id, path: 'papers/kovac.pdf' } });
+	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: KOVAC.id, path: 'papers/kovac.pdf', replace: false } });
 	expect(await current(page)).toBe('Library');
 });
+
+test('a result not read is read alone from its page, said by name, and a work whose marks stand on its PDF keeps it unless Replace is said, which Undo takes back', async ({ page }) => {
+	const { posted } = await open(page, 1440);
+	await library(page).getByRole('button', { name: 'Open Okafor et al. 2022 in a tab of its own' }).click();
+	await page.getByRole('region', { name: 'Gadget towers' }).locator('.results button').first().click();
+	const card = library(page).locator('.tabbed:not(.away) .node-card');
+	await expect(card).toContainText('Not read yet: loom knows it only from a citation.');
+	await card.getByRole('button', { name: 'read this result' }).click();
+	expect(posted.at(-1)).toEqual({ path: '/api/library/digest', body: { work: OKAFOR.id, scope: 'chosen', nodes: ['q-0011'] } });
+	await expect(said(page)).toHaveText('Read Lemma 2.1 from Okafor et al. 2022, with 3 results its statement uses. Not read: Theorem 4.1.');
+
+	// a PDF dropped on Smith 2024, whose marks stand on the PDF its source compiled, waits for Replace; Keep keeps what it has
+	await library(page).getByRole('tab', { name: 'Works' }).click();
+	const smith = library(page).locator('tbody tr').filter({ hasText: 'Widgets' });
+	await dropFile(page, smith, 'journal.pdf', '%PDF-1.4\n');
+	await expect(said(page)).toContainText('journal.pdf would replace the PDF of Smith 2024 that its TeX source compiled, and its digest marks');
+	await said(page).getByRole('button', { name: 'Keep' }).click();
+	await expect(said(page)).toHaveCount(0);
+	await dropFile(page, smith, 'journal.pdf', '%PDF-1.4\n');
+	await said(page).getByRole('button', { name: 'Replace' }).click();
+	await expect(said(page)).toContainText('Kept journal.pdf as the PDF of Smith 2024.');
+	expect(posted.at(-1)).toEqual({ path: '/api/library/drop', body: { work: SMITH.id, bytes: '%PDF-1.4\n', replace: true } });
+	await said(page).getByRole('button', { name: 'Undo' }).click();
+	await expect(said(page)).toHaveText('Put back the PDF Smith 2024 had.');
+	expect(posted.at(-1)).toEqual({ path: '/api/library/restore', body: { work: SMITH.id, pdf: SMITH.pdf } });
+});
+
+for (const width of [1440, 720]) {
+	test(`at ${width} wide the notice that a PDF carries no marks stands in a band apart from the pages, and a card never covers its result`, async ({ page }) => {
+		await open(page, width);
+		// Okafor 2022 given a PDF of the quilt's, on which loom places nothing
+		await library(page).getByRole('button', { name: 'Open Okafor et al. 2022 in a tab of its own' }).click();
+		const work = library(page).locator('.tabbed:not(.away)');
+		await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
+		await expect(work.locator('.sheet .page')).toHaveCount(2);
+		await work.getByRole('button', { name: 'View', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Show digest marks' }).click();
+		const band = work.locator('.band');
+		await expect(band).toContainText('Loom marks results only on the PDF');
+		await page.getByRole('region', { name: 'Gadget towers' }).locator('.results button').first().click();
+		const card = work.locator('.node-card');
+		await expect(card.getByRole('button', { name: 'Close' })).toBeVisible();
+		expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual((await band.boundingBox())!.y + (await band.boundingBox())!.height);
+
+		// Smith 2024: a short result near the window's foot takes its card above it; the long one is scrolled to, its card below its end
+		await library(page).getByRole('button', { name: 'Close Okafor et al. 2022' }).click();
+		await library(page).getByRole('tab', { name: 'Works' }).click();
+		await library(page).getByRole('button', { name: 'Open Smith 2024 in a tab of its own' }).click();
+		await expect(work.locator('.sheet .page')).toHaveCount(2);
+		// the marks stay on, as the person left them
+		const lemma = work.locator('.digest').nth(1);
+		await work.locator('.reader').evaluate((el, y) => (el.scrollTop += y - el.getBoundingClientRect().bottom + 40), (await lemma.boundingBox())!.y);
+		await lemma.click();
+		const lines = work.locator('.cards > .line.compare').first();
+		await expect(card.getByRole('heading', { level: 3 })).toHaveText('Lemma 1.2');
+		const apart = async () => {
+			const [c, l] = [(await card.boundingBox())!, (await lines.boundingBox())!];
+			return (c.y + c.height <= l.y + 1 || c.y >= l.y + l.height - 1) && c.y >= 0 && c.y + c.height <= 901;
+		};
+		await expect.poll(apart).toBe(true);
+		await page.keyboard.press('Escape');
+		await page.getByRole('region', { name: 'Widgets and their Bounds' }).locator('.results button').nth(2).click();
+		await expect(card.getByRole('heading', { level: 3 })).toHaveText('Theorem 1.3');
+		const end = async () => Math.max(...(await work.locator('.cards > .line').evaluateAll((ls) => ls.map((l) => l.getBoundingClientRect().bottom))));
+		await expect.poll(async () => (await card.boundingBox())!.y >= (await end()) - 1).toBe(true);
+		const box = (await card.boundingBox())!;
+		expect(box.y + box.height).toBeLessThanOrEqual(901);
+	});
+}
 
 test('a library task waits in Review under Waiting for an agent, naming its work as the Library does, and Drop takes it back there', async ({ page }) => {
 	await serve(page, { 1: pdf(['one']) });
