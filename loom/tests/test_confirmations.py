@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import confirmations, formal, lean, texsource, waiting
+from loom import confirmations, formal, lean, person, records, texsource, waiting
 from loom.cli import main
 from loom.records import Refused
 from loom.serve import Session, listen
@@ -86,6 +86,21 @@ def test_a_confirmation_pins_its_statement_what_the_statement_uses_and_each_lean
     assert (s.state, s.confirmation, s.changed) == ("formalized", c, ())
     assert s.said().endswith(": current, and Lean accepted every declaration on its standard axioms in a check of lean/ as it stands")  # fmt: skip
     assert "verif" not in s.said() and q.main.read_text() == SOURCE
+
+
+def test_a_confirmation_the_person_makes_once_they_have_given_their_name_carries_it_and_reads_as_any_other(
+    q: Quilt,
+) -> None:
+    person.save({"author": {"name": "Ada"}})
+    c = confirm(q)
+    assert confirmations.read(q.root) == ([c], []) and c.name == "Ada"
+    confirmations.withdraw(q.root, c.id, by="person")
+    events = [json.loads(line) for line in (q.root / confirmations.CONFIRMATIONS).read_text().splitlines()]
+    assert [(e["event"], e["by"], e[records.NAME]) for e in events] == [
+        ("confirmed", "person", "Ada"),
+        ("withdrawn", "person", "Ada"),
+    ]
+    assert confirmations.read(q.root) == ([], [])
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,6 @@
 """The person's confirmation that the Lean statements a result's `\\lean` names say what its statement says, pinned by hash to the statement, every result it uses, each Lean statement and every declaration of the project those name, and read with Lean's latest verdict as the margin's glyph shows it.
 
-A confirmation is one line of `CONFIRMATIONS`, appended under the door's lock and never rewritten; a newer one of a result supersedes the older, and one withdrawn is read no more, the one before it standing again. It pins each part on its own, so a change is named where it happened. On the paper's side, the statement and each result it uses, as a hash of its text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: a result uses those its statement names by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, and those whose `\\lean` names a declaration its own Lean statements name (`formal.implied`), followed on through those results in turn. On Lean's side, each declaration its `\\lean` names and each of the project's own declarations their statements name, in turn (`means`), each by the hash Lean's latest check gave its own statement. Proofs are Lean's to check again, so neither the paper's proofs nor what a Lean proof uses is pinned. It keeps the text of each part (`texts`), so the card and Review can show what changed. How a result stands is computed whenever it is read and never stored (P3): its confirmation is the one on the result carrying its label, else on the one whose `\\lean` names the same declarations, else on the one of its environment with its statement's hash; a `\\todo` in its statement blocks it, and a label two results carry pins nothing. The person confirms from the viewer's own page; no command records a confirmation.
+A confirmation is one line of `CONFIRMATIONS`, appended under the door's lock and never rewritten, the person's name beside `by` where they have given it (`records.signed`); a newer one of a result supersedes the older, and one withdrawn is read no more, the one before it standing again. It pins each part on its own, so a change is named where it happened. On the paper's side, the statement and each result it uses, as a hash of its text with its comments, `\\label`s, `\\todo`s and spacing left out, so that only a change to the mathematics stales it: a result uses those its statement names by a `\\ref` (`\\pageref`, cleveref's) or `\\uses`, and those whose `\\lean` names a declaration its own Lean statements name (`formal.implied`), followed on through those results in turn. On Lean's side, each declaration its `\\lean` names and each of the project's own declarations their statements name, in turn (`means`), each by the hash Lean's latest check gave its own statement. Proofs are Lean's to check again, so neither the paper's proofs nor what a Lean proof uses is pinned. It keeps the text of each part (`texts`), so the card and Review can show what changed. How a result stands is computed whenever it is read and never stored (P3): its confirmation is the one on the result carrying its label, else on the one whose `\\lean` names the same declarations, else on the one of its environment with its statement's hash; a `\\todo` in its statement blocks it, and a label two results carry pins nothing. The person confirms from the viewer's own page; no command records a confirmation.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ _ASIDE = re.compile(r"\\(?:label|todo)(?![A-Za-z@])\*?\s*(?:\[[^\]]*\]\s*)*\{(?:
 
 @dataclass(frozen=True)
 class Confirmation:
-    """A confirmation of a result: `on` it as a record names its result, and the hashes it pins, `statement`, `uses` (each used result by its key, with the head it printed then and its statement's hash), `lean` (each declaration its `\\lean` names) and `meant` (each of the project's declarations those name), each declaration by name with its own statement's hash in Lean's check; `texts` the head it printed and the text of each part (`statement`, and `uses`, `lean` and `meant` by key)."""
+    """A confirmation of a result: `on` it as a record names its result, and the hashes it pins, `statement`, `uses` (each used result by its key, with the head it printed then and its statement's hash), `lean` (each declaration its `\\lean` names) and `meant` (each of the project's declarations those name), each declaration by name with its own statement's hash in Lean's check; `texts` the head it printed and the text of each part (`statement`, and `uses`, `lean` and `meant` by key); `name` the person's, where they had given it (`records.signed`)."""
 
     id: str
     time: str
@@ -46,6 +46,7 @@ class Confirmation:
     lean: dict[str, str]
     meant: dict[str, str]
     texts: dict[str, Any] = field(default_factory=dict)
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ def read(quilt: Path) -> tuple[list[Confirmation], list[str]]:
     for n, line in enumerate(lines, 1):
         try:
             e = json.loads(line)
-            if not isinstance(e, dict) or set(e) != set(EVENTS.get(e["event"], ())):
+            if not isinstance(e, dict) or set(e) - {records.NAME} != set(EVENTS.get(e["event"], ())):
                 raise ValueError("an unknown event or field")
             if not re.fullmatch(r"c-[a-z2-7]{8}", e["id"]):
                 raise ValueError(f"a malformed id {e['id']!r}")
@@ -126,7 +127,7 @@ def read(quilt: Path) -> tuple[list[Confirmation], list[str]]:
             uses = {str(k): (str(v["head"]), str(v["hash"])) for k, v in e["uses"].items()}
             pinned, meant = ({str(k): str(v) for k, v in e[f].items()} for f in ("lean", "meant"))
             on = records.On(**e["on"])
-            out[e["id"]] = Confirmation(e["id"], e["time"], e["by"], e["document"], on, e["statement"], uses, pinned, meant, e["texts"])  # fmt: skip
+            out[e["id"]] = Confirmation(e["id"], e["time"], e["by"], e["document"], on, e["statement"], uses, pinned, meant, e["texts"], str(e.get(records.NAME, "")))  # fmt: skip
         except (ValueError, KeyError, TypeError, AttributeError) as why:
             problems.append(f"{CONFIRMATIONS.as_posix()} line {n}: {why}")
     return list(out.values()), problems
@@ -182,7 +183,7 @@ def confirm(
     with door.lock(quilt):
         made = door.draw("c", {c.id for c in read(quilt)[0]})
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
-        entry = {"id": made, "event": "confirmed", "time": stamp, "by": by, "document": document, "on": on}
+        entry = {"id": made, "event": "confirmed", "time": stamp, **records.signed(by), "document": document, "on": on}
         entry |= {"statement": statement, "uses": {key: {"head": head, "hash": h} for key, (head, h) in uses.items()}}
         door.append(quilt / CONFIRMATIONS, {**entry, "lean": pinned, "meant": meant, "texts": texts})
     return next(c for c in read(quilt)[0] if c.id == made)
@@ -295,7 +296,7 @@ def withdraw(quilt: Path, id: str, *, by: str) -> None:
         if id not in {c.id for c in read(quilt)[0]}:
             raise records.Refused("no-such-record", "loom holds no such confirmation to withdraw")
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
-        door.append(quilt / CONFIRMATIONS, {"id": id, "event": "withdrawn", "time": stamp, "by": by})
+        door.append(quilt / CONFIRMATIONS, {"id": id, "event": "withdrawn", "time": stamp, **records.signed(by)})
 
 
 def found(quilt: Path, document: str, results: list[texsource.Result], report: texreport.Report) -> dict[str, int]:
