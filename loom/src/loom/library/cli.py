@@ -131,9 +131,9 @@ def rests(quilt: Path, document: str | None) -> None:
     got = find.rests(quilt, texreport.read(build.report), lib)
     if not got:
         return click.echo(f"{document} cites no work the library holds.")
-    seen: dict[str, list[str]] = {}
+    seen: dict[str, dict[str, None]] = {}
     for file, line, n in got:
-        seen.setdefault(n.id, []).append(f"{file}:{line}")
+        seen.setdefault(n.id, {})[f"{file}:{line}"] = None  # a line citing it twice is named once
     for nid, at in seen.items():
         n = lib.nodes[nid]
         click.echo(f"{find.head(n, lib)} ({nid}){', a stub' if n.stub else ''}: cited at {', '.join(at)}")

@@ -85,23 +85,29 @@ def gather(quilt: Path, document: str, out: Path) -> list[str]:
             entries.setdefault(e.key.casefold(), e)
     report = out / f"{Path(document).stem}.loom"
     cited = texreport.read(report).references if report.is_file() else []
-    with door.lock(quilt):
-        lib, mine = store.load(quilt), store.written(quilt)
-        made: list[Node] = []
-        stems = iter(store.mint(quilt, lib, len(entries))) if entries else iter(())
-        for e in entries.values():
-            ref = lib.reference(e.key)
-            if ref is None:
-                made.append(Node(next(stems) + "-ref", "reference", e.text))
-            elif ref.body != e.text and mine.get(ref.id) == (lib.hashes[ref.id], "gathered"):
-                made.append(Node(ref.id, "reference", e.text, pdf=ref.pdf, tex=ref.tex))
-        made = [n for n in made if not node.problems(n, {**lib.nodes, n.id: n})]
-        if made:
-            lib = store.write(quilt, made, how="gathered", by=LOOM)
+    lib = store.load(quilt)
+    if not _references(quilt, lib, entries) and not _stubs(quilt, lib, cited):
+        return []  # nothing due: no lock taken, nothing written
+    with door.lock(quilt):  # decided again under the lock
+        made = _references(quilt, store.load(quilt), entries)
+        lib = store.write(quilt, made, how="gathered", by=LOOM) if made else store.load(quilt)
         stubs = _stubs(quilt, lib, cited)
         if stubs:
             store.write(quilt, stubs, how="stub", by=LOOM)
     return [n.id for n in made + stubs]
+
+
+def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) -> list[Node]:
+    """A reference for each entry no reference holds, and loom's own written again where its entry changed; an entry the checks refuse is left out."""
+    mine, made = store.written(quilt), []
+    stems = iter(store.mint(quilt, lib, len(entries))) if entries else iter(())
+    for e in entries.values():
+        ref = lib.reference(e.key)
+        if ref is None:
+            made.append(Node(next(stems) + "-ref", "reference", e.text))
+        elif ref.body != e.text and mine.get(ref.id) == (lib.hashes[ref.id], "gathered"):
+            made.append(Node(ref.id, "reference", e.text, pdf=ref.pdf, tex=ref.tex))
+    return [n for n in made if not node.problems(n, {**lib.nodes, n.id: n})]
 
 
 def _stubs(quilt: Path, lib: store.Library, cited: list[texreport.Reference]) -> list[Node]:

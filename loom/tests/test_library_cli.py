@@ -26,7 +26,9 @@ def quilt(tmp_path: Path) -> Path:
     store.write(tmp_path, [REF, DEF, LEMMA, STUB], how="extracted", by="loom")
     build = Build(tmp_path, "main.tex")
     build.out.mkdir(parents=True)
-    (build.out / "main.loom").write_text("loom|1\ncite|0|./main.tex|3|Smi24|Prop.~2.10\ncite|0|./main.tex|4|Smi24|\n")
+    (build.out / "main.loom").write_text(
+        "loom|1\ncite|0|./main.tex|3|Smi24|Prop.~2.10\ncite|0|./main.tex|4|Smi24|\ncite|0|./main.tex|4|Smi24|p.~3\n"
+    )
     return tmp_path
 
 

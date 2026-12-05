@@ -72,3 +72,9 @@ def test_a_changed_entry_rewrites_loom_s_reference_until_someone_else_writes_it(
     store.write(quilt, [Node(ref.id, "reference", "@book{Ful98, title = {Mine}}\n")], how="edited", by="person")
     (quilt / "paper" / "refs.bib").write_text(BIB)
     assert gather.gather(quilt, "paper/main.tex", out) == []
+
+
+def test_a_compile_that_calls_for_nothing_writes_nothing_into_the_quilt(tmp_path: Path) -> None:
+    quilt, out = _compiled(tmp_path, ["Nobody|Lemma 1"])
+    (out / "main.aux").write_text("\\relax\n")
+    assert gather.gather(quilt, "paper/main.tex", out) == [] and not (quilt / ".loom").exists()
