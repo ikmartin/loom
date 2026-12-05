@@ -377,7 +377,13 @@ def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and
     try:
         status, made = post({"id": ids["agent"], "body": "Why three?"})
         assert status == 201 and made["task"] in records.read(q.root).tasks
-        assert post({"id": ids["mine"], "body": "A note to self."}) == (201, {"task": None})
+        status, said = post({"id": ids["mine"], "body": "A note to self."})
+        assert (status, said["task"], said["reply"]["by"], said["reply"]["body"]) == (
+            201,
+            None,
+            "person",
+            "A note to self.",
+        )
         assert post({"id": ids["agent"], "body": " "})[1]["error"] == "says-nothing"
         assert post({"id": ids["agent"]})[0] == 400 and post({"id": "m-aaaaaaaa", "body": "?"})[0] == 404
         shown = {n["id"]: n for n in json.loads(_get(port, "/api/records")[2])["comments"]}

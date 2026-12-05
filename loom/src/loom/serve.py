@@ -775,7 +775,7 @@ def dressed(page: bytes) -> bytes:
 
 
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to one of `RECORDS`, as the person: a comment or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result's Lean confirmed as both stand, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`); a reply `asked["body"]` in the thread of the record `asked["id"]` (`/api/reply`), answered with the task it asked of an agent (`task`, None for none); or one of `ACTS` on the record, task or confirmation `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
+    """A POST to one of `RECORDS`, as the person: a comment or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result's Lean confirmed as both stand, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`); a reply `asked["body"]` in the thread of the record `asked["id"]` (`/api/reply`), answered with the reply as filed and the task it asked of an agent (`task`, None for none); or one of `ACTS` on the record, task or confirmation `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
     build = session.build
     if build is None:
         return HTTPStatus.CONFLICT, {"error": "no-document", "message": "this quilt has no document to file on"}
@@ -787,7 +787,9 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
             return HTTPStatus.OK, {"act": records.undo(build.quilt, rid, by=PERSON)}
         if path == "/api/reply":
             task = records.reply(build.quilt, str(asked["id"]), str(asked["body"]), by=PERSON)
-            return HTTPStatus.CREATED, {"task": task or None}
+            now = records.read(build.quilt)
+            r = now.comments.get(str(asked["id"])) or now.suggestions[str(asked["id"])]
+            return HTTPStatus.CREATED, {"task": task or None, "reply": asdict(r.thread[-1])}
         if path == "/api/redo":
             task = records.ask(build.quilt, build.document, build.out, str(asked["id"]), by=PERSON)
             return HTTPStatus.CREATED, {"id": task}
