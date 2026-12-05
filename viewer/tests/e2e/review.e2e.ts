@@ -59,17 +59,19 @@ test('the review copy takes the paper’s place by the bar or the leader, banded
 	expect(await copyAt()).toBeCloseTo(paperAt, 0);
 	await band.getByRole('button', { name: /^1 left out/ }).click();
 	await page.setViewportSize({ width: 540, height: 760 });
-	await expect.poll(async () => (await band.boundingBox())!.height).toBeLessThan(64);
+	await expect.poll(async () => (await band.boundingBox())?.height ?? Number.NaN).toBeLessThan(64);
 	await page.setViewportSize({ width: 1000, height: 800 });
 
-	const readTo = await copyAt();
+	// the copy laid out again for the width it was given back, at the place it stood before the narrow width, once that layout has settled
+	await expect.poll(copyAt).toBeCloseTo(paperAt, 0);
+	const readTo = paperAt;
 	await band.getByRole('button', { name: 'Back to the paper' }).click();
 	await expect(band).toBeHidden();
 	await expect(page.locator('.reader.pages')).toBeVisible();
 	await expect(page.locator('.reader.file')).toBeHidden();
 	await expect(page.locator('header .name')).toHaveText('draft.tex');
 	// back at the place the copy was read to
-	await expect.poll(async () => (await page.locator('.reader.pages .page[data-page="1"]').boundingBox())!.y).toBeCloseTo(readTo, 0);
+	await expect.poll(async () => (await page.locator('.reader.pages .page[data-page="1"]').boundingBox())?.y ?? Number.NaN).toBeCloseTo(readTo, 0);
 
 	// by the leader's c, both ways, from the copy already made
 	await page.keyboard.press('Control+l');
