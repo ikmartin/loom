@@ -277,6 +277,8 @@ def refusal(query: str, named: list[Result], document: str, folder: str = "", co
         For none, what to ask with instead; for several, each with the command that names it alone, by its label or else its file and first line.
     """
     if not named:
+        if command == "loom resolve":  # which alone finds the person's notes too
+            return f"{query!r} names no result or section of {document} and none of the person's notes: ask with a head the PDF prints, a label, a section's number or title, or FILE:LINE, or for a note with its id, its exact title or its path"
         return f"{query!r} names no result or section of {document}: ask with a head the PDF prints, a label, a section's number or title, or FILE:LINE"
     asks = [(title(r), r.label or f"{shown(r.file, folder)}:{r.begin}") for r in named]
     wide = max(len(head) for head, _ in asks)

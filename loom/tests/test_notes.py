@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import allow, markup, notes, org, person, quiltfile
+from loom import allow, markup, notes, org, person, quiltfile, records
 from loom.cli import main
 from loom.notes import Refused
 from loom.serve import Session, listen
@@ -101,11 +101,13 @@ def test_the_command_runs_with_no_shell_handed_the_request_file(tmp_path: Path, 
     assert said["request"] == {"link": "loom:lem:a", "quote": HOSTILE, "title": "Lemma 2 (Existence)", "dir": str((q / "notes").resolve()), "quilt": str(q.resolve())}  # fmt: skip
     assert not any(tmp_path.rglob("pwned*")), "nothing in the quoted words ran"
     notes.set_command(f"{shlex.quote(sys.executable)} -c 'import sys; print(\"no capture\"); sys.exit(3)'")
-    with pytest.raises(Refused, match="status 3: no capture"):
+    with pytest.raises(Refused, match="stopped with an error \\(status 3\\)") as failed:
         notes.run(q, req, [])
-    notes.set_command("no-such-editor-anywhere {link}")
-    with pytest.raises(Refused, match="not a program"):
+    assert "no capture" not in failed.value.message and "/" not in failed.value.message
+    notes.set_command("/no/such/editor-anywhere {link}")
+    with pytest.raises(Refused, match="did not run: editor-anywhere is not a program on this computer") as missing:
         notes.run(q, req, [])
+    assert "/no/such" not in missing.value.message and "Errno" not in missing.value.message
     with pytest.raises(Refused, match="cannot stand in a link"):
         notes.request(q, "a label with spaces")
 
@@ -117,16 +119,16 @@ def test_with_no_command_a_note_is_written_in_the_folder_as_its_notes_are_writte
     first, second = notes.run(q, req, ["notes/old.md"]), notes.run(q, req, [])
     assert first.how == "wrote" and first.path.startswith("notes/") and first.path.endswith("-lemma-2-x.md")
     assert second.path.endswith("-lemma-2-x-2.md")
-    assert (q / first.path).read_text() == "# Lemma 2 [x]\n\n> Every $x$ is\n> * odd\n\n[Lemma 2 \\[x\\]](loom:lem:a)\n"
+    assert (q / first.path).read_text() == "# Lemma 2 [x]\n\n> Every $x$ is\n> * odd\n\n<loom:lem:a>\n"
     (q / "quilt.toml").write_text('[notes]\nfolder = "zk"\n', encoding="utf-8")
     made = notes.run(
         q, notes.request(q, "lem:a", "Every $x$ is\n* odd", "Lemma 2 [x]"), ["zk/a.org", "zk/b.org", "c.md"]
     )
     text = (q / made.path).read_text()
     assert made.path.startswith("zk/") and made.path.endswith(".org")
-    assert text.startswith(":PROPERTIES:\n:ID:       ") and text.endswith("#+title: Lemma 2 [x]\n\n#+begin_quote\nEvery $x$ is\n * odd\n#+end_quote\n\n[[loom:lem:a][Lemma 2 [x)]]\n")  # fmt: skip
+    assert text.startswith(":PROPERTIES:\n:ID:       ") and text.endswith("#+title: Lemma 2 [x]\n\n#+begin_quote\nEvery $x$ is\n * odd\n#+end_quote\n\n[[loom:lem:a]]\n")  # fmt: skip
     assert notes.run(q, notes.request(q, ""), []).path.endswith("-note.md")
-    assert "](" not in (q / notes.run(q, notes.request(q, "", "", "Prose"), []).path).read_text()
+    assert "loom:" not in (q / notes.run(q, notes.request(q, "", "", "Prose"), []).path).read_text()
 
 
 def test_the_notes_folder_is_a_folder_inside_the_quilt(tmp_path: Path) -> None:
@@ -145,23 +147,26 @@ def test_the_index_reads_each_note_s_title_ids_and_links_from_the_quilt_alone(tm
     (tmp_path / "notes/b.org").write_text(
         ":PROPERTIES:\n:ID: BBB-2\n:END:\n* A heading as its title\n", encoding="utf-8"
     )
-    (tmp_path / "c.md").write_text("Words first\n\n# C\n\n[back](notes/a.org#part) and <loom:lem:a>.\n* not a heading\n", encoding="utf-8")  # fmt: skip
-    found = {n.path: n for n in notes.index(tmp_path, ["notes/a.org", "notes/b.org", "c.md", "paper.tex"])}
-    assert found["notes/a.org"] == notes.Note("notes/a.org", "On the lemma", ("aaa-1", "aaa-part"), ("lem:a", "thm:b"), ("notes/b.org", "c.md"))  # fmt: skip
-    assert (found["notes/b.org"].title, found["c.md"].title, found["c.md"].labels) == ("A heading as its title", "C", ("lem:a",))  # fmt: skip
+    (tmp_path / "notes/c.md").write_text("Words first\n\n# C\n\n[back](a.org#part) and <loom:lem:a>.\n* not a heading\n", encoding="utf-8")  # fmt: skip
+    (tmp_path / "AGENTS.md").write_text("# Agents\n\nSee loom:lem:a and [the note](notes/a.org).\n", encoding="utf-8")
+    listed = ["notes/a.org", "notes/b.org", "notes/c.md", "AGENTS.md", "paper.tex"]
+    found = {n.path: n for n in notes.index(tmp_path, listed)}
+    assert found["notes/a.org"] == notes.Note("notes/a.org", "On the lemma", ("aaa-1", "aaa-part"), ("lem:a", "thm:b"), ("notes/b.org",))  # fmt: skip
+    assert (found["notes/b.org"].title, found["notes/c.md"].title, found["notes/c.md"].labels) == ("A heading as its title", "C", ("lem:a",))  # fmt: skip
+    assert "AGENTS.md" not in found, "a file outside the notes folder is not the person's note"
     every = list(found.values())
-    assert [n.path for n in notes.linking(every, label="lem:a")] == ["c.md", "notes/a.org"]
-    assert [n.path for n in notes.linking(every, path="notes/a.org")] == ["c.md"]
+    assert [n.path for n in notes.linking(every, label="lem:a")] == ["notes/a.org", "notes/c.md"]
+    assert [n.path for n in notes.linking(every, path="notes/a.org")] == ["notes/c.md"]
     assert [n.path for n in notes.found(every, "'on the LEMMA'")] == ["notes/a.org"]
     assert [n.path for n in notes.found(every, "AAA-PART")] == ["notes/a.org"]
-    assert [n.path for n in notes.found(every, "c.md")] == ["c.md"]
+    assert [n.path for n in notes.found(every, "notes/c.md")] == ["notes/c.md"]
 
 
 def test_a_link_to_a_result_shows_its_head_and_one_to_no_label_is_its_words() -> None:
     page = markup.markdown("[the lemma](loom:lem:a), <loom:lem:a>, [gone](loom:lem:gone) and [js](javascript:x)")
     shown = allow.clean(notes.links(page, {"lem:a": "Lemma 2"}), "n.md", {"n.md"})
-    assert '<a href="loom:lem:a" data-label="lem:a">the lemma</a>' in shown
-    assert '<a href="loom:lem:a" data-label="lem:a">Lemma 2</a>' in shown
+    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">the lemma</a>' in shown
+    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">Lemma 2</a>' in shown
     assert '<span class="m-loomlink" data-why="no-label">gone</span>' in shown
     assert 'href="javascript' not in shown
 
@@ -173,8 +178,14 @@ def test_an_org_note_s_link_to_a_result_resolves_by_its_label(tmp_path: Path) ->
     )
     page = markup.render(tmp_path, "n.org", ["n.org"], {"lem:a": "Lemma 2"})
     assert page.html is not None
-    assert '<a href="loom:lem:a" data-label="lem:a">the lemma</a>' in page.html
-    assert '<a href="loom:lem:a" data-label="lem:a">Lemma 2</a>' in page.html
+    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">the lemma</a>' in page.html
+    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">Lemma 2</a>' in page.html
+
+
+def test_a_result_s_own_name_reads_as_the_pdf_prints_it() -> None:
+    assert notes.named("(Existence of embedding data.)", {}) == "Existence of embedding data"
+    assert notes.named("\\cite [Prop. 2]{eg98, man12}", {"eg98": "EG98"}) == "[EG98, man12, Prop. 2]"
+    assert notes.named("Residue for \\emph{honest} bundles", {}) == "Residue for honest bundles"
 
 
 def test_a_label_is_suggested_after_a_result_s_note_else_before_its_first_words_and_never_twice() -> None:
@@ -209,8 +220,8 @@ def test_new_note_and_add_a_label_through_the_server(tmp_path: Path, asked: list
     try:
         first, second = (r.report.id for r in q.now().results[:2] if r.report is not None)
         status, made = post("/api/note", {"v": 1, "result": first, "quote": "an even cycle"})
-        assert status == 200 and made["how"] == "wrote" and made["link"] == "loom:cycle"
-        assert (q.root / made["path"]).read_text().endswith("> an even cycle\n\n[Lemma 1](loom:cycle)\n")
+        assert status == 200 and made["how"] == "wrote" and (made["link"], made["suggested"]) == ("loom:cycle", "")
+        assert (q.root / made["path"]).read_text() == "# cycle\n\n> an even cycle\n\n<loom:cycle>\n"
         listed = json.loads(_get(port, "/api/notes")[2])
         assert listed["folder"] == "notes" and [(n["path"], n["labels"]) for n in listed["notes"]] == [(made["path"], ["cycle"])]  # fmt: skip
         assert post("/api/note", {"v": 2, "result": first})[1]["error"] == "stale-pdf"
@@ -219,6 +230,19 @@ def test_new_note_and_add_a_label_through_the_server(tmp_path: Path, asked: list
         assert json.loads(_get(port, f"/api/label?v=1&result={first}")[2]) == {"label": "cycle"}
         assert _get(port, f"/api/label?v=2&result={first}")[0] == 409
         before = q.main.read_text()
+        status, bare = post("/api/note", {"v": 1, "result": second, "title": "Planar"})
+        assert (bare["link"], bare["suggested"]) == ("loom:lem:every-planar-graph-has", "lem:every-planar-graph-has")
+        assert q.main.read_text() == before and (q.root / bare["path"]).read_text().endswith(
+            "<loom:lem:every-planar-graph-has>\n"
+        )
+        status, again = post("/api/note", {"v": 1, "result": second})
+        assert again["suggested"] == "lem:every-planar-graph-has", (
+            "the label waiting is linked to again, not proposed anew"
+        )
+        waiting = [x for x in records.read(q.root).suggestions.values() if "\\label{" in x.new]
+        assert [x.new.split("}")[0] for x in waiting] == ["\\label{lem:every-planar-graph-has"]
+        assert json.loads(_get(port, f"/api/label?v=1&result={second}")[2]) == {"label": "lem:every-planar-graph-has"}
+        assert post("/api/discard", {"id": waiting[0].id})[0] == 200
         status, filed = post("/api/label", {"v": 1, "result": second, "label": "lem:planar"})
         assert status == 201 and q.main.read_text() == before
         assert post("/api/label", {"v": 1, "result": second, "label": "cycle"})[1]["error"] == "bad-label"
@@ -246,8 +270,14 @@ def test_an_agent_finds_a_note_by_its_title_id_or_path_and_a_result_lists_the_no
     assert "linked from notes/other.md: Other" in got.output
     got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "Even cycles"])
     assert got.exit_code == 2 and "names 2 of the person's notes" in got.output
-    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "Other"])
+    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "OTHER"])
     assert got.exit_code == 0 and "links to notes/even.org: Even cycles" in got.output
+    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "no such note"])
+    assert (
+        got.exit_code == 2
+        and "none of the person's notes" in got.output
+        and "its exact title or its path" in got.output
+    )
     got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "Lemma 1"])
     assert got.exit_code == 0 and got.output.endswith(
         "Linked from 1 of the person's notes:\n  notes/even.org  Even cycles\n"

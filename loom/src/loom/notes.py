@@ -77,7 +77,7 @@ _read: dict[tuple[str, int, int], tuple[str, tuple[str, ...], tuple[str, ...], t
 
 
 def index(quilt: Path, listed: Collection[str]) -> list[Note]:
-    """Every Markdown and Org file the quilt lists, read as a note.
+    """Every Markdown and Org file the quilt lists in its notes folder (`folder`), read as a note; a file elsewhere, an `AGENTS.md` among them, is none.
 
     Parameters
     ----------
@@ -91,8 +91,8 @@ def index(quilt: Path, listed: Collection[str]) -> list[Note]:
     list of Note
         In path order; a file is read again only when its time or size changes.
     """
-    raw = {}
-    for rel in sorted(f for f in listed if PurePosixPath(f).suffix.lower() in MARKUP):
+    raw, inside = {}, folder(quilt) + "/"
+    for rel in sorted(f for f in listed if f.startswith(inside) and PurePosixPath(f).suffix.lower() in MARKUP):
         try:
             st = (quilt / rel).stat()
             key = (str(quilt / rel), st.st_mtime_ns, st.st_size)
@@ -104,9 +104,9 @@ def index(quilt: Path, listed: Collection[str]) -> list[Note]:
     owner = {i: rel for rel, got in raw.items() for i in got[1]}
     out = []
     for rel, (title, ids, labels, refs, files) in raw.items():
-        folder = posixpath.dirname(rel)
+        here = posixpath.dirname(rel)
         linked = [owner[i] for i in refs if i in owner]
-        linked += [p for f in files if (p := posixpath.normpath(posixpath.join(folder, f))) in raw]
+        linked += [p for f in files if (p := posixpath.normpath(posixpath.join(here, f))) in raw]
         out.append(Note(rel, title, ids, labels, tuple(dict.fromkeys(p for p in linked if p != rel))))
     return out
 
@@ -135,14 +135,14 @@ def linking(notes: list[Note], label: str = "", path: str = "") -> list[Note]:
 
 
 def links(html: str, heads: dict[str, str]) -> str:
-    """A rendered page's links to results, before the allowlist: one to a label of `heads` (label to printed head) keeps its words, a bare one or an autolink showing the head; one to no label is its words, `data-why` saying so."""
+    """A rendered page's links to results, before the allowlist: one to a label of `heads` (label to printed head) keeps its words, a bare one or an autolink showing the head, and carries the head as its `title`, which the viewer shows in its hover card; one to no label is its words, `data-why` saying so."""
 
     def one(m: re.Match[str]) -> str:
         label, words = unescape(m[1]), m[2]
         bare = words in ("__LOOMDESC__", f"loom:{m[1]}")
         if label not in heads:
             return f'<span class="loomlink" data-why="no-label">{escape(label) if bare else words}</span>'
-        return f'<a href="loom:{m[1]}">{escape(heads[label]) if bare else words}</a>'
+        return f'<a href="loom:{m[1]}" title="{escape(heads[label], quote=True)}">{escape(heads[label]) if bare else words}</a>'
 
     return _ANCHOR.sub(one, html)
 
@@ -319,12 +319,13 @@ def run(quilt: Path, req: Request, listed: Collection[str]) -> Outcome:
         return _write(quilt, req, listed)
     argv = argv_for(kept, req, str(_request_file(req)) if "{request}" in kept else "")
     with tempfile.TemporaryFile() as out:
+        name = Path(argv[0]).name
         try:
             proc = subprocess.Popen(argv, cwd=quilt, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)  # fmt: skip
         except FileNotFoundError as exc:
-            raise Refused("command-failed", f"{argv[0]} is not a program on this computer's PATH") from exc
+            raise Refused("command-failed", f"Your new-note command did not run: {name} is not a program on this computer.") from exc  # fmt: skip
         except OSError as exc:
-            raise Refused("command-failed", f"{argv[0]} could not be started: {exc}") from exc
+            raise Refused("command-failed", f"Your new-note command did not run: {name} could not start.") from exc
         try:
             code = proc.wait(timeout=WAIT)
         except subprocess.TimeoutExpired:
@@ -332,7 +333,7 @@ def run(quilt: Path, req: Request, listed: Collection[str]) -> Outcome:
         out.seek(0)
         said = out.read(4000).decode("utf-8", errors="replace").strip()
     if code != 0:
-        raise Refused("command-failed", f"{argv[0]} stopped with status {code}" + (f": {said}" if said else ""))
+        raise Refused("command-failed", f"Your new-note command stopped with an error (status {code}). Run it in a terminal to see what it says.")  # fmt: skip
     return Outcome("ran", said)
 
 
@@ -345,15 +346,15 @@ def _request_file(req: Request) -> Path:
 
 
 def text(req: Request, org: bool) -> str:
-    """The note loom writes with no command set: an Org note with an `:ID:`, as org-roam writes one, or a Markdown one; its title, the quoted source and the link back."""
+    """The note loom writes with no command set: an Org note with an `:ID:`, as org-roam writes one, or a Markdown one; its title, the quoted source and the link back, bare (`[[loom:LABEL]]`, `<loom:LABEL>`), so its page shows the result's head as it prints now, never a number the paper may change."""
     head = req.title or "A note"
     if org:
         lines = [f" {x}" if x.startswith(("*", "#")) else x for x in req.quote.strip().splitlines()]
         quoted = "#+begin_quote\n" + "\n".join(lines) + "\n#+end_quote\n\n" if req.quote.strip() else ""
-        back = f"[[{req.link}][{head.replace(']', ')')}]]\n" if req.link else ""
+        back = f"[[{req.link}]]\n" if req.link else ""
         return f":PROPERTIES:\n:ID:       {uuid.uuid4()}\n:END:\n#+title: {head}\n\n{quoted}{back}"
     quoted = "".join(f"> {x}\n" for x in req.quote.strip().splitlines()) + "\n" if req.quote.strip() else ""
-    back = "[" + re.sub(r"([\[\]])", r"\\\1", head) + f"]({req.link})\n" if req.link else ""
+    back = f"<{req.link}>\n" if req.link else ""
     return f"# {head}\n\n{quoted}{back}"
 
 
@@ -377,8 +378,40 @@ def _write(quilt: Path, req: Request, listed: Collection[str]) -> Outcome:
             except FileExistsError:
                 continue
     except OSError as exc:
-        raise Refused("not-written", f"loom could not write a note in {where}: {exc.strerror or exc}") from exc
+        raise Refused(
+            "not-written", f"loom could not write a note in {where}: {(exc.strerror or 'it refused').lower()}."
+        ) from exc
     raise Refused("not-written", f"{where} already holds a thousand notes named {stem}")
+
+
+def named(note: str, cites: dict[str, str]) -> str:
+    """A result's own name as its head prints it, from its note's source: a citation as its label in brackets (`cites`, citekey to label), other commands to their words, the parentheses and closing period around it gone."""
+
+    def cite(m: re.Match[str]) -> str:
+        keys = ", ".join(cites.get(k.strip(), k.strip()) for k in m[2].split(","))
+        return f"[{keys}{', ' + m[1] if m[1] else ''}]"
+
+    words = re.sub(r"\\cite[a-zA-Z]*\*?\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", cite, note)
+    words = re.sub(r"\\[A-Za-z]+\*?\s*\{([^{}]*)\}", r"\1", words)
+    words = re.sub(r"\\[A-Za-z]+\*?|[{}~]", " ", words)
+    return " ".join(words.split()).strip("()").rstrip(".").strip()
+
+
+def waiting(quilt: Path, document: str, fingerprint: str) -> str:
+    """The label a pending suggestion gives the result whose text has `fingerprint`, '' for none: one loom proposed earlier, which New note links to again rather than proposing another."""
+    from loom import records
+
+    for s in records.read(quilt).suggestions.values():
+        found = re.search(r"\\label\{([^{}]+)\}", s.new)
+        if (
+            found
+            and s.pending
+            and s.document == document
+            and s.on.fingerprint == fingerprint
+            and "\\label{" not in s.old
+        ):
+            return found[1]
+    return ""
 
 
 def proposed(env: str, note: str, statement: str, taken: Collection[str]) -> str:

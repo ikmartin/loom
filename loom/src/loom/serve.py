@@ -789,7 +789,7 @@ def saved(asked: dict[str, Any]) -> person.Read:
 
 
 def proposal(session: Session, query: dict[str, str]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """`LABEL` read: the label loom proposes for the result `query["result"]` of the PDF version `query["v"]` (`notes.proposed`), or the one it has; 404 for none, 409 once a newer PDF replaced it."""
+    """`LABEL` read: the label the result `query["result"]` of the PDF version `query["v"]` has, else the one a pending suggestion gives it (`notes.waiting`), else the one loom proposes (`notes.proposed`); 404 for none, 409 once a newer PDF replaced it."""
     build, pdf = session.build, session.pdf()
     now = records.compiled(build.out, build.document) if build is not None else None
     if pdf is None or now is None or query.get("v") != str(pdf[1]):
@@ -797,12 +797,25 @@ def proposal(session: Session, query: dict[str, str]) -> tuple[HTTPStatus, dict[
     r = next((r for r in now.results if r.report is not None and str(r.report.id) == query.get("result")), None)
     if r is None or r.report is None:
         return HTTPStatus.NOT_FOUND, {"error": "no-such-result"}
+    return HTTPStatus.OK, {"label": r.label or _proposed(session, now, r)}
+
+
+def _proposed(session: Session, now: records.Compiled, r: texsource.Result) -> str:
+    """The label for a result without one: a pending suggestion's, else one loom proposes from its name as it prints, else its words."""
+    assert session.build is not None and r.report is not None
     taken = {*now.report.labels, *(x for s in now.results for x in s.labels)}
-    return HTTPStatus.OK, {"label": r.label or notes.proposed(r.env, r.report.note, r.text, taken)}
+    found = notes.waiting(session.quilt, session.build.document, r.fingerprint)
+    return found or notes.proposed(r.env, notes.named(r.report.note, _cites(session)), r.text, taken)
+
+
+def _cites(session: Session) -> dict[str, str]:
+    """What the last good PDF prints for each citation key."""
+    report = session.report()
+    return report[0].get("printed", {}).get("cites", {}) if report else {}
 
 
 def noted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to `NOTE`, a new note on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`) or on paragraph `asked["paragraph"]`, given its quoted source and title, linking back by the result's label or the paragraph's section's (`notes.run`); or to `LABEL`, a suggestion of the person's giving that result `asked["label"]` (`notes.label_edit`). The status and the answer: how the note was made (`how`, and `path` or what the command `said`) and its `link`, '' for none; the suggestion's `id`; or `{"error": code, "message": why}`."""
+    """A POST to `NOTE`, a new note on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]`) or on paragraph `asked["paragraph"]`, given its quoted source and title, linking back by the result's label or the paragraph's section's (`notes.run`); or to `LABEL`, a suggestion of the person's giving that result `asked["label"]` (`notes.label_edit`). A note on a result without a label links to the one `_proposed` gives, filed as that suggestion in the same act unless one waits already, so the link reaches it once the person keeps it. A title not given is the result's own name as it prints, else its label, else the paragraph's section's title. The status and the answer: how the note was made (`how`, and `path` or what the command `said`), its `link`, '' for none, and the label it `suggested`, '' for none; the suggestion's `id`; or `{"error": code, "message": why}`."""
     build = session.build
     pdf, now = session.pdf(), records.compiled(build.out, build.document) if build is not None else None
     if build is None or pdf is None or now is None or asked.get("v") != pdf[1]:
@@ -825,11 +838,20 @@ def noted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatu
             why = f"A label, {given}, so that your notes can link to this result."
             got = records.file_suggestion(build.quilt, build.document, now, f"{i}", old, new, body=why, by=PERSON)
             return HTTPStatus.CREATED, {"id": got.id}
-        label = u.result.label if u.result is not None else u.heading.label if u.heading is not None else ""
-        title = str(asked.get("title") or "").strip() or resolving.named(u)
+        r, suggested = u.result, ""
+        label = r.label if r is not None else u.heading.label if u.heading is not None else ""
+        if r is not None and r.report is not None and not label:
+            label = suggested = _proposed(session, now, r)
+        name = notes.named(r.report.note, _cites(session)) if r is not None and r.report is not None else ""
+        title = str(asked.get("title") or "").strip() or name or label or (u.heading.title if u.heading else "")
         req = notes.request(build.quilt, label, str(asked.get("quote") or ""), title)
         done = notes.run(build.quilt, req, [f["path"] for f in session.listing()])
-        return HTTPStatus.OK, {"how": done.how, "path": done.path, "said": done.said, "link": req.link}
+        if r is not None and suggested and not notes.waiting(build.quilt, build.document, r.fingerprint):
+            taken = {*now.report.labels, *(x for s in now.results for x in s.labels)}
+            old, new = notes.label_edit(r.text, suggested, taken)
+            why = f"A label, {suggested}, so that your notes can link to this result."
+            records.file_suggestion(build.quilt, build.document, now, f"{i}", old, new, body=why, by=PERSON)
+        return HTTPStatus.OK, {"how": done.how, "path": done.path, "said": done.said, "link": req.link, "suggested": suggested}  # fmt: skip
     except (notes.Refused, records.Refused) as no:
         return HTTPStatus.CONFLICT, {"error": no.code, "message": str(no)}
     except (KeyError, TypeError, ValueError):
