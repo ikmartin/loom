@@ -1,6 +1,6 @@
 """The arms an agent's cost is measured in: plain Claude Code in a folder holding the paper, and the same with what v0.2 offers an agent.
 
-An arm is the folder a session starts in and what the Claude call adds to the common one in `run.py`. `V02` is v0.2's agent surface: its orientation and skills placed and `loom serve` started in `setup`, its MCP server in `flags`, its commands and tools in `allowed`; a person's act through loom's own surface in `act`, where a check is recorded through the running server as the viewer records it, and Keep is still said.
+An arm is the folder a session starts in and what the Claude call adds to the common one in `run.py`. `V02Arm` is v0.2's agent surface: its orientation and skills placed and `loom serve` started in `setup`, its MCP server in `flags`, its commands and tools in `allowed`; a person's act through loom's own surface in `act`, where a check is recorded through the running server as the viewer records it, and Keep is still said.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ class Plain:
         """Stop whatever `setup` started."""
 
 
-class V02(Plain):
+class V02Arm(Plain):
     """Plain, plus what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; loom's modes as skills and its orientation as a rule, as `loom add-modes` places them; `loom serve` running on the folder, as it does while the person reads, so a printed number resolves; and `loom mcp` attached with `--mcp-config`, its tools allowed."""
 
     def __init__(self, loom_bin: Path = LOOM_BIN) -> None:
@@ -148,4 +148,4 @@ class V02(Plain):
         return {**env, "PATH": os.pathsep.join([str(cell.rd / "bin"), env.get("PATH", "")])}
 
 
-ARMS: dict[str, type[Plain]] = {"plain": Plain, "v02": V02}
+ARMS: dict[str, type[Plain]] = {"plain": Plain, "v02": V02Arm}

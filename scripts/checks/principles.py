@@ -24,6 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CHAPTER = ROOT / "docs" / "design" / "principles.md"
 FIX = "python3 scripts/checks/principles.py --write"
+#: The principles v0.2's plan proposes beside the chapter's, each a line `- **Xn. Title.**`.
+PROPOSED = ROOT / "docs" / "plans" / "v0.2-principles.md"
+NEW = re.compile(r"^- \*\*([A-Z])(\d+)\. ", re.M)
 
 SET = re.compile(r"^## ([A-Z]) · (.+?)\s*$", re.M)
 PRINCIPLE = re.compile(r"^### ([A-Z])(\d+)\. (.+?)\s*$", re.M)
@@ -118,6 +121,9 @@ def main() -> int:
     if args.write:
         CHAPTER.write_text(text, encoding="utf-8")
     known = {f"{letter}{n}" for letter, items in found.items() for n, _ in items}
+    # the principles v0.2's plan proposes (`- **P16. Title.**`), cited by the v0.2 tree before the chapter takes them in
+    if PROPOSED.is_file():
+        known |= {m.group(1) + m.group(2) for m in NEW.finditer(PROPOSED.read_text(encoding="utf-8"))}
     letters = set(found)
     for path in CITING:
         if not path.is_file():
@@ -125,7 +131,7 @@ def main() -> int:
         for line_no, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             for name in dict.fromkeys(m.group(1) + m.group(2) for m in CITED.finditer(line)):
                 if name[0] in letters and name not in known:
-                    problems.append(f"{path.relative_to(ROOT)}:{line_no} cites {name}, which docs/design/principles.md does not hold")
+                    problems.append(f"{path.relative_to(ROOT)}:{line_no} cites {name}, which neither docs/design/principles.md nor v0.2's proposed principles hold")
     for p in problems:
         print(f"principles: {p}")
     if problems:

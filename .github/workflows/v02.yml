@@ -1,6 +1,6 @@
 name: v0.2
 
-# loom v0.2's checks, on every push to the branch v0.2 and on no other branch, since v0.1's workflows keep to main: the package's tests, with Emacs for its Org exports, ruff and mypy over the Pythons it supports; the tests that compile TeX in a TeX Live container; the viewer's svelte-check, unit tests, build, and the built page in Chromium, served by vite preview and, for the tests of its headers, by loom serve itself; and hardwrap.py over what the push added.
+# loom v0.2's checks, on every push to the branch v0.2 and on no other branch, since v0.1's workflows keep to main: the package's tests, with Emacs for its Org exports, ruff and mypy over the Pythons it supports; the tests that compile TeX in a TeX Live container; the viewer's svelte-check, unit tests, build, and the built page in Chromium, served by vite preview and, for the tests of its headers, by loom serve itself; hardwrap.py over what the push added; and that every principle cited exists, the viewer keeps its words in its words files, and nothing names a machine's own paths.
 
 on:
   push:
@@ -99,3 +99,6 @@ jobs:
           fi
           echo "HARDWRAP_BASE=$base" >> "$GITHUB_ENV"
       - run: python3 scripts/checks/hardwrap.py
+      - run: python3 scripts/checks/principles.py
+      - run: python3 scripts/checks/words.py
+      - run: python3 scripts/checks/machine_paths.py

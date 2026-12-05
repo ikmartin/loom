@@ -16,7 +16,7 @@ from loom.serve import Session, listen
 from test_serve import _post
 
 #: What v0.1's modes named that v0.2 has none of: its commands beyond the agent's, sessions, agent documents, annotation types.
-V01 = (
+V01_WORDS = (
     "loom ai",
     "session",
     "transcript",
@@ -42,7 +42,7 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
     assert when.startswith("Start it only when the person names it") and f"/loom-{name};" in when
     named = set(re.findall(r"\bloom ([a-z][a-z-]*)", body))
     assert named and named <= {c.split()[0] for c in AGENT_COMMANDS} <= set(main.commands)
-    assert not [word for word in V01 if word in text.lower()]
+    assert not [word for word in V01_WORDS if word in text.lower()]
     assert "keep" in text and "no command does any of" in text  # a person's act appears only as one the agent cannot do
     assert "`loom here` says what they have open" in text  # where the person points, without asking
 

@@ -201,7 +201,7 @@ def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_its_mode
     m = tmp_path / "m"
     (m / "paper").mkdir(parents=True)
     cell = arms.Cell("Z", "v02", "1", tmp_path / "rd", m)
-    arm = arms.V02(loom_bin=Path("/usr/bin/env"))
+    arm = arms.V02Arm(loom_bin=Path("/usr/bin/env"))
     arm.setup(cell)
     shown = subprocess.run([str(tmp_path / "rd" / "bin" / "loom")], capture_output=True, text=True, check=True).stdout
     assert f"HOME={cell.home}\n" in shown and f"XDG_CONFIG_HOME={cell.home / '.config'}\n" in shown
@@ -212,7 +212,7 @@ def test_v02s_loom_is_this_trees_own_with_its_home_in_the_cells_scratch_its_mode
     assert arm.flags(cell) == ["--mcp-config", str(cell.rd / "mcp.json")] and "mcp__loom" in arm.allowed(cell)
     assert arm.served is None  # env is no loom: nothing serves, and the arm goes on without
     if arms.LOOM_BIN.exists():
-        arm = arms.V02()
+        arm = arms.V02Arm()
         arm.setup(cell)  # a folder with no document is served at once, its files alone
         try:
             assert arm.served is not None or "the viewer is not built" in (cell.rd / "serve.log").read_text()

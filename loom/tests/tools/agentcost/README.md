@@ -11,7 +11,7 @@ Plays the value study's scenarios A to D in two arms and prints what the agent s
 
 Both arms make the same Claude call from the session's folder: `claude -p TEXT --model opus --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none`, a new session id per scripted session and `--resume` within one, file tools, subagents and Bash for git, TeX and read-only shell commands allowed, WebSearch and WebFetch refused (both papers are on arXiv), and a minimal environment (`run.py`, `base_env`). A person's act (Keep, "I checked this") is said to the agent in the script's words where the arm has no surface for it; a hand edit is applied as a patch.
 
-A change to v0.2's agent surface is a change to `V02` in `arms.py`: what it places in the folder and starts in `setup`, the MCP server in `flags` and the tools or commands it allows in `allowed`; a person's act through loom goes in `act`, returning what it did. `v02` has none yet, so the person says each act's fallback in both arms. A `.claude/settings.json` the arm writes in the folder is passed with `--settings`, since headless Claude Code ignores an untrusted folder's own.
+A change to v0.2's agent surface is a change to `V02Arm` in `arms.py`: what it places in the folder and starts in `setup`, the MCP server in `flags` and the tools or commands it allows in `allowed`; a person's act through loom goes in `act`, returning what it did. `v02` has none yet, so the person says each act's fallback in both arms. A `.claude/settings.json` the arm writes in the folder is passed with `--settings`, since headless Claude Code ignores an untrusted folder's own.
 
 ## Running it
 
