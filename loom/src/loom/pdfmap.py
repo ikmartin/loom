@@ -1,6 +1,6 @@
 """Between a compiled PDF and its source: a selection on the page mapped to the LaTeX it came from, and a span of a result's LaTeX found again among the page's words.
 
-Each page's words and their boxes are read with pypdfium2 (`pages`). Both directions compare tokens: words, numbers and symbols as a PDF's text carries them, a control sequence as the glyph it prints (`\\to` as →) or as nothing (`\\mathcal`, a brace, the key of a label, reference or citation), so mathematics matches where its glyphs read as its source and is passed over where they do not. A selection is aligned against the source of the result it stands in, or of the proof or paragraph of prose SyncTeX's line stands in, by a local alignment, a tie between equal runs broken by that line, and grown to whole formulas and references (`pick`); a span is drawn on the words its tokens align with and every glyph between them (`boxes`), within its result's extent or the lines SyncTeX sets its proof's or paragraph's on (`extent`). Nothing here reads mathematics from the PDF's text: what is kept is always the source.
+Each page's words and their boxes are read with pypdfium2 (`pages`). Both directions compare tokens: words, numbers and symbols as a PDF's text carries them, a control sequence as the glyph it prints (`\\to` as →) or as nothing (`\\mathcal`, a brace, the key of a label, reference or citation), so mathematics matches where its glyphs read as its source and is passed over where they do not. A selection is aligned against the source of the result it stands in, or of the proof or paragraph of prose SyncTeX's line stands in, by a local alignment, a word it begins or ends inside matched as part of a token and taken whole, a tie between equal runs broken by that line, and grown to whole formulas and references (`pick`); a span is drawn on the words its tokens align with and every glyph between them (`boxes`), within its result's extent or the lines SyncTeX sets its proof's or paragraph's on (`extent`). Nothing here reads mathematics from the PDF's text: what is kept is always the source.
 """
 
 from __future__ import annotations
@@ -51,6 +51,10 @@ _KEYS = re.compile(
 ABOVE, BELOW = 14.0, 6.0
 #: Points beside the text block a word may stand and still be in the block.
 SIDE = 20.0
+#: What part of a word scores against the token it is part of, a little under a whole token's 2.
+PART = 1.9
+#: A word, as `_TOKEN` reads one.
+_WORD = re.compile(r"[^\W\d_]+")
 
 #: A paper's macros, as `markup.macros` gives them for MathJax: by name, a body, or a body and its number of arguments.
 Macros = Mapping[str, str | list[str | int]]
@@ -195,7 +199,7 @@ def pick(
     Returns
     -------
     Picked or None
-        The innermost result holding the point, else the proof or paragraph whose lines hold SyncTeX's line for it, and the span of its text the selection maps to: the best run of its tokens holding at least half of the selection's tokens that its text holds anywhere, nearest SyncTeX's line where several are equal, grown to whole formulas and references, to a whole display it touches and over a citation its brackets show it took; failing a run, the display SyncTeX's line stands in, else the one citation or reference on that line, else the unit whole. None where nothing holds the point.
+        The innermost result holding the point, else the proof or paragraph whose lines hold SyncTeX's line for it, and the span of its text the selection maps to: the best run of its tokens holding at least half of the selection's tokens that its text holds anywhere, a word the selection begins or ends inside held by the token it is part of and taken whole, nearest SyncTeX's line where several are equal, grown to whole formulas and references, to a whole display it touches and over a citation its brackets show it took; failing a run, the display SyncTeX's line stands in, else the one citation or reference on that line, else the unit whole. None where nothing holds the point.
     """
     paper = report.block[0] if report.block else 0.0
     top = paper - report.block[3] if len(report.block) >= 5 else paper
@@ -227,10 +231,18 @@ def pick(
     known = {t for t, _, _ in target if t} | {
         "!"
     }  # a token no run can hold, a citation's label or a macro's glyph, asks nothing
-    runs = align(query, target)
+    said = [w[0] for w in _TOKEN.finditer(_HYPHEN.sub("", text))]
+    begun, ended = (said[0] if not cut else "", said[-1]) if said else ("", "")
+    begun, ended = (w if _WORD.fullmatch(w) else "" for w in (begun, ended))  # words the selection may cut
+    runs = align(query, target, begun, ended)
     if runs:
-        held = {t for t, _, _ in target[runs[0][0] : runs[0][1] + 1]}
-        asked = [q for q in query if q in known]
+        held = {t for t, _, _ in target[runs[0][0] : runs[0][1] + 1] if t}
+        (w0, g0), (w1, g1) = _edge(begun), _edge(ended)
+        n = len(query)
+        cuts = {*range(g0)} if any(w0 in h if g0 == n else h.endswith(w0) for h in held if w0) else set()
+        cuts |= {*range(n - g1, n)} if any(h.startswith(w1) for h in held if w1) else set()
+        # a word the selection cut, which the run holds as part of a token, asks no more
+        asked = [q for k, q in enumerate(query) if q in known and k not in cuts]
         if 2 * sum(q in held or (q == "!" and "→" in held) for q in asked) >= len(asked):
             first, last = min(runs, key=lambda r: abs(line_of(target[r[0]][1]) - line) if line is not None else 0)
             a, b = target[first][1], target[last][2]
@@ -328,27 +340,37 @@ def printed(text: str) -> list[str]:
     return [t for m in _TOKEN.finditer(text) for i, j in _pieces(m[0]) if (t := _norm(m[0][i:j]))]
 
 
-def align(query: Sequence[str], target: Sequence[tuple[str | None, int, int]]) -> list[tuple[int, int]]:
+def align(
+    query: Sequence[str], target: Sequence[tuple[str | None, int, int]], first: str = "", last: str = ""
+) -> list[tuple[int, int]]:
     """Every best-scoring run of `target` for `query`, as the indices of its first and last tokens; several where the words recur.
 
-    A local alignment (Smith-Waterman) in which a token that prints nothing is passed for free, and an arrow a font carries as `!` matches `→`.
+    A local alignment (Smith-Waterman) in which a token that prints nothing is passed for free, and an arrow a font carries as `!` matches `→`. `first` and `last`, the words `query` begins and ends with as the page prints them, may be parts of words, a selection begun or ended inside one: the tokens each gives match together as the end of a token (`first`), its start (`last`), or, the query being one word, any part of it, scoring a little under a whole token, so a word that stands whole is preferred.
     """
     m = len(query)
     if not m or not target:
         return []
-    prev, prev_start = [0] * (m + 1), [-1] * (m + 1)
-    best, ends = 0, list[tuple[int, int]]()
+    (w0, g0), (w1, g1) = _edge(first), _edge(last)
+    prev, prev_start = [0.0] * (m + 1), [-1] * (m + 1)
+    best, ends = 0.0, list[tuple[int, int]]()
     for j, (t, _, _) in enumerate(target):
         if t is None:
             continue
-        cur, cur_start = [0] * (m + 1), [-1] * (m + 1)
+        cur, cur_start = [0.0] * (m + 1), [-1] * (m + 1)
         for i in range(1, m + 1):
             hit = query[i - 1] == t or (query[i - 1] == "!" and t == "→")
             diag, up, left = prev[i - 1] + (2 if hit else -1), cur[i - 1] - 1, prev[i] - 1
-            v = cur[i] = max(0, diag, up, left)
+            part, start = -1.0, j  # the first word's tokens as this token's end or part, the last's as its start
+            if w0 and i == g0 and (w0 in t if g0 == m else t.endswith(w0)):
+                part = PART
+            elif w1 and i == m > g1 and t.startswith(w1):
+                part, start = prev[m - g1] + PART, prev_start[m - g1] if prev[m - g1] > 0 else j
+            v = cur[i] = max(0, diag, up, left, part)
             if v == 0:
                 continue
-            if v == diag:
+            if v == part:
+                cur_start[i], hit = start, True
+            elif v == diag:
                 cur_start[i] = prev_start[i - 1] if prev_start[i - 1] >= 0 else j
             elif v == left:
                 cur_start[i] = prev_start[i]
@@ -360,6 +382,11 @@ def align(query: Sequence[str], target: Sequence[tuple[str | None, int, int]]) -
                 ends.append((cur_start[i], j))
         prev, prev_start = cur, cur_start
     return sorted(set(ends))
+
+
+def _edge(word: str) -> tuple[str, int]:
+    """A word a selection may begin or end inside, as tokens compare, and how many of `printed`'s tokens it gives; ('', 0) for none."""
+    return (_norm(word) or "", len(printed(word))) if word else ("", 0)
 
 
 def _pieces(tok: str) -> list[tuple[int, int]]:

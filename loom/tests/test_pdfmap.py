@@ -175,6 +175,18 @@ def test_a_selection_maps_to_whole_latex_in_the_result_that_holds_it(out: Path) 
     )
 
 
+def test_a_selection_begun_or_ended_inside_a_word_quotes_that_word_s_source(out: Path) -> None:
+    now = compiled(out)
+    for start, end, after, want in (
+        ("inimum", "inimum", "", "minimum"),  # from inside a word to its end
+        ("minim", "minim", "", "minimum"),  # from a word's start to inside it
+        ("inimu", "inimu", "", "minimum"),  # within one word
+        ("ite", "gra", "", "finite graph"),  # from inside one word into the next
+        ("nit", "s", "its u", "unit section"),  # never a formula's letter elsewhere, `\(e:S\to G\)` for the "s"
+    ):
+        assert quote(now, pdfmap.pick(now.results, now.report, 1, *selected(out, start, end, after))) == want
+
+
 def test_a_selection_matching_nothing_falls_back_to_its_result_and_one_outside_every_result_to_none(out: Path) -> None:
     now = compiled(out)
     got = pdfmap.pick(now.results, now.report, 1, 300, 662, "Zq Wv")
@@ -357,6 +369,16 @@ def test_on_relloc_selections_map_to_source_as_v002_measured(tmp_path: Path) -> 
     swept = score.sweep(now, pages, 1, known)
     assert len(swept) >= 25 and sum(right for _, right, _, _, _ in swept) >= len(swept) - 3
     assert sum(fair for _, _, fair, _, _ in swept) >= len(swept) - 1
+    # a selection begun or ended inside a word in Lemma 2.9 quotes that word, never the statement's `\(S\)`
+    nice = next(r for r in now.results if r.report is not None and r.report.printed == "Lemma 2.9")
+    assert nice.report is not None and nice.report.start is not None
+    page = pages[nice.report.start.page - 1]
+    at = page.text.index("locally noetherian scheme")
+    for a, b, want in ((9, 18, "noetherian"), (8, 13, "noetherian"), (9, 15, "noetherian"), (3, 13, "locally noetherian"), (9, 20, "noetherian scheme")):  # fmt: skip
+        text, x, y = score.drag(page, at + a, at + b)
+        got = pdfmap.pick(now.results, now.report, nice.report.start.page, x, y, text, known)
+        assert got is not None and got.statement == str(now.results.index(nice)), text
+        assert quote(now, got) == want, text
     # each chosen selection's source drawn back covers the words selected
     words = pdfmap.pages(build.pdf.read_bytes())
     lemma = next(r for r in now.results if r.report is not None and r.report.printed == "Theorem 4.4")
