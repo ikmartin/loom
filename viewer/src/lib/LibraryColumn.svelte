@@ -2,15 +2,13 @@
 	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card. Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { byline, decode, markOf } from './library';
-	import { shelf, type Filter } from './shelf.svelte';
+	import { FILTERS, shelf, type Filter } from './shelf.svelte';
 	import { library as words } from './words/library';
 
-	const FILTERS: Filter[] = ['all', 'cited', 'none'];
-	const hints: Record<Filter, string> = { all: words.filters.allHint, cited: words.filters.citedHint, none: words.filters.noneHint };
 	const counts = $derived.by(() => {
 		const works = shelf.shelf?.works ?? [];
 		const cited = new Set(shelf.shelf?.cited ?? []);
-		return { all: works.length, cited: works.filter((w) => cited.has(w.id)).length, none: works.filter((w) => !w.pdf && !w.tex).length };
+		return Object.fromEntries(Object.entries(FILTERS).map(([f, keep]) => [f, works.filter((w) => keep(w, cited)).length])) as Record<Filter, number>;
 	});
 	const work = $derived(shelf.shown ? shelf.work(shelf.shown) : undefined);
 	const opened = $derived(shelf.shown ? shelf.opened[shelf.shown] : undefined);
@@ -19,10 +17,12 @@
 {#if !work}
 	<section class="part" aria-label={words.filters.head}>
 		<h2>{words.filters.head}</h2>
-		{#each FILTERS as f (f)}
-			<button class:on={shelf.filter === f} aria-pressed={shelf.filter === f} use:hovercard={{ text: hints[f], place: 'beside', delay: QUICK }} onclick={() => (shelf.filter = f)}>
-				<span>{words.filters[f]}</span><span class="n">{counts[f]}</span>
-			</button>
+		{#each Object.keys(FILTERS) as Filter[] as f (f)}
+			{#if f !== 'theirs' || counts.theirs}
+				<button class:on={shelf.filter === f} aria-pressed={shelf.filter === f} use:hovercard={{ text: words.filters.hints[f], place: 'beside', delay: QUICK }} onclick={() => (shelf.filter = f)}>
+					<span>{words.filters[f]}</span><span class="n">{counts[f]}</span>
+				</button>
+			{/if}
 		{/each}
 	</section>
 {:else}
@@ -34,7 +34,7 @@
 		<div class="results">
 			{#each opened?.nodes ?? [] as r (r.id)}
 				{@const mark = markOf(r)}
-				<button use:hovercard={{ text: words.work.result(r.head.replace(/ of .*$/, ''), words.marks[mark], !!r.start || !opened?.block), place: 'beside', delay: QUICK }} onclick={() => shelf.open(work.id, r.id)}>
+				<button class:on={shelf.held[work.id] === r.id} aria-current={shelf.held[work.id] === r.id ? 'true' : undefined} use:hovercard={{ text: words.work.result(r.head.replace(/ of .*$/, ''), words.marks[mark], !!r.start || !opened?.block), place: 'beside', delay: QUICK }} onclick={() => shelf.open(work.id, r.id)}>
 					<span class="cell" aria-hidden="true"><span class="status-mark {mark}"></span></span><span class="number">{r.number}</span><span class="name">{r.taxon.replace(/-/g, ' ')}{r.title ? ` · ${r.title}` : ''}</span>
 				</button>
 			{:else}
@@ -97,7 +97,6 @@
 		background: var(--neutral-wash);
 	}
 	button.on {
-		justify-content: space-between;
 		color: var(--ink);
 		font-weight: 600;
 		background: var(--neutral-wash);

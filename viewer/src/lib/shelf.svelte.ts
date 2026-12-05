@@ -6,7 +6,14 @@ import { mine } from './mine.svelte';
 import { keep, kept } from './ui.svelte';
 import { library as words } from './words/library';
 
-export type Filter = 'all' | 'cited' | 'none';
+/** Which works the list shows: those the person's bibliography names, those their document cites, those a digested work's bibliography named, or those loom holds no document of. */
+export type Filter = 'yours' | 'cited' | 'theirs' | 'none';
+export const FILTERS: Record<Filter, (w: Work, cited: Set<string>) => boolean> = {
+	yours: (w) => !w.cited_by_work,
+	cited: (w, cited) => cited.has(w.id),
+	theirs: (w) => w.cited_by_work,
+	none: (w) => !w.pdf && !w.tex
+};
 export type Column = 'title' | 'authors' | 'year' | 'digested';
 /** What the person can ask of a work: a digest by scope, its source fetched, or a task for an agent. */
 export type Act = 'used' | 'all' | 'fetch' | 'digest' | 'stubs';
@@ -18,12 +25,14 @@ class Library {
 	tabs = $state<string[]>([]);
 	/** The work whose tab shows; null for the list. */
 	shown = $state<string | null>(null);
-	filter = $state<Filter>('all');
+	filter = $state<Filter>('yours');
 	query = $state('');
 	sort = $state<{ by: Column; up: boolean }>({ by: 'title', up: true });
 	opened = $state.raw<Record<string, Opened>>({});
 	/** A result the column asks its work's tab to show, counted so the same one asked twice shows twice. */
 	asked = $state<{ work: string; node: string; n: number } | null>(null);
+	/** The result whose page is open in each work's tab, which the column marks. */
+	held = $state<Record<string, string | null>>({});
 	#marks = $state(kept(MARKS) === 'on');
 	busy = $state<Record<string, string>>({});
 	said = $state<Record<string, string>>({});
@@ -57,7 +66,7 @@ class Library {
 		const keyOf: Record<Column, (w: Work) => string | number> = { title: (w) => w.title.replace(/[{}\\]/g, '').toLowerCase(), authors: (w) => short(w).toLowerCase(), year: (w) => w.year, digested: (w) => w.results - w.stubs };
 		const by = keyOf[this.sort.by];
 		return (this.shelf?.works ?? [])
-			.filter((w) => this.filter === 'all' || (this.filter === 'cited' ? cited.has(w.id) : !w.pdf && !w.tex))
+			.filter((w) => FILTERS[this.filter](w, cited))
 			.filter((w) => words.every((x) => `${w.title} ${w.authors} ${w.key} ${w.year}`.toLowerCase().includes(x)))
 			.sort((a, b) => (by(a) < by(b) ? -1 : by(a) > by(b) ? 1 : 0) * (this.sort.up ? 1 : -1));
 	}

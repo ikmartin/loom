@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A work's tab in the Library: its kept PDF in the reader Docs uses (`pdf.ts`), at the person's zoom, with the reader's bar, its digest menu and a View ▾ whose one item turns the digest marks on or off, off until the person turns them on; where loom holds no PDF of it, what would bring one. With the marks on, each result loom placed on the page has a mark in the margin by its head's line, its glyph in the one vocabulary (`library.markOf`) and its number, and a hairline down the margin beside the rest of it; a mark's hover card says how its result stands, and a click opens the result's page (`NodeCard.svelte`) as a card over the page beside its place, below the statement or above it where only that fits, never on it, held until ×, Escape or a click elsewhere on the pages, and never moved by what is done in it. A result the column chooses is brought into view with its page open, at the top of the view where loom does not know its place.
+	// A work's tab in the Library: its kept PDF in the reader Docs uses (`pdf.ts`), at the person's zoom, with the reader's bar, its digest menu and a View ▾ whose one item turns the digest marks on or off, off until the person turns them on; where loom holds no PDF of it, what would bring one. With the marks on, each result loom placed on the page has a mark in the margin by its head's line, its status in the one vocabulary (`library.markOf`) and its number, and a hairline down the margin beside the rest of it, as the result whose page is open has with them off; a mark's hover card says how its result stands, and a click opens the result's page (`NodeCard.svelte`) as a card over the page beside its place, below the statement or above it where only that fits, never on it, held until ×, Escape or a click elsewhere on the pages, and never moved by what is done in it. A result the column chooses is brought into view with its page open, at the top of the view where loom does not know its place.
 	import { onMount, untrack } from 'svelte';
 	import Acts from './Acts.svelte';
 	import type { Result } from './api';
@@ -68,11 +68,12 @@
 		return r?.start && opened?.block ? rectOf(boxes(r as unknown as Result, opened.block), geometry) : null;
 	}
 
-	/** Each placed result's mark and hairline, in the pages' pixels. */
+	/** Each placed result's mark and hairline, in the pages' pixels; with the marks off, the one whose page is open alone, so its card says what it is about. */
 	const marks = $derived.by(() => {
 		const block = opened?.block;
-		if (!shelf.marks || !geometry || !block) return [];
+		if (!geometry || !block) return [];
 		return (opened?.nodes ?? []).flatMap((r) => {
+			if (!shelf.marks && r.id !== held) return [];
 			const p = r.start && geometry?.pages[r.start.page - 1];
 			if (!r.start || !p || !geometry) return [];
 			const lines = boxes(r as unknown as Result, block).flatMap((b) => rectOf([b], geometry) ?? []);
@@ -87,6 +88,10 @@
 		const width = Math.min(CARD[mine.settings.appearance.width] + 60, scroller.clientWidth - 24);
 		return { ...float(at, { width, height }, view), width, settled };
 	}
+
+	$effect(() => {
+		shelf.held[id] = held;
+	});
 
 	function hold(node: string): void {
 		held = node;
@@ -145,7 +150,7 @@
 						class="digest {m.mark}"
 						class:held={held === m.r.id}
 						style={`left:${m.x - 6}px; top:${m.y}px`}
-						aria-label={words.mark(m.r.head, words.marks[m.mark])}
+						aria-label={words.mark(m.r.head.replace(/ of .*$/, ''), words.marks[m.mark])}
 						use:hovercard={{ text: words.mark(m.r.head.replace(/ of .*$/, ''), words.marks[m.mark]), delay: QUICK }}
 						onclick={() => hold(m.r.id)}><span class="status-mark {m.mark}" aria-hidden="true"></span>{m.r.number}</button
 					>

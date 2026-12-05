@@ -38,11 +38,18 @@
 		const refs: Record<string, string> = { ...(page?.header.anchors ?? {}) };
 		const cites: Record<string, string> = {};
 		for (const b of page?.neighbours.uses ?? []) {
-			if (b.id.endsWith('-ref')) cites[b.id] = shelf.work(b.id) ? short(shelf.work(b.id)!) : b.head;
-			else refs[b.id] = b.work === page?.header.source && b.number ? b.number : b.head;
+			if (b.id.endsWith('-ref')) cites[b.id] = named(b);
+			else refs[b.id] = b.work === page?.header.source && b.number ? b.number : named(b);
 		}
 		return { refs, cites };
 	});
+
+	/** A neighbour as this card names it: a result of this work by its own name, one of another work with that work's name as the list gives it, a work by that name. */
+	function named(b: Brief): string {
+		const w = shelf.work(b.id.endsWith('-ref') ? b.id : b.work);
+		if (!w) return b.head;
+		return b.id.endsWith('-ref') ? short(w) : b.head.replace(` of ${w.key}`, b.work === work.id ? '' : ` of ${short(w)}`);
+	}
 	const rendered = $derived(page ? prose(expand(page.body, definitions(page.macros?.body ?? '')), names) : '');
 	const escaped = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 	const plainHtml = $derived(page ? escaped(page.body).replace(/[A-Za-z0-9]+-[0-9A-Z]{4}(?:-(?:ref|eq[0-9A-Z]{2}|it[0-9A-Z]{2}|proof[0-9A-Z]{2}))?/g, (id) => `<span class="pointer">${escaped(names.refs[id] ?? names.cites[id] ?? id)}</span>`) : '');
@@ -77,7 +84,7 @@
 		<h4>{head}</h4>
 		<ul>
 			{#each list as b (b.id)}
-				<li><button onclick={() => open(b)}>{#if b.stub}<span class="status-mark stub" aria-hidden="true"></span>{/if}{b.work === work.id && b.number ? b.head.replace(/ of .*$/, '') : b.head}</button></li>
+				<li><button onclick={() => open(b)}>{#if b.stub}<span class="status-mark stub" aria-hidden="true"></span>{/if}{named(b)}</button></li>
 			{/each}
 		</ul>
 	{/if}

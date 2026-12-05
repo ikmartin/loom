@@ -30,12 +30,16 @@ export const library = {
 	/** The column beside the list: which works it shows, each with a hover card. */
 	filters: {
 		head: 'Works',
-		all: 'All works',
+		yours: 'Your works',
 		cited: 'Cited in your document',
+		theirs: 'Cited by works you digested',
 		none: 'No PDF or source',
-		allHint: 'Every work in the library.',
-		citedHint: 'The works your document cites, as its last good compile read it.',
-		noneHint: 'Works loom holds only the entry of: neither a PDF nor a TeX source. Where the entry names an arXiv number, loom can fetch the source.'
+		hints: {
+			yours: 'The works your document’s bibliography names, whether or not it cites them yet.',
+			cited: 'The works your document cites, as its last good compile read it.',
+			theirs: 'The works the bibliographies of the works you digested name, kept apart from yours: each result you digested points at them.',
+			none: 'Works loom holds only the entry of: neither a PDF nor a TeX source. Where the entry names an arXiv number, loom can fetch the source.'
+		}
 	},
 	/** The column beside a work's tab: what loom holds of it, then its results in the paper's order. */
 	work: {
