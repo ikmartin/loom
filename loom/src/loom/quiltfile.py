@@ -108,7 +108,10 @@ def why_not(quilt: Path, table: str, key: str, value: Any) -> str | None:
     if (table, key) == ("agents", "deny"):
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             return "is a list of strings"
-        return next((got for v in value if isinstance(got := compile_pattern(v), str)), None)
+        return next(
+            (f"holds an entry loom cannot use: {got}" for v in value if isinstance(got := compile_pattern(v), str)),
+            None,
+        )
     if not isinstance(value, str) or re.search(r"[\x00-\x1f\x7f]", value):
         return "is a string on one line"
     if key == "engine" and value not in ENGINES:
@@ -144,6 +147,9 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
     agents = changes.get("agents")
     if isinstance(agents, dict) and isinstance(agents.get("deny"), list):
         changes = {**changes, "agents": {**agents, "deny": list(dict.fromkeys(agents["deny"]))}}
+        wrong = [got for v in agents["deny"] if isinstance(v, str) and isinstance(got := compile_pattern(v), str)]
+        if wrong:  # said as the person reads it, under the field they typed it in
+            raise person.Refused(wrong[0])
     with _ACT:
         person.write(path(quilt), changes, lambda t, k, v: why_not(quilt, t, k, v), FILE)
         return read(quilt), claude(quilt, create=True)
@@ -179,13 +185,13 @@ def program(quilt: Path, document: str) -> str | None:
 
 
 def compile_pattern(text: str) -> Pattern | str:
-    """`text` as a `Pattern`, or why it is refused: negation (a client's deny beats any allow, so none undoes it), a path that leaves the quilt, or nothing to match."""
+    """`text` as a `Pattern`, or why it is refused, in the person's words: negation (a client's deny beats any allow, so none undoes it), a path that leaves the quilt, or nothing to match."""
     raw = text.strip()
     if raw.startswith("!"):
-        return f"holds {text!r}, which negates: a deny list cannot, since an agent's client lets a deny beat any allow"
+        return f"{raw} lets agents back in, which this list cannot do: an agent's app lets a refusal win over any permission"
     body = raw.strip("/")
     if not body or raw.startswith(("//", "~")) or ".." in PurePosixPath(body).parts:
-        return f"holds {text!r}, which names no place in the quilt"
+        return f"{raw or 'An empty pattern'} names no place in this quilt"
     anchored = raw.startswith("/") or "/" in body
     return Pattern(raw, body, anchored, raw.endswith("/"), re.compile(("" if anchored else "(?:.*/)?") + _glob(body)))
 
@@ -246,7 +252,7 @@ def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
     Returns
     -------
     dict
-        By quilt-relative path: `by`, the entry that keeps agents out, or `quilt.toml` itself; `always` where nothing in Settings changes that; `own` where a click on its mark lets agents write it again, as every entry keeping them out names nothing listed outside it. A path agents may write is absent.
+        By quilt-relative path: `by`, the entry that keeps agents out, or `quilt.toml` itself; `always` where nothing in Settings changes that; `own` where a click on its mark lets agents write it again, as every entry keeping them out names nothing listed outside it. A folder agents may write that holds what they may not says `partial`, the outermost of those from inside it, and a click keeps agents out of it whole. A path agents may write, holding nothing kept from them, is absent.
     """
     denying = patterns(read(quilt))
     reach = {p.text: [f for f in files if p.hits(f)] for p in denying}
@@ -260,6 +266,14 @@ def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
         if hits:
             own = all(f == rel or f.startswith(f"{rel}/") for h in hits for f in reach[h])
             out[rel] = {"by": hits[0], "always": False, "own": own}
+    for d in (d for d in folders if d not in out):  # a folder agents may write, holding what they may not
+        inside = [
+            p
+            for p in out
+            if p.startswith(f"{d}/") and "partial" not in out[p] and PurePosixPath(p).parent.as_posix() not in out
+        ]
+        if inside:
+            out[d] = {"by": "", "always": False, "own": True, "partial": [p.removeprefix(f"{d}/") for p in inside]}
     return out
 
 
@@ -290,7 +304,7 @@ def toggle(quilt: Path, rel: str, folder: bool, files: list[str]) -> tuple[perso
     with _ACT:
         mark = marks(quilt, files).get(rel)
         deny = list(read(quilt).settings["agents"]["deny"])
-        if mark is None:
+        if mark is None or "partial" in mark:
             deny.append("/" + re.sub(r"([*?\[\]\\])", r"\\\1", rel) + ("/" if folder else ""))
         elif mark["always"] or not mark["own"]:
             raise person.Refused(f"{rel} is kept from agents by {mark['by']}, which a click here does not change")

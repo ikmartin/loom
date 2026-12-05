@@ -52,7 +52,7 @@ def test_with_no_file_the_defaults_hold_and_a_value_loom_cannot_use_is_its_defau
     read = quiltfile.read(q)
     assert read.settings == quiltfile.DEFAULTS
     assert [t for t, _ in read.problems] == ["tex", "tex", "agents"]
-    assert "gone.tex, which is no .tex file" in read.problems[0][1] and "negates" in read.problems[2][1]
+    assert "gone.tex, which is no .tex file" in read.problems[0][1] and "lets agents back in" in read.problems[2][1]
 
 
 def test_the_main_document_is_the_one_quilt_toml_names_else_the_one_that_begins_a_document(tmp_path: Path) -> None:
@@ -127,9 +127,13 @@ def test_a_pattern_reads_as_gitignore_reads_it_from_the_quilt_s_top(
     assert [r for r in hit if p.hits(r)] == hit and [r for r in missed if p.hits(r)] == []
 
 
-def test_a_pattern_that_negates_or_leaves_the_quilt_is_refused() -> None:
+def test_a_pattern_that_negates_or_leaves_the_quilt_is_refused_in_the_person_s_words(tmp_path: Path) -> None:
     for bad in ("!notes/", "../x", "/", "~/x"):
         assert isinstance(quiltfile.compile_pattern(bad), str), bad
+    q = _quilt(tmp_path)
+    with pytest.raises(person.Refused) as refused:
+        quiltfile.save(q, {"agents": {"deny": ["/notes/", "../outside"]}})
+    assert str(refused.value) == "../outside names no place in this quilt" and not (q / "quilt.toml").exists()
 
 
 def test_the_tree_s_marks_say_what_keeps_agents_out_and_a_click_toggles_a_folder_and_a_file(tmp_path: Path) -> None:
@@ -137,7 +141,10 @@ def test_the_tree_s_marks_say_what_keeps_agents_out_and_a_click_toggles_a_folder
     files = _listed(q)
     marks = quiltfile.marks(q, files)
     assert marks["quilt.toml"] == {"by": "quilt.toml", "always": True, "own": False}
-    assert marks["notes/x.md"] == {"by": "*.md", "always": False, "own": False} and "notes" not in marks
+    assert marks["notes/x.md"] == {"by": "*.md", "always": False, "own": False} and "b" not in marks
+    # a folder agents may write, holding what they may not, names what it holds
+    assert marks["notes"] == {"by": "", "always": False, "own": True, "partial": ["x.md", "y/z.md"]}
+    assert marks["notes/y"]["partial"] == ["z.md"]
     with pytest.raises(person.Refused, match=r"kept from agents by \*\.md"):
         quiltfile.toggle(q, "README.md", False, files)
     quiltfile.save(q, {"agents": {"deny": []}})
@@ -151,6 +158,12 @@ def test_the_tree_s_marks_say_what_keeps_agents_out_and_a_click_toggles_a_folder
     assert quiltfile.read(q).settings["agents"]["deny"] == ["/a.tex"] and "Edit(/notes/**)" not in _claude(q)
     with pytest.raises(person.Refused):
         quiltfile.toggle(q, "quilt.toml", False, files)
+    # a click on a folder holding a denied file keeps agents out of the folder whole, the file's own entry kept
+    quiltfile.toggle(q, "notes/y/z.md", False, files)
+    assert quiltfile.marks(q, files)["notes"]["partial"] == ["y/z.md"]
+    quiltfile.toggle(q, "notes", True, files)
+    assert quiltfile.read(q).settings["agents"]["deny"] == ["/a.tex", "/notes/y/z.md", "/notes/"]
+    assert "partial" not in quiltfile.marks(q, files)["notes"]
 
 
 def test_claude_code_s_file_denies_what_quilt_toml_does_and_keeps_the_person_s_own_rules(tmp_path: Path) -> None:
