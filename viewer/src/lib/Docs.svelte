@@ -1117,7 +1117,7 @@
 		cursor: pointer;
 	}
 	.reader :global(.glyph.backed) {
-		background-color: white;
+		background-color: var(--page);
 	}
 	.reader :global(.glyph:hover) {
 		background-image: linear-gradient(var(--neutral-wash), var(--neutral-wash));

@@ -308,13 +308,13 @@ test('the hover cards inside a Lean card open away from its result, below a card
 	expect(await away(3, /^Close/)).toBe(true);
 });
 
-test('a glyph never covers the paper’s ink: past a note in the right margin, else in the left margin by the head, else on a backing; and it is the body type at the zoom, from 12 to 20 pixels', async ({ page }) => {
+test('a glyph never covers the paper’s ink: past a note in the right margin, else in the left margin by the head, else on a backing of the page’s colour, dark pages too; and it is the body type at the zoom, from 12 to 20 pixels', async ({ page }) => {
 	// three results, each heading a page whose margins a drawing inks at its head's line: a note near the text, a note to the page's edge, and both margins
 	const at = (n: number) => ({ ...lemma, id: n, printed: `Lemma ${n}`, start: { page: n, x: 72, y: 640 }, stop: { page: n, x: 300, y: 560 } });
 	const fill = (...boxes: [number, number][]) => `1 0.5 0 rg ${boxes.map(([a, b]) => `${a} 628 ${b - a} 30 re f`).join(' ')}`;
 	const notes: [number, number][][] = [[[548, 580]], [[548, 612]], [[0, 66], [548, 612]]];
 	const drawn = Object.fromEntries(notes.map((boxes, i) => [i, fill(...boxes)]));
-	await serve(page, { 1: pdf(['one', 'two', 'three'], drawn) }, { 1: { block, results: [at(1), at(2), at(3)] } });
+	const server = await serve(page, { 1: pdf(['one', 'two', 'three'], drawn) }, { 1: { block, results: [at(1), at(2), at(3)] } });
 	const confirmations = [1, 2, 3].map((result) => leaned(result, { state: 'formalized', id: `c-${result}`, time: TIME, proof: result !== 3 }));
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], confirmations, problems: [] } }));
 	await page.setViewportSize({ width: 1280, height: 800 });
@@ -351,6 +351,12 @@ test('a glyph never covers the paper’s ink: past a note in the right margin, e
 	await expect(page.getByRole('group', { name: 'Lean confirmation' })).toContainText('and Lean accepted it on its standard axioms.');
 	await page.keyboard.press('Escape');
 	expect((await where(1)).backed).toBe(false);
+
+	// on a dark page the backing is the page's own colour
+	server.write('appearance', 'theme', 'dark');
+	server.write('appearance', 'dark_pages', true);
+	server.next({ settings: 2 });
+	await expect.poll(async () => (await where(3)).background).toBe('rgb(33, 33, 33)');
 
 	// the glyph the paper's body type at its zoom, within 12 and 20 pixels, on a target of 28
 	const size = (id: number) => page.locator(`.glyph[data-result="${id}"]`).evaluate((el) => [Number.parseFloat(getComputedStyle(el).fontSize), el.getBoundingClientRect().width]);
