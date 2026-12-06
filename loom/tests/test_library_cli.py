@@ -8,7 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from loom.cli import main
-from loom.library import store
+from loom.library import find, store
 from loom.library.node import Node
 from loom.mcp import tools
 from loom.tex import Build
@@ -77,6 +77,12 @@ def test_the_library_lists_its_works_searches_them_and_says_what_the_draft_rests
         said
         == "Proposition 2.10 of Smi24 (q-0004), a stub: cited at main.tex:3\nSmi24 (q-0001-ref): cited at main.tex:4\n"
     )
+
+
+def test_a_search_reads_a_command_and_its_argument_as_two_words(quilt: Path) -> None:
+    assert find.plain("A \\emph{compact} set in \\mathbb{R}") == "a emph compact set in mathbb r"
+    store.write(quilt, [Node("q-0005", "lemma", "Every widget is \\emph{Lipschitz} on $\\mathbb{R}$.\n", number="1.3", source=REF.id)], how="extracted", by="loom")  # fmt: skip
+    assert _run(quilt, "library", "search", "lipschitz", "r")[1].startswith("Lemma 1.3 of Smi24 (q-0005), in its text:")
 
 
 def test_the_library_s_reads_are_an_agent_s_and_over_mcp_and_attaching_is_the_person_s(

@@ -195,9 +195,9 @@ def plain(text: str, *, commands: bool = True) -> str:
     named = rf"\{{\\({letters})\}}|\\({letters})(?![A-Za-z])"
     text = re.sub(named, lambda m: _NAMED.get(m[1] or m[2], m[1] or m[2]).lower(), text)
     text = re.sub(r"\{?\\(?:[`'^\"~=.]\s*|[uvHcdbrtk](?:\s+|(?=\{)))\{?([A-Za-z])\}?\}?", r"\1", text)
-    text = text if commands else re.sub(r"\\[A-Za-z]+", " ", text)
+    # a command before a group is unwrapped, so \emph{x} is two words
+    text = re.sub(r"\\([A-Za-z]+)", r" \1 " if commands else " ", text)
     text = re.sub(r"\{([A-Za-z]+)\}", r"\1", text)
-    text = re.sub(r"\\([A-Za-z]+)", r" \1 ", text)
     text = unicodedata.normalize("NFKD", text.casefold()).translate(_LETTERS)
     text = "".join(c for c in text if not unicodedata.combining(c))
     return " ".join(re.sub(r"[^\w.]+|(?<!\d)\.|\.(?!\d)", " ", text).split())
