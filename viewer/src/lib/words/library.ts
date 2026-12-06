@@ -14,7 +14,8 @@ export const library = {
 		works: 'Works',
 		worksHint: 'Every work your document’s bibliography names, and any other you gave a PDF or digested, listed as a reference manager lists them. Click one to read it in a tab of its own.',
 		close: (work: string) => `Close ${work}`,
-		closeHint: 'Close this work’s tab; it opens again from Works.'
+		/** A close's hover card; a work the list leaves out (`listed` false) opens again from a result's Uses. */
+		closeHint: (listed: boolean) => `Close this work’s tab; it opens again from ${listed ? 'Works' : 'a result’s Uses'}.`
 	},
 	/** The list of works: its search, its columns and what a row says of how far the work is digested. */
 	list: {
@@ -47,7 +48,8 @@ export const library = {
 	work: {
 		holds: (pdf: boolean, tex: boolean) => (pdf && tex ? 'PDF and TeX source' : pdf ? 'PDF' : tex ? 'TeX source' : 'entry only'),
 		results: 'Results',
-		noResults: 'Loom holds none of its results yet. Digest it, or cite one of them by number in your document.',
+		/** What the column says of a work with no result yet; one the list leaves out (`listed` false) has none the document can cite. */
+		noResults: (listed: boolean) => `Loom holds none of its results yet. Digest it${listed ? ', or cite one of them by number in your document' : ''}.`,
 		result: (name: string, mark: string, placed: boolean) => `${name}: ${mark}${placed ? '' : ' Loom does not know where it stands on this PDF.'}`,
 		/** Where a work has no PDF to read. */
 		noPdf: 'Loom holds no PDF of this work.',
@@ -56,6 +58,8 @@ export const library = {
 		noPdfNone: 'Its entry names no arXiv number to fetch a source from.',
 		/** Under any of those: how to give it one. */
 		noPdfGive: 'Drop its PDF here from the Finder, or give it one of the quilt’s PDFs:',
+		/** In place of the quilt's PDFs, where it holds none. */
+		noQuiltPdfs: 'The quilt holds no PDF to give it.',
 		unreadable: 'This PDF could not be read.',
 		/** Atop the pages while the marks are on where loom cannot place them. */
 		unplaced: 'Loom marks results only on the PDF the work’s TeX source compiled, so none on this one; the column lists them.'

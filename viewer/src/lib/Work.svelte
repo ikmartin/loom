@@ -224,7 +224,7 @@
 				<p class="quiet">{work.tex ? words.work.noPdfTex : work.arxiv ? words.work.noPdfArxiv : words.work.noPdfNone}</p>
 				<p class="quiet">{words.work.noPdfGive}</p>
 				<div class="pdfs">
-					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint(false, listed(work)), delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.acts.noPdfs(listed(work))}</span>{/each}
+					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint(false, listed(work)), delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.work.noQuiltPdfs}</span>{/each}
 				</div>
 			</div>
 		{:else if unreadable}

@@ -4,7 +4,7 @@
 	import Icon from './Icon.svelte';
 	import Acts from './Acts.svelte';
 	import type { Listing, State } from './api';
-	import { byline, carriesFiles, decode, short } from './library';
+	import { byline, carriesFiles, decode, listed, short } from './library';
 	import Said from './Said.svelte';
 	import { shelf, type Column } from './shelf.svelte';
 	import { ui } from './ui.svelte';
@@ -53,7 +53,7 @@
 			{#if w}
 				<span class="tab" class:on={shelf.shown === id} class:drop={target === id} role="presentation" ondragover={(e) => over(e, id)} ondragleave={() => (target = null)} ondrop={(e) => dropped(e, id)}>
 					<button role="tab" aria-selected={shelf.shown === id} use:hovercard={{ text: `${decode(w.title)}. ${short(w)}`, delay: QUICK }} onclick={() => shelf.open(id)}>{short(w)}</button>
-					<button class="icon-button" aria-label={words.tabs.close(short(w))} use:hovercard={{ text: words.tabs.closeHint, delay: QUICK }} onclick={() => shelf.close(id)}><Icon name="close" /></button>
+					<button class="icon-button" aria-label={words.tabs.close(short(w))} use:hovercard={{ text: words.tabs.closeHint(listed(w)), delay: QUICK }} onclick={() => shelf.close(id)}><Icon name="close" /></button>
 				</span>
 			{/if}
 		{/each}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card. Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open. At its foot, the message the last act left (`Said.svelte`).
 	import { hovercard, QUICK } from './hovercards.svelte';
-	import { byline, decode, markOf } from './library';
+	import { byline, decode, listed, markOf } from './library';
 	import Said from './Said.svelte';
 	import { FILTERS, shelf, type Filter } from './shelf.svelte';
 	import { library as words } from './words/library';
@@ -37,7 +37,7 @@
 					<span class="cell" aria-hidden="true"><span class="status-mark {mark}"></span></span><span class="number">{r.number}</span><span class="name">{r.taxon.replace(/-/g, ' ')}{r.title ? ` · ${r.title}` : ''}</span>
 				</button>
 			{:else}
-				{#if opened}<p class="meta">{words.work.noResults}</p>{/if}
+				{#if opened}<p class="meta">{words.work.noResults(listed(work))}</p>{/if}
 			{/each}
 		</div>
 	</section>
