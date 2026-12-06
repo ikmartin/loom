@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decode, definitions, expand, markOf, short, surnames } from '../../src/lib/library';
+import { decode, definitions, expand, listed, markOf, short, surnames } from '../../src/lib/library';
 
 const work = (authors: string, year = '2024', title = 'Widgets', key = 'Smi24') => ({ authors, year, title, key });
 
@@ -24,6 +24,17 @@ describe('a work named as a reference manager names it', () => {
 		expect(decode('{G}romov--{W}itten invariants of $\\mathbb{P}^1$')).toBe('Gromov–Witten invariants of $\\mathbb{P}^1$');
 		expect(decode('Erd\\H{o}s~and P\\\'{o}lya')).toBe('Erdős and Pólya');
 		expect(decode('\\textit{Stacks} Project')).toBe('Stacks Project');
+	});
+});
+
+describe('which works the list holds', () => {
+	const work = (more: { cited_by_work?: boolean; pdf?: string | null; digested?: string | null }) => ({ cited_by_work: false, pdf: null, digested: null, ...more });
+
+	it('holds the person’s own works, and one only a digested work cites once they gave it a PDF or digested it', () => {
+		expect(listed(work({}))).toBe(true);
+		expect(listed(work({ cited_by_work: true }))).toBe(false);
+		expect(listed(work({ cited_by_work: true, pdf: 'sha256:a' }))).toBe(true);
+		expect(listed(work({ cited_by_work: true, digested: '2026-12-05T10:00:00+00:00' }))).toBe(true);
 	});
 });
 

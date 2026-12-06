@@ -2,13 +2,13 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The Library against a stand-in for `loom serve` (`stand-in.ts`): its own tabs, the list of works leftmost and kept open across a reload; the list as a reference manager has it, with what loom holds of each, filtered from the column, searched and sorted, its rows holding still until sorted again; a work in a tab of its own, read in Docs' reader, its digest marks off until View ▾ turns them on; a mark opening the result's page beside its place and inside the window, which asks whether loom's copy matches the paper only of a node an agent transcribed, follows a use in place, says where the document cites it and confirms in place; the digest menu, whose acts complete in place and leave one message in the column; and a work given its PDF by a drop from the Finder or from the quilt's own. No control but the view names changes view.
+// The Library against a stand-in for `loom serve` (`stand-in.ts`): its own tabs, the list of works leftmost and kept open across a reload; the list as a reference manager has it, with what loom holds of each, filtered from the column, searched and sorted, its rows holding still until sorted again, a work only a digested work cites left out of it until given a PDF and opened from a result's Uses; a work in a tab of its own, read in Docs' reader, its digest marks off until View ▾ turns them on; a mark opening the result's page beside its place and inside the window, which asks whether loom's copy matches the paper only of a node an agent transcribed, follows a use in place, says where the document cites it and confirms in place; the digest menu, whose acts complete in place and leave one message in the column; and a work given its PDF by a drop from the Finder or from the quilt's own. No control but the view names changes view.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const SMITH = { id: 'q-0001-ref', key: 'Smi24', title: 'Widgets and their {B}ounds', authors: 'Smith, Jane', year: '2024', arxiv: '', pdf: `sha256:${'a'.repeat(64)}`, tex: true, results: 3, stubs: 0, cited_unread: 0, proofs: 0, digested: '2026-12-04T10:00:00+00:00' };
 const OKAFOR = { id: 'q-0010-ref', key: 'Oka22', title: 'Gadget towers', authors: 'Okafor, Ngozi and Ravel, B. and Halberd, C.', year: '2022', arxiv: '2209.01234', pdf: null, tex: false, results: 2, stubs: 2, cited_unread: 2, proofs: 0, digested: null };
 const KOVAC = { id: 'q-0020-ref', key: 'Kov12', title: 'Graded quivers', authors: 'Kova{\\v{c}}, Ana', year: '2012', arxiv: '', pdf: null, tex: false, results: 0, stubs: 0, cited_unread: 0, proofs: 0, digested: null };
-/** A work Smith 2024's own bibliography named when it was digested, titled by the reference as that paper printed it. */
+/** A work Smith 2024's own bibliography named when it was digested, titled by the reference as that paper printed it, which its Theorem 1.3 cites. */
 const BF = { ...KOVAC, id: 'q-0030-ref', key: 'bf', title: 'K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. \\textbf{127} (1997)', authors: '', year: '', cited_by_work: true };
 const brief = (id: string, head: string, number: string, work = SMITH.id, stub = false) => ({ id, head, stub, work, number });
 const DEF = { ...brief('q-0002', 'Definition 1.1 of Smi24', '1.1'), taxon: 'definition', title: 'Widget', label: 'def:w', pages: '1', proofs: [], matches: 'extracted', lean: 'unconfirmed', start: { page: 1, x: 72, y: 600 }, stop: { page: 1, x: 300, y: 570 } };
@@ -25,15 +25,16 @@ const LISTING = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.
 /** The stand-in's library: what each read answers and what each POST did, a confirmation of the lemma and a digest of Okafor 2022 changing what it answers after. */
 async function shelve(page: Page) {
 	const posted: { path: string; body: unknown }[] = [];
-	const state = { confirmed: false, digested: false, okaforPdf: false };
+	const state = { confirmed: false, digested: false, okaforPdf: false, bfPdf: false };
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/library', (route: Route) =>
-		route.fulfill({ json: { works: [SMITH, { ...OKAFOR, ...(state.digested ? { tex: true, results: 4, stubs: 0, cited_unread: 0 } : {}), pdf: state.okaforPdf ? `sha256:${'c'.repeat(64)}` : null }, KOVAC, BF], cited: [SMITH.id, OKAFOR.id], fetch: true, tasks: [], problems: [] } })
+		route.fulfill({ json: { works: [SMITH, { ...OKAFOR, ...(state.digested ? { tex: true, results: 4, stubs: 0, cited_unread: 0 } : {}), pdf: state.okaforPdf ? `sha256:${'c'.repeat(64)}` : null }, KOVAC, { ...BF, pdf: state.bfPdf ? `sha256:${'d'.repeat(64)}` : null }], cited: [SMITH.id, OKAFOR.id], fetch: true, tasks: [], problems: [] } })
 	);
 	await page.route('**/api/library/work?*', (route: Route) => {
 		const id = new URL(route.request().url()).searchParams.get('id');
 		if (id === SMITH.id) return route.fulfill({ json: { ...SMITH, entry: '@article{Smi24}', nodes: [DEF, { ...LEMMA, matches: state.confirmed ? 'confirmed' : 'unconfirmed' }, LONG], block, waiting: {} } });
 		if (id === KOVAC.id) return route.fulfill({ json: { ...KOVAC, entry: '', nodes: [], block: null, waiting: {} } });
+		if (id === BF.id) return route.fulfill({ json: { ...BF, pdf: state.bfPdf ? `sha256:${'d'.repeat(64)}` : null, entry: '', nodes: [], block: null, waiting: {} } });
 		return route.fulfill({ json: { ...OKAFOR, pdf: state.okaforPdf ? `sha256:${'c'.repeat(64)}` : null, entry: '', nodes: state.digested ? OK_AFTER : OK_BEFORE, block: null, waiting: {} } });
 	});
 	await page.route('**/api/library/pdf?*', (route: Route) => route.fulfill({ body: pdf(['Definition 1.1 Widget', 'Lemma 1.2 bounded']), contentType: 'application/pdf' }));
@@ -60,7 +61,7 @@ async function shelve(page: Page) {
 			return route.fulfill({ status: 409, json: { error: 'not-pdf', message: 'this file is no PDF' } });
 		}
 		posted.push({ path, body: route.request().postDataJSON() });
-		if (path.endsWith('/attach')) return (state.okaforPdf ||= (route.request().postDataJSON() as { work: string }).work === OKAFOR.id), route.fulfill({ json: { hash: `sha256:${'c'.repeat(64)}`, was: null } });
+		if (path.endsWith('/attach')) return (state.okaforPdf ||= (route.request().postDataJSON() as { work: string }).work === OKAFOR.id), (state.bfPdf ||= (route.request().postDataJSON() as { work: string }).work === BF.id), route.fulfill({ json: { hash: `sha256:${'c'.repeat(64)}`, was: null } });
 		if (path.endsWith('/restore')) return route.fulfill({ json: { hash: SMITH.pdf, was: `sha256:${'b'.repeat(64)}` } });
 		if (path.endsWith('/confirm')) return (state.confirmed = true), route.fulfill({ status: 201, json: { id: 'nc-aaaaaaaa' } });
 		if (path.endsWith('/digest')) return (state.digested = true), route.fulfill({ json: { written: ['q-0011', 'q-0012', 'q-0013', 'q-0010-macros'], waiting: { 'Theorem 4.1': 'it uses a pointer loom cannot read' } } });
@@ -113,16 +114,13 @@ for (const width of [1440, 720]) {
 		expect(await library(page).locator('th button:visible').evaluateAll((bs) => bs.every((b) => b.getBoundingClientRect().height < 22))).toBe(true);
 
 		const column = page.getByRole('region', { name: 'Works' });
-		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1', 'Cited by works you digested1']);
+		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1']);
 		await column.getByRole('button', { name: /Cited in your document/ }).click();
 		expect(await titles(page)).toEqual(['Gadget towers', 'Widgets and their Bounds']);
 		await column.getByRole('button', { name: /With a PDF or source/ }).hover();
 		await expect(page.getByRole('tooltip')).toContainText('loom keeps a PDF or a TeX source of');
 		await column.getByRole('button', { name: /With a PDF or source/ }).click();
 		expect(await titles(page)).toEqual(['Widgets and their Bounds']);
-		// what a digested work's bibliography named stands apart from the person's own
-		await column.getByRole('button', { name: /Cited by works you digested/ }).click();
-		expect(await titles(page)).toEqual(['K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. 127 (1997)']);
 		await column.getByRole('button', { name: /Your works/ }).click();
 		await library(page).getByRole('searchbox').fill('smith');
 		expect(await titles(page)).toEqual(['Widgets and their Bounds']);
@@ -167,6 +165,45 @@ for (const width of [1440, 720]) {
 		await expect(tabs.getByRole('tab', { name: 'Works' })).toHaveAttribute('aria-selected', 'true');
 	});
 }
+
+test('a work only a digested work cites is left out of the list, its counts and its search, opens in a tab of its own from a result’s Uses, and joins the list once given a PDF', async ({ page }) => {
+	const { posted } = await open(page, 1440);
+	const bf = 'K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. 127 (1997)';
+	await page.route('**/api/library/node?*', (route: Route) => {
+		if (new URL(route.request().url()).searchParams.get('id') !== LONG.id) return route.fallback();
+		return route.fulfill({ json: { ...brief(LONG.id, LONG.head, '1.3'), kind: 'statement', hash: 'sha256:0', macros: null, header: { taxon: 'theorem', number: '1.3', source: SMITH.id, pages: '1-2' }, body: `Every widget is bounded \\cite{${BF.id}}.\n`, made: 'extracted', neighbours: { uses: [brief(BF.id, 'bf', '', BF.id)], 'used by': [], proofs: [] }, confirmations: {} } });
+	});
+
+	// not in the list under any filter, counted nowhere, and not found by its words
+	const column = page.getByRole('region', { name: 'Works' });
+	await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1']);
+	await expect(library(page).locator('tbody')).not.toContainText('Behrend');
+	await library(page).getByRole('searchbox').fill('behrend');
+	await expect(library(page).locator('tbody tr')).toHaveCount(0);
+	await expect(library(page)).toContainText('No work matches.');
+	await library(page).getByRole('searchbox').fill('');
+
+	// Smith 2024's Theorem 1.3 uses it: its page names it, and opens it in a tab of its own
+	await library(page).getByRole('button', { name: 'Open Smith 2024 in a tab of its own' }).click();
+	await page.getByRole('region', { name: 'Widgets and their Bounds' }).locator('.results button').nth(2).click();
+	const card = library(page).locator('.tabbed:not(.away) .node-card');
+	await expect(card.getByRole('heading', { level: 3 })).toHaveText('Theorem 1.3');
+	await card.getByRole('button', { name: bf }).click();
+	const tabs = library(page).getByRole('tablist');
+	await expect(tabs.getByRole('tab', { name: bf })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('region', { name: bf })).toContainText('entry only');
+	const work = library(page).locator('.tabbed:not(.away)');
+	await expect(work).toContainText('Loom holds no PDF of this work.');
+	expect(await current(page)).toBe('Library');
+
+	// given a PDF, it is the person's: in the list and its counts
+	await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
+	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: BF.id, path: 'papers/kovac.pdf', replace: false } });
+	await library(page).getByRole('tab', { name: 'Works' }).click();
+	await expect(column.getByRole('button')).toHaveText(['Your works4', 'Cited in your document2', 'With a PDF or source2']);
+	await expect(library(page).locator('tbody tr')).toHaveCount(4);
+	await expect(library(page).locator('tbody')).toContainText('Behrend');
+});
 
 test('the digest marks, turned on from View ▾, open a result’s page beside its place, which asks to compare only a transcription, follows a use in place and says where the document cites it', async ({ page }) => {
 	const { posted } = await open(page, 1440);

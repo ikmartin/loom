@@ -1,18 +1,17 @@
 // What the Library holds between its parts: the works as loom serve last gave them, the tabs open (the list of works leftmost, then each work opened) and which shows, the list's filter, search and sort, the order its rows stand in, each opened work's answer, the result the column asks a work's tab to show, whether the digest marks are on, the act under way on each work, and the one message the last act left. Rows keep their order while the works change under them, until the person sorts, filters or searches again. The marks start off and, once turned on, are this browser's to keep, as are which works are open in tabs.
 
 import { send, type Answer } from './api';
-import { decode, short, shelfOf, workOf, type Opened, type Shelf, type Work } from './library';
+import { decode, listed, short, shelfOf, workOf, type Opened, type Shelf, type Work } from './library';
 import { mine } from './mine.svelte';
 import { keep, kept } from './ui.svelte';
 import { library as words } from './words/library';
 
-/** Which works the list shows: the person's own (those their bibliography names), those their document cites, those of them loom holds a PDF or source of, or those a digested work's bibliography named. */
-export type Filter = 'yours' | 'cited' | 'held' | 'theirs';
+/** Which of the works it holds (`listed`) the list shows: all of them, those the document cites, or those loom holds a PDF or source of. */
+export type Filter = 'yours' | 'cited' | 'held';
 export const FILTERS: Record<Filter, (w: Work, cited: Set<string>) => boolean> = {
-	yours: (w) => !w.cited_by_work,
-	cited: (w, cited) => !w.cited_by_work && cited.has(w.id),
-	held: (w) => !w.cited_by_work && (!!w.pdf || w.tex),
-	theirs: (w) => w.cited_by_work
+	yours: (w) => listed(w),
+	cited: (w, cited) => listed(w) && cited.has(w.id),
+	held: (w) => listed(w) && (!!w.pdf || w.tex)
 };
 export type Column = 'title' | 'authors' | 'year' | 'holds' | 'digested';
 /** What the person can ask of a work: a digest by scope, its source fetched, or a task for an agent. */

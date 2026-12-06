@@ -44,6 +44,8 @@ export const pageOf = (id: string, get: typeof fetch = fetch) => read<Page>(`/ap
 export const restsOf = (get: typeof fetch = fetch) => read<{ rests: Rest[] }>('/api/library/rests', get).then((r) => r.rests);
 /** Whether a drag carries files from outside the browser, as one from the Finder does. */
 export const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+/** Whether the list of works holds work `w`: one a digest took from another work's bibliography only once the person gave it a PDF or digested it, and otherwise reached from a result's Uses. */
+export const listed = (w: Pick<Work, 'cited_by_work' | 'pdf' | 'digested'>) => !w.cited_by_work || !!w.pdf || !!w.digested;
 export const pdfUrl = (w: Pick<Work, 'id' | 'pdf'>) => `/api/library/pdf?id=${encodeURIComponent(w.id)}&v=${(w.pdf ?? '').slice(7, 19)}`;
 
 /** TeX's accents on a letter, by the command, as the combining mark Unicode gives each. */

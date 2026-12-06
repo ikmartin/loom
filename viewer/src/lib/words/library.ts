@@ -12,7 +12,7 @@ export const library = {
 	tabs: {
 		label: 'Works and the works open',
 		works: 'Works',
-		worksHint: 'Every work your document’s bibliography names, listed as a reference manager lists them. Click one to read it in a tab of its own.',
+		worksHint: 'Every work your document’s bibliography names, and any other you gave a PDF or digested, listed as a reference manager lists them. Click one to read it in a tab of its own.',
 		close: (work: string) => `Close ${work}`,
 		closeHint: 'Close this work’s tab; it opens again from Works.'
 	},
@@ -37,12 +37,10 @@ export const library = {
 		yours: 'Your works',
 		cited: 'Cited in your document',
 		held: 'With a PDF or source',
-		theirs: 'Cited by works you digested',
 		hints: {
-			yours: 'The works your document’s bibliography names, whether or not it cites them yet.',
+			yours: 'The works your document’s bibliography names, whether or not it cites them yet, and any other you gave a PDF or digested. A work only a digested work cites opens from a result’s Uses.',
 			cited: 'Your works your document cites, as its last good compile read it.',
-			held: 'Your works loom keeps a PDF or a TeX source of, so they can be read or digested here.',
-			theirs: 'The works the bibliographies of the works you digested name, kept apart from yours: each result you digested points at them.'
+			held: 'Your works loom keeps a PDF or a TeX source of, so they can be read or digested here.'
 		}
 	},
 	/** The column beside a work's tab: what loom holds of it, then its results in the paper's order. */

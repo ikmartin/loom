@@ -19,11 +19,9 @@
 	<section class="part" aria-label={words.filters.head}>
 		<h2>{words.filters.head}</h2>
 		{#each Object.keys(FILTERS) as Filter[] as f (f)}
-			{#if f !== 'theirs' || counts.theirs}
-				<button class:on={shelf.filter === f} aria-pressed={shelf.filter === f} use:hovercard={{ text: words.filters.hints[f], place: 'beside', delay: QUICK }} onclick={() => shelf.show(f)}>
-					<span>{words.filters[f]}</span><span class="n">{counts[f]}</span>
-				</button>
-			{/if}
+			<button class:on={shelf.filter === f} aria-pressed={shelf.filter === f} use:hovercard={{ text: words.filters.hints[f], place: 'beside', delay: QUICK }} onclick={() => shelf.show(f)}>
+				<span>{words.filters[f]}</span><span class="n">{counts[f]}</span>
+			</button>
 		{/each}
 	</section>
 {:else}
