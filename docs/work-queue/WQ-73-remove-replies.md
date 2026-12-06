@@ -18,7 +18,7 @@ The replies to agents in the pilots' logs: the lines `"kind": "reply"` in each q
 grep -c '"kind": "reply"' QUILT/.loom/tasks.jsonl
 ```
 
-Proposed, for the author to confirm when it fires: fewer than five across every pilot's quilts means replies go; more means they stay, and this item closes saying so, with the count.
+The author's rule, 2026-12-05 (decision 18): replies stay only if at least two pilots each replied to an agent more than once; otherwise they go. Either way this item closes saying so, with each pilot's count.
 
 ## Rough design
 
