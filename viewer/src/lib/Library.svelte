@@ -24,7 +24,7 @@
 		shelf.pdfs = (listing?.files ?? []).filter((f) => f.opens === 'pdf').map((f) => f.path);
 	});
 
-	const rows = $derived(shelf.shelf ? shelf.listed() : []);
+	const rows = $derived(shelf.shelf ? shelf.rows() : []);
 	const hint = (c: Column) => [c === 'holds' ? words.list.holdsHint : c === 'digested' ? words.list.digestedHint : '', words.list.sort(words.list.columns[c])].filter(Boolean).join(' ');
 
 	/** Whether a title is cut short, so its hover card gives the whole of it. */

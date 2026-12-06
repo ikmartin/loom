@@ -118,7 +118,7 @@ class Library {
 	}
 
 	/** The works the list shows, in the order the last sort, filter or search left them; a work loom has since gained stands last. */
-	listed(): Work[] {
+	rows(): Work[] {
 		const works = new Map((this.shelf?.works ?? []).map((w) => [w.id, w]));
 		const order = this.#order ?? [];
 		const cited = new Set(this.shelf?.cited ?? []);
