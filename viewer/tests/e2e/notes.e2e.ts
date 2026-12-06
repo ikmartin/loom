@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The person's own notes on a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the notes and records what New note and Add a label send: a result naming no Lean has the ¶ of its notes in the margin, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card: the notes that link to it, each opening over the paper, New note, and, with no label, the label loom proposes and Add a label; the faint ¶ opens its card however the pointer reaches it; selected words start a note from the box that files on them, titled by those words, what was done said under its buttons, which hold still; a note's page lists the notes that link to it, and its link to a result, its hover card naming the head as the paper prints it, shows the result in the paper; Settings › Notes sets the command through loom's dialog, a notes folder outside the quilt is refused under its field, and at 720 wide every section of Settings is in reach.
+// The person's own notes on a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the notes and records what New note and Add a label send: a result naming no Lean has the mark of its notes in the margin, a small page drawn at the glyph's size, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card: the notes that link to it, each opening over the paper, New note, and, with no label, the label loom proposes and Add a label; the faint mark opens its card however the pointer reaches it, and stays across the result's pieces; selected words start a note from the box that files on them, titled by those words, what was done said under its buttons, which hold still; a note's page lists the notes that link to it, and its link to a result, its hover card naming the head as the paper prints it, shows the result in the paper; Settings › Notes sets the command through loom's dialog, a notes folder outside the quilt is refused under its field, and at 720 wide every section of Settings is in reach.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -49,7 +49,7 @@ async function glyphOf(page: Page, id: number) {
 }
 
 for (const width of [1440, 720]) {
-	test(`at ${width} wide a result’s ¶ lists the notes that link to it, opens one over the paper, whose link shows the result again, and New note writes one and opens it`, async ({ page }) => {
+	test(`at ${width} wide a result’s page of notes lists the notes that link to it, opens one over the paper, whose link shows the result again, and New note writes one and opens it`, async ({ page }) => {
 		const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'two']) }, { 1: report, 2: report }, new Set(), listing);
 		const kept = await noting(page);
 		let read = 0;
@@ -57,14 +57,14 @@ for (const width of [1440, 720]) {
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto('/');
 
-		// at rest the lemma a note links to shows its ¶, the theorem none until the pointer is over it
+		// at rest the lemma a note links to shows its page, the theorem none until the pointer is over it
 		const lemmas = page.locator('.glyph[data-result="1"]');
 		await expect(lemmas).toBeVisible();
-		await expect(lemmas).toHaveText('¶');
+		await expect(lemmas.locator('svg')).toHaveCount(1);
 		await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: a note links here');
 		await expect(page.locator('.glyph[data-result="2"]')).toBeHidden();
 
-		// on hover the ¶ opens the card: the note, New note, and how notes link here
+		// on hover the page opens the card: the note, New note, and how notes link here
 		await lemmas.hover();
 		const card = page.getByRole('group', { name: 'notes on this result' });
 		await expect(card).toContainText('Lemma 1');
@@ -112,7 +112,7 @@ test('a result without a label is offered one, which Add a label files as the pe
 
 	const theorems = await glyphOf(page, 2);
 	await expect(theorems).toBeVisible();
-	await expect(theorems).toHaveText('¶');
+	await expect(theorems.locator('svg')).toHaveCount(1);
 	await theorems.click();
 	const card = page.getByRole('group', { name: 'notes on this result' });
 	await expect(card).toContainText('No note of yours links here yet.');
@@ -133,7 +133,7 @@ test('a result without a label is offered one, which Add a label files as the pe
 	await expect(field).toBeDisabled();
 });
 
-test('the faint ¶ opens its card when the pointer comes to rest on it from the margin, outside the result', async ({ page }) => {
+test('the faint page of notes opens its card when the pointer comes to rest on it from the margin, outside the result', async ({ page }) => {
 	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report }, new Set(), listing);
 	await noting(page);
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -145,6 +145,61 @@ test('the faint ¶ opens its card when the pointer comes to rest on it from the 
 	await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 4 });
 	await expect(glyph).toBeVisible();
 	await expect(page.getByRole('group', { name: 'notes on this result' })).toContainText('Theorem 2');
+});
+
+test('the mark of the person’s notes is a small page at the glyph’s size: in the page’s ink at rest where a note links to the result, faint while the pointer is over one no note links to, and hidden with the glyphs', async ({ page }) => {
+	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: report }, new Set(), listing);
+	await noting(page);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/');
+	await page.mouse.move(5, 5);
+	const [lemmas, theorems] = [page.locator('.glyph[data-result="1"]'), page.locator('.glyph[data-result="2"]')];
+	/** Glyph `glyph`'s look: its text, its drawing's size and offset from the target's centre, its ink's lightness and its opacity. */
+	const look = (glyph: typeof lemmas) =>
+		glyph.evaluate((el) => {
+			const [b, i] = [el.getBoundingClientRect(), el.querySelector('svg')!.getBoundingClientRect()];
+			const css = getComputedStyle(el);
+			const [r, g, bl] = css.color.match(/\d+/g)!.map(Number);
+			return { text: el.textContent, target: [b.width, b.height], icon: [i.width, i.height], font: Number.parseFloat(css.fontSize), off: Math.hypot(i.x + i.width / 2 - b.x - b.width / 2, i.y + i.height / 2 - b.y - b.height / 2), light: (r + g + bl) / 3, opacity: Number(css.opacity) };
+		});
+
+	// where a note links: the page at rest, in the page's ink, on a 28-pixel target, no character beside it, as wide and tall as the glyph's type
+	await expect(lemmas).toBeVisible();
+	await expect(theorems).toBeHidden();
+	const noted = await look(lemmas);
+	expect(noted.text).toBe('');
+	expect(noted.target).toEqual([28, 28]);
+	expect(noted.icon.map((d) => Math.abs(d - noted.font))).toEqual([expect.closeTo(0, 1), expect.closeTo(0, 1)]);
+	expect(noted.off).toBeLessThan(1);
+	expect(noted.opacity).toBe(1);
+
+	// where none links: the same page, faint, only while the pointer is over the result
+	await glyphOf(page, 2);
+	await expect(theorems).toBeVisible();
+	const faint = await look(theorems);
+	expect(faint.text).toBe('');
+	expect(faint.icon).toEqual(noted.icon);
+	expect(faint.light).toBeGreaterThan(noted.light);
+	expect(faint.opacity).toBeLessThan(1);
+	await page.mouse.move(5, 5);
+	await expect(theorems).toBeHidden();
+
+	// the page grows with the paper's type, from 12 to 20 pixels
+	const zoom = page.getByRole('toolbar', { name: 'reader' }).getByRole('textbox', { name: 'Zoom' });
+	for (const [percent, px] of [
+		[100, 12],
+		[150, 15],
+		[300, 20]
+	] as const) {
+		await zoom.fill(String(percent));
+		await zoom.press('Enter');
+		await expect.poll(async () => (await look(lemmas)).icon.map(Math.round)).toEqual([px, px]);
+	}
+
+	// View ▾ hides it with the glyphs
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	await page.getByRole('menuitem', { name: /^Hide marks/ }).click();
+	await expect(lemmas).toBeHidden();
 });
 
 test('the faint notes’ mark counts its own cell and the band between a result’s pieces across a page break as the result, so it never goes on the way', async ({ page }) => {

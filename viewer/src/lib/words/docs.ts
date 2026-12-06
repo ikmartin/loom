@@ -302,10 +302,9 @@ export const docs = {
 		withdrawHint: 'Take this confirmation back; the one before it, if any, stands again.',
 		refused: (code: string | undefined, message: string | undefined) => (code === 'stale-pdf' ? 'A newer PDF replaced this one; confirm again.' : (message ?? 'loom serve did not answer.'))
 	},
-	/** The person's own notes on a result: the ¶ in the margin by its first line (faint, while the pointer is over a result no note links to yet), the card it opens (or, on a result whose \lean names its Lean, the foot of that card), New note there and in the filing box, Add a label, and a note's page. */
+	/** The person's own notes on a result: the small page in the margin by its first line (faint, while the pointer is over a result no note links to yet), the card it opens (or, on a result whose \lean names its Lean, the foot of that card), New note there and in the filing box, Add a label, and a note's page. */
 	notes: {
-		glyph: '¶',
-		/** The ¶'s accessible name, by how many notes link to the result. */
+		/** The page's accessible name, by how many notes link to the result. */
 		glyphLabel: (printed: string, n: number) => (n ? `${printed}: ${n === 1 ? 'a note links' : `${n} notes link`} here` : `${printed}: your notes`),
 		/** The card's accessible name, and the head of its notes. */
 		card: 'notes on this result',

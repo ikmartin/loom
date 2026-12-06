@@ -1,4 +1,4 @@
-// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and its glyph in the margin: where its `\lean` names its Lean, its confirmation's, else the ¶ of the person's notes on it) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
+// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and its glyph in the margin: where its `\lean` names its Lean, its confirmation's, else the small page of the person's notes on it) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
@@ -16,6 +16,8 @@ type PdfJs = typeof import('pdfjs-dist');
 const SIDE = 16;
 /** Pixels of the view kept above a result's head when it is jumped to. */
 const MARGIN = 24;
+/** The mark of the person's notes on a result: a page with its corner folded, drawn as `Icon.svelte` draws the controls, on a 24-point grid at one stroke, and sized by its glyph's type. */
+const NOTES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
 
 let library: Promise<{ lib: PdfJs; worker: PDFWorker }> | null = null;
 
@@ -403,7 +405,7 @@ function clearOfInk(el: HTMLElement, canvas: HTMLCanvasElement, ratio: number): 
 	}
 }
 
-/** Mark each record of `records` on its page, as `marksOf` places them in their variants' looks, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how the person's confirmation of its Lean stands, or, for a result whose `\lean` names none, to its ¶, `noted` where `noted` counts notes linking to it, else `note`. */
+/** Mark each record of `records` on its page, as `marksOf` places them in their variants' looks, in fractions of the page so a new width keeps them in place, marks drawn before removed; and set each result's glyph to how the person's confirmation of its Lean stands, or, for a result whose `\lean` names none, to its notes' page, `noted` where `noted` counts notes linking to it, else `note`. */
 function paint(records: Records | null, variants: Variant[], report: Report | null, sizes: PageViewport[], els: HTMLDivElement[], noted = new Map<number, number>()): void {
 	for (const el of els) for (const m of el.querySelectorAll('.mark')) m.remove();
 	for (const el of els)
@@ -414,7 +416,8 @@ function paint(records: Records | null, variants: Variant[], report: Report | nu
 			const state = c?.state ?? (n ? 'noted' : 'note');
 			const r = report?.results.find((x) => x.id === id);
 			glyph.dataset.state = state;
-			glyph.textContent = c ? (docs.confirmations.glyphs[state] ?? '') : docs.notes.glyph;
+			if (c) glyph.textContent = docs.confirmations.glyphs[state] ?? '';
+			else glyph.innerHTML = NOTES;
 			glyph.setAttribute('aria-label', c ? docs.confirmations.glyph(r?.printed || r?.env || '', state, c.proof) : docs.notes.glyphLabel(r?.printed || r?.env || '', n));
 		}
 	for (const m of marksOf(records, report, variants)) {
