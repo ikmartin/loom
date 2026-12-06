@@ -2,6 +2,7 @@
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
+import { markup, NOTES } from './icons';
 import { vars, type Variant } from './looks';
 import { marksOf } from './marks';
 import { docs } from './words/docs';
@@ -16,8 +17,8 @@ type PdfJs = typeof import('pdfjs-dist');
 const SIDE = 16;
 /** Pixels of the view kept above a result's head when it is jumped to. */
 const MARGIN = 24;
-/** The mark of the person's notes on a result: a page with its corner folded, drawn as `Icon.svelte` draws the controls, on a 24-point grid at one stroke, and sized by its glyph's type. */
-const NOTES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+/** The mark of the person's notes on a result, drawn as the controls are. */
+const NOTED = markup(NOTES);
 
 let library: Promise<{ lib: PdfJs; worker: PDFWorker }> | null = null;
 
@@ -417,7 +418,7 @@ function paint(records: Records | null, variants: Variant[], report: Report | nu
 			const r = report?.results.find((x) => x.id === id);
 			glyph.dataset.state = state;
 			if (c) glyph.textContent = docs.confirmations.glyphs[state] ?? '';
-			else glyph.innerHTML = NOTES;
+			else glyph.innerHTML = NOTED;
 			glyph.setAttribute('aria-label', c ? docs.confirmations.glyph(r?.printed || r?.env || '', state, c.proof) : docs.notes.glyphLabel(r?.printed || r?.env || '', n));
 		}
 	for (const m of marksOf(records, report, variants)) {

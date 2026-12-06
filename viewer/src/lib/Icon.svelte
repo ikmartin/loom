@@ -1,9 +1,11 @@
 <script lang="ts">
-	// The viewer's glyphs, v0.1's set: line icons on one 24-point grid at one stroke, drawn at 16 pixels inside a 28-pixel target, so they sit evenly where a font's marks would not.
+	// The viewer's glyphs, v0.1's set: line icons on one 24-point grid at one stroke (`icons.ts`, which the margin's notes' page shares), drawn at 16 pixels inside a 28-pixel target, so they sit evenly where a font's marks would not.
+	import { PAGE, STROKE } from './icons';
+
 	let { name, size = 16 }: { name: 'gear' | 'left' | 'right' | 'minus' | 'plus' | 'fit' | 'comment' | 'copy' | 'beside' | 'close' | 'more'; size?: number } = $props();
 </script>
 
-<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<svg width={size} height={size} viewBox="0 0 24 24" {...STROKE} aria-hidden="true" focusable="false">
 	{#if name === 'gear'}
 		<path d="M10.40 5.08L10.66 2.49L13.34 2.49L13.60 5.08A7.1 7.1 0 0 1 15.76 5.98L17.78 4.33L19.67 6.22L18.02 8.24A7.1 7.1 0 0 1 18.92 10.40L21.51 10.66L21.51 13.34L18.92 13.60A7.1 7.1 0 0 1 18.02 15.76L19.67 17.78L17.78 19.67L15.76 18.02A7.1 7.1 0 0 1 13.60 18.92L13.34 21.51L10.66 21.51L10.40 18.92A7.1 7.1 0 0 1 8.24 18.02L6.22 19.67L4.33 17.78L5.98 15.76A7.1 7.1 0 0 1 5.08 13.60L2.49 13.34L2.49 10.66L5.08 10.40A7.1 7.1 0 0 1 5.98 8.24L4.33 6.22L6.22 4.33L8.24 5.98A7.1 7.1 0 0 1 10.40 5.08Z" />
 		<circle cx="12" cy="12" r="3" />
@@ -23,7 +25,7 @@
 		<path d="M18 6 6 18M6 6l12 12" />
 	{:else if name === 'copy'}
 		<!-- the review copy: a page with its changes, one added and one taken out -->
-		<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+		<path d={PAGE} />
 		<path d="M9 10h6M12 7v6M9 17h6" />
 	{:else if name === 'beside'}
 		<rect x="3" y="4" width="7.5" height="16" rx="1.5" />
