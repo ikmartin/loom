@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// A result's Lean and the person's confirmation of it, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the confirmations the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by the first line of a result whose \lean names its Lean says how the confirmation stands (◐ confirmed while Lean has not accepted the proof, ✓ confirmed and accepted, ↻ stale after an edit, ! blocked by a \todo in the statement) and opens the statement beside its Lean over the page below it, its outline held while the card is open; one not yet confirmed shows a faint ○ there only while the pointer is over it, whose card confirms it; a result naming no Lean shows the ¶ of the person's notes there instead (`notes.e2e.ts`); and View ▾ hides the glyphs with the marks.
+// A result's Lean and the person's confirmation of it, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the confirmations the viewer records: no result is outlined or named at rest; a glyph in the page's right margin by the first line of a result whose \lean names its Lean says how the confirmation stands (◐ confirmed while Lean has not accepted the proof, ✓ confirmed and accepted, ↻ stale after an edit, ! blocked by a \todo in the statement) and opens the statement beside its Lean over the page below it, its outline held while the card is open; one not yet confirmed shows a faint ○ there at rest, whose card confirms it; a result naming no Lean shows the ¶ of the person's notes there instead (`notes.e2e.ts`); and View ▾ hides the glyphs with the marks.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -36,7 +36,7 @@ async function confirming(page: Page, results: number[] = [1]) {
 	return kept;
 }
 
-/** Result `id`'s glyph, with the pointer first over the middle of its statement, so an unconfirmed one's ○ shows. */
+/** Result `id`'s glyph, with the pointer first over the middle of its statement, so a faint notes' mark shows. */
 async function glyphOf(page: Page, id: number) {
 	const at = (await page.locator(`.outline[data-result="${id}"]`).boundingBox())!;
 	await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -45,37 +45,29 @@ async function glyphOf(page: Page, id: number) {
 
 const border = (page: Page, id: number) => page.locator(`.outline[data-result="${id}"]`).evaluate((el) => getComputedStyle(el).borderTopColor);
 
-test('a result’s Lean opens from its glyph in the margin: a faint ○ while the pointer is over it unconfirmed, ✓ once confirmed and accepted, ◐ while Lean has not accepted its proof, ↻ after an edit and ! for a \\todo; a result naming no Lean shows a faint ¶ instead', async ({ page }) => {
+test('a result’s Lean opens from its glyph in the margin: a faint ○ at rest unconfirmed, ✓ once confirmed and accepted, ◐ while Lean has not accepted its proof, ↻ after an edit and ! for a \\todo; a result naming no Lean shows a faint ¶ instead', async ({ page }) => {
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'three']) }, { 1: report, 2: report });
 	const kept = await confirming(page);
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 
-	// at rest: no outline, no name, no glyph, and no column beside the page
+	// at rest: no outline, no name, no column beside the page, and the ○ of a confirmation waiting
 	const outline = page.locator('.outline[data-result="1"]');
 	await expect(outline).toBeAttached();
 	expect(await border(page, 1)).toBe(UNSEEN);
 	await expect(page.locator('.sheet')).not.toContainText('Lemma 1');
 	const lemmas = page.locator('.glyph[data-result="1"]');
-	await expect(lemmas).toBeHidden();
-	await expect(page.locator('.card')).toHaveCount(0);
-
-	// over the statement its ○ shows, and stays while the pointer crosses its lines and goes out to the ○
-	const at = (await outline.boundingBox())!;
-	await page.mouse.move(at.x + 40, at.y + 6);
 	await expect(lemmas).toBeVisible();
 	await expect(lemmas).toHaveText('○');
 	await expect(lemmas).toHaveAttribute('aria-label', 'Lemma 1: Lean not confirmed');
-	await lemmas.evaluate((el) => {
-		const w = window as unknown as { gone: number };
-		w.gone = 0;
-		new MutationObserver(() => (w.gone += el.classList.contains('over') ? 0 : 1)).observe(el, { attributeFilter: ['class'] });
-	});
-	for (let y = at.y + 6; y < at.y + at.height - 2; y += 7) await page.mouse.move(at.x + 40 + ((3 * y) % 400), y);
+	await expect(page.locator('.card')).toHaveCount(0);
+
+	// the pointer goes out to the ○ across the statement
+	const at = (await outline.boundingBox())!;
+	await page.mouse.move(at.x + 40, at.y + 6);
 	await page.mouse.move(at.x + at.width - 2, at.y + 12, { steps: 6 });
 	const g = (await lemmas.boundingBox())!;
 	await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2, { steps: 4 });
-	expect(await page.evaluate(() => (window as unknown as { gone: number }).gone)).toBe(0);
 
 	// in the page's right margin, never on the text, centred on the head's line: a 28-pixel target round a glyph the size of the paper's body type at this zoom
 	const place = await page.evaluate(() => {
@@ -227,51 +219,45 @@ test('the statement and its Lean stand side by side where the card has room and 
 	expect(kept.sent).toEqual([]);
 });
 
-test('the ○ counts its own cell and the band between a result’s pieces across a page break as the result, so it never goes on the way', async ({ page }) => {
-	const across = { ...lemma, id: 3, printed: 'Theorem 3', start: { page: 1, x: 72, y: 200 }, stop: { page: 2, x: 300, y: 650 } };
-	await serve(page, { 1: pdf(['one', 'two']) }, { 1: { block, results: [lemma, across] } });
-	await confirming(page, [1, 3]);
+test('an unconfirmed result’s ○ shows at rest, no louder than a ◐ beside it, and View ▾ hides both', async ({ page }) => {
+	const low = { ...lemma, id: 3, printed: 'Lemma 3', start: { page: 1, x: 72, y: 220 }, stop: { page: 1, x: 300, y: 170 } };
+	await serve(page, { 1: pdf(['one', 'two']) }, { 1: { block, results: [lemma, low] } });
+	const kept = await confirming(page, [1, 3]);
+	kept.confirmations = [leaned(1), leaned(3, { state: 'confirmed', id: 'c-3', time: TIME })];
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
-	const ring = page.locator('.glyph[data-result="1"]');
-	await expect(ring).toBeHidden();
-	/** How often glyph `id` lost its ○ since this was called. */
-	const watch = (id: number) =>
-		page.locator(`.glyph[data-result="${id}"]`).evaluate((el) => {
-			const w = window as unknown as { gone: number };
-			w.gone = 0;
-			new MutationObserver(() => (w.gone += el.classList.contains('over') ? 0 : 1)).observe(el, { attributeFilter: ['class'] });
-		});
-	const gone = () => page.evaluate(() => (window as unknown as { gone: number }).gone);
-
-	// straight into the ○'s own cell from the margin, never crossing the statement
-	await expect(ring).toHaveAttribute('data-state', 'unconfirmed');
-	const cell = (await ring.boundingBox())!;
-	await page.mouse.move(cell.x + cell.width + 30, cell.y - 60);
-	await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2, { steps: 4 });
-	await expect(ring).toBeVisible();
-	await watch(1);
-	await page.waitForTimeout(500);
-	await expect(ring).toBeVisible();
-	expect(await gone()).toBe(0);
-
-	// down a result that crosses a page break, slowly, through the band between its two pieces
 	await page.mouse.move(5, 5);
-	await page.evaluate(() => {
-		const view = document.querySelector('.reader.pages')!;
-		view.scrollTop += document.querySelector('.page[data-page="2"]')!.getBoundingClientRect().top - view.getBoundingClientRect().top - 400;
-	});
-	const pieces = page.locator('.outline[data-result="3"]');
-	const [a, b] = [(await pieces.nth(0).boundingBox())!, (await pieces.nth(1).boundingBox())!];
-	await page.mouse.move(a.x + 60, a.y + a.height - 20);
-	await expect(page.locator('.glyph[data-result="3"]')).toHaveClass(/over/);
-	await watch(3);
-	for (let y = a.y + a.height - 20; y <= b.y + 20; y += 25) {
-		await page.mouse.move(a.x + 60, y);
-		await page.waitForTimeout(60);
-	}
-	expect(await gone()).toBe(0);
-	await expect(page.locator('.glyph[data-result="3"]')).toHaveClass(/over/);
+
+	// both stand at rest, the pointer nowhere near them
+	const [ring, half] = [page.locator('.glyph[data-result="1"]'), page.locator('.glyph[data-result="3"]')];
+	await expect(ring).toHaveText('○');
+	await expect(half).toHaveText('◐');
+	await expect(ring).toBeVisible();
+	await expect(half).toBeVisible();
+	await page.waitForTimeout(400);
+	await expect(ring).toBeVisible();
+
+	// the ○ lighter than the ◐: fainter ink, under an opacity the ◐ does not have, and no heavier
+	const look = (glyph: typeof ring) =>
+		glyph.evaluate((el) => {
+			const css = getComputedStyle(el);
+			const [r, g, b] = css.color.match(/\d+/g)!.map(Number);
+			return { light: (r + g + b) / 3, opacity: Number(css.opacity), weight: Number(css.fontWeight) };
+		});
+	const [o, h] = [await look(ring), await look(half)];
+	expect(o.light).toBeGreaterThan(h.light);
+	expect(o.opacity).toBeLessThan(h.opacity);
+	expect(o.weight).toBeLessThanOrEqual(h.weight);
+
+	// View ▾ hides the ○ with every other glyph, and shows it again
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	await page.getByRole('menuitem', { name: /^Hide marks/ }).click();
+	await expect(ring).toBeHidden();
+	await expect(half).toBeHidden();
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	await page.getByRole('menuitem', { name: /^Show marks/ }).click();
+	await expect(ring).toBeVisible();
+	await expect(half).toBeVisible();
 });
 
 test('the hover cards inside a Lean card open away from its result, below a card under it and above a card over it', async ({ page }) => {

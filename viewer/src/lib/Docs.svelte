@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed shows a faint ○ there while the pointer is over it. A result naming no Lean has the ¶ of the person's own notes there instead, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening over the paper, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words start a note too, from the box that files on them. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page, which lists the notes that link to it, and whose links to results show them in the paper. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed a faint ○, a confirmation waiting. A result naming no Lean has the ¶ of the person's own notes there instead, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening over the paper, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words start a note too, from the box that files on them. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A file chosen in the file tree opens over the document, which keeps its place beneath until the file is closed: a PDF in the same reader, a Markdown or Org file as its page, which lists the notes that link to it, and whose links to results show them in the paper. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -52,7 +52,7 @@
 	import { preload } from './mathjax';
 	import { stepZoom } from './zoom';
 
-	/** Milliseconds the pointer rests on a mark before its card shows (on a Lean glyph, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes; away from a result before its ○ goes, `GRACE` too. */
+	/** Milliseconds the pointer rests on a mark before its card shows (on a Lean glyph, which it crosses on its way to the scrollbar, `NAMED`), and is away from both before it goes; away from a result before its faint notes' mark goes, `GRACE` too. */
 	const DWELL = 80;
 	const NAMED = 300;
 	const GRACE = 300;
@@ -79,7 +79,7 @@
 	let held = $state<string | null>(null);
 	let hovered = $state<string | null>(null);
 	let hovering: ReturnType<typeof setTimeout> | undefined;
-	/** The result the pointer is over, whose ○ shows where its Lean is not yet confirmed; it goes only `GRACE` after the pointer left (`leaving`), so it does not flicker between the result's lines or on the way to the ○. */
+	/** The result the pointer is over, whose notes' mark shows faint where no note links to it; it goes only `GRACE` after the pointer left (`leaving`), so it does not flicker between the result's lines or on the way to the mark. */
 	let over = $state<number | null>(null);
 	let leaving: ReturnType<typeof setTimeout> | undefined;
 	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it places it again. */
@@ -445,7 +445,7 @@
 		return hits[0]?.el ?? null;
 	}
 
-	/** The record or result under the pointer: the glyph it is on, or whose cell it is in while the marks show (a faint ○ or ¶ is drawn only once the pointer is there, so it never received the pointer itself), else the smallest mark it is in; null for none. */
+	/** The record or result under the pointer: the glyph it is on, or whose cell it is in while the marks show (a faint notes' mark is drawn only once the pointer is there, so it never received the pointer itself), else the smallest mark it is in; null for none. */
 	function pointedAt(e: PointerEvent): string | null {
 		const glyph = (e.target as HTMLElement).closest<HTMLElement>('.glyph') ?? (ui.marks ? under(e, '.glyph') : null);
 		return glyph ? `lean:${glyph.dataset.result}` : under(e, '.mark')?.dataset.record || null;
@@ -473,7 +473,7 @@
 		} else if (over !== null && leaving === undefined) leaving = setTimeout(() => ((over = null), (leaving = undefined)), GRACE);
 	}
 
-	/** Show the card of what the pointer rests on, after `DWELL`, and let it go `GRACE` after the pointer leaves it and its card; and, the marks shown, the ○ of the result it is over. */
+	/** Show the card of what the pointer rests on, after `DWELL`, and let it go `GRACE` after the pointer leaves it and its card; and, the marks shown, the faint notes' mark of the result it is over. */
 	function pointed(e: PointerEvent): void {
 		if (e.buttons || overlay.contains(e.target as Node)) return;
 		overResult(ui.marks ? resultAt(e) : null);
@@ -493,7 +493,7 @@
 		overResult(null);
 	}
 
-	// a result's outline shows while its Lean's card is open, its ○ while the pointer is over it or that card is open; again on each new layout of the pages
+	// a result's outline shows while its Lean's card is open, its faint notes' mark while the pointer is over it or its card is open; again on each new layout of the pages
 	$effect(() => {
 		void geometry;
 		const open = card?.confirming ?? null;
@@ -1100,7 +1100,7 @@
 			background: var(--outline-found-wash);
 		}
 	}
-	/* a result's glyph in a margin, centred on its first line, over the page's text so a click reaches it: a 28-pixel target placed clear of the paper's ink (set on it as the page is drawn), on a backing of the page's colour where both margins are inked; the glyph the paper's body type at its zoom, from 12 to 20 pixels; ◐ in the page's ink; one not yet confirmed a faint ○ only while the pointer is over it; on a result naming no Lean, its notes' ¶, faint and only while the pointer is over it where no note links to it; none while the marks are hidden */
+	/* a result's glyph in a margin, centred on its first line, over the page's text so a click reaches it: a 28-pixel target placed clear of the paper's ink (set on it as the page is drawn), on a backing of the page's colour where both margins are inked; the glyph the paper's body type at its zoom, from 12 to 20 pixels; ◐ in the page's ink; one not yet confirmed a faint ○; on a result naming no Lean, its notes' ¶, faint and only while the pointer is over it where no note links to it; none while the marks are hidden */
 	.reader :global(.glyph) {
 		position: absolute;
 		z-index: 2;
@@ -1148,7 +1148,6 @@
 	.reader :global(.glyph[data-state='none']) {
 		display: none;
 	}
-	.reader :global(.glyph[data-state='unconfirmed']:not(.over)),
 	.reader :global(.glyph[data-state='note']:not(.over)),
 	.reader.unmarked :global(.glyph) {
 		visibility: hidden;

@@ -263,7 +263,7 @@ export const docs = {
 				breaks: `is left out: its new text breaks the compile (${message.split('\n')[0]}).`
 			})[why] ?? `is left out: ${message}`
 	},
-	/** A result whose \lean names its Lean: its glyph in the margin by the result's first line (○, shown only while the pointer is over the result, until the person confirms that its Lean states what it states), the glyph's accessible name, and its card over the page, its statement beside its Lean (`LeanBeside`). */
+	/** A result whose \lean names its Lean: its glyph in the margin by the result's first line (○ until the person confirms that its Lean states what it states), the glyph's accessible name, and its card over the page, its statement beside its Lean (`LeanBeside`). */
 	confirmations: {
 		glyphs: { unconfirmed: '○', confirmed: '◐', formalized: '✓', stale: '↻', blocked: '!' } as Record<string, string>,
 		/** The glyph's accessible name; `proof` false where its Lean is definitions alone, which have no proof. */
