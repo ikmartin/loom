@@ -437,7 +437,7 @@ for (const width of [1440, 720]) {
 test('a library task waits in Review under Waiting for an agent, naming its work as the Library does, and Drop takes it back there', async ({ page }) => {
 	await serve(page, { 1: pdf(['one']) });
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { notes: [], suggestions: [], confirmations: [], problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], confirmations: [], problems: [] } }));
 	const task = { kind: 'task', id: 't-aaaaaaaa', state: 'open', asks: 'stubs', work: { id: OKAFOR.id, key: 'Oka22', title: 'Gadget {T}owers', author: OKAFOR.authors, year: '2022' }, by: 'person', time: '2026-12-05T09:00:00+00:00', head: '', text: '', span: null, file: '', lines: null, at: null, place: -1 };
 	let items = [task];
 	const dropped: unknown[] = [];
