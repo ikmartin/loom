@@ -178,6 +178,10 @@ class _Plan:
         self.made: dict[str, Node] = {}  # what the digest writes, by id
         self.taken = ""
         self.cited: dict[str, str] = {}  # the reference made for each key of the work's bibliography
+        # what a digest made: the nodes whose first write was a digest's
+        wrote = [x for x in store.events(quilt) if x.get("event") == "wrote"]
+        first = {i: x.get("how") for x in reversed(wrote) for i in x.get("nodes", {})}
+        self.copies = {i for i, how in first.items() if how == "extracted"}
         for i, r in enumerate(self.results):
             if (n := self._held(r)) is not None:
                 self.ids[i] = n.id
@@ -331,25 +335,28 @@ class _Plan:
         return list(zip(p.spans, refs, strict=True))
 
     def _reference(self, key: str) -> str:
-        """The id of the reference a key of the work's bibliography is: one made from this entry by an earlier digest, else the library's of the same arXiv number or the same paper by title and year (`_same`), else one made from the entry."""
+        """The id of the reference a key of the work's bibliography is: the person's own of the same paper, by arXiv number or by title and year (`_same`); else one an earlier digest made from this entry; else one a digest made of the same paper; else one made from the entry.
+
+        A reference is a digest's where its first write was (`self.copies`), so a copy made before the person held the paper never keeps a use from theirs.
+        """
         e = self.entries.get(key)
         if e is None:
             raise _Waits(f"it cites {key}, which the work's bibliography does not hold")
         if key in self.cited:
             return self.cited[key]
         number, pool = bib.arxiv(e), [*self.lib.works(), *(m for m in self.made.values() if m.kind == node.REFERENCE)]
+        papers = [n for n in pool if (got := bib.read(n.body)) and ((number and bib.arxiv(got[0]) == number) or _same(e, got[0]))]  # fmt: skip
         earlier = [n for n in pool if n.body.replace(store.entry_key(n.body), key, 1) == e.text]
-        for n in earlier or pool:
-            got = bib.read(n.body)
-            if earlier or got and ((number and bib.arxiv(got[0]) == number) or _same(e, got[0])):
-                self.cited[key] = n.id
-                return n.id
+        if found := [n for n in papers if n.id not in self.copies] or earlier or papers:
+            self.cited[key] = found[0].id
+            return found[0].id
         stem = store.mint(self.quilt, self.lib, taken=self.taken)[0]
         self.taken += " " + stem
         body = e.text
         if self.lib.reference(key) is not None or any(store.entry_key(m.body).casefold() == key.casefold() for m in self.made.values()):  # fmt: skip
             body = body.replace(key, f"{key}-{stem}", 1)
         self.made[stem + "-ref"] = Node(stem + "-ref", "reference", body)
+        self.copies.add(stem + "-ref")
         self.cited[key] = stem + "-ref"
         return stem + "-ref"
 

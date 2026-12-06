@@ -255,19 +255,28 @@ def test_a_work_a_digest_cites_is_the_person_s_own_where_its_note_gives_the_titl
     assert uses["def:cone"] == (bf.id,)
     made = uses["def:loc"][0]
     assert made not in (bf.id, eg.id) and lib.nodes[made].body.startswith("@misc{eg,") and len(lib.works()) == 4
-    # an entry an earlier digest made stays the work cited, though the person now holds that paper too
-    egl = Node(store.mint(tmp_path, lib)[0] + "-ref", "reference", EGL)
-    store.write(tmp_path, [egl], how="gathered", by="loom")
+    # digested again, the entry an earlier digest made is the work cited, and no other is made
     digest.digest(tmp_path, REF.id, by="person", scope="all", compiled=tmp_path / "build")
     lib = store.load(tmp_path)
-    assert {n.label: n.uses for n in lib.of(REF.id) if n.kind == "statement"} == uses and len(lib.works()) == 5
-    # and so does one made before the person's own of the same title was matched, whatever the ids' order
+    assert {n.label: n.uses for n in lib.of(REF.id) if n.kind == "statement"} == uses and len(lib.works()) == 4
+    # once the person holds that paper, a digest moves the use to theirs and leaves the copy as it is
+    egl = Node(store.mint(tmp_path, lib)[0] + "-ref", "reference", EGL)
+    store.write(tmp_path, [egl], how="gathered", by="loom")
+    digest.digest(tmp_path, REF.id, by="person", scope="all")
+    lib = store.load(tmp_path)
+    assert {n.label: n.uses for n in lib.of(REF.id) if n.kind == "statement"} == {"def:cone": (bf.id,), "def:loc": (egl.id,)}  # fmt: skip
+    assert lib.nodes[made].body.startswith("@misc{eg,") and len(lib.works()) == 5
+    # whatever the ids' order: the person's own before a digest's copy of the entry, and a digest's reference of the same paper before a new one
     quilt = tmp_path / "earlier"
-    copy = Node("q-0003-ref", "reference", "@misc{bf,\n  note = {K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. \\textbf{127} (1997), no.1, 45--88.},\n}\n")  # fmt: skip
-    store.write(quilt, [REF, bf, copy], how="gathered", by="loom")
+    copy = Node("q-0002-ref", "reference", "@misc{bf,\n  note = {K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. \\textbf{127} (1997), no.1, 45--88.},\n}\n")  # fmt: skip
+    theirs = Node("q-0004-ref", "reference", "@article{EG98b,\n  title = {Localization in equivariant intersection theory and the Bott residue formula},\n  year = {1998},\n}\n")  # fmt: skip
+    store.write(quilt, [REF, Node("q-0003-ref", "reference", BF)], how="gathered", by="loom")
+    store.write(quilt, [copy, theirs], how="extracted", by="loom")
     fetch.attach(quilt, REF.id, fetch.source(tmp_path / "src"), ".tar", by="person")
-    digest.digest(quilt, REF.id, by="person", scope="all", compiled=tmp_path / "build2")
-    assert next(n.uses for n in store.load(quilt).of(REF.id) if n.label == "def:cone") == (copy.id,)
+    digest.digest(quilt, REF.id, by="person", scope="all")
+    lib = store.load(quilt)
+    assert {n.label: n.uses for n in lib.of(REF.id) if n.kind == "statement"} == {"def:cone": ("q-0003-ref",), "def:loc": (theirs.id,)}  # fmt: skip
+    assert len(lib.works()) == 4
 
 
 def test_a_stand_in_for_arxiv_is_taken_only_on_this_machine_s_own_address(monkeypatch: pytest.MonkeyPatch) -> None:
