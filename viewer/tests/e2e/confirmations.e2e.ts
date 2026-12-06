@@ -240,12 +240,20 @@ test('an unconfirmed result’s ○ shows at rest, no louder than a ◐ beside i
 
 	// the ○ lighter than the ◐: fainter ink, under an opacity the ◐ does not have, and no heavier
 	const look = (glyph: typeof ring) =>
-		glyph.evaluate((el) => {
-			const css = getComputedStyle(el);
-			const [r, g, b] = css.color.match(/\d+/g)!.map(Number);
-			return { light: (r + g + b) / 3, opacity: Number(css.opacity), weight: Number(css.fontWeight) };
-		});
-	const [o, h] = [await look(ring), await look(half)];
+		glyph
+			.evaluate((el) => {
+				const css = getComputedStyle(el);
+				const ink = css.color.match(/\d+/g)?.map(Number);
+				return el.isConnected && ink ? { light: (ink[0] + ink[1] + ink[2]) / 3, opacity: Number(css.opacity), weight: Number(css.fontWeight) } : null;
+			})
+			.catch(() => null);
+	/** Glyph `glyph`'s look once it stands drawn, a redraw of the pages that replaces it waited out. */
+	const settled = async (glyph: typeof ring) => {
+		const seen = { look: null as Awaited<ReturnType<typeof look>> };
+		await expect.poll(async () => (seen.look = await look(glyph))).not.toBeNull();
+		return seen.look!;
+	};
+	const [o, h] = [await settled(ring), await settled(half)];
 	expect(o.light).toBeGreaterThan(h.light);
 	expect(o.opacity).toBeLessThan(h.opacity);
 	expect(o.weight).toBeLessThanOrEqual(h.weight);

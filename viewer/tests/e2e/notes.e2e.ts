@@ -154,19 +154,29 @@ test('the mark of the person’s notes is a small page at the glyph’s size: in
 	await page.goto('/');
 	await page.mouse.move(5, 5);
 	const [lemmas, theorems] = [page.locator('.glyph[data-result="1"]'), page.locator('.glyph[data-result="2"]')];
-	/** Glyph `glyph`'s look: its text, its drawing's size and offset from the target's centre, its ink's lightness and its opacity. */
+	/** Glyph `glyph`'s look: its text, its drawing's size and offset from the target's centre, its ink's lightness and its opacity; null while a redraw of the pages replaces it, before its drawing is set. */
 	const look = (glyph: typeof lemmas) =>
-		glyph.evaluate((el) => {
-			const [b, i] = [el.getBoundingClientRect(), el.querySelector('svg')!.getBoundingClientRect()];
-			const css = getComputedStyle(el);
-			const [r, g, bl] = css.color.match(/\d+/g)!.map(Number);
-			return { text: el.textContent, target: [b.width, b.height], icon: [i.width, i.height], font: Number.parseFloat(css.fontSize), off: Math.hypot(i.x + i.width / 2 - b.x - b.width / 2, i.y + i.height / 2 - b.y - b.height / 2), light: (r + g + bl) / 3, opacity: Number(css.opacity) };
-		});
+		glyph
+			.evaluate((el) => {
+				const svg = el.querySelector('svg');
+				const css = getComputedStyle(el);
+				const ink = css.color.match(/\d+/g)?.map(Number);
+				if (!el.isConnected || !svg || !ink) return null;
+				const [b, i] = [el.getBoundingClientRect(), svg.getBoundingClientRect()];
+				return { text: el.textContent, target: [b.width, b.height], icon: [i.width, i.height], font: Number.parseFloat(css.fontSize), off: Math.hypot(i.x + i.width / 2 - b.x - b.width / 2, i.y + i.height / 2 - b.y - b.height / 2), light: (ink[0] + ink[1] + ink[2]) / 3, opacity: Number(css.opacity) };
+			})
+			.catch(() => null);
+	/** Glyph `glyph`'s look once it stands drawn. */
+	const settled = async (glyph: typeof lemmas) => {
+		const seen = { look: null as Awaited<ReturnType<typeof look>> };
+		await expect.poll(async () => (seen.look = await look(glyph))).not.toBeNull();
+		return seen.look!;
+	};
 
 	// where a note links: the page at rest, in the page's ink, on a 28-pixel target, no character beside it, as wide and tall as the glyph's type
 	await expect(lemmas).toBeVisible();
 	await expect(theorems).toBeHidden();
-	const noted = await look(lemmas);
+	const noted = await settled(lemmas);
 	expect(noted.text).toBe('');
 	expect(noted.target).toEqual([28, 28]);
 	expect(noted.icon.map((d) => Math.abs(d - noted.font))).toEqual([expect.closeTo(0, 1), expect.closeTo(0, 1)]);
@@ -176,7 +186,7 @@ test('the mark of the person’s notes is a small page at the glyph’s size: in
 	// where none links: the same page, faint, only while the pointer is over the result
 	await glyphOf(page, 2);
 	await expect(theorems).toBeVisible();
-	const faint = await look(theorems);
+	const faint = await settled(theorems);
 	expect(faint.text).toBe('');
 	expect(faint.icon).toEqual(noted.icon);
 	expect(faint.light).toBeGreaterThan(noted.light);
@@ -193,7 +203,7 @@ test('the mark of the person’s notes is a small page at the glyph’s size: in
 	] as const) {
 		await zoom.fill(String(percent));
 		await zoom.press('Enter');
-		await expect.poll(async () => (await look(lemmas)).icon.map(Math.round)).toEqual([px, px]);
+		await expect.poll(async () => (await look(lemmas))?.icon.map(Math.round) ?? null).toEqual([px, px]);
 	}
 
 	// View ▾ hides it with the glyphs
