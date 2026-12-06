@@ -15,7 +15,7 @@ import pytest
 
 from conftest import needs_tex
 from loom import person, records
-from loom.library import digest, fetch, store
+from loom.library import bib, digest, fetch, store
 from loom.library.node import Node
 
 WORK = r"""\documentclass{article}
@@ -56,6 +56,28 @@ See \myref{def:widget}.
 """
 REF = Node("q-0001-ref", "reference", "@article{Smi24,\n  title = {Widgets},\n  eprint = {2401.01234},\n}\n")
 STUB = Node("q-0002", "proposition", number="1.3", source="q-0001-ref")
+#: A work whose `\\bibitem`s give each title only in their note, as Manolache's "Virtual pull-backs" does.
+CITING = r"""\documentclass{article}
+\newtheorem{definition}{Definition}[section]
+\begin{document}
+\section{Cones}
+\begin{definition}\label{def:cone}
+The intrinsic normal cone is that of \cite{bf}.
+\end{definition}
+\begin{definition}\label{def:loc}
+A residue is as in \cite{eg}.
+\end{definition}
+\begin{thebibliography}{9}
+\bibitem{bf} K. Behrend, B. Fantechi, The intrinsic normal
+cone. Invent. Math. \textbf{127} (1997), no.1, 45--88.
+\bibitem{eg} D. Edidin, W. Graham, Localization in equivariant intersection theory and the Bott residue formula. Amer. J. Math. \textbf{120} (1998), 619--636.
+\end{thebibliography}
+\end{document}
+"""
+#: The person's own works, as relloc's biblatex entries state them.
+BF = "@article{behrend-fantechi_IntrinsicNormalCone1997,\n  title = {The Intrinsic Normal Cone},\n  author = {Behrend, K. and Fantechi, B.},\n  date = {1997-03},\n}\n"  # fmt: skip
+EG = "@article{edidin-graham_EquivariantIntersectionTheory1998,\n  title = {Equivariant Intersection Theory},\n  author = {Edidin, Dan and Graham, William},\n  date = {1998-03-19},\n}\n"  # fmt: skip
+EGL = "@article{edidin-graham_LocalizationEquivariantIntersection1998,\n  title = {Localization in Equivariant Intersection Theory and the Bott Residue Formula},\n  author = {Edidin, Dan and Graham, William},\n  date = {1998},\n}\n"  # fmt: skip
 
 
 @pytest.fixture
@@ -189,6 +211,63 @@ def test_a_digest_of_chosen_results_reads_those_alone_with_what_they_use(tmp_pat
     assert (
         store.document(tmp_path, store.load(tmp_path).nodes[REF.id].pdf, ".pdf").read_bytes() == b"%PDF-1.5\njournal\n"
     )
+
+
+def test_two_entries_are_one_paper_by_their_whole_titles_and_year_read_from_a_field_or_a_note() -> None:
+    bf, eg, egl = (bib.read(x)[0] for x in (BF, EG, EGL))
+
+    def note(text: str) -> bib.Entry:
+        return bib.Entry("misc", "x", {"note": text})
+
+    cited = note(
+        "K. Behrend, B. Fantechi, The intrinsic normal\ncone. Invent. Math. \\textbf{127} (1997), no.1, 45--88."
+    )
+    assert digest._same(cited, bf) and digest._same(bf, cited)
+    assert not digest._same(note("K. Behrend, B. Fantechi, The intrinsic normal cone. Preprint, 1995."), bf)
+    # the same authors in the same year: one title standing inside the other is not that paper
+    loc = note("D. Edidin, W. Graham, \\emph{Localization in equivariant intersection theory and the Bott residue formula}, Amer. J. Math. \\textbf{120} (1998).")  # fmt: skip
+    eq = note("D. Edidin and W. Graham, ``Equivariant intersection theory,'' Invent. Math. 131 (1998), 595--634.")
+    assert [digest._same(loc, w) for w in (eg, egl)] == [False, True]
+    assert [digest._same(eq, w) for w in (eg, egl)] == [True, False]
+    assert not digest._same(eg, egl) and not digest._same(egl, eg)
+    assert not digest._same(note("D. Edidin, W. Graham, Equivariant intersection theory and the Bott residue formula, 1998."), eg)  # fmt: skip
+    # a part of a series after a break is a title of its own
+    ms = bib.Entry("article", "ms", {"title": "Mirror symmetry", "year": "2003"})
+    assert digest._same(note("K. Hori et al., Mirror symmetry. Clay Math. Monogr. 1 (2003)."), ms)
+    assert not digest._same(note("K. Hori et al., Mirror symmetry. II. Clay Math. Monogr. 1 (2003)."), ms)
+    # TeX's markup and accents, case and punctuation, in a field as in a note
+    kegel = bib.Entry("article", "k", {"title": '{\\"U}ber die {K}egel von M\\"{u}ller', "date": "1950"})
+    assert digest._same(bib.Entry("article", "k2", {"title": "Über die Kegel von Müller.", "year": "1950"}), kegel)
+    assert digest._same(note("A. Schmidt: Über die Kegel von Müller. Math. Ann. 1950."), kegel)
+
+
+@needs_tex
+def test_a_work_a_digest_cites_is_the_person_s_own_where_its_note_gives_the_title_and_year(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "citing.tex").write_text(CITING)
+    bf, eg = Node("q-0002-ref", "reference", BF), Node("q-0003-ref", "reference", EG)
+    store.write(tmp_path, [REF, bf, eg], how="gathered", by="loom")
+    fetch.attach(tmp_path, REF.id, fetch.source(tmp_path / "src"), ".tar", by="person")
+    digest.digest(tmp_path, REF.id, by="person", scope="all")
+    lib = store.load(tmp_path)
+    uses = {n.label: n.uses for n in lib.of(REF.id) if n.kind == "statement"}
+    # Behrend and Fantechi's paper is the person's own; Edidin and Graham's other paper of 1998 is not theirs, and is made from the entry
+    assert uses["def:cone"] == (bf.id,)
+    made = uses["def:loc"][0]
+    assert made not in (bf.id, eg.id) and lib.nodes[made].body.startswith("@misc{eg,") and len(lib.works()) == 4
+    # an entry an earlier digest made stays the work cited, though the person now holds that paper too
+    egl = Node(store.mint(tmp_path, lib)[0] + "-ref", "reference", EGL)
+    store.write(tmp_path, [egl], how="gathered", by="loom")
+    digest.digest(tmp_path, REF.id, by="person", scope="all", compiled=tmp_path / "build")
+    lib = store.load(tmp_path)
+    assert {n.label: n.uses for n in lib.of(REF.id) if n.kind == "statement"} == uses and len(lib.works()) == 5
+    # and so does one made before the person's own of the same title was matched, whatever the ids' order
+    quilt = tmp_path / "earlier"
+    copy = Node("q-0003-ref", "reference", "@misc{bf,\n  note = {K. Behrend, B. Fantechi, The intrinsic normal cone. Invent. Math. \\textbf{127} (1997), no.1, 45--88.},\n}\n")  # fmt: skip
+    store.write(quilt, [REF, bf, copy], how="gathered", by="loom")
+    fetch.attach(quilt, REF.id, fetch.source(tmp_path / "src"), ".tar", by="person")
+    digest.digest(quilt, REF.id, by="person", scope="all", compiled=tmp_path / "build2")
+    assert next(n.uses for n in store.load(quilt).of(REF.id) if n.label == "def:cone") == (copy.id,)
 
 
 def test_a_stand_in_for_arxiv_is_taken_only_on_this_machine_s_own_address(monkeypatch: pytest.MonkeyPatch) -> None:

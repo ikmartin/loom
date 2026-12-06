@@ -122,7 +122,7 @@ def search(lib: store.Library, words: str, *, work: str = "", taxon: str = "", p
     list of Hit
         Hits on the name first, then the rest in the paper's order.
     """
-    asked = _plain(words).split()
+    asked = plain(words).split()
     ref = lib.reference(work) or lib.nodes.get(work)
     out: list[Hit] = []
     for n in sorted(lib.nodes.values(), key=lambda x: x.id):
@@ -130,10 +130,10 @@ def search(lib: store.Library, words: str, *, work: str = "", taxon: str = "", p
             continue
         source = lib.nodes.get(n.source)
         fields = {
-            "name": _plain(f"{n.taxon} {n.number} {n.title}"),
-            "text": _plain(n.body),
-            "work": _plain(source.body if source else ""),
-            "proof": _plain(" ".join(x.body for x in neighbours(lib, n)["proofs"])) if proofs else "",
+            "name": plain(f"{n.taxon} {n.number} {n.title}"),
+            "text": plain(n.body),
+            "work": plain(source.body if source else ""),
+            "proof": plain(" ".join(x.body for x in neighbours(lib, n)["proofs"])) if proofs else "",
         }
         every = " ".join(fields.values()).split()
         if asked and all(w in every or (i == len(asked) - 1 and any(x.startswith(w) for x in every)) for i, w in enumerate(asked)):  # fmt: skip
@@ -176,12 +176,26 @@ def rests(quilt: Path, report: texreport.Report, lib: store.Library) -> list[tup
     return out
 
 
-def _plain(text: str) -> str:
-    """Text as a search compares it: TeX's accents and named letters as the letters they print, its other control words as words, case and accents gone, a letter of its own as its ASCII spelling, and every other mark a space."""
+def plain(text: str, *, commands: bool = True) -> str:
+    """Text as a search compares it: TeX's accents and named letters as the letters they print, its other control words as words, case and accents gone, a letter of its own as its ASCII spelling, and every other mark a space.
+
+    Parameters
+    ----------
+    text : str
+        LaTeX, or plain text.
+    commands : bool, default True
+        Keep each other control word as a word; False drops it, as titles are compared (`\\emph`, `\\textbf`).
+
+    Returns
+    -------
+    str
+        Its words, one space apart.
+    """
     letters = "o|O|l|L|ss|ae|AE|oe|OE|aa|AA|i|j"
     named = rf"\{{\\({letters})\}}|\\({letters})(?![A-Za-z])"
     text = re.sub(named, lambda m: _NAMED.get(m[1] or m[2], m[1] or m[2]).lower(), text)
     text = re.sub(r"\{?\\(?:[`'^\"~=.]\s*|[uvHcdbrtk](?:\s+|(?=\{)))\{?([A-Za-z])\}?\}?", r"\1", text)
+    text = text if commands else re.sub(r"\\[A-Za-z]+", " ", text)
     text = re.sub(r"\{([A-Za-z]+)\}", r"\1", text)
     text = re.sub(r"\\([A-Za-z]+)", r" \1 ", text)
     text = unicodedata.normalize("NFKD", text.casefold()).translate(_LETTERS)

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from loom import fence, records, tex, texreport, texsource
-from loom.library import bib, fetch, gather, macros, node, store
+from loom.library import bib, fetch, find, gather, macros, node, store
 from loom.library.node import Node
 
 #: The environments whose `\\label` is a display's, an anchor `-eqNN`; any other is `-itNN`.
@@ -23,6 +23,8 @@ _ENV = re.compile(r"\\(begin|end)\s*\{([^{}]*)\}")
 _BIBITEM = re.compile(
     r"\\bibitem\s*(?:\[[^\]]*\])?\s*\{([^{}]+)\}(.*?)(?=\\bibitem|\\end\s*\{thebibliography\}|\Z)", re.S
 )
+#: Where a `\\bibitem`'s note breaks between its parts: punctuation before a space, a tie, a command, a brace, a quote or the note's end, never TeX's own `\\,` or `\\.`; and a quote.
+_BREAK = re.compile(r"(?<!\\)[,.;:!?](?=[\s}'”~\\]|$)|``|''|[“”«»]")
 
 
 @dataclass
@@ -329,17 +331,17 @@ class _Plan:
         return list(zip(p.spans, refs, strict=True))
 
     def _reference(self, key: str) -> str:
-        """The id of the reference a key of the work's bibliography is: the library's of the same arXiv number, or title and year, else one made from the entry."""
+        """The id of the reference a key of the work's bibliography is: one made from this entry by an earlier digest, else the library's of the same arXiv number or the same paper by title and year (`_same`), else one made from the entry."""
         e = self.entries.get(key)
         if e is None:
             raise _Waits(f"it cites {key}, which the work's bibliography does not hold")
         if key in self.cited:
             return self.cited[key]
-        want = (bib.arxiv(e), _plain(e.fields.get("title", "")), e.fields.get("year", ""))
-        for n in [*self.lib.works(), *(m for m in self.made.values() if m.kind == node.REFERENCE)]:
+        number, pool = bib.arxiv(e), [*self.lib.works(), *(m for m in self.made.values() if m.kind == node.REFERENCE)]
+        earlier = [n for n in pool if n.body.replace(store.entry_key(n.body), key, 1) == e.text]
+        for n in earlier or pool:
             got = bib.read(n.body)
-            same = n.body.replace(store.entry_key(n.body), key, 1) == e.text  # made by an earlier digest
-            if same or got and ((want[0] and bib.arxiv(got[0]) == want[0]) or (want[1] and (_plain(got[0].fields.get("title", "")), got[0].fields.get("year", "")) == want[1:])):  # fmt: skip
+            if earlier or got and ((number and bib.arxiv(got[0]) == number) or _same(e, got[0])):
                 self.cited[key] = n.id
                 return n.id
         stem = store.mint(self.quilt, self.lib, taken=self.taken)[0]
@@ -415,6 +417,36 @@ def _inside(text: str, at: int) -> str:
     return open_[-1] if open_ else ""
 
 
-def _plain(title: str) -> str:
-    """A title compared: braces and spacing gone, case folded."""
-    return " ".join(re.sub(r"[{}]", "", title).split()).casefold()
+def _same(a: bib.Entry, b: bib.Entry) -> bool:
+    """Whether two entries are one paper: their titles' words alike and their years, or, where one has no title, as a `\\bibitem` has none, the other's title whole in its note and its year there too.
+
+    Words as `_words` reads them, so TeX's markup, accents, case and punctuation never tell two apart; a title is never matched as part of a longer one (`_within`), since one pair of authors may write "Equivariant intersection theory" and "Localization in equivariant intersection theory…" in one year.
+    """
+    a, b = (b, a) if "title" not in a.fields else (a, b)
+    title, year = a.fields.get("title", ""), bib.year(a)
+    if not _words(title):
+        return False
+    if "title" in b.fields:
+        return _words(title) == _words(b.fields["title"]) and year == bib.year(b)
+    note = b.fields.get("note", "")
+    return bool(year) and year in _words(note) and _within(title, note)
+
+
+def _within(title: str, note: str) -> bool:
+    """Whether `title` stands whole in a note: its words a run that a break of the note (`_BREAK`) begins and another ends, the part after it no part number standing alone (`Mirror symmetry. II.`)."""
+    want, words, breaks = _words(title), list[str](), {0}
+    for part in _BREAK.split(note):
+        words += _words(part)
+        breaks.add(len(words))
+    k = len(want)
+    return any(
+        words[i : i + k] == want
+        and {i, i + k} <= breaks
+        and not (i + k + 1 in breaks and re.fullmatch(r"[ivx]+", words[i + k]))
+        for i in range(len(words) - k + 1)
+    )
+
+
+def _words(text: str) -> list[str]:
+    """A title's or a note's words as they are compared: as a search reads them (`find.plain`), every command but an accent or a named letter dropped."""
+    return find.plain(text, commands=False).split()
