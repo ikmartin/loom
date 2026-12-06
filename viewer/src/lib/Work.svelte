@@ -5,7 +5,7 @@
 	import type { Result } from './api';
 	import { rectOf, type Rect } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
-	import { carriesFiles, markOf, pdfUrl, type Brief, type Row } from './library';
+	import { carriesFiles, listed, markOf, pdfUrl, type Brief, type Row } from './library';
 	import { CARD, mine } from './mine.svelte';
 	import NodeCard from './NodeCard.svelte';
 	import { boxes, LINE } from './outline';
@@ -224,7 +224,7 @@
 				<p class="quiet">{work.tex ? words.work.noPdfTex : work.arxiv ? words.work.noPdfArxiv : words.work.noPdfNone}</p>
 				<p class="quiet">{words.work.noPdfGive}</p>
 				<div class="pdfs">
-					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint(false), delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.acts.noPdfs}</span>{/each}
+					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint(false, listed(work)), delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.acts.noPdfs(listed(work))}</span>{/each}
 				</div>
 			</div>
 		{:else if unreadable}

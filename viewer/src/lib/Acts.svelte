@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A work's digest menu, on its row in the list and in its tab's head: `digest…`, then what loom does itself from the work's TeX source (the results the document cites and has not read, the whole work, the source fetched from arXiv), then what is left for an agent, each item greyed with its reason where it cannot be done, then its PDF, chosen among the quilt's own (`give it its PDF…`), and a line at its foot saying who does the work. Each act completes in place: the menu closes, the button waits while it runs, and the column's message says what it did (`shelf.act`).
 	import { hovercard, QUICK } from './hovercards.svelte';
-	import { short, type Work } from './library';
+	import { listed, short, type Work } from './library';
 	import { mine } from './mine.svelte';
 	import { shelf, type Act } from './shelf.svelte';
 	import { library as words } from './words/library';
@@ -61,10 +61,10 @@
 			<h3>{words.acts.agent}</h3>
 			{#each asks as x (x.act)}{@render item(x)}{/each}
 			<h3>{words.acts.pdf}</h3>
-			<button role="menuitem" aria-expanded={giving} use:hovercard={{ text: shelf.pdfs.length ? words.acts.giveHint(!!work.pdf) : words.acts.noPdfs, place: 'beside', delay: QUICK }} onclick={() => (giving = !giving)}>{words.acts.give(!!work.pdf)}</button>
+			<button role="menuitem" aria-expanded={giving} use:hovercard={{ text: shelf.pdfs.length ? words.acts.giveHint(!!work.pdf, listed(work)) : words.acts.noPdfs(listed(work)), place: 'beside', delay: QUICK }} onclick={() => (giving = !giving)}>{words.acts.give(!!work.pdf)}</button>
 			{#if giving}
 				<div class="pdfs">
-					{#each shelf.pdfs as path (path)}<button role="menuitem" onclick={() => give(path)}>{path}</button>{:else}<span>{words.acts.noPdfs}</span>{/each}
+					{#each shelf.pdfs as path (path)}<button role="menuitem" onclick={() => give(path)}>{path}</button>{:else}<span>{words.acts.noPdfs(listed(work))}</span>{/each}
 				</div>
 			{/if}
 			<p>{foot}</p>

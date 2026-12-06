@@ -194,6 +194,8 @@ test('a work only a digested work cites is left out of the list, its counts and 
 	await expect(page.getByRole('region', { name: bf })).toContainText('entry only');
 	const work = library(page).locator('.tabbed:not(.away)');
 	await expect(work).toContainText('Loom holds no PDF of this work.');
+	await work.getByRole('button', { name: 'papers/kovac.pdf' }).hover();
+	await expect(page.getByRole('tooltip')).toContainText('A PDF dropped from the Finder on its tab does the same.');
 	expect(await current(page)).toBe('Library');
 
 	// given a PDF, it is the person's: in the list and its counts

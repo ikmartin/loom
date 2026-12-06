@@ -101,11 +101,11 @@ export const library = {
 			off: 'Fetching from arXiv is off in Settings › Library, so loom has no source to read it from.',
 			none: 'Loom holds no TeX source of it and its entry names no arXiv number, so only an agent can digest it, from its pages.'
 		},
-		/** The menu's part that gives a work its PDF, each of the quilt's PDFs an item. */
+		/** The menu's part that gives a work its PDF, each of the quilt's PDFs an item, and where a PDF dropped from the Finder gives it one: its row or its tab, or its tab alone where the list leaves the work out (`row`). */
 		pdf: 'Its PDF',
 		give: (has: boolean) => (has ? 'replace its PDF…' : 'give it its PDF…'),
-		giveHint: (has: boolean) => `${has ? 'Replace the PDF it has with one of the quilt’s' : 'Keep one of the quilt’s PDFs as this work’s, to read it here'}. A PDF dropped from the Finder on its row or its tab does the same.`,
-		noPdfs: 'The quilt holds no PDF to give it; drop one from the Finder on its row.',
+		giveHint: (has: boolean, row: boolean) => `${has ? 'Replace the PDF it has with one of the quilt’s' : 'Keep one of the quilt’s PDFs as this work’s, to read it here'}. A PDF dropped from the Finder on ${row ? 'its row or its tab' : 'its tab'} does the same.`,
+		noPdfs: (row: boolean) => `The quilt holds no PDF to give it; drop one from the Finder on ${row ? 'its row or its tab' : 'its tab'}.`,
 		/** The one message an act leaves, in the column's foot: while it runs, then what it did, until the next act or its ×. */
 		busy: {
 			digest: (w: string) => `Digesting ${w}…`,
