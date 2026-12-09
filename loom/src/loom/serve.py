@@ -89,6 +89,8 @@ LOGS = (
 )
 #: The POST that maps a selection on the PDF to its source, writing nothing.
 SELECTION = "/api/selection"
+#: The most characters of a file's lines `loom here` gives for words selected on its page or source.
+QUOTED = 8000
 #: The POST that compiles the review copy and answers with its PDF (`loom.review`).
 REVIEW = "/api/review"
 #: Who files and keeps through the viewer; their name goes beside it (`records.signed`).
@@ -994,7 +996,7 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
 def looking(session: Session, crop: bool = False) -> dict[str, Any]:
     """`/api/here`: where the person is reading, as the viewer last said (`Session.told`), read against the last good compile.
 
-    `place` is None before a viewer has said; else it holds the view, a file open over the document and whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
+    `place` is None before a viewer has said; else it holds the view, a file open over the document and whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
     """
     build, told = session.build, session.told()
     out: dict[str, Any] = {"quilt": str(session.quilt), "document": build.document if build else None, "place": None}
@@ -1003,6 +1005,8 @@ def looking(session: Session, crop: bool = False) -> dict[str, Any]:
     place, age = told
     said: dict[str, Any] = {k: place[k] for k in ("view", "opened", "verbatim")} | {"age": round(age)}
     out["place"] = said
+    if words := place.get("passage"):
+        said["passage"] = passage(session, words)
     now = records.compiled(build.out, build.document) if build is not None else None
     top, bottom, sel = place["top"], place["bottom"] or place["top"], place["selection"]
     if place["view"] != "docs" or place["opened"] or place["verbatim"] or now is None or build is None or top is None:
@@ -1040,6 +1044,29 @@ def looking(session: Session, crop: bool = False) -> dict[str, Any]:
         png = here.crop(pdf[0], page, box)
         out["crop"] = base64.b64encode(png).decode() if png else None
     return out
+
+
+def passage(session: Session, words: dict[str, Any]) -> dict[str, Any] | None:
+    """Words selected on a file's page or source (`here.place`'s `passage`), with its lines as they stand, blank ones at either end left out; None where the file is not one `/api/source` serves.
+
+    A last line of None, from the page's last block, is the file's; the lines are cut at `QUOTED` characters.
+    """
+    file = words["file"]
+    opens = {f["path"]: f["opens"] for f in session.listing()}.get(file)
+    if not (opens in ("markup", "source") or (opens == "document" and file.endswith(".tex"))):
+        return None
+    try:
+        text = (session.quilt / file).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    first, last = words["lines"]
+    first, last = max(1, first), min(len(text), last or len(text))
+    while last > first and not text[last - 1].strip():
+        last -= 1
+    while first < last and not text[first - 1].strip():
+        first += 1
+    quote = "\n".join(text[first - 1 : last])[:QUOTED]
+    return {"file": file, "text": words["text"], "lines": [first, last], "quote": quote}
 
 
 def outlines(path: Path | None) -> dict[str, Any]:

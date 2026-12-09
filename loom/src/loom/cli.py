@@ -147,7 +147,7 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
     help="The quilt's folder. Default: the current one.",
 )
 def here_(quilt: Path) -> None:
-    """Say where the person is reading in loom's viewer: the page, each result and proof in view by the head the PDF prints, with its file and lines, the words they selected with the source those came from, and a crop of the region, a PNG outside the quilt.
+    """Say where the person is reading in loom's viewer: the page, each result and proof in view by the head the PDF prints, with its file and lines, the words they selected with the source those came from, and a crop of the region, a PNG outside the quilt. On a Markdown or Org file, or any file shown as its source, it says the file and the words they selected, with the file's lines those stand on, written out.
 
     The viewer tells loom serve, which keeps it in memory alone and forgets it when it stops; nothing of it is written into the quilt. Exit 1 where nothing serves the quilt.
     """

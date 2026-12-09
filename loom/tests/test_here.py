@@ -106,6 +106,37 @@ def test_the_viewer_s_place_is_read_back_by_name_with_its_selection_s_source_and
     assert not any(b"an even cycle" in p.read_bytes() for p in isolated_home.rglob("*") if p.is_file())
 
 
+def test_words_selected_on_a_note_s_page_or_source_are_said_with_its_file_and_the_lines_they_stand_on(
+    served: tuple[Path, int],
+) -> None:
+    quilt, port = served
+    own = f"http://127.0.0.1:{port}"
+    (quilt / "notes").mkdir()
+    (quilt / "notes" / "a.md").write_text(
+        "# A note\n\nLet $x^2 = y$ hold,\nfor every $y$.\n\n\nNext.\n", encoding="utf-8"
+    )
+    (quilt / "secret.txt").write_text("not served\n", encoding="utf-8")
+    # the page's paragraph, from its line up to the line before the next block
+    rendered = {"file": "notes/a.md", "text": "Let x2=y hold, for", "lines": [3, 6]}
+    place = {"view": "docs", "opened": "notes/a.md", "passage": rendered}
+    assert _post(port, "/api/here", json.dumps(place).encode(), own)[0] == 204
+    assert said(quilt)[:2] == (
+        0,
+        [
+            "The person has notes/a.md open in loom's viewer.",
+            'Selected: "Let x2=y hold, for", on notes/a.md:3–4, whose source is:',
+            "Let $x^2 = y$ hold,",
+            "for every $y$.",
+        ],
+    )
+    verbatim = {**place, "verbatim": True, "passage": {"file": "notes/a.md", "text": "Next.", "lines": [7, None]}}
+    assert _post(port, "/api/here", json.dumps(verbatim).encode(), own)[0] == 204
+    assert said(quilt)[1][1:] == ['Selected: "Next.", on notes/a.md:7, whose source is:', "Next."]
+    unlisted = {**place, "passage": {"file": "secret.txt", "text": "not", "lines": [1, 1]}}
+    assert _post(port, "/api/here", json.dumps(unlisted).encode(), own)[0] == 204
+    assert said(quilt)[1] == ["The person has notes/a.md open in loom's viewer."]
+
+
 def test_another_site_s_page_and_a_rebound_name_neither_read_nor_set_the_place(served: tuple[Path, int]) -> None:
     quilt, port = served
     own = f"http://127.0.0.1:{port}"

@@ -93,13 +93,13 @@ def ask(quilt: Path, crop: bool = False) -> dict[str, Any] | None:
 def place(asked: dict[str, Any]) -> dict[str, Any]:
     """The place a viewer posted, keeping only what loom reads, each of its kind.
 
-    `view` is the view on screen, `opened` a file open over the document, `verbatim` whether its source shows, `v` the version of the PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), and `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top). Raises ValueError or TypeError on a field of the wrong kind.
+    `view` is the view on screen, `opened` a file open over the document, `verbatim` whether its source shows, `v` the version of the PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top), and `passage` words selected on a file's page or source, with the file and its first and last lines (the last None for the file's end). Raises ValueError or TypeError on a field of the wrong kind.
     """
 
     def point(p: Any) -> dict[str, Any] | None:
         return None if p is None else {"page": int(p["page"]), "y": float(p["y"])}
 
-    sel = asked.get("selection")
+    sel, words = asked.get("selection"), asked.get("passage")
     out = {
         "view": str(asked.get("view", "docs")),
         "opened": None if asked.get("opened") is None else str(asked["opened"]),
@@ -108,12 +108,17 @@ def place(asked: dict[str, Any]) -> dict[str, Any]:
         "top": point(asked.get("top")),
         "bottom": point(asked.get("bottom")),
         "selection": None,
+        "passage": None,
     }
     if sel is not None:
         box = [float(v) for v in sel["box"]]
         if len(box) != 4:
             raise ValueError("a box has four sides")
         out["selection"] = {**point(sel), "x": float(sel["x"]), "text": str(sel["text"])[:SELECTED], "box": box}  # type: ignore[dict-item]
+    if words is not None:
+        first, last = words["lines"]
+        lines = [int(first), None if last is None else int(last)]
+        out["passage"] = {"file": str(words["file"]), "text": str(words["text"])[:SELECTED], "lines": lines}
     return out
 
 
@@ -171,11 +176,14 @@ def said(got: dict[str, Any], quilt: Path) -> list[str]:
     ago = f" (as the viewer said {p['age']} s ago)" if p["age"] >= 10 else ""
     if p["view"] != "docs":
         return [f"The person is in loom's {p['view'].capitalize()} view, reading no document{ago}."]
-    if p["opened"] or doc is None:
-        what = p["opened"] or "a quilt with no document"
-        return [f"The person has {what} open in loom's viewer{', as its source' if p['verbatim'] else ''}{ago}."]
-    if "page" not in p:
-        return [f"The person has {doc} open in loom's viewer{', as its source' if p['verbatim'] else ''}{ago}."]
+    if p["opened"] or doc is None or "page" not in p:
+        what = p["opened"] or doc or "a quilt with no document"
+        lines = [f"The person has {what} open in loom's viewer{', as its source' if p['verbatim'] else ''}{ago}."]
+        if words := p.get("passage"):
+            first, last = words["lines"]
+            at = f"{words['file']}:{first}" + (f"–{last}" if last != first else "")
+            lines += [f'Selected: "{words["text"]}", on {at}, whose source is:', words["quote"]]
+        return lines
     seen = "; ".join(f"{s['head']} ({s['file']}:{s['lines'][0]}–{s['lines'][1]})" for s in p["seen"])
     lines = [
         f"The person is reading {doc} in loom's viewer, page {p['page']}{ago}.",
