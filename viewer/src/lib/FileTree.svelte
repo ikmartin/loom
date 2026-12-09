@@ -12,7 +12,7 @@
 	const KEY = 'loom.tree';
 	const root = $derived(tree(listing.files));
 	const starts = $derived(new Set(listing.document ? ancestors(listing.document) : []));
-	const current = $derived(ui.opened ?? ui.source ?? listing.document);
+	const current = $derived(ui.tab ? (ui.opened ?? ui.source ?? listing.document) : null);
 	const marks = $derived<Record<string, Mark>>(shared.denied ?? listing.denied ?? {});
 	let toggled = $state<Record<string, boolean>>({});
 	let refused = $state('');

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The person's notes on a result, on its card: New note, which runs their command or writes the note in the quilt's notes folder, linking back by the result's label; each note that links here, which opens over the paper; and, where the result has no label, the one loom proposes, which Add a label files as the person's suggestion, written only by Keep. What New note or Add a label did is said under them, so nothing above it moves.
+	// The person's notes on a result, on its card: New note, which runs their command or writes the note in the quilt's notes folder, linking back by the result's label; each note that links here, which opens in a tab of its own; and, where the result has no label, the one loom proposes, which Add a label files as the person's suggestion, written only by Keep. What New note or Add a label did is said under them, so nothing above it moves.
 	import type { Note } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import type { Made } from './notes.svelte';

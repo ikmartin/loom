@@ -107,53 +107,6 @@
 		flex-direction: column;
 		height: 100%;
 	}
-	.tabs {
-		display: flex;
-		align-items: flex-end;
-		height: 36px;
-		padding: 0 var(--gap);
-		overflow-x: auto;
-		background: var(--leaf);
-		border-bottom: 1px solid var(--rule);
-	}
-	.tab {
-		display: inline-flex;
-		align-items: center;
-		flex: none;
-		max-width: 220px;
-		height: 32px;
-		margin-bottom: -1px;
-		padding: 0 4px 0 12px;
-		font: inherit;
-		font-size: 12.5px;
-		color: var(--ink-soft);
-		background: none;
-		border: 1px solid transparent;
-		border-bottom: 0;
-		border-radius: 6px 6px 0 0;
-		cursor: pointer;
-	}
-	button.tab {
-		padding-right: 12px;
-	}
-	.tab[aria-selected='true'],
-	.tab.on {
-		color: var(--ink);
-		background: var(--paper);
-		border-color: var(--rule);
-	}
-	.tab button[role='tab'] {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		padding: 0;
-		font: inherit;
-		color: inherit;
-		background: none;
-		border: 0;
-		cursor: pointer;
-	}
 	.body {
 		position: relative;
 		flex: 1;

@@ -36,8 +36,18 @@ export const docs = {
 				}[code] ?? 'its application did not start.'
 			}`
 	},
+	/** The tabs over the pane: the main document's, then one for each file opened from the file tree; each tab's hover card, its ×'s and what the pane says with none open. */
+	tabs: {
+		label: 'Open files',
+		/** The main document's tab in a quilt that has none. */
+		document: 'document',
+		main: (path: string) => `${path}, this quilt’s main document`,
+		noDocument: 'The main document, which this quilt has not named yet',
+		closeHint: (name: string, keys: string) => `Close ${name}; it opens again from the file tree. ${keys} closes the tab shown.`,
+		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`
+	},
 	pane: {
-		/** The × beside a PDF from the quilt, back to the document. */
+		/** A tab's ×, by the file it holds. */
 		close: (name: string) => `Close ${name}`,
 		/** Over the pages while there are none yet. */
 		opening: 'opening the PDF',
@@ -84,7 +94,8 @@ export const docs = {
 			next: 'next comment or suggestion',
 			previous: 'previous comment or suggestion',
 			copy: 'review copy or paper',
-			beside: 'paper and review copy side by side'
+			beside: 'paper and review copy side by side',
+			close: 'close this tab'
 		}
 	},
 	/** A suggestion's preview on its card: how it prints, cropped from the review copy. */
@@ -311,7 +322,7 @@ export const docs = {
 		section: 'Your notes',
 		/** The notes linking here: none yet, and each row's hover card. */
 		none: 'No note of yours links here yet.',
-		open: (path: string) => `Open ${path} here, over the paper`,
+		open: (path: string) => `Open ${path} in a tab of its own`,
 		/** New note: its words, and its hover card by whether the person set a command and the label the note links back by: the result's own, or, where it has none, the one loom suggests with the note (`proposed`). */
 		newNote: 'New note',
 		newHint: (head: string, folder: string, command: boolean, label: string, proposed: boolean) =>

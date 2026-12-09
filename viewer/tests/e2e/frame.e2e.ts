@@ -190,9 +190,9 @@ test('the file tree lists the quilt, opens a PDF in the reader and a spreadsheet
 	await expect(page.locator('header')).toContainText('figures/plan.pdf');
 	await expect(file.locator('.sheet')).toBeAttached();
 	expect(await file.evaluate((el) => el.scrollTop)).toBe(0);
+	// closing a tab shows the one before it where it was the last
 	await page.getByRole('button', { name: 'Close figures/plan.pdf' }).click();
-	await expect(page.locator('.reader.pages')).toBeVisible();
-	await tree.getByRole('button', { name: 'sketch.pdf' }).click();
+	await expect(page.locator('header')).toContainText('figures/sketch.pdf');
 	await tree.getByRole('button', { name: 'intro.tex' }).click();
 	await expect(page.locator('.reader.pages')).toBeVisible();
 	await expect(page.locator('header')).toContainText('draft.tex');

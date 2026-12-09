@@ -46,6 +46,8 @@ test('the same page runs all three once the policy is bypassed, so the policy is
 test('under its headers the viewer typesets a note’s formula and draws a PDF, its worker headed too, and the policy refuses nothing', async ({ page }) => {
 	const refused = refusals(page);
 	const worker = page.waitForResponse(/pdf\.worker/);
+	// tall enough that both pages of plan.pdf stand within a view's height of the view under Docs' tabs, so both are drawn
+	await page.setViewportSize({ width: 1280, height: 800 });
 	const answer = await page.goto(`${served}/`);
 	const policy = answer?.headers()['content-security-policy'];
 	expect(policy).toContain("frame-ancestors 'none'");

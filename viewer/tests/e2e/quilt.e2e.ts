@@ -108,7 +108,7 @@ for (const width of [1440, 720]) {
 		await expect(mark('notes')).toHaveAttribute('aria-pressed', 'mixed');
 		await expect(mark('notes')).toHaveCSS('opacity', '1');
 		await expect(mark('draft.tex')).toHaveCSS('opacity', '0');
-		await page.getByRole('button', { name: 'draft.tex' }).hover();
+		await page.getByRole('button', { name: 'draft.tex', exact: true }).hover();
 		await expect(mark('draft.tex')).toHaveCSS('opacity', '1');
 		await mark('notes').hover();
 		await expect(page.getByRole('tooltip')).toContainText('Agents may write in notes, except b.md. Click to keep them out of all of it.');

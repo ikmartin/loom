@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The person's own notes on a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the notes and records what New note and Add a label send: a result naming no Lean has the mark of its notes in the margin, a small page drawn at the glyph's size, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card: the notes that link to it, each opening over the paper, New note, and, with no label, the label loom proposes and Add a label; the faint mark opens its card however the pointer reaches it, and stays across the result's pieces; selected words start a note from the box that files on them, titled by those words, what was done said under its buttons, which hold still; a note's page lists the notes that link to it, and its link to a result, its hover card naming the head as the paper prints it, shows the result in the paper; Settings › Notes sets the command through loom's dialog, a notes folder outside the quilt is refused under its field, and at 720 wide every section of Settings is in reach.
+// The person's own notes on a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the notes and records what New note and Add a label send: a result naming no Lean has the mark of its notes in the margin, a small page drawn at the glyph's size, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card: the notes that link to it, each opening in a tab of its own, New note, and, with no label, the label loom proposes and Add a label; the faint mark opens its card however the pointer reaches it, and stays across the result's pieces; selected words start a note from the box that files on them, titled by those words, what was done said under its buttons, which hold still; a note's page lists the notes that link to it, and its link to a result, its hover card naming the head as the paper prints it, shows the result in the paper; Settings › Notes sets the command through loom's dialog, a notes folder outside the quilt is refused under its field, and at 720 wide every section of Settings is in reach.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -49,7 +49,7 @@ async function glyphOf(page: Page, id: number) {
 }
 
 for (const width of [1440, 720]) {
-	test(`at ${width} wide a result’s page of notes lists the notes that link to it, opens one over the paper, whose link shows the result again, and New note writes one and opens it`, async ({ page }) => {
+	test(`at ${width} wide a result’s page of notes lists the notes that link to it, opens one in a tab of its own, whose link shows the result again, and New note writes one and opens it`, async ({ page }) => {
 		const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'two']) }, { 1: report, 2: report }, new Set(), listing);
 		const kept = await noting(page);
 		let read = 0;
@@ -76,7 +76,7 @@ for (const width of [1440, 720]) {
 		const box = (await card.getByRole('button', { name: 'New note' }).boundingBox())!;
 		expect([box.height >= 28, box.x + box.width <= width]).toEqual([true, true]);
 
-		// a note opens over the paper; its link to the result shows it in the paper again
+		// a note opens in a tab of its own; its link to the result shows it in the paper again
 		await lemmas.click();
 		await row.click();
 		const rendered = page.locator('.rendered[data-file="notes/even.org"]');
@@ -87,7 +87,7 @@ for (const width of [1440, 720]) {
 		server.next({ pdf: 2 });
 		await expect.poll(() => read).toBeGreaterThan(before);
 		await rendered.getByRole('region', { name: 'Linked from' }).getByRole('button', { name: /Other thoughts/ }).hover();
-		await expect(page.getByRole('tooltip')).toContainText('Open notes/other.md here, over the paper');
+		await expect(page.getByRole('tooltip')).toContainText('Open notes/other.md in a tab of its own');
 		const link = rendered.getByRole('link', { name: 'the lemma' });
 		await expect(link).not.toHaveAttribute('title');
 		await link.hover();
@@ -96,7 +96,7 @@ for (const width of [1440, 720]) {
 		await expect(rendered).not.toBeAttached();
 		await expect(page.locator('.outline[data-result="1"].found')).toHaveCount(1);
 
-		// New note writes one and opens it over the paper
+		// New note writes one and opens it in a tab of its own
 		await lemmas.click();
 		await card.getByRole('button', { name: 'New note' }).click();
 		await expect(page.locator(`.rendered[data-file="${WROTE}"]`)).toContainText('Lemma 1');
