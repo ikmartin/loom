@@ -52,7 +52,8 @@
 				onread(got);
 				refused = got.refused;
 				if (got.html === null) return;
-				const at = drawn ? lineOf(scroller) : wanted;
+				// a line asked for and not yet scrolled to, as when a save read the page again while it was first typeset, wins over the view's place
+				const at = wanted ?? (drawn ? lineOf(scroller) : null);
 				for (const card of cards.splice(0)) card.destroy();
 				body.innerHTML = got.html;
 				for (const el of body.querySelectorAll<HTMLElement>('[data-why]')) el.title = words.page.why[el.dataset.why ?? ''] ?? '';
@@ -64,9 +65,12 @@
 				}
 				drawn = true;
 				await tick();
+				// the person scrolling while the formulas are typeset keeps the place they scrolled to
+				const still = scroller.scrollTop;
 				await typeset(body);
 				if (gone) return;
-				if (at !== null) scrollToLine(scroller, at);
+				if (scroller.scrollTop !== still) wanted = null;
+				else if (at !== null) scrollToLine(scroller, at);
 				else if (anchor) reveal(anchor);
 				wanted = null;
 			})
@@ -91,9 +95,9 @@
 		else if (a.dataset.fragment) reveal(a.dataset.fragment);
 	}
 
-	/** The line at the view's place, with a fraction. */
-	export function top(): number {
-		return drawn ? lineOf(scroller) : (wanted ?? 1);
+	/** The line at the view's place, with a fraction; before the page is drawn, the line waiting to be shown, or null. */
+	export function top(): number | null {
+		return drawn ? lineOf(scroller) : wanted;
 	}
 
 	/** Scroll `line` to the view's place, once the page is drawn. */

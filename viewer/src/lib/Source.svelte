@@ -29,9 +29,9 @@
 		return () => (gone = true);
 	});
 
-	/** The line at the view's place, with a fraction. */
-	export function top(): number {
-		return lines === null ? (wanted ?? 1) : lineOf(scroller);
+	/** The line at the view's place, with a fraction; null before the file is read, unless a line waits to be shown. */
+	export function top(): number | null {
+		return lines === null ? wanted : lineOf(scroller);
 	}
 
 	/** Scroll `line` to the view's place, once the file is read. */
