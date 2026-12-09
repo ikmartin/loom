@@ -80,6 +80,25 @@ def test_markdown_keeps_its_mathematics_for_mathjax_and_dollars_that_are_money_a
     assert "<em>" not in html
 
 
+def test_a_display_inside_a_paragraph_across_lines_or_in_a_list_is_a_display_and_code_keeps_its_dollars() -> None:
+    html = clean(
+        markup.markdown(
+            "Suppose the price follows $$ dS_t = \\sigma\\, dW_t , $$ and orders arrive.\n\n"
+            "Then\n$$\nS_T = S_0 + \\sigma W_T\n$$\nholds.\n\n$$x = 1$$\n\n"
+            "- an item $$ y = 2 $$ ends\n\n"
+            "Inline $a$ and \\(b\\) stay, `$$c$$` is code.\n\n```\n$$d$$\n```\n"
+        )
+    )
+    display = '<span class="m-math m-display">'
+    assert f"follows {display}\\[ dS_t = \\sigma\\, dW_t , \\]</span> and orders" in html
+    assert f"Then\n{display}\\[\nS_T = S_0 + \\sigma W_T\n\\]</span>\nholds." in html
+    assert '<div class="m-math" data-line="9">\\[x = 1\\]</div>' in html
+    assert f'<li data-line="11">an item {display}\\[ y = 2 \\]</span> ends</li>' in html
+    assert '<span class="m-math">\\(a\\)</span> and <span class="m-math">\\(b\\)</span>' in html
+    assert "<code>$$c$$</code>" in html and '<code data-line="15">$$d$$\n</code>' in html
+    assert "$$" not in html.replace("<code>$$c$$</code>", "").replace("$$d$$", "")
+
+
 def test_each_markdown_block_carries_the_line_it_begins_on_and_a_heading_its_anchor() -> None:
     html = markup.markdown(
         "---\ntitle: x\n---\n# One\n\nA paragraph\nof two lines.\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n"

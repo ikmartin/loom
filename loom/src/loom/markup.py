@@ -58,7 +58,10 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
 
 
 def markdown(text: str) -> str:
-    """Markdown as HTML: CommonMark with tables, a YAML front matter left out, `$…$`, `$$…$$`, `\\(…\\)`, `\\[…\\]` and a top-level `\\begin{align}` kept as mathematics, headings given anchors, each block its `data-line`."""
+    """Markdown as HTML: CommonMark with tables, a YAML front matter left out, `$…$`, `$$…$$`, `\\(…\\)`, `\\[…\\]` and a top-level `\\begin{align}` kept as mathematics, headings given anchors, each block its `data-line`.
+
+    A `$$…$$` inside a paragraph or a list item is a display all the same, set in a span so the paragraph holds it.
+    """
     from markdown_it import MarkdownIt
     from mdit_py_plugins.amsmath import amsmath_plugin
     from mdit_py_plugins.anchors import anchors_plugin
@@ -67,10 +70,12 @@ def markdown(text: str) -> str:
     from mdit_py_plugins.texmath import texmath_plugin
 
     md = MarkdownIt("commonmark", {"html": True}).enable("table")
-    md.use(front_matter_plugin).use(dollarmath_plugin, allow_space=False, allow_digits=False)
+    md.use(front_matter_plugin).use(dollarmath_plugin, allow_space=False, allow_digits=False, double_inline=True)
     md.use(texmath_plugin, delimiters="brackets").use(amsmath_plugin).use(anchors_plugin, max_level=6)
 
     def inline(_: Any, tokens: Sequence[Any], i: int, *__: Any) -> str:
+        if tokens[i].type == "math_inline_double":
+            return f'<span class="math display">\\[{escape(tokens[i].content)}\\]</span>'
         return f'<span class="math">\\({escape(tokens[i].content)}\\)</span>'
 
     def display(_: Any, tokens: Sequence[Any], i: int, *__: Any) -> str:
