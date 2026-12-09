@@ -79,10 +79,10 @@ export const frame = {
 		shown: 'Shown',
 		hidden: 'Hidden',
 		marksHint: 'Comments and suggestions marked on their words, and the glyphs in the margin by each result, for its Lean or your notes on it, their cards opening on hover. Hidden, the cards of comments and suggestions still open from the reader’s arrows.',
-		/** The reader's zoom, as its bar leaves it. */
+		/** The zoom new tabs open at; each tab keeps its own. */
 		zoom: 'Zoom',
 		fit: 'Fit to width',
-		zoomHint: 'The reader’s zoom, kept as the bar last set it. Fitted, the pages take the pane’s width.',
+		zoomHint: 'The zoom new tabs open at, as you last gave it here or in the reader’s bar; a tab keeps the zoom you last gave it, and a choice here zooms the tab shown too. Fitted, the pages take the pane’s width.',
 		/** Whether the review copy opens beside the paper where the pane is wide enough. */
 		beside: 'Review copy',
 		alone: 'In place',

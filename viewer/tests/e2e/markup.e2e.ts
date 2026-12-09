@@ -51,7 +51,7 @@ test('a note opens as its page, and the leader’s v and the view menu switch it
 	await tree(page).getByRole('button', { name: 'a.md' }).click();
 	const rendered = page.locator('.rendered');
 	await expect(rendered).toContainText('Paragraph 60');
-	await expect(page.locator('header')).toContainText('notes/a.md');
+	await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'a.md' })).toHaveAttribute('aria-selected', 'true');
 	await expect(page.getByRole('note')).toContainText('loom reads nothing outside the quilt, so this page leaves out ~/notes/setup.org.');
 	await expect(rendered.locator('mjx-container')).toBeAttached();
 	await expect(rendered.locator('[data-why="outside"]')).toHaveAttribute('title', 'Outside the quilt: loom opens nothing there.');
@@ -87,7 +87,7 @@ test('a link opens its note at its anchor, a note that cannot render shows its s
 	await tree(page).getByRole('button', { name: '▸ notes' }).click();
 	await tree(page).getByRole('button', { name: 'a.md' }).click();
 	await page.locator('.rendered').getByRole('link', { name: 'b' }).click();
-	await expect(page.locator('header')).toContainText('notes/b.org');
+	await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'b.org' })).toHaveAttribute('aria-selected', 'true');
 	await expect(tree(page).getByRole('button', { name: 'b.org' })).toHaveAttribute('aria-current', 'page');
 	await expect(page.getByRole('note')).toContainText('Emacs is not installed, so this Org file is shown as its source.');
 	await expect(page.locator('.source')).toContainText('line 1 of the file');

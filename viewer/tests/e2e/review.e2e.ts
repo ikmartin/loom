@@ -69,7 +69,8 @@ test('the review copy takes the paper’s place by the bar or the leader, banded
 	await expect(band).toBeHidden();
 	await expect(page.locator('.reader.pages')).toBeVisible();
 	await expect(page.locator('.reader.file')).toBeHidden();
-	await expect(page.locator('header .name')).toHaveText('draft.tex');
+	// the paper's head names nothing its tab does not
+	await expect(page.locator('header .name')).toHaveCount(0);
 	// back at the place the copy was read to
 	await expect.poll(async () => (await page.locator('.reader.pages .page[data-page="1"]').boundingBox())?.y ?? Number.NaN).toBeCloseTo(readTo, 0);
 

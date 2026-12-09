@@ -24,7 +24,7 @@ test('a new PDF replaces the old at the same place, and a failed compile keeps i
 	await page.setViewportSize({ width: 900, height: 700 });
 	await page.goto('/');
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
-	await expect(page.locator('header')).toContainText('draft.tex');
+	await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'draft.tex' })).toHaveAttribute('aria-selected', 'true');
 	const view = page.locator('.pages');
 	const middleOfPage2 = await page.locator('.page[data-page="2"]').evaluate((el) => (el as HTMLElement).offsetTop + el.clientHeight / 2);
 	await view.evaluate((el, y) => (el.scrollTop = y), middleOfPage2);

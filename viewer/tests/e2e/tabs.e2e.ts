@@ -96,7 +96,7 @@ test('a PDF, two notes and the paper stand open together, and each tab returns t
 	await expect.poll(async () => Math.abs((await top(file)) - 1500)).toBeLessThan(3);
 	await strip(page).getByRole('tab', { name: 'a.md' }).click();
 	await expect(verbatim).toBeVisible();
-	await expect(page.locator('header')).toContainText('notes/a.md');
+	await expect(page.locator('header .name')).toHaveCount(0);
 	await expect.poll(() => near(verbatim, 61)).toBeLessThan(3);
 	await strip(page).getByRole('tab', { name: 'b.org' }).click();
 	await expect(rendered).toContainText('Paragraph 60 of notes/b.org');

@@ -838,14 +838,15 @@
 			{@const name = path?.split('/').pop() ?? words.tabs.document}
 			<span class="tab" class:on={ui.shown === i}>
 				<button role="tab" aria-selected={ui.shown === i} use:hovercard={{ text: t.path === null ? (path ? words.tabs.main(path) : words.tabs.noDocument) : t.path, delay: QUICK }} onclick={() => ui.show(i)}>{name}</button>
-				<button class="icon-button" aria-label={words.pane.close(path ?? name)} use:hovercard={{ text: words.tabs.closeHint(name, `${describe(ui.leader)} ${KEYS.close}`), delay: QUICK }} onclick={() => ui.close(i)}><Icon name="close" /></button>
+				<button class="icon-button" aria-label={words.pane.close(path ?? name)} use:hovercard={{ text: path ? words.tabs.closeHint(name, `${describe(ui.leader)} ${KEYS.close}`) : words.tabs.closeUnnamed(`${describe(ui.leader)} ${KEYS.close}`), delay: QUICK }} onclick={() => ui.close(i)}><Icon name="close" /></button>
 			</span>
 		{/each}
 	</div>
 	{#if ui.tab}
 	<header>
 		<span class="what">
-			<span class="name">{(kind === 'review' ? words.review.name(now?.document ?? '') : kind === 'document' && verbatim ? sourceFile : (ui.opened ?? now?.document)) ?? ''}</span>
+			<!-- the file's name only where it is not the tab's: the review copy, or a .tex file the document reads shown as its source -->
+			{#if kind === 'review' || (kind === 'document' && verbatim && sourceFile !== now?.document)}<span class="name">{kind === 'review' ? words.review.name(now?.document ?? '') : sourceFile}</span>{/if}
 			{#if (kind === 'document' || kind === 'review') && (said || (showing && copying))}<span class="status" data-tone={status.tone} title={said || undefined}>{showing && copying ? words.review.building : said}</span>{/if}
 		</span>
 		<ReaderBar

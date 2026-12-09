@@ -162,7 +162,7 @@ export const settings = {
 	recordHint: 'Click, then press the chord you want as the leader.',
 	resetHint: 'Put back the leader loom starts with.',
 	marksHints: ['Comments and suggestions are marked on their words', 'The marks are hidden; their cards still open from the reader’s arrows'],
-	zoomHints: (zoom: string) => ['The pages fill the pane’s width', `The pages at ${zoom}, as the reader’s bar last set it`],
+	zoomHints: (zoom: string) => ['New tabs fit the pages to the pane’s width', `New tabs open at ${zoom}, as you last gave it`],
 	besideHints: ['The review copy opens in the paper’s place', 'The review copy opens beside the paper where the pane is wide enough'],
 	/** Each command in the list of the leader's keys, where the frame's own words name it by what it would do now. */
 	commands: {

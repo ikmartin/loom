@@ -181,21 +181,21 @@ test('the file tree lists the quilt, opens a PDF in the reader and a spreadsheet
 	await tree.getByRole('button', { name: 'sketch.pdf' }).click();
 	await expect(page.locator('.reader.file .sheet')).toBeAttached();
 	await expect(page.locator('.reader.pages')).toBeHidden();
-	await expect(page.locator('header')).toContainText('figures/sketch.pdf');
+	await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'sketch.pdf' })).toHaveAttribute('aria-selected', 'true');
 	await expect(tree.getByRole('button', { name: 'sketch.pdf' })).toHaveAttribute('aria-current', 'page');
 	// another PDF opens at its first page, not at the place the last was left
 	const file = page.locator('.reader.file');
 	await file.evaluate((el) => (el.scrollTop = 1200));
 	await tree.getByRole('button', { name: 'plan.pdf' }).click();
-	await expect(page.locator('header')).toContainText('figures/plan.pdf');
+	await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'plan.pdf' })).toHaveAttribute('aria-selected', 'true');
 	await expect(file.locator('.sheet')).toBeAttached();
 	expect(await file.evaluate((el) => el.scrollTop)).toBe(0);
 	// closing a tab shows the one before it where it was the last
 	await page.getByRole('button', { name: 'Close figures/plan.pdf' }).click();
-	await expect(page.locator('header')).toContainText('figures/sketch.pdf');
+	await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'sketch.pdf' })).toHaveAttribute('aria-selected', 'true');
 	await tree.getByRole('button', { name: 'intro.tex' }).click();
 	await expect(page.locator('.reader.pages')).toBeVisible();
-	await expect(page.locator('header')).toContainText('draft.tex');
+	await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'draft.tex' })).toHaveAttribute('aria-selected', 'true');
 
 	await tree.getByRole('button', { name: '▸ data' }).click();
 	expect(opened).toEqual([]);

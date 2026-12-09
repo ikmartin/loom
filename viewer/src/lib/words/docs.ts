@@ -44,6 +44,8 @@ export const docs = {
 		main: (path: string) => `${path}, this quilt’s main document`,
 		noDocument: 'The main document, which this quilt has not named yet',
 		closeHint: (name: string, keys: string) => `Close ${name}; it opens again from the file tree. ${keys} closes the tab shown.`,
+		/** The × of the main document's tab in a quilt that names none. */
+		closeUnnamed: (keys: string) => `Close this tab; once Settings › Documents names a main document, the file tree opens it. ${keys} closes the tab shown.`,
 		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`
 	},
 	pane: {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Reader: first how the reader opens, each changed here as View ▾ and the reader's bar change it (the marks, the zoom, where the review copy stands); then the leader key, recorded from the next chord pressed, with every key that may follow it. The leader's button keeps one width whatever it says, and the way back to Ctrl-l, or why a chord cannot lead, has a place of its own beside it, so nothing moves under the pointer.
+	// Settings › Reader: first how the reader opens, each changed here as View ▾ and the reader's bar change it (the marks, the zoom new tabs open at, where the review copy stands); then the leader key, recorded from the next chord pressed, with every key that may follow it. The leader's button keeps one width whatever it says, and the way back to Ctrl-l, or why a chord cannot lead, has a place of its own beside it, so nothing moves under the pointer.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { chordOf, DEFAULT_LEADER, describe, DOCS, KEYS, onlyModifier, type Command, type DocsCommand } from '../leader';
 	import { ui } from '../ui.svelte';
@@ -11,6 +11,8 @@
 	import Seg from './Seg.svelte';
 
 	const f = frame.settings;
+	/** The zoom new tabs open at, the person's setting; null fits the width. */
+	const opening = $derived(ui.zoomOf(null));
 	let recording = $state(false);
 	let said = $state('');
 	const moved = $derived(describe(ui.leader) !== describe(DEFAULT_LEADER));
@@ -48,9 +50,9 @@
 	<Row name={f.zoom} what={f.zoomHint}>
 		<Seg
 			label={f.zoom}
-			options={{ fit: [f.fit, words.zoomHints(percent(ui.zoom ?? 1))[0]], set: [percent(ui.zoom ?? 1), words.zoomHints(percent(ui.zoom ?? 1))[1]] }}
-			current={ui.zoom === null ? 'fit' : 'set'}
-			pick={(v) => ui.setZoom(v === 'fit' ? null : (ui.zoom ?? 1))}
+			options={{ fit: [f.fit, words.zoomHints(percent(opening ?? 1))[0]], set: [percent(opening ?? 1), words.zoomHints(percent(opening ?? 1))[1]] }}
+			current={opening === null ? 'fit' : 'set'}
+			pick={(v) => ui.setZoom(v === 'fit' ? null : (opening ?? 1))}
 		/>
 	</Row>
 	<Row name={f.beside} what={f.besideHint}>
