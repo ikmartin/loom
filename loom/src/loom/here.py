@@ -93,7 +93,7 @@ def ask(quilt: Path, crop: bool = False) -> dict[str, Any] | None:
 def place(asked: dict[str, Any]) -> dict[str, Any]:
     """The place a viewer posted, keeping only what loom reads, each of its kind.
 
-    `view` is the view on screen, `opened` a file open over the document, `verbatim` whether its source shows, `v` the version of the PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top), and `passage` words selected on a file's page or source, with the file and its first and last lines (the last None for the file's end). Raises ValueError or TypeError on a field of the wrong kind.
+    `view` is the view on screen, `opened` the file of Docs' tab shown (None for the main document), `verbatim` whether its source shows, `empty` whether Docs has no tab open, `v` the version of the PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top), and `passage` words selected on a file's page or source, with the file and its first and last lines (the last None for the file's end). Raises ValueError or TypeError on a field of the wrong kind.
     """
 
     def point(p: Any) -> dict[str, Any] | None:
@@ -104,6 +104,7 @@ def place(asked: dict[str, Any]) -> dict[str, Any]:
         "view": str(asked.get("view", "docs")),
         "opened": None if asked.get("opened") is None else str(asked["opened"]),
         "verbatim": bool(asked.get("verbatim")),
+        "empty": bool(asked.get("empty")),
         "v": None if asked.get("v") is None else int(asked["v"]),
         "top": point(asked.get("top")),
         "bottom": point(asked.get("bottom")),
@@ -176,6 +177,8 @@ def said(got: dict[str, Any], quilt: Path) -> list[str]:
     ago = f" (as the viewer said {p['age']} s ago)" if p["age"] >= 10 else ""
     if p["view"] != "docs":
         return [f"The person is in loom's {p['view'].capitalize()} view, reading no document{ago}."]
+    if p.get("empty"):
+        return [f"The person is in loom's Docs view with no file open{ago}."]
     if p["opened"] or doc is None or "page" not in p:
         what = p["opened"] or doc or "a quilt with no document"
         lines = [f"The person has {what} open in loom's viewer{', as its source' if p['verbatim'] else ''}{ago}."]

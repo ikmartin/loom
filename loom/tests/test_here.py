@@ -96,13 +96,13 @@ def test_the_viewer_s_place_is_read_back_by_name_with_its_selection_s_source_and
     code, lines, _ = said(quilt)
     assert lines[1] == "In view: Lemma 1 (main.tex:5–7); Lemma 2 (main.tex:8–12)." and len(lines) == 3
     assert size(Path(lines[2].removeprefix("A crop of the region is at ").removesuffix(".")).read_bytes()) == (2 * 612, 2 * 560)  # fmt: skip
-    for view in ({"view": "review"}, {"view": "docs", "opened": "notes/a.md"}):
+    for view, words in (
+        ({"view": "review"}, "The person is in loom's Review view, reading no document."),
+        ({"view": "docs", "opened": "notes/a.md"}, "The person has notes/a.md open in loom's viewer."),
+        ({"view": "docs", "empty": True}, "The person is in loom's Docs view with no file open."),
+    ):
         assert _post(port, "/api/here", json.dumps(view).encode(), own)[0] == 204
-        assert said(quilt)[1] == [
-            "The person is in loom's Review view, reading no document."
-            if "opened" not in view
-            else "The person has notes/a.md open in loom's viewer."
-        ]
+        assert said(quilt)[1] == [words]
     assert not any(b"an even cycle" in p.read_bytes() for p in isolated_home.rglob("*") if p.is_file())
 
 

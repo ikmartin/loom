@@ -996,14 +996,14 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
 def looking(session: Session, crop: bool = False) -> dict[str, Any]:
     """`/api/here`: where the person is reading, as the viewer last said (`Session.told`), read against the last good compile.
 
-    `place` is None before a viewer has said; else it holds the view, a file open over the document and whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
+    `place` is None before a viewer has said; else it holds the view, the file of Docs' tab shown, whether the source shows and whether no tab is open (`empty`), how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
     """
     build, told = session.build, session.told()
     out: dict[str, Any] = {"quilt": str(session.quilt), "document": build.document if build else None, "place": None}
     if told is None:
         return out
     place, age = told
-    said: dict[str, Any] = {k: place[k] for k in ("view", "opened", "verbatim")} | {"age": round(age)}
+    said: dict[str, Any] = {k: place[k] for k in ("view", "opened", "verbatim", "empty")} | {"age": round(age)}
     out["place"] = said
     if words := place.get("passage"):
         said["passage"] = passage(session, words)
