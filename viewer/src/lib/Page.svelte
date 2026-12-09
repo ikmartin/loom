@@ -1,9 +1,9 @@
 <script lang="ts">
-	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), its hover card naming the head the paper prints now, one within the page scrolls to its anchor, one to the web opens in a new tab. Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`) or a new PDF is made (`printed`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
+	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), its hover card naming the head the paper prints now, one within the page scrolls to its anchor, one to the web opens in a new tab. Words selected on it are said with the lines of the file they stand on (`onselect`). Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`) or a new PDF is made (`printed`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
 	import { tick } from 'svelte';
 	import { page, type Note, type Page } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
-	import { lineOf, MARGIN, scrollToLine } from './lines';
+	import { lineOf, MARGIN, scrollToLine, watchSelected, type Passage } from './lines';
 	import { typeset } from './mathjax';
 	import { docs as words } from './words/docs';
 
@@ -15,6 +15,7 @@
 		onread = () => {},
 		onfollow = () => {},
 		onresult = () => {},
+		onselect = () => {},
 		linked = []
 	}: {
 		path: string;
@@ -25,6 +26,8 @@
 		onread?: (p: Page | null) => void;
 		onfollow?: (path: string, anchor: string | null) => void;
 		onresult?: (label: string) => void;
+		/** The words selected on the page, with the lines of the file they stand on; null once none are. */
+		onselect?: (p: Passage | null) => void;
 		linked?: Note[];
 	} = $props();
 	let scroller: HTMLDivElement;
@@ -37,6 +40,7 @@
 	$effect(() => () => {
 		for (const card of cards.splice(0)) card.destroy();
 	});
+	$effect(() => watchSelected(body, () => path, (p) => onselect(p)));
 
 	$effect(() => {
 		const file = path;

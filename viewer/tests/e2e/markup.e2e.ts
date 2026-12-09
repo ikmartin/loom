@@ -150,3 +150,58 @@ test('the document switches between its PDF and the source SyncTeX names, at the
 	await page.getByRole('button', { name: 'View', exact: true }).click();
 	await expect(page.getByRole('menuitemradio', { name: 'Rendered' })).toBeDisabled();
 });
+
+type Told = { opened: string | null; verbatim: boolean; passage: { file: string; text: string; lines: [number, number | null] } | null };
+
+/** Select from the `a`th character of the block marked `from` to the `b`th of the one marked `to`, in `scroller`, a line's number left out. */
+function select(scroller: Locator, from: number, a: number, to: number, b: number): Promise<void> {
+	return scroller.evaluate(
+		(el, [from, a, to, b]) => {
+			const text = (n: number) => {
+				const skip = (t: Node) => (t.parentElement!.closest('.n') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+				return document.createTreeWalker(el.querySelector(`[data-line="${n}"]`)!, NodeFilter.SHOW_TEXT, { acceptNode: skip }).nextNode()!;
+			};
+			const range = document.createRange();
+			range.setStart(text(from), a);
+			range.setEnd(text(to), b);
+			getSelection()!.removeAllRanges();
+			getSelection()!.addRange(range);
+		},
+		[from, a, to, b]
+	);
+}
+
+test('words selected on a note’s page, and on its source, are told to the server with the file and the lines they stand on', async ({ page }) => {
+	const told: Told[] = [];
+	await page.route('**/api/here', (route) => {
+		told.push(route.request().postDataJSON() as Told);
+		return route.fulfill({ status: 204, body: '' });
+	});
+	await stand(page);
+	await tree(page).getByRole('button', { name: '▸ notes' }).click();
+	await tree(page).getByRole('button', { name: 'a.md' }).click();
+	const rendered = page.locator('.rendered');
+	await expect(rendered).toContainText('Paragraph 60');
+	await expect.poll(() => told.at(-1)).toMatchObject({ opened: 'notes/a.md', verbatim: false, passage: null });
+
+	// from paragraph 1 into paragraph 2: from the line the first begins on to the line before the block after the second
+	await select(rendered, 3, 0, 5, 12);
+	await expect.poll(() => told.at(-1)?.passage).toMatchObject({ file: 'notes/a.md', lines: [3, 6] });
+	expect(told.at(-1)!.passage!.text).toMatch(/^Paragraph 1\. Some words[\s\S]*Paragraph 2\.$/);
+	// a formula among the words gives its TeX; words ending where a block begins stand on the block before
+	await select(rendered, 2, 0, 3, 0);
+	await expect.poll(() => told.at(-1)?.passage).toMatchObject({ text: 'See b, away and $x^2$.', lines: [2, 2] });
+	// a triple click selects its paragraph alone
+	await rendered.locator('[data-line="9"]').click({ clickCount: 3 });
+	await expect.poll(() => told.at(-1)?.passage?.lines).toEqual([9, 10]);
+	await page.evaluate(() => getSelection()!.removeAllRanges());
+	await expect.poll(() => told.at(-1)?.passage).toBeNull();
+
+	await page.keyboard.press('Control+l');
+	await page.keyboard.press('v');
+	const verbatim = page.locator('.source');
+	await expect(verbatim).toContainText('line 122 of the file');
+	await select(verbatim, 61, 5, 62, 4);
+	await expect.poll(() => told.at(-1)).toMatchObject({ opened: 'notes/a.md', verbatim: true, passage: { file: 'notes/a.md', lines: [61, 62] } });
+	expect(told.at(-1)!.passage!.text).toMatch(/^61 of the file\s+line$/);
+});

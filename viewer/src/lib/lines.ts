@@ -44,3 +44,50 @@ export function lineOf(scroller: HTMLElement): number {
 export function scrollToLine(scroller: HTMLElement, line: number): void {
 	scroller.scrollTop = Math.max(0, heightOf(marksIn(scroller), line) - MARGIN);
 }
+
+/** Words selected in `scroller`, a typeset formula among them as its TeX, with the lines of its file they stand on: from the line the block holding the first begins on to the line before the block after the last's, `null` where that block is the last. Null where nothing is selected among its blocks. */
+export function selectedIn(scroller: HTMLElement): { text: string; lines: [number, number | null] } | null {
+	const sel = getSelection();
+	if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+	const range = sel.getRangeAt(0);
+	if (!scroller.contains(range.commonAncestorContainer)) return null;
+	const blocks = [...scroller.querySelectorAll<HTMLElement>('[data-line]')].filter((b) => range.intersectsNode(b));
+	const block = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>('[data-line]') ?? null;
+	const first = block(range.startContainer) ?? blocks[0];
+	let last = block(range.endContainer) ?? blocks.at(-1);
+	if (!first || !last) return null;
+	// a selection ending where a block begins, as a triple click's does, stands on the block before
+	const lead = document.createRange();
+	lead.setStart(last, 0);
+	lead.setEnd(range.endContainer, range.endOffset);
+	if (last !== first && !lead.toString()) last = blocks.at(blocks.indexOf(last) - 1) ?? first;
+	const from = Number(first.dataset.line);
+	const to = Number(last.dataset.line);
+	const next = [...scroller.querySelectorAll<HTMLElement>('[data-line]')].map((b) => Number(b.dataset.line)).find((n) => n > to);
+	// a typeset formula has no words of its own: its TeX stands in
+	const part = range.cloneContents();
+	const formulas = part.querySelectorAll<HTMLElement>('mjx-container');
+	for (const m of formulas) m.replaceWith(m.dataset.tex ?? '');
+	const text = (formulas.length ? (part.textContent ?? '').replace(/\s+/g, ' ') : sel.toString()).trim();
+	return text ? { text, lines: [from, next === undefined ? null : Math.max(from, next - 1)] } : null;
+}
+
+/** Words selected on a file's page or source, as `selectedIn` reads them, with the file. */
+export type Passage = { file: string; text: string; lines: [number, number | null] };
+
+/** Call `onselect` whenever the words selected in `scroller` change, and with null on the returned stop where some were. */
+export function watchSelected(scroller: HTMLElement, file: () => string, onselect: (p: Passage | null) => void): () => void {
+	let last = 'null';
+	const changed = () => {
+		const got = selectedIn(scroller);
+		const key = JSON.stringify(got);
+		if (key === last) return;
+		last = key;
+		onselect(got && { file: file(), ...got });
+	};
+	document.addEventListener('selectionchange', changed);
+	return () => {
+		document.removeEventListener('selectionchange', changed);
+		if (last !== 'null') onselect(null);
+	};
+}

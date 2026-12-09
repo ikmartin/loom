@@ -1,11 +1,12 @@
-// Where the person is reading, told to `loom serve` for an agent to ask (`loom here`), which keeps it in memory alone: the view on screen, a file open over the document and whether its source shows, and on the document's PDF the edges of the view and the selected words. Told once it has held a moment, and only when it changed.
+// Where the person is reading, told to `loom serve` for an agent to ask (`loom here`), which keeps it in memory alone: the view on screen, a file open over the document and whether its source shows, on the document's PDF the edges of the view and the selected words, and on a file's page or source the selected words with the lines they stand on. Told once it has held a moment, and only when it changed.
 import { send } from './api';
+import type { Passage } from './lines';
 
 /** A point on a PDF page: the page counted from 1, and its height in PDF points from the page's foot. */
 export type Point = { page: number; y: number };
 /** Selected words on the document's PDF: a point in them, their text, and their box (left, bottom, right, top) in PDF points. */
 export type Selected = { page: number; x: number; y: number; text: string; box: [number, number, number, number] };
-export type Place = { view: string; opened: string | null; verbatim: boolean; v: number | null; top: Point | null; bottom: Point | null; selection: Selected | null };
+export type Place = { view: string; opened: string | null; verbatim: boolean; v: number | null; top: Point | null; bottom: Point | null; selection: Selected | null; passage: Passage | null };
 
 /** Milliseconds a place must hold before it is told. */
 export const SETTLE = 400;

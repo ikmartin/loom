@@ -1,13 +1,14 @@
 <script lang="ts">
-	// A file of the quilt as it is written (Verbatim): each line numbered and marked with its number, so Rendered and Verbatim scroll to one place. Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place.
+	// A file of the quilt as it is written (Verbatim): each line numbered and marked with its number, so Rendered and Verbatim scroll to one place, and words selected are said with the lines they stand on (`onselect`). Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place.
 	import { tick } from 'svelte';
 	import { source } from './api';
-	import { lineOf, scrollToLine } from './lines';
+	import { lineOf, scrollToLine, watchSelected, type Passage } from './lines';
 
-	let { path, version = 0 }: { path: string; version?: number } = $props();
+	let { path, version = 0, onselect = () => {} }: { path: string; version?: number; onselect?: (p: Passage | null) => void } = $props();
 	let lines = $state<string[] | null>(null);
 	let scroller: HTMLDivElement;
 	let wanted: number | null = null;
+	$effect(() => watchSelected(scroller, () => path, (p) => onselect(p)));
 
 	$effect(() => {
 		const file = path;

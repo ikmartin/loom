@@ -3,7 +3,7 @@
 type MJ = {
 	typesetPromise: (els: Element[]) => Promise<void>;
 	typesetClear: (els: Element[]) => void;
-	startup: { promise: Promise<void> };
+	startup: { promise: Promise<void>; document: { getMathItemsWithin: (els: Element[]) => { math: string; display: boolean; typesetRoot: Element }[] } };
 };
 
 declare global {
@@ -50,7 +50,7 @@ export function preload(): void {
 	void load().catch(() => {});
 }
 
-/** Typeset the mathematics written inside `el`, once what was typeset there before is forgotten; a MathJax that does not load leaves the source showing. No formula is a Tab stop, though a display that scrolls would be one by itself. */
+/** Typeset the mathematics written inside `el`, once what was typeset there before is forgotten, each formula's TeX kept as its `data-tex`; a MathJax that does not load leaves the source showing. No formula is a Tab stop, though a display that scrolls would be one by itself. */
 export async function typeset(el: Element): Promise<void> {
 	const mj = await load().catch(() => null);
 	if (!mj) return;
@@ -58,6 +58,8 @@ export async function typeset(el: Element): Promise<void> {
 		mj.typesetClear([el]);
 		if (el.isConnected) await mj.typesetPromise([el]);
 		for (const f of el.querySelectorAll('mjx-container')) f.setAttribute('tabindex', '-1');
+		// each formula keeps its TeX, for words selected across it (`lines.selectedIn`)
+		for (const m of mj.startup.document.getMathItemsWithin([el])) m.typesetRoot.setAttribute('data-tex', m.display ? `$$${m.math}$$` : `$${m.math}$`);
 	});
 	queue = next.catch(() => {});
 	await next.catch(() => {});
