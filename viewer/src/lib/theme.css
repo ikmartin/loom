@@ -79,7 +79,7 @@
 	--text-face: var(--serif);
 	--text-size: 16px;
 	--card-text: 14px;
-	--measure: 46rem;
+	--measure: 60rem;
 }
 :root[data-theme='light'] {
 	color-scheme: light;
@@ -99,10 +99,11 @@
 	--card-text: 16px;
 }
 :root[data-width='narrow'] {
-	--measure: 36rem;
+	--measure: 46rem;
 }
+/* the pane's whole width, less the page's own gutters */
 :root[data-width='wide'] {
-	--measure: 60rem;
+	--measure: none;
 }
 
 *,

@@ -91,7 +91,7 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	const after = await looks();
 	expect(after.face).not.toContain('Palatino');
 	expect(after.head).toBe(after.face);
-	expect([after.size, after.width]).toEqual(['19px', '780px']);
+	expect([after.size, after.width]).toEqual(['19px', 'none']);
 	expect(after.paper).not.toBe(before.paper);
 	await expect(window(page).getByRole('note', { name: 'How rendered text reads' })).toHaveCSS('font-size', '19px');
 
@@ -116,6 +116,27 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await expect(window(page).getByRole('switch', { name: 'Hide aux LaTeX files' })).not.toBeChecked();
 	await section(page, 'Library').click();
 	await expect(window(page).getByRole('switch', { name: 'Fetch TeX sources from arXiv' })).not.toBeChecked();
+});
+
+test('at 1440 wide a note’s lines run 46 rem at Narrow and 60 rem at Medium, as loom starts, and across the whole pane less its gutters at Wide', async ({ page }) => {
+	await stand(page);
+	await page.unroute('**/api/page?*');
+	await page.route('**/api/page?*', (route: Route) => route.fulfill({ json: { html: `<p data-line="1">${'A line of words that runs on. '.repeat(80)}</p>`, why: null, message: '', refused: [] } }));
+	await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: '▸ notes' }).click();
+	await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'a.md' }).click();
+	const line = () => page.locator('.rendered p').evaluate((el) => el.getBoundingClientRect().width);
+	const pane = () => page.locator('.rendered').evaluate((el) => el.clientWidth);
+	await expect(page.locator('.rendered p')).toContainText('runs on');
+	expect(await html(page, 'data-width')).toBe('medium');
+	expect(await line()).toBe(60 * 13 - 64);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await section(page, 'Appearance').click();
+	const widths = window(page).getByRole('radiogroup', { name: 'Width' });
+	await widths.getByRole('radio', { name: 'Narrow' }).click();
+	await expect.poll(line).toBe(46 * 13 - 64);
+	await widths.getByRole('radio', { name: 'Wide' }).click();
+	await expect.poll(line).toBe((await pane()) - 64);
+	expect(await pane()).toBeGreaterThan(1000);
 });
 
 /** A note and a suggestion marked on the stand-in's line of text, on page 1. */
