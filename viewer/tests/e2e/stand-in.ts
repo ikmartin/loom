@@ -95,3 +95,9 @@ export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: R
 		}
 	};
 }
+
+/** Choose `act` from the menu of the button at the selected words, as a click on each does. */
+export async function choose(page: Page, act: string): Promise<void> {
+	await page.getByRole('button', { name: 'Act on the selected words' }).click();
+	await page.getByRole('menu').getByRole('menuitem', { name: act, exact: true }).click();
+}

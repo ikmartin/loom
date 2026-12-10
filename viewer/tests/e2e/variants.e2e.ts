@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, QUILT, serve } from './stand-in';
+import { choose, pdf, QUILT, serve } from './stand-in';
 
 // Variants and Delete, against a stand-in for `loom serve` (`stand-in.ts`): Settings › Variants shows each variant with its name drawn in its look and writes each change at once, a variant removed holding its place with Undo and a duplicate name refused in plain words; one added there is offered by the filing box with its line for agents, the one chosen drawn pressed and sent with what is filed, and a kind with one variant offers no row to pick from; a mark is drawn in its variant's look and its card is headed by the variant's name; and a comment's card offers Resolve then Delete, its Undo standing where Delete was.
 
@@ -48,8 +48,8 @@ async function stand(page: Page, width = 1440) {
 	return { posted, sent };
 }
 
-/** Select the stand-in's first words, as a drag would, and let go: the filing box opens on them. */
-async function selectFirstWords(page: Page) {
+/** Select the stand-in's first words, as a drag would, let go, and open the filing box on them as `act`. */
+async function selectFirstWords(page: Page, act = 'Comment') {
 	await expect(page.locator('.page[data-page="1"] .textLayer span').first()).toBeAttached();
 	await page.evaluate(() => {
 		const span = [...document.querySelectorAll('.page[data-page="1"] .textLayer span')].find((s) => s.textContent?.includes('Let'))!;
@@ -60,6 +60,7 @@ async function selectFirstWords(page: Page) {
 		getSelection()!.addRange(range);
 		span.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
 	});
+	await choose(page, act);
 	return page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
 }
 
@@ -151,8 +152,7 @@ test('Settings › Variants shows each variant in its look and writes each chang
 	await expect.poll(() => sent['/api/comments']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, variant: 'revision', quote: 'Let X', span: [0, 5], body: 'Reword it.' }]);
 
 	// suggestions have one variant: no row to pick from, and each is filed with that one
-	const again = await selectFirstWords(page);
-	await again.getByRole('button', { name: 'Suggest an edit' }).click();
+	const again = await selectFirstWords(page, 'Suggest');
 	await expect(again.getByRole('radiogroup', { name: 'variant' })).toHaveCount(0);
 	await again.getByRole('textbox', { name: 'the new text, as LaTeX' }).fill('Let Y');
 	await again.getByRole('button', { name: 'File' }).click();

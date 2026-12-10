@@ -175,12 +175,11 @@ export const docs = {
 		file: 'comment, suggestion or note on the selection',
 		whole: 'the whole statement',
 		display: 'the whole display',
-		nowhere: 'loom finds no source for these words, as for a running head or a page number.',
-		/** The filing box's two kinds, and its fields. */
+		/** The filing box's head by what it makes, the acts in the selection's menu, and its fields. */
+		on: { comment: 'Comment on', suggestion: 'Suggest an edit to', note: 'New note on' },
 		comment: 'Comment',
-		suggest: 'Suggest an edit',
 		commentField: 'your comment',
-		/** Each kind's hover card. */
+		/** Comment's and Suggest's hover cards. */
 		commentHint: 'A remark, a question or a finding on these words; with no words, a highlight. It never changes your file.',
 		suggestHint: 'New text for these words, which you keep or discard later; only Keep writes it into your file.',
 		/** The filing box's variants of the kind chosen: their accessible name, and each one's hover card, the line telling agents when to use it. */
@@ -191,8 +190,6 @@ export const docs = {
 		whyField: 'why (optional)',
 		/** Under the new text: how it will read. */
 		preview: 'Reads',
-		/** A suggestion needs words to replace. */
-		noWords: 'A suggestion replaces words; select the words it changes.',
 		cancel: 'Cancel',
 		save: 'File',
 		/** An opened comment: its accessible name, its author and time, the words it was filed on where the page now differs, and its close button. */
@@ -344,7 +341,7 @@ export const docs = {
 		/** Why loom refused, by its code; the server's own message otherwise. */
 		refused: (code: string | undefined, message: string | undefined) =>
 			({ 'stale-pdf': 'A newer PDF replaced this one; try again.' })[code ?? ''] ?? message ?? 'loom serve did not answer.',
-		/** In the filing box: New note beside the two kinds, its hover card, the title field's label and hover card, the act, Close once nothing is left to cancel, and what it says where the words' result has no label. */
+		/** New note in the selection's menu and its hover card; in the filing box, the title field's label and hover card, the act, Close once nothing is left to cancel, and what it says where the words' result has no label. */
 		hint: 'Start a note of your own on these words, quoting their source, with a link back to the result by its label.',
 		title: 'Title',
 		titleHint: 'The note’s title: the words you selected, until you change it.',
@@ -355,6 +352,20 @@ export const docs = {
 		linkedFrom: 'Linked from',
 		/** Hover text on a link to a result. */
 		toResult: (head: string) => `Show ${head} in the paper`
+	},
+	/** The button at selected words, its menu and their hover cards: what the menu offers where the words are, and why less where it offers less. */
+	selection: {
+		label: 'Act on the selected words',
+		menu: 'what to do with the selected words',
+		onPdf: 'Comment, suggest an edit, start a note, or quote these words.',
+		noSource: 'Quote these words. loom finds no source for them, as for a running head, so nothing is filed on them.',
+		noWords: 'Comment, start a note, or quote these words. They stand for the whole statement, so no edit can be suggested on them; select the words it changes.',
+		onFile: 'Quote these words with a link back to this file. Comments, suggestions and new notes start from words on the document’s PDF.',
+		suggest: 'Suggest',
+		quote: 'Quote',
+		quoteHint: 'Copy the words as a quote with a link back to where they are. Nothing is written.',
+		copied: 'Copied, with a link back',
+		refused: 'The browser would not copy'
 	},
 	jump: {
 		/** ⌘K's box: its accessible name, its field's and the field's placeholder. */

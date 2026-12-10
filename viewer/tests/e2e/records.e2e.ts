@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { choose, pdf, serve } from './stand-in';
 
 // Comments and suggestions on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words; hovering a mark shows its card over the page, by its words and never on them, and a click holds it until ×, Escape or a click elsewhere; a note's card resolves it, a suggestion's keeps, undoes and discards it, its changed formulas shown whole, struck then as they are now, typeset within its card, an `align`'s rows as a display; and nothing takes a column beside the page.
 
@@ -91,6 +91,7 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 
 	expect(await select(page, 'Let', 'be a')).toContain('Let');
+	await choose(page, 'Comment');
 	const box = page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
 	await expect(box).toContainText('Lemma 1');
 	await expect(box.locator('.source')).toHaveText('Let \\(\\cX\\) be a');
@@ -233,17 +234,9 @@ test('words in the prose outside every result file a note on their paragraph, na
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 
 	await select(page, 'Let', 'be a');
+	await choose(page, 'Comment');
 	const box = page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
-	await expect(box).toContainText('Subsection 3.1 (Euler classes)');
-	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toBeEnabled();
-	// the kind chosen is drawn pressed
-	await expect(box.getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'true');
-	await box.getByRole('button', { name: 'Suggest an edit' }).click();
-	await expect(box.getByRole('button', { name: 'Suggest an edit' })).toHaveAttribute('aria-pressed', 'true');
-	await expect(box.getByRole('button', { name: 'Comment' })).toHaveAttribute('aria-pressed', 'false');
-	const [on, off] = await Promise.all(['Suggest an edit', 'Comment'].map((name) => box.getByRole('button', { name }).evaluate((el) => getComputedStyle(el).backgroundColor)));
-	expect(on).not.toBe(off);
-	await box.getByRole('button', { name: 'Comment' }).click();
+	await expect(box).toContainText('Comment on Subsection 3.1 (Euler classes)');
 	await page.keyboard.type('Which letters?');
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();

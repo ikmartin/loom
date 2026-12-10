@@ -276,14 +276,13 @@ for (const how of ['wrote', 'ran']) {
 			getSelection()!.addRange(range);
 			span.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
 		});
+		await page.getByRole('button', { name: 'Act on the selected words' }).click();
+		await page.getByRole('menuitem', { name: 'New note' }).hover();
+		await expect(page.getByRole('tooltip')).toContainText('Start a note of your own on these words');
+		await page.getByRole('menuitem', { name: 'New note' }).click();
 		const box = page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
 		const act = box.locator('button.primary');
-		const before = (await act.boundingBox())!;
-		await box.getByRole('button', { name: 'New note' }).hover();
-		await expect(page.getByRole('tooltip')).toContainText('Start a note of your own on these words');
-		await box.getByRole('button', { name: 'New note' }).click();
 		await expect(act).toHaveText(/Make the note/);
-		expect((await act.boundingBox())!.width).toBe(before.width);
 		const title = box.getByRole('textbox', { name: 'Title' });
 		await expect(title).toHaveValue('Let X');
 		await title.hover();
