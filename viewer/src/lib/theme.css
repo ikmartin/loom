@@ -239,8 +239,14 @@ button.tab {
 .reader .sheet {
 	position: relative;
 }
+/* a page's ground, and the light theme's ink, rules and wash for a control standing on it, whichever theme the viewer is in */
 .reader {
 	--page: white;
+	--page-ink: #2c2c2a;
+	--page-ink-faint: #888780;
+	--page-rule: #d8d5cd;
+	--page-rule-strong: #b4b2a9;
+	--page-wash: rgb(111 109 102 / 10%);
 }
 .reader .page {
 	position: absolute;
@@ -258,6 +264,11 @@ button.tab {
 /* the PDF's pages turned dark under the dark theme, where the person asks (`data-pages`): the ink inverted and turned back round the colour wheel, so a page is dark, its text light and its red still red */
 :root[data-pages='dark'] .reader {
 	--page: #212121;
+	--page-ink: #e7e5e0;
+	--page-ink-faint: #85837c;
+	--page-rule: #33333a;
+	--page-rule-strong: #4c4c55;
+	--page-wash: rgb(154 152 143 / 10%);
 }
 :root[data-pages='dark'] .reader .page canvas,
 :root[data-pages='dark'] .preview canvas {

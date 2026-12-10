@@ -135,11 +135,11 @@ test('Settings › Variants shows each variant in its look and writes each chang
 	await page.keyboard.press('Escape');
 	await expect(window).toBeHidden();
 
-	// the filing box offers the kind's variants, the one chosen drawn pressed, each with its line for agents; the one chosen is sent
+	// the filing box offers the kind's variants, the one chosen marked, each with its line for agents; the one chosen is sent
 	const box = await selectFirstWords(page);
 	const picker = box.getByRole('radiogroup', { name: 'variant' });
 	await expect(picker.getByRole('radio')).toHaveText(['Comment', 'Revision', 'Question']);
-	const looks = () => picker.getByRole('radio').evaluateAll((els) => els.map((el) => [el.getAttribute('aria-checked'), getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopColor]));
+	const looks = () => picker.getByRole('radio').evaluateAll((els) => els.map((el) => [el.getAttribute('aria-checked'), getComputedStyle(el).color, getComputedStyle(el).textDecorationLine]));
 	const [chosen, other] = await looks();
 	expect(chosen[0]).toBe('true');
 	expect(chosen.slice(1)).not.toEqual(other.slice(1)); // the one chosen looks chosen
@@ -150,6 +150,7 @@ test('Settings › Variants shows each variant in its look and writes each chang
 	await box.getByRole('textbox', { name: 'your comment' }).fill('Reword it.');
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect.poll(() => sent['/api/comments']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, variant: 'revision', quote: 'Let X', span: [0, 5], body: 'Reword it.' }]);
+	await expect(box).not.toBeAttached(); // filed, the box goes and the selection with it
 
 	// suggestions have one variant: no row to pick from, and each is filed with that one
 	const again = await selectFirstWords(page, 'Suggest');
@@ -192,6 +193,6 @@ test('at 720 wide the filing box draws the variant chosen as chosen', async ({ p
 	const box = await selectFirstWords(page);
 	const radios = box.getByRole('radiogroup', { name: 'variant' }).getByRole('radio');
 	await expect(radios).toHaveText(['Comment', 'Revision']);
-	const [chosen, other] = await radios.evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor));
+	const [chosen, other] = await radios.evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
 	expect(chosen).not.toBe(other);
 });

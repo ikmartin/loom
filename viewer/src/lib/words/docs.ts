@@ -184,7 +184,6 @@ export const docs = {
 		suggestHint: 'New text for these words, which you keep or discard later; only Keep writes it into your file.',
 		/** The filing box's variants of the kind chosen: their accessible name, and each one's hover card, the line telling agents when to use it. */
 		variant: 'variant',
-		variantLabel: 'Variant',
 		variantHint: (when: string) => when || 'A variant only tells marks apart; nothing else depends on it.',
 		newField: 'the new text, as LaTeX',
 		whyField: 'why (optional)',
@@ -356,14 +355,18 @@ export const docs = {
 	/** The button at selected words, its menu and their hover cards: what the menu offers where the words are, and why less where it offers less. */
 	selection: {
 		label: 'Act on the selected words',
+		quoteLabel: 'Quote the selected words',
 		menu: 'what to do with the selected words',
 		onPdf: 'Comment, suggest an edit, start a note, or quote these words.',
 		noSource: 'Quote these words. loom finds no source for them, as for a running head, so nothing is filed on them.',
 		noWords: 'Comment, start a note, or quote these words. They stand for the whole statement, so no edit can be suggested on them; select the words it changes.',
-		onFile: 'Quote these words with a link back to this file. Comments, suggestions and new notes start from words on the document’s PDF.',
+		unmapped: 'Quote these words. loom has not said where they come from in the source, so nothing is filed on them yet.',
+		/** On a file's page, the button is Quote itself. */
+		onFile: 'Quote: copy the words with a link back. Comments and notes start on the PDF.',
 		suggest: 'Suggest',
 		quote: 'Quote',
-		quoteHint: 'Copy the words as a quote with a link back to where they are. Nothing is written.',
+		/** Quote's hover card, by where its link goes: a result by its label, or a file. */
+		quoteHint: (link: string, name: string) => (link.startsWith('loom:') ? `Copy the words as a quote with a link back to ${name}. Nothing is written.` : `Copy the words as a quote with a link to the file ${link.slice(1)}, as they stand in no labelled result. Nothing is written.`),
 		copied: 'Copied, with a link back',
 		refused: 'The browser would not copy'
 	},

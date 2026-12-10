@@ -29,6 +29,7 @@
 	import ResultCard from './ResultCard.svelte';
 	import Composer from './Composer.svelte';
 	import AtSelection, { type Act } from './AtSelection.svelte';
+	import { unhyphenated } from './quote';
 	import { float, rectOf, type Rect } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
@@ -76,13 +77,13 @@
 	let geometry = $state.raw<Geometry | null>(null);
 	let recs = $state.raw<Records | null>(null);
 	/** Selected words on the PDF: what they map to, their page, their lines' boxes in the column's pixels, kept marked while the box that files on them has the focus, and the words as the server is told of them (`sel`). */
-	type Words = { picked: Picked; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected };
-	/** The selection offered its button and menu (`AtSelection`), until an act is chosen or the selection goes. */
+	type Words = { picked: Picked | null; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected };
+	/** The selection offered its button and menu (`AtSelection`), until an act is chosen or the selection goes; `picked` null until loom says where the words come from. */
 	let offered = $state.raw<(Words & { range: Range }) | null>(null);
 	/** The selection being filed on, as the act chosen from its menu. */
-	let composing = $state.raw<(Words & { kind: 'comment' | 'suggestion' | 'note' }) | null>(null);
-	/** Words selected on a file's page or source, offered Quote alone. */
-	let quoting = $state.raw<{ range: Range; text: string; file: string } | null>(null);
+	let composing = $state.raw<(Words & { picked: Picked; kind: 'comment' | 'suggestion' | 'note' }) | null>(null);
+	/** Words selected on a file's page or source, offered Quote alone: as quoted, and as selected (`raw`). */
+	let quoting = $state.raw<{ range: Range; text: string; raw: string; file: string } | null>(null);
 	/** Raised as the document scrolls, so where the person reads is told again. */
 	let scrolled = $state(0);
 	/** The card held open (a record's id, or `lean:` and a result's id in the report), and the one the pointer rests on, which shows in its place while it does. */
@@ -575,7 +576,7 @@
 		return `left:${(p?.left ?? 0) + 24}px; top:${c.bottom + 8}px; width:${width}px`;
 	}
 
-	/** A selection on the document's text, once the pointer is up: where it came from in the source, and the box that files on it. */
+	/** A selection on the document's text, once the pointer is up or the selection settles: offered the button at once, then what loom says of where it came from in the source, which adds the acts that file on it. */
 	async function selected(e?: PointerEvent): Promise<void> {
 		if (e && overlay.contains(e.target as Node)) return;
 		await new Promise((done) => setTimeout(done));
@@ -592,8 +593,6 @@
 		const scale = geometry.scale;
 		const x = ((r.left + r.right) / 2 - at.left) / scale;
 		const y = geometry.pages[n - 1].points[1] - ((r.top + r.bottom) / 2 - at.top) / scale;
-		const answer = await send('/api/selection', { v, page: n, x, y, text });
-		if (!answer.ok || v !== shown) return;
 		const view = scroller.getBoundingClientRect();
 		const dx = scroller.scrollLeft - view.left;
 		const dy = scroller.scrollTop - view.top;
@@ -602,25 +601,51 @@
 		const box: Selected['box'] = [(r.left - at.left) / scale, foot - (r.bottom - at.top) / scale, (r.right - at.left) / scale, foot - (r.top - at.top) / scale];
 		held = hovered = null;
 		composing = null;
-		offered = { range, picked: answer.body as unknown as Picked, page: n, top: r.top + dy, bottom: r.bottom + dy, lines, sel: { page: n, x, y, text, box: box.map((v) => Math.round(v * 10) / 10) as Selected['box'] } };
+		const asked = (offered = { range, picked: null, page: n, top: r.top + dy, bottom: r.bottom + dy, lines, sel: { page: n, x, y, text, box: box.map((v) => Math.round(v * 10) / 10) as Selected['box'] } });
+		const answer = await send('/api/selection', { v, page: n, x, y, text });
+		if (answer.ok && v === shown && offered === asked) offered = { ...asked, picked: answer.body as unknown as Picked };
 	}
 
 	/** Words selected on a file's page or source (`within`, of `file`), once the pointer is up, are offered Quote. */
 	function selectedOn(within: HTMLElement, file: string | null): void {
 		setTimeout(() => {
 			const got = selectedIn(within);
-			quoting = got && file ? { range: getSelection()!.getRangeAt(0), text: got.text, file } : null;
+			const sel = getSelection()!;
+			quoting = got && file ? { range: sel.getRangeAt(0), text: got.text, raw: sel.toString(), file } : null;
 		});
 	}
 
-	// the button goes with its selection: on the PDF once the words selected change, on a page once none are
+	// the button goes with its selection once the words selected change, and comes to a selection made from the keyboard once it settles
 	$effect(() => {
-		const gone = () => {
+		let pressed = false;
+		let settling: ReturnType<typeof setTimeout> | undefined;
+		const down = () => (pressed = true);
+		const up = () => (pressed = false);
+		const settled = () => {
 			const sel = getSelection();
-			if (offered && (!sel || sel.isCollapsed || sel.toString() !== offered.sel.text)) offered = null;
+			const t = sel?.toString() ?? '';
+			if (pressed || !sel || sel.isCollapsed || composing || offered?.sel.text === t || quoting?.raw === t) return;
+			const node = sel.getRangeAt(0).commonAncestorContainer;
+			const text = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.text');
+			if (scroller.contains(node)) void selected();
+			else if (text) selectedOn(text, text.querySelector('.source') ? sourceFile : ui.opened);
 		};
-		document.addEventListener('selectionchange', gone);
-		return () => document.removeEventListener('selectionchange', gone);
+		const changed = () => {
+			const t = getSelection()?.toString() ?? '';
+			if (offered && t !== offered.sel.text) offered = null;
+			if (quoting && t !== quoting.raw) quoting = null;
+			clearTimeout(settling);
+			settling = setTimeout(settled, 300);
+		};
+		document.addEventListener('selectionchange', changed);
+		window.addEventListener('pointerdown', down, true);
+		window.addEventListener('pointerup', up, true);
+		return () => {
+			clearTimeout(settling);
+			document.removeEventListener('selectionchange', changed);
+			window.removeEventListener('pointerdown', down, true);
+			window.removeEventListener('pointerup', up, true);
+		};
 	});
 	$effect(() => {
 		if (!passage) quoting = null;
@@ -628,7 +653,7 @@
 
 	/** Open the box on the words offered, to file or make `kind`. */
 	function compose(kind: 'comment' | 'suggestion' | 'note'): void {
-		if (offered) composing = { ...offered, kind };
+		if (offered?.picked) composing = { ...offered, picked: offered.picked, kind };
 		offered = null;
 	}
 
@@ -639,13 +664,16 @@
 		const head = p?.head || r?.printed || '';
 		const doc = listing?.document ?? now?.document ?? '';
 		const at = r?.labels.length ? { link: `loom:${r.labels[0]}`, name: head } : { link: `/${doc}`, name: head || doc };
-		if (!p || (p.result === null && p.paragraph == null)) return { acts: [], at, hint: words.selection.noSource };
+		// the words as their LaTeX where loom mapped them, else as the PDF prints them
+		const text = p?.quote || unhyphenated(offered?.sel.text ?? '');
+		if (!p) return { acts: [], at, text, hint: words.selection.unmapped };
+		if (p.result === null && p.paragraph == null) return { acts: [], at, text, hint: words.selection.noSource };
 		const acts: Act[] = [
 			{ label: words.records.comment, hint: words.records.commentHint, run: () => compose('comment') },
 			...(p.quote ? [{ label: words.selection.suggest, hint: words.records.suggestHint, run: () => compose('suggestion') }] : []),
 			{ label: words.notes.newNote, hint: words.notes.hint, run: () => compose('note') }
 		];
-		return { acts, at, hint: p.quote ? words.selection.onPdf : words.selection.noWords };
+		return { acts, at, text, hint: p.quote ? words.selection.onPdf : words.selection.noWords };
 	});
 
 	// where the person reads, told to the server for an agent to ask: the view, the file of the tab shown or none open, its source or its PDF, the edges of the view and the selected words
@@ -1045,7 +1073,7 @@
 					{/key}
 				{/if}
 				<!-- among the pages, so its button takes their ground -->
-				{#if offered}<AtSelection range={offered.range} text={offered.sel.text} at={offer.at} acts={offer.acts} hint={offer.hint} />{/if}
+				{#if offered}<AtSelection range={offered.range} text={offer.text} at={offer.at} acts={offer.acts} hint={offer.hint} />{/if}
 			</div>
 		</div>
 		<div class="reader file" class:under={kind !== 'pdf' && kind !== 'review'} data-file={kind === 'pdf' ? ui.opened : ''} bind:this={layer}></div>
@@ -1102,7 +1130,7 @@
 		{/if}
 	</div>
 	{#if quoting}
-		<AtSelection range={quoting.range} text={quoting.text} at={{ link: `/${quoting.file}`, name: quoting.file.split('/').pop() ?? quoting.file }} acts={[]} hint={words.selection.onFile} />
+		<AtSelection range={quoting.range} text={quoting.text} at={{ link: `/${quoting.file}`, name: quoting.file.split('/').pop() ?? quoting.file }} acts={[]} hint={words.selection.onFile} direct />
 	{/if}
 	{#if broken && ui.tab && !ui.opened}
 		<section class="failed" aria-label={words.pane.error}>

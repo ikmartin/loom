@@ -8,7 +8,7 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['lem:one'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
-const inLemma = { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 5], quote: 'Let X', display: false };
+const inLemma = { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 10], quote: 'Let \\(X\\)', display: false };
 const listing = {
 	quilt: 'paper',
 	document: 'draft.tex',
@@ -18,15 +18,17 @@ const listing = {
 	]
 };
 
-/** The stand-in, a selection mapping to `picked`, and every POST the viewer sent, by path. */
-async function stand(page: Page, picked: object = inLemma): Promise<Record<string, unknown[]>> {
+/** The stand-in, a selection mapping to `picked` once `answer` (if given) resolves, and every POST the viewer sent, by path. */
+async function stand(page: Page, picked: object | null = inLemma, answer?: Promise<void>): Promise<Record<string, unknown[]>> {
 	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } }, new Set(), listing);
 	const sent: Record<string, unknown[]> = {};
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
-	await page.route('**/api/{selection,comments,suggestions,note,label}', (route: Route) => {
+	await page.route('**/api/{selection,comments,suggestions,note,label}', async (route: Route) => {
 		const path = new URL(route.request().url()).pathname;
 		(sent[path] ??= []).push(route.request().postDataJSON());
+		if (path === '/api/selection') await answer;
+		if (path === '/api/selection' && !picked) return route.fulfill({ status: 500, json: {} });
 		return route.fulfill({ json: path === '/api/selection' ? picked : {} });
 	});
 	await page.route('**/api/page?*', (route: Route) => route.fulfill({ json: { html: '<h1 data-line="1">A</h1><p data-line="3">Even cycles meet every odd one.</p>', why: null, message: '', refused: [] } }));
@@ -36,10 +38,10 @@ async function stand(page: Page, picked: object = inLemma): Promise<Record<strin
 	return sent;
 }
 
-/** Select `words` in the first text under `within` holding them, as a drag would, and let go. */
-async function select(page: Page, within: string, words: string): Promise<void> {
+/** Select `words` in the first text under `within` holding them, as a drag would, and let go; `keys`, as the keyboard would, with no pointer. */
+async function select(page: Page, within: string, words: string, keys = false): Promise<void> {
 	await page.evaluate(
-		([within, words]) => {
+		([within, words, keys]) => {
 			const walk = document.createTreeWalker(document.querySelector(within)!, NodeFilter.SHOW_TEXT);
 			let text = walk.nextNode();
 			while (text && !text.textContent?.includes(words)) text = walk.nextNode();
@@ -49,9 +51,9 @@ async function select(page: Page, within: string, words: string): Promise<void> 
 			range.setEnd(text!, text!.textContent!.indexOf(words) + words.length);
 			getSelection()!.removeAllRanges();
 			getSelection()!.addRange(range);
-			el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+			if (!keys) el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
 		},
-		[within, words]
+		[within, words, keys] as const
 	);
 }
 
@@ -60,19 +62,19 @@ const button = (page: Page) => page.getByRole('button', { name: 'Act on the sele
 const menu = (page: Page) => page.getByRole('menu');
 const box = (page: Page) => page.getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
 
-test('a selection on the PDF shows the button alone at its end; a click, never a hover, opens the menu, and Escape closes it, the words still selected', async ({ page }) => {
+test('a selection on the PDF shows the button alone, hung below the end of its words; a click, never a hover, opens the menu, and Escape closes it, the words still selected', async ({ page }) => {
 	await stand(page);
 	await select(page, '.page[data-page="1"] .textLayer', 'Let X');
 	await expect(button(page)).toBeVisible();
 	await expect(box(page)).toHaveCount(0);
 	await expect(menu(page)).toHaveCount(0);
-	// at the end of the words, on their line
+	// just below the end of the words, never on their line
 	const words = await page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON());
 	const at = (await button(page).boundingBox())!;
-	expect(at.x).toBeGreaterThanOrEqual(words.right);
-	expect(at.x).toBeLessThan(words.right + 12);
-	expect(at.y + at.height / 2).toBeCloseTo(words.top + words.height / 2, -1);
-	expect(at.width).toBe(28);
+	expect(Math.abs(at.x + at.width - words.right)).toBeLessThan(2);
+	expect(at.y).toBeGreaterThanOrEqual(words.bottom);
+	expect(at.y).toBeLessThan(words.bottom + 4);
+	expect([at.width, at.height]).toEqual([28, 28]);
 
 	await button(page).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Comment, suggest an edit, start a note, or quote these words.');
@@ -98,7 +100,53 @@ test('a selection on the PDF shows the button alone at its end; a click, never a
 	await expect(menu(page).getByRole('menuitem', { name: 'Suggest' })).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(menu(page)).toHaveCount(0);
+	await expect(button(page)).toBeFocused();
 	expect(await selected(page)).toBe('Let X');
+
+	// Tab out of the menu closes it
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('ArrowUp');
+	await expect(menu(page).getByRole('menuitem', { name: 'Quote' })).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(menu(page)).toHaveCount(0);
+	expect(await selected(page)).toBe('Let X');
+});
+
+test('a selection made from the keyboard is offered the button once it settles, and again once Shift and an arrow widen it', async ({ page }) => {
+	await stand(page);
+	await select(page, '.page[data-page="1"] .textLayer', 'Let X', true);
+	await expect(button(page)).toBeVisible();
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect.poll(() => selected(page)).toBe('Let X ');
+	await expect(button(page)).toBeVisible();
+	await button(page).click();
+	await expect(menu(page).getByRole('menuitem')).toHaveText(['Comment', 'Suggest', 'New note', 'Quote']);
+});
+
+test('the button shows with Quote while loom finds the words’ source, the other acts join it once it answers without the button moving, and with no answer Quote copies the words as printed', async ({ page }) => {
+	let answer = () => {};
+	await stand(page, inLemma, new Promise<void>((done) => (answer = done)));
+	await select(page, '.page[data-page="1"] .textLayer', 'Let X');
+	await button(page).click();
+	await expect(menu(page).getByRole('menuitem')).toHaveText(['Quote']);
+	const before = await button(page).boundingBox();
+	answer();
+	await expect(menu(page).getByRole('menuitem')).toHaveText(['Comment', 'Suggest', 'New note', 'Quote']);
+	expect(await button(page).boundingBox()).toEqual(before);
+});
+
+test('where loom serve does not say where the words come from, Quote copies them as the PDF prints them, linked to the document', async ({ page }) => {
+	await stand(page, null);
+	await select(page, '.page[data-page="1"] .textLayer', 'Let X');
+	await button(page).hover();
+	await expect(page.getByRole('tooltip')).toContainText('nothing is filed on them yet');
+	await button(page).click();
+	await expect(menu(page).getByRole('menuitem')).toHaveText(['Quote']);
+	await menu(page).getByRole('menuitem', { name: 'Quote' }).hover();
+	await expect(page.getByRole('tooltip')).toContainText('a link to the file draft.tex');
+	await menu(page).getByRole('menuitem', { name: 'Quote' }).click();
+	await expect(page.getByRole('status')).toHaveText('Copied, with a link back');
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('> Let X\n\n— [draft.tex](/draft.tex)\n');
 });
 
 for (const [act, head, field] of [
@@ -118,6 +166,12 @@ for (const [act, head, field] of [
 		await expect(box(page).getByRole('textbox', { name: field })).toBeFocused();
 		// the words stay marked while the box has the focus
 		await expect(page.locator('.picked')).toHaveCount(1);
+		// Suggest's field holds the words' LaTeX, so they are not shown again above it, nor how they read until they change
+		await expect(box(page).locator('.source')).toHaveCount(act === 'Suggest' ? 0 : 1);
+		if (act !== 'Suggest') return;
+		await expect(box(page).locator('.preview')).toHaveCount(0);
+		await page.keyboard.type('Y');
+		await expect(box(page).locator('.preview')).toBeVisible();
 	});
 }
 
@@ -126,8 +180,9 @@ test('Quote copies the words with a link back to their result, writes nothing, a
 	await select(page, '.page[data-page="1"] .textLayer', 'Let X');
 	await button(page).click();
 	await menu(page).getByRole('menuitem', { name: 'Quote' }).click();
-	await expect(menu(page).getByRole('status')).toHaveText('Copied, with a link back');
-	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('> Let X\n\n— <loom:lem:one>\n');
+	await expect(page.getByRole('status')).toHaveText('Copied, with a link back');
+	// the words as their LaTeX source, since loom mapped them
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('> Let \\(X\\)\n\n— <loom:lem:one>\n');
 	await expect(menu(page)).toHaveCount(0);
 	expect(await selected(page)).toBe('Let X');
 	expect(Object.keys(sent)).toEqual(['/api/selection']);
@@ -152,7 +207,7 @@ test('the menu offers only what works: no Suggest where the words stand for the 
 });
 
 for (const view of ['Rendered', 'Verbatim']) {
-	test(`on a note’s page (${view}) the menu offers Quote alone, its hover card saying why, and Quote links back to the note`, async ({ page }) => {
+	test(`on a note’s page (${view}) the button is Quote itself, its hover card saying why, and copies at a click with a link back to the note`, async ({ page }) => {
 		const sent = await stand(page);
 		await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: '▸ notes' }).click();
 		await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'a.md' }).click();
@@ -164,12 +219,12 @@ for (const view of ['Rendered', 'Verbatim']) {
 		const within = view === 'Rendered' ? '.rendered' : '.source';
 		await expect(page.locator(within).getByText('Even cycles meet')).toBeVisible();
 		await select(page, within, 'Even cycles');
-		await button(page).hover();
-		await expect(page.getByRole('tooltip')).toContainText('Comments, suggestions and new notes start from words on the document’s PDF');
-		await button(page).click();
-		await expect(menu(page).getByRole('menuitem')).toHaveText(['Quote']);
-		await menu(page).getByRole('menuitem', { name: 'Quote' }).click();
-		await expect(menu(page).getByRole('status')).toHaveText('Copied, with a link back');
+		const quote = page.getByRole('button', { name: 'Quote the selected words' });
+		await quote.hover();
+		await expect(page.getByRole('tooltip')).toHaveText('Quote: copy the words with a link back. Comments and notes start on the PDF.');
+		await quote.click();
+		await expect(menu(page)).toHaveCount(0);
+		await expect(page.getByRole('status')).toHaveText('Copied, with a link back');
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('> Even cycles\n\n— [a.md](/notes/a.md)\n');
 		expect(await selected(page)).toBe('Even cycles');
 		expect(sent['/api/selection']).toBeUndefined();
