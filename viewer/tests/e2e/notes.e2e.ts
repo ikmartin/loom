@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The person's own notes on a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the notes and records what New note and Add a label send: a result naming no Lean has the mark of its notes in the margin, a small page drawn at the glyph's size, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card: the notes that link to it, each opening in a tab of its own, New note, and, with no label, the label loom proposes and Add a label; the faint mark opens its card however the pointer reaches it, and stays across the result's pieces; selected words start a note from the box that files on them, titled by those words, what was done said under its buttons, which hold still; a note's page lists the notes that link to it, and its link to a result, its hover card naming the head as the paper prints it, shows the result in the paper; Settings › Notes sets the command through loom's dialog, a notes folder outside the quilt is refused under its field, and at 720 wide every section of Settings is in reach.
+// The person's own notes on a result, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the notes and records what New note and Add a label send: a result naming no Lean has the mark of its notes in the margin, a small page drawn at the glyph's size, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card: the notes that link to it, each opening in a tab of its own, New note, and, with no label, the label loom proposes and Add a label; the faint mark opens its card however the pointer reaches it, and stays across the result's pieces; selected words start a note from the box that files on them, titled by those words, what was done said under its buttons, which hold still; a note's page lists the notes that link to it, and its link to a result, its hover card naming the head as the paper prints it, shows the result in the paper; Settings › Notes sets the command through loom's dialog and, beside it, the quilt's notes folder, one outside the quilt refused under its field, and at 720 wide every section of Settings is in reach.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -307,7 +307,7 @@ for (const how of ['wrote', 'ran']) {
 	});
 }
 
-test('Settings › Notes sends the new-note command to be set, saying that loom’s dialog waits, and Clear removes it; Documents names the notes folder', async ({ page }) => {
+test('Settings › Notes sends the new-note command to be set, saying that loom’s dialog waits, and Clear removes it', async ({ page }) => {
 	const server = await serve(page, { 1: pdf(['Let X be a stack']) }, { 1: report }, new Set(), listing);
 	await noting(page);
 	let answer: () => void = () => {};
@@ -321,39 +321,58 @@ test('Settings › Notes sends the new-note command to be set, saying that loom�
 	await page.goto('/');
 	await page.getByRole('button', { name: 'Settings' }).click();
 	const settings = page.getByRole('dialog', { name: 'Settings' });
+	const status = settings.getByRole('status').first();
 	await settings.getByRole('navigation').getByRole('button', { name: 'Notes' }).click();
 	await expect(settings).toContainText('None set: loom writes each new note itself.');
-	await expect(settings).toContainText('Where new notes go is this quilt’s own setting, under Quilt › Documents.');
+	await expect(settings).toContainText('This one setting is the quilt’s, not yours: kept in its quilt.toml under [notes] folder');
 	await settings.getByRole('textbox', { name: 'New-note command' }).fill('ed {link}');
 	const set = settings.getByRole('button', { name: 'Set…' });
 	await set.hover();
 	await expect(page.getByRole('tooltip')).toContainText('loom asks you to confirm it in a dialog of its own, outside the browser');
 	const before = await set.boundingBox();
 	await set.click();
-	await expect(settings.getByRole('status')).toHaveText('Confirm in loom’s dialog…');
+	await expect(status).toHaveText('Confirm in loom’s dialog…');
 	expect(await set.boundingBox()).toEqual(before);
 	await expect.poll(() => asked).toBe(1);
 	answer();
-	await expect(settings.getByRole('status')).toHaveText('Set: loom runs ed {link}');
+	await expect(status).toHaveText('Set: loom runs ed {link}');
 	expect(server.settings().notes).toEqual({ command: 'ed {link}' });
 	await settings.getByRole('button', { name: 'Clear' }).click();
 	await expect.poll(() => asked).toBe(2);
 	answer();
-	await expect(settings.getByRole('status')).toHaveText('None set: loom writes each new note itself.');
+	await expect(status).toHaveText('None set: loom writes each new note itself.');
+});
+
+test('Settings › Notes sets the quilt’s notes folder beside the note command, saying it is the quilt’s, and Documents no longer holds it', async ({ page }) => {
+	const server = await serve(page, { 1: pdf(['Let X be a stack']) }, { 1: report }, new Set(), listing);
+	await noting(page);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const settings = page.getByRole('dialog', { name: 'Settings' });
 	await settings.getByRole('navigation').getByRole('button', { name: 'Documents' }).click();
+	await expect(settings.getByRole('combobox', { name: 'Main document' })).toBeVisible();
+	await expect(settings.getByRole('textbox', { name: 'Notes folder' })).toHaveCount(0);
+	await settings.getByRole('navigation').getByRole('button', { name: 'Notes' }).click();
+	const command = settings.getByRole('textbox', { name: 'New-note command' });
 	const folder = settings.getByRole('textbox', { name: 'Notes folder' });
 	await expect(folder).toHaveValue('notes');
+	expect((await folder.boundingBox())!.y).toBeGreaterThan((await command.boundingBox())!.y);
+	await expect(settings.locator('p.quilt')).toHaveText('This one setting is the quilt’s, not yours: kept in its quilt.toml under [notes] folder, shared and committed with it, for everyone who opens it.');
+	const refused = settings.getByRole('status', { name: 'Notes folder' });
 	const placed = await folder.boundingBox();
 	await folder.fill('../elsewhere');
 	await folder.press('Enter');
-	await expect(settings.getByRole('status')).toHaveText('The notes folder must be inside this quilt.');
+	await expect(refused).toHaveText('The notes folder must be inside this quilt.');
 	await expect(folder).toHaveValue('../elsewhere');
 	expect(await folder.boundingBox()).toEqual(placed);
 	expect(server.quilt().notes).toEqual({ folder: 'notes' });
 	await folder.fill('zettel');
 	await folder.press('Enter');
 	await expect.poll(() => server.quilt().notes).toEqual({ folder: 'zettel' });
-	await expect(settings.getByRole('status')).toHaveText('');
+	await expect(refused).toHaveText('');
+	// what is kept in the person's own file is untouched
+	expect(server.settings().notes ?? {}).not.toHaveProperty('folder');
 });
 
 test('at 720 wide every section of Settings can be reached, the Quilt group’s among them', async ({ page }) => {

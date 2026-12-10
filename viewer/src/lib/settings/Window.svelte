@@ -38,11 +38,12 @@
 	};
 
 	/** The tables of the file each section shows, whose problems it says. */
-	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', notes: 'notes', documents: 'tex notes', agents: 'agents', variants: 'variants' };
+	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', notes: 'notes', documents: 'tex', agents: 'agents', variants: 'variants' };
 
 	let shown = $state<Section>(last);
 	const quilt = $derived((QUILT_SECTIONS as readonly Section[]).includes(shown));
-	const problems = $derived((quilt ? shared.problems : mine.problems).filter((p) => !p.table || TABLES[shown].split(' ').includes(p.table)));
+	// Notes holds the quilt's notes folder beside the person's own settings, so it says the quilt file's problems with that table too
+	const problems = $derived([...(quilt ? shared.problems : mine.problems).filter((p) => !p.table || TABLES[shown].split(' ').includes(p.table)), ...(shown === 'notes' ? shared.problems.filter((p) => p.table === 'notes') : [])]);
 	const refused = $derived(quilt ? shared.refused : mine.refused);
 	let box = $state<HTMLElement>();
 	let width = $state(globalThis.innerWidth ?? 1440);

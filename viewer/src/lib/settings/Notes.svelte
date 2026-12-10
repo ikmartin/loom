@@ -1,9 +1,25 @@
 <script lang="ts">
-	// Settings › Notes: the person's new-note command, which loom runs with no shell when they choose New note. Set… sends it, and loom keeps it only once they choose Set in a dialog of its own outside the browser, which no page or agent can answer. Clear removes it, asking nothing. Under them, on a line kept for it, what is set, that loom's dialog waits, or why the command was not set; under the card, where the notes folder is set, since it is the quilt's.
+	// Settings › Notes: the person's new-note command, which loom runs with no shell when they choose New note. Set… sends it, and loom keeps it only once they choose Set in a dialog of its own outside the browser, which no page or agent can answer. Clear removes it, asking nothing. Under them, on a line kept for it, what is set, that loom's dialog waits, or why the command was not set. Beneath, in a card of its own under a line saying so, the one setting here that is the quilt's: the notes folder New note writes in, written into `quilt.toml` at once, a folder outside the quilt refused under its field, which keeps what was typed.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { mine } from '../mine.svelte';
+	import { shared } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
 	import Row from './Row.svelte';
+
+	/** The notes folder as typed, following the one kept unless the person is typing over it. */
+	let folder = $state('');
+	let seenFolder: string | null = null;
+	$effect(() => {
+		const kept = shared.settings.notes.folder;
+		if (kept !== seenFolder) folder = seenFolder = kept;
+	});
+	/** Why the folder typed was not saved, said under the field on a line kept for it, what was typed kept; '' while there is nothing to say. */
+	let refused = $state('');
+
+	async function save(): Promise<void> {
+		const typed = folder.trim();
+		if (typed !== shared.settings.notes.folder) refused = await shared.folder(typed);
+	}
 
 	const kept = $derived(mine.settings.notes.command);
 	let value = $state('');
@@ -40,7 +56,25 @@
 		<p class="said" class:why role="status">{waiting ? words.commandWaiting : why || words.commandKept(kept)}</p>
 	</Row>
 </div>
-<p class="elsewhere">{words.folderElsewhereWhat}</p>
+<p class="quilt">{words.folderQuilt}</p>
+<div class="card">
+	<Row name={words.folder} what={words.folderWhat}>
+		<span class="field">
+			<input
+				class="text mono"
+				aria-label={words.folder}
+				spellcheck="false"
+				autocomplete="off"
+				bind:value={folder}
+				oninput={() => (refused = '')}
+				use:hovercard={{ text: words.folderHint, delay: QUICK }}
+				onchange={() => void save()}
+				onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+			/>
+			<span class="refused" role="status" aria-label={words.folder}>{refused}</span>
+		</span>
+	</Row>
+</div>
 
 <style>
 	.add {
@@ -79,10 +113,24 @@
 		color: var(--ink-soft);
 		overflow-wrap: anywhere;
 	}
-	.elsewhere {
-		margin: 0 4px;
+	.quilt {
+		margin: 18px 4px 8px;
 		font-size: 12.5px;
 		color: var(--ink-soft);
+	}
+	/* the folder's field over two lines kept for why it was not saved, so the row never moves */
+	.field {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 4px;
+	}
+	.refused {
+		min-height: 32px;
+		max-width: 15rem;
+		font-size: 12px;
+		line-height: 16px;
+		color: var(--state-incomplete);
 	}
 	.said.why {
 		color: var(--state-incomplete);

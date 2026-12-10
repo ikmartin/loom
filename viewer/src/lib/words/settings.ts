@@ -32,8 +32,8 @@ export const settings = {
 		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists.' },
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
 		library: { name: 'Library', hint: 'Whether loom may fetch a work’s TeX source from arXiv, to digest it exactly.' },
-		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor.' },
-		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, the TeX engine it compiles with, and the folder New note writes in.' },
+		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
+		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, and the TeX engine it compiles with.' },
 		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
@@ -52,14 +52,14 @@ export const settings = {
 	commandClear: 'Clear',
 	commandClearHint: 'Remove the command: loom then writes each new note itself and opens it here.',
 	commandKept: (command: string) => (command ? `Set: loom runs ${command}` : 'None set: loom writes each new note itself.'),
-	/** Documents' row for the quilt's notes folder. */
+	/** Notes' row for the quilt's notes folder, the one setting there that is the quilt's. */
 	folder: 'Notes folder',
 	folderWhat: 'Where New note writes a note, a folder inside this quilt, made with its first note. A note loom writes is Org where the folder’s notes are mostly Org, else Markdown.',
 	folderHint: 'Type a folder inside this quilt, then press Enter or leave the field to save it.',
 	/** Under the folder's field, keeping what was typed, where it names no folder inside the quilt. */
 	folderOutside: 'The notes folder must be inside this quilt.',
-	/** Notes' line saying where the folder is set. */
-	folderElsewhereWhat: 'Where new notes go is this quilt’s own setting, under Quilt › Documents.',
+	/** Above the folder's row: where it is kept, unlike the rest of Notes. */
+	folderQuilt: 'This one setting is the quilt’s, not yours: kept in its quilt.toml under [notes] folder, shared and committed with it, for everyone who opens it.',
 	/** Profile's one setting. */
 	name: 'Your name',
 	nameWhat: 'Shown on what you file and do. Without it, they say “person”.',
