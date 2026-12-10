@@ -116,40 +116,7 @@ export function diff(a: string[], b: string[]): [number, string][] {
 	return [...b.slice(0, head).map((t): [number, string] => [0, t]), ...mid, ...b.slice(b.length - tail).map((t): [number, string] => [0, t])];
 }
 
-/** A formula's TeX in the tokens a change inside it is marked by: a control sequence, a group in braces whole, or one character. */
-const TOKEN = /\\[A-Za-z]+\*?|\\.|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|\S/g;
-/** What closes each delimiter a formula opens with. */
-const CLOSER: Record<string, string> = { '\\(': '\\)', '\\[': '\\]', $$: '$$', $: '$' };
-
-/** Formula `was` become `now`, marked token by token as one formula: struck tokens faint and struck through, added ones on the suggestion's wash (`Tex.svelte` colours both), a changed script kept to its base and set at the formula's size; '' where they are not delimited alike or hold what a mark would break (an alignment, `\left`, a brace beyond three levels). */
-export function within(was: string, now: string): string {
-	const open = /^(?:\\\(|\\\[|\$\$|\$)/.exec(was)?.[0] ?? '';
-	const close = CLOSER[open];
-	if (!close || !now.startsWith(open) || !was.endsWith(close) || !now.endsWith(close) || pieces(was).length + pieces(now).length > 2) return '';
-	const [a, b] = [was, now].map((f) => f.slice(open.length, f.length - close.length).match(TOKEN) ?? []);
-	if ([...a, ...b].some((t) => /^(?:[{}&]|\\\\|\\left|\\right|\\begin|\\end)$/.test(t))) return '';
-	const ops = diff(a, b);
-	let out = '';
-	for (let k = 0; k < ops.length; ) {
-		if (ops[k][0] === 0) {
-			out += `${ops[k++][1]} `;
-			continue;
-		}
-		// a run ending in a script's `_` or `^` takes the script's argument into both sides
-		let [old, add] = ['', ''];
-		while (k < ops.length && (ops[k][0] !== 0 || /[_^] $/.test(old) || /[_^] $/.test(add))) {
-			const [sign, t] = ops[k++];
-			if (sign <= 0) old += `${t} `;
-			if (sign >= 0) add += `${t} `;
-		}
-		const run = (old ? `\\class{loom-del}{\\enclose{horizontalstrike}{${old}}}` : '') + (add ? `\\class{loom-ins}{\\bbox[#F3DDD5]{${add}}}` : '');
-		// a change in a script is set at the formula's own size, so its struck and added words can be read
-		out += /[_^] $/.test(out) ? `{\\textstyle ${run}} ` : `${run} `;
-	}
-	return open + out.trimEnd() + close;
-}
-
-/** HTML for how `was` became `now`: each run of changes as its old pieces struck, then its new ones marked, a formula changed into another marked inside it (`within`); given `context`, only that many words either side of the changes, the rest elided, and a run whose old pieces are longer than `long` characters shows its new ones first. */
+/** HTML for how `was` became `now`: each run of changes as its old pieces struck, then its new ones marked, no formula cut, so one that changed shows whole, struck, then as it is now (a display struck row by row, `strike`); given `context`, only that many words either side of the changes, the rest elided, and a run whose old pieces are longer than `long` characters shows its new ones first. */
 export function changed(was: string, now: string, names: Names = {}, context = Infinity, long = Infinity): string {
 	const ops = diff(pieces(was), pieces(now));
 	// a run of fewer than three kept words between two changes is taken into them, so a rewrite reads as old then new, not as confetti
@@ -171,8 +138,8 @@ export function changed(was: string, now: string, names: Names = {}, context = I
 		else {
 			let [old, add] = ['', ''];
 			for (; k <= b && ops[k][0] !== 0; k++) ops[k][0] < 0 ? (old += ops[k][1]) : (add += ops[k][1]);
-			const [struck, marked] = [old ? DEL + old + DEL_END : '', add ? INS + add + INS_END : ''];
-			tex += (old && add && within(old.trim(), add.trim())) || (old.length > long ? marked + struck : struck + marked);
+			const [struck, marked] = [old ? DEL + old.replace(FORMULA, strike) + DEL_END : '', add ? INS + add + INS_END : ''];
+			tex += old.length > long ? marked + struck : struck + marked;
 			k--;
 		}
 	}
@@ -180,10 +147,24 @@ export function changed(was: string, now: string, names: Names = {}, context = I
 	return html.replaceAll(DEL, '<del>').replaceAll(DEL_END, '</del>').replaceAll(INS, '<ins>').replaceAll(INS_END, '</ins>');
 }
 
-/** Words cut from inside a formula, set as one: where `math` says so, or, not knowing, where they hold a sub- or superscript and no delimiter or run of words. */
+/** A display struck, as `changed` strikes it: each cell of each row struck on its own, as one strike across the display would fall between its rows; left whole, for `Tex.svelte`'s strike, where a cell holds an environment or unbalanced braces. */
+function strike(f: string): string {
+	const m = /^(\\\[\s*(?:\\begin\{[^{}]*\})?|\$\$|\\begin\{[^{}]*\})([\s\S]*?)((?:\\end\{[^{}]*\}\s*)?\\\]|\$\$|\\end\{[^{}]*\})$/.exec(f);
+	if (!m) return f;
+	const cells = m[2].split(/(\\\\(?:\[[^\]]*\])?|(?<!(?<!\\)\\)&)/);
+	const depth = (c: string) => [...c.replace(/\\[{}]/g, '')].reduce((d, ch) => (d < 0 ? d : d + (ch === '{' ? 1 : ch === '}' ? -1 : 0)), 0);
+	if (cells.some((c) => /\\(?:begin|end)(?![A-Za-z])/.test(c) || depth(c) !== 0)) return f;
+	return m[1] + cells.map((c, i) => (i % 2 || !c.trim() ? c : `\\class{loom-del}{\\enclose{horizontalstrike}{${c}}}`)).join('') + m[3];
+}
+
+/** Where a formula's TeX starts a cell or a row of an alignment: an unescaped `&`, or `\\`. */
+const ROWS = /\\\\|(?:^|[^\\])&/;
+
+/** Words cut from inside a formula, set as one: where `math` says so, or, not knowing, where they hold a sub- or superscript or an alignment's `&` or `\\`, and no delimiter or run of words; an alignment's rows as an `aligned` display, so they are set as the paper sets them. */
 export function fragment(tex: string, math?: boolean): string {
-	const looks = /[_^]/.test(tex) && !/\$|\\[([]|\\begin|[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(tex);
-	return (math ?? looks) ? `\\(${tex}\\)` : tex;
+	const looks = (/[_^]/.test(tex) || ROWS.test(tex)) && !/\$|\\[([]|\\begin|[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(tex);
+	if (!(math ?? looks)) return tex;
+	return ROWS.test(tex) ? `\\[\\begin{aligned}${tex}\\end{aligned}\\]` : `\\(${tex}\\)`;
 }
 
 /** HTML for a fragment of LaTeX: escaped, comments, labels and what prints nothing (`\lean`, `\uses`) dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own. */

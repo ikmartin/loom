@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The band over the review copy, a line or two high: it says the copy is not the paper, takes the person back to the paper in one click, and counts the suggestions the copy shows without red or leaves out, a count that opens to a sentence each, its old and new words typeset.
 	import type { Reviewed } from './api';
+	import { fragment } from './tex';
 	import Tex from './Tex.svelte';
 	import { docs } from './words/docs';
 
@@ -26,7 +27,7 @@
 				{#each apart as a (a.id)}
 					{@const n = named(a.id)}
 					<li data-record={a.id} data-why={a.why}>
-						{#if n}{n.head ? `${n.head}: ` : ''}{words.edit} “<Tex tex={n.old} />” → “<Tex tex={n.new} />” {words.why(a.why, a.message)}{:else}{words.edit} {words.why(a.why, a.message)}{/if}
+						{#if n}{n.head ? `${n.head}: ` : ''}{words.edit} “<Tex tex={fragment(n.old)} />” → “<Tex tex={fragment(n.new)} />” {words.why(a.why, a.message)}{:else}{words.edit} {words.why(a.why, a.message)}{/if}
 					</li>
 				{/each}
 			</ul>

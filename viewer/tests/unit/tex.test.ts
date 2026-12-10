@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changed, inMath, marked, pieces, prose } from '../../src/lib/tex';
+import { changed, fragment, inMath, marked, pieces, prose } from '../../src/lib/tex';
 
 describe('a fragment of LaTeX as it reads', () => {
 	it('keeps its formulas for MathJax and turns a sentence’s commands into what they mean', () => {
@@ -45,13 +45,32 @@ describe('a statement as the PDF prints it, and a change', () => {
 		expect(changed(`a ${'long '.repeat(20)}end`, 'a short end', {}, 2, 80)).toBe('a <ins>short</ins><del>' + 'long '.repeat(19) + 'long</del> end');
 	});
 
-	it('marks a formula changed into another inside it, token by token, a changed script kept to its base and set at the formula’s size', () => {
-		const del = (t: string) => `\\class{loom-del}{\\enclose{horizontalstrike}{${t} }}`;
-		const ins = (t: string) => `\\class{loom-ins}{\\bbox[#F3DDD5]{${t} }}`;
-		expect(changed('so \\(A_*(X)[t]\\) here', 'so \\(A_*(X)_{\\mathbb Q}[t^{-1}]\\) here')).toBe(`so \\(A _ * ( X ) ${ins('_ {\\mathbb Q}')} [ t ${ins('^ {-1}')} ]\\) here`);
-		expect(changed('\\(x_1\\)', '\\(x_2\\)')).toBe(`\\(x _ {\\textstyle ${del('1')}${ins('2')}}\\)`);
-		expect(changed('\\(E_0\\)', '\\(E^0\\)')).toBe(`\\(E ${del('_ 0')}${ins('^ 0')}\\)`);
-		expect(changed('\\(a & b\\)', '\\(a & c\\)')).toBe('<del>\\(a &amp; b\\)</del><ins>\\(a &amp; c\\)</ins>');
+	it('never cuts a formula: one that changed shows whole, its old form struck, then its new form', () => {
+		expect(changed('so \\(A_*(X)[t]\\) here', 'so \\(A_*(X)_{\\mathbb Q}[t]\\) here')).toBe('so <del>\\(A_*(X)[t]\\)</del><ins>\\(A_*(X)_{\\mathbb Q}[t]\\)</ins> here');
+		const was = 'Because \\(T\\) acts trivially on \\(\\mathcal M^T\\) and \\(\\mathcal Y^T\\), \\(L_{\\mathcal M^T/\\mathcal Y^T}\\) is of pure weight zero';
+		const now = 'Because \\(T\\) acts trivially on \\(M^T\\) and \\(\\mathcal Y^T\\), \\(L_{M^T/\\mathcal Y^T}\\) is of pure weight zero';
+		const html = changed(fragment(was), fragment(now), {}, 6);
+		expect(html).toBe(
+			'Because \\(T\\) acts trivially on <del>\\(\\mathcal M^T\\)</del><ins>\\(M^T\\)</ins> and \\(\\mathcal Y^T\\), <del>\\(L_{\\mathcal M^T/\\mathcal Y^T}\\)</del><ins>\\(L_{M^T/\\mathcal Y^T}\\)</ins> is of pure weight zero'
+		);
+		expect(html).not.toContain('\\class');
 		expect(prose('it is perfect---so, pages 2--3, \\cite[\\href{https://x.org}{Tag 04Y5}]{s}', names)).toBe('it is perfect—so, pages 2–3, [s, Tag 04Y5]');
+	});
+
+	it('sets a fragment of an alignment’s rows as an aligned display, and strikes its old form row by row', () => {
+		const was = String.raw`&h^{-1}(\iota^*L_{\mathcal Y^T/\mathcal Y})^f \to h^{-1}(L_{M^T/\mathcal Y})^f \xrightarrow{h^{-1}(\beta^f)} h^{-1}(L_{M^T/\mathcal Y^T})^f \to \dots\\\dots \to ~& h^{0}(\iota^*L_{\mathcal Y^T/\mathcal Y})^f`;
+		const now = was.replaceAll('\\iota^*', '(\\pi^T)^*');
+		expect(fragment(was)).toBe(`\\[\\begin{aligned}${was}\\end{aligned}\\]`);
+		expect(fragment('x_1 \\& y')).toBe('\\(x_1 \\& y\\)');
+		expect(fragment('h^{-1}(L)', true)).toBe('\\(h^{-1}(L)\\)');
+		const struck = (c: string) => `\\class{loom-del}{\\enclose{horizontalstrike}{${c}}}`;
+		const html = (s: string) => s.replaceAll('&', '&amp;').replace('~', '\u00a0');
+		const [first, second, third] = html(was).slice(5).split(/\\\\|&amp;/);
+		expect(changed(fragment(was), fragment(now), {}, 6)).toBe(
+			`<del>\\[\\begin{aligned}&amp;${struck(first)}\\\\${struck(second)}&amp;${struck(third)}\\end{aligned}\\]</del><ins>\\[\\begin{aligned}${html(now)}\\end{aligned}\\]</ins>`
+		);
+		expect(changed('\\begin{align}a \\\\&= b \\& c\\end{align}', 'x')).toBe(`<del>\\begin{align}${struck('a ')}\\\\&amp;${struck('= b \\&amp; c')}\\end{align}</del><ins>x</ins>`);
+		// a cell holding an environment is struck whole, by the card's own strike
+		expect(changed('\\[a & \\begin{matrix}b\\end{matrix}\\]', '\\[c\\]')).toBe('<del>\\[a &amp; \\begin{matrix}b\\end{matrix}\\]</del><ins>\\[c\\]</ins>');
 	});
 });

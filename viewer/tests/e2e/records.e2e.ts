@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// Comments and suggestions on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words; hovering a mark shows its card over the page, by its words and never on them, and a click holds it until ×, Escape or a click elsewhere; a note's card resolves it, a suggestion's keeps, undoes and discards it, and nothing takes a column beside the page.
+// Comments and suggestions on the page, against a stand-in for `loom serve` (`stand-in.ts`) that keeps the records the viewer files: a selection files a note, in a result or in the prose outside every result, which is drawn on its words; hovering a mark shows its card over the page, by its words and never on them, and a click holds it until ×, Escape or a click elsewhere; a note's card resolves it, a suggestion's keeps, undoes and discards it, its changed formulas shown whole, struck then as they are now, typeset within its card, an `align`'s rows as a display; and nothing takes a column beside the page.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -251,3 +251,34 @@ test('words in the prose outside every result file a note on their paragraph, na
 	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
 	expect(errors).toEqual([]);
 });
+
+/** The suggestions of the author's review of relloc: formulas changed inside them, and an `align`'s rows changed. */
+const ALIGN = String.raw`&h^{-1}(\iota^*L_{\mathcal Y^T/\mathcal Y})^f \to h^{-1}(L_{M^T/\mathcal Y})^f \xrightarrow{h^{-1}(\beta^f)} h^{-1}(L_{M^T/\mathcal Y^T})^f \to \dots\\\dots \to ~& h^{0}(\iota^*L_{\mathcal Y^T/\mathcal Y})^f`;
+const FAULTS: [string, string, string, number][] = [
+	['formulas changed inside them', String.raw`Because \(T\) acts trivially on \(\mathcal M^T\) and \(\mathcal Y^T\), \(L_{\mathcal M^T/\mathcal Y^T}\) is of pure weight zero`, String.raw`Because \(T\) acts trivially on \(M^T\) and \(\mathcal Y^T\), \(L_{M^T/\mathcal Y^T}\) is of pure weight zero`, 0],
+	['an align’s rows', ALIGN, ALIGN.replaceAll('\\iota^*', '(\\pi^T)^*'), 2]
+];
+for (const [name, old, now, displays] of FAULTS) {
+	test(`a suggestion on ${name} shows each changed formula whole, struck then as it is now, typeset with no error and within the card`, async ({ page }) => {
+		await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
+		await keeping(page, [{ id: 's-aaaaaaaa', by: 'agent', time: '2026-12-02T10:00:00+00:00', body: '', state: 'placed', result: 1, span: [4, 15], now: old, boxes: [words], old, new: now }]);
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto('/');
+		const at = await middleOf(page, 'suggestion');
+		await page.mouse.click(at.x, at.y);
+		const card = page.locator('.card[data-record="s-aaaaaaaa"]');
+		const edit = card.locator('.edit');
+		await expect(edit.locator('del mjx-container').first()).toBeAttached();
+		await expect(edit.locator('ins mjx-container').first()).toBeAttached();
+		await expect(edit.locator('mjx-container[display="true"]')).toHaveCount(displays);
+		await expect(edit.locator('[data-mml-node="merror"], code.unset')).toHaveCount(0);
+		await expect(edit).not.toContainText('\\');
+		const box = (await card.boundingBox())!;
+		for (const f of await edit.locator('mjx-container').all()) {
+			const b = (await f.boundingBox())!;
+			expect(b.x >= box.x && b.x + b.width <= box.x + box.width).toBe(true);
+		}
+		// a display wider than the card scrolls sideways inside it
+		for (const f of await edit.locator('mjx-container[display="true"]').all()) expect(await f.evaluate((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto')).toBe(true);
+	});
+}
