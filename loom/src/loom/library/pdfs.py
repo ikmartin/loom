@@ -1,0 +1,310 @@
+"""The person's folder of PDFs (`[library] folder` in their own settings), scanned on their act for the works that lack a PDF, and each match proposed in Review until Copy keeps it as a dropped PDF is kept (`fetch.attach`) or Not this sets it aside for good (`ASIDE` in the library's log).
+
+Loom only reads the folder: it follows no link, takes a file as a PDF by its first bytes alone, and never reads a file's name as evidence. Each file is read once for as long as its size and time hold, in loom's cache (`CACHE`); what matched for a quilt is kept beside it (`_found`), so a match is proposed only while its file stands and its work still lacks a PDF. A match is an arXiv number or DOI on the first page or in the metadata equal to the entry's, or the entry's whole title, between line breaks of the first page or as the PDF's title field, with its first author's surname on that page or in the PDF's author field.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import re
+import threading
+from pathlib import Path
+from typing import Any
+
+import pypdfium2 as pdfium
+
+from loom import door, fence, pdfmap, person, records
+from loom.library import bib, find, node, store
+
+#: The library's log events: a work's PDF set aside for good, and a scan's counts.
+ASIDE, SCANNED = "set-aside", "scanned"
+#: The largest PDF loom keeps, in bytes; one larger is never proposed.
+LARGEST = 128 * 1024 * 1024
+#: Where each file read is remembered, under loom's cache, by its path with its size and time.
+CACHE = Path("library") / "pdfs.json"
+_ARXIV = re.compile(
+    r"arxiv(?:\.org/(?:abs|pdf)/|\s*:\s*|\s+)(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?", re.I
+)
+_DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>]+")
+
+
+class Job:
+    """A scan running in the background for one quilt, with how far it is (`seen` of `total` files) and what the last one said (`said`: `scan`'s counts, or a refusal's `error`, `message` and the `folder` it named)."""
+
+    def __init__(self) -> None:
+        self.running, self.seen, self.total = False, 0, 0
+        self.said: dict[str, Any] | None = None
+        self._lock = threading.Lock()
+
+    def start(self, quilt: Path) -> bool:
+        """Start a scan of the folder for `quilt`; False where one runs already."""
+        with self._lock:
+            if self.running:
+                return False
+            self.running, self.seen, self.total, self.said = True, 0, 0, None
+        threading.Thread(target=self._run, args=(quilt,), name="loom-scan", daemon=True).start()
+        return True
+
+    def _run(self, quilt: Path) -> None:
+        try:
+            self.said = scan(quilt, by=records.PERSON, job=self)
+        except records.Refused as no:
+            named = folder()
+            self.said = {"error": no.code, "message": str(no), "folder": shown(named) if named else ""}
+        except OSError as why:
+            self.said = {"error": "unreadable", "message": str(why)}
+        finally:
+            self.running = False
+
+    def state(self) -> dict[str, Any]:
+        return {"running": self.running, "seen": self.seen, "total": self.total, "said": self.said}
+
+
+_JOBS: dict[str, Job] = {}
+
+
+def job(quilt: Path) -> Job:
+    """The one scan job of `quilt`, for as long as this process runs."""
+    return _JOBS.setdefault(str(quilt.resolve()), Job())
+
+
+def folder() -> Path | None:
+    """The person's folder of PDFs, `~` written out; None where they name none."""
+    named = str(person.read().settings["library"]["folder"]).strip()
+    return Path(named).expanduser() if named else None
+
+
+def shown(path: Path) -> str:
+    """`path` under the person's home folder as `~/…`."""
+    home = Path.home()
+    return f"~/{path.relative_to(home).as_posix()}" if path.is_relative_to(home) else str(path)
+
+
+def scan(quilt: Path, *, by: str, job: Job | None = None) -> dict[str, Any]:
+    """Scan the person's folder for PDFs of the quilt's works that lack one.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    by : str
+        Who asked, as the library's log says it.
+    job : Job, optional
+        Told how many files there are and how many are looked at, as the scan goes.
+
+    Returns
+    -------
+    dict
+        The folder as the person reads it, the `files` looked at, those `read` anew, the `pdfs` among them all, the matches `proposed` now, and the works still `missing` a PDF with none proposed.
+
+    Raises
+    ------
+    records.Refused
+        `no-folder` where the person names none; `no-such-folder` where it is not a folder.
+    """
+    root = folder()
+    if root is None:
+        raise records.Refused("no-folder", "name a folder of PDFs in Settings › Library first")
+    if not root.is_dir():
+        raise records.Refused("no-such-folder", f"{shown(root)} is no folder")
+    root = root.resolve()
+    paths = list(_walk(root))
+    if job is not None:
+        job.total = len(paths)
+    cache, fresh, readings = _load(fence.cache_dir() / CACHE), 0, {}
+    for p in paths:
+        with contextlib.suppress(OSError):
+            st = p.stat()
+            got = cache.get(str(p))
+            if not got or got.get("size") != st.st_size or got.get("mtime") != st.st_mtime_ns:
+                got, fresh = {"size": st.st_size, "mtime": st.st_mtime_ns, **_read(p, st.st_size)}, fresh + 1
+            readings[str(p)] = got
+        if job is not None:
+            job.seen += 1
+    kept = {k: v for k, v in cache.items() if not Path(k).is_relative_to(root)}
+    _save(fence.cache_dir() / CACHE, kept | readings)
+    lib = store.load(quilt)
+    works = _wanting(quilt, lib)
+    wanted = [(w.id, x) for w in works if (x := wants(w))]
+    matches = {(w, r["hash"]): {"work": w, "pdf": r["hash"], "file": f, **m} for w, x in wanted for f, r in readings.items() if r.get("pdf") and (m := match(x, r))}  # fmt: skip
+    _save(
+        _found(quilt), {"folder": str(root), "matches": sorted(matches.values(), key=lambda m: (m["work"], m["file"]))}
+    )
+    standing = proposals(quilt)
+    said = {"folder": shown(root), "files": len(paths), "read": fresh, "pdfs": sum(bool(r.get("pdf")) for r in readings.values())}  # fmt: skip
+    said |= {"proposed": len(standing), "missing": len({w.id for w in works} - {p["work"] for p in standing})}
+    store.log(quilt, SCANNED, by, **{k: v for k, v in said.items() if k != "folder"})
+    return said
+
+
+def proposals(quilt: Path) -> list[dict[str, Any]]:
+    """The matches the last scan found that wait for the person: their work still lacks a PDF, their file stands, and Not this has not set them aside. Each says its `work`, its `pdf` by hash, its `file`, how it matched (`how`: `arxiv`, `doi` or `title`, and `what`), the other works its file matches (`also`) and the other files its work matches (`rivals`)."""
+    found = _load(_found(quilt)).get("matches", [])
+    lib = store.load(quilt)
+    aside = {(e.get("work"), e.get("pdf")) for e in store.events(quilt) if e.get("event") == ASIDE}
+    out = []
+    for m in found:
+        w = lib.nodes.get(m.get("work", ""))
+        if w is not None and w.kind == node.REFERENCE and not w.pdf and (m["work"], m["pdf"]) not in aside and Path(m["file"]).is_file():  # fmt: skip
+            out.append(dict(m))
+    for m in out:
+        m["also"] = [x["work"] for x in out if x["pdf"] == m["pdf"] and x["work"] != m["work"]]
+        m["rivals"] = len({x["pdf"] for x in out if x["work"] == m["work"]}) - 1
+    return out
+
+
+def proposed(quilt: Path, work: str, pdf: str) -> dict[str, Any]:
+    """The proposal of PDF `pdf` for work `work`; refused (`no-such-proposal`) where none waits."""
+    got = next((m for m in proposals(quilt) if m["work"] == work and m["pdf"] == pdf), None)
+    if got is None:
+        raise records.Refused("no-such-proposal", "loom proposes no such PDF for this work now")
+    return got
+
+
+def copied(quilt: Path, work: str, pdf: str) -> bytes:
+    """The bytes of the PDF proposed for `work`, read again; refused (`changed`) where the file no longer has the hash it was proposed by."""
+    data = Path(proposed(quilt, work, pdf)["file"]).read_bytes()
+    if node.digest(data) != pdf:
+        raise records.Refused("changed", "the file changed since loom read it; scan again")
+    return data
+
+
+def set_aside(quilt: Path, work: str, pdf: str, *, by: str) -> None:
+    """Not this: PDF `pdf` is never proposed for work `work` again."""
+    proposed(quilt, work, pdf)
+    store.log(quilt, ASIDE, by, work=work, pdf=pdf)
+
+
+def wants(work: node.Node) -> dict[str, Any] | None:
+    """What a work's entry is matched by: its arXiv number and DOI (`ids`), its title's words and its first author's surname's; None for a body that holds no entry."""
+    entries = bib.read(work.body)
+    if not entries:
+        return None
+    e = entries[0]
+    ids = {k: v for k, v in (("arxiv", _arxiv(bib.arxiv(e))), ("doi", _doi(e.fields.get("doi", "")))) if v}
+    return {"ids": ids, "title": _words(e.fields.get("title", "")), "said": e.fields.get("title", ""), "surname": _words(_surname(e.fields.get("author", "")))}  # fmt: skip
+
+
+def match(want: dict[str, Any], reading: dict[str, Any]) -> dict[str, str] | None:
+    """How a file read (`_read`) matches a work's entry as `wants` gives it: `how` (`arxiv`, `doi`, `title`) and `what` matched; None where it does not."""
+    ids = set(reading.get("ids", []))
+    for how, what in want["ids"].items():
+        if f"{how}:{what}" in ids:
+            return {"how": how, "what": what}
+    title, surname = want["title"], want["surname"]
+    lines = reading.get("lines", [])
+    flat = f" {' '.join(lines)} | {reading.get('title', '')} "
+    if not title or not surname or f" {' '.join(title)} " not in flat:  # cheaply, before the words are compared
+        return None
+    words = " ".join(lines).split()
+    named = _run(words, surname, None) or _run(reading.get("author", "").split(), surname, None)
+    breaks = {0}
+    for line in lines:
+        breaks.add(max(breaks) + len(line.split()))
+    field = reading.get("title", "").split()
+    if field != title and _run(field, title, None):  # the PDF names itself by a longer title holding this one
+        return None
+    if named and (field == title or _run(words, title, breaks)):
+        return {"how": "title", "what": want["said"]}
+    return None
+
+
+def _run(words: list[str], want: list[str], breaks: set[int] | None) -> bool:
+    """Whether `want` stands in `words` as a run, beginning and ending at `breaks` where they are given."""
+    k = len(want)
+    return any(words[i : i + k] == want and (breaks is None or {i, i + k} <= breaks) for i in range(len(words) - k + 1))
+
+
+def _read(path: Path, size: int) -> dict[str, Any]:
+    """What a file says for matching: whether it is a PDF by its first bytes, its hash, the arXiv numbers and DOIs on its first page and in its metadata (`ids`), its title and author fields' words, and its first page's lines, as words."""
+    with path.open("rb") as f:
+        if f.read(5) != b"%PDF-" or size > LARGEST:
+            return {"pdf": False}
+        f.seek(0)
+        h = hashlib.sha256()
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    out: dict[str, Any] = {"pdf": True, "hash": f"sha256:{h.hexdigest()}", "ids": [], "title": "", "author": "", "lines": []}  # fmt: skip
+    with pdfmap.PDFIUM:
+        try:
+            doc = pdfium.PdfDocument(str(path))
+        except pdfium.PdfiumError:
+            return out
+        try:
+            meta = doc.get_metadata_dict()
+            text = doc[0].get_textpage().get_text_range() if len(doc) else ""
+        except pdfium.PdfiumError:
+            meta, text = {}, ""
+        finally:
+            doc.close()
+    said = "\n".join([text, *(meta.get(k, "") for k in ("Title", "Subject", "Keywords"))])
+    ids = {f"arxiv:{_arxiv(m[1])}" for m in _ARXIV.finditer(said)} | {f"doi:{_doi(m[0])}" for m in _DOI.finditer(said)}
+    out |= {"ids": sorted(ids), "title": " ".join(_words(meta.get("Title", ""))), "author": " ".join(_words(meta.get("Author", "")))}  # fmt: skip
+    out["lines"] = [" ".join(w) for line in text.splitlines() if (w := _words(line))]
+    return out
+
+
+def _walk(root: Path) -> list[Path]:
+    """Every regular file under `root`, no link followed or read, hidden names passed over, in order."""
+    out = []
+    for at, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not os.path.islink(os.path.join(at, d)))
+        out += [Path(at, n) for n in sorted(names) if not n.startswith(".") and not os.path.islink(os.path.join(at, n))]
+    return [p for p in out if p.is_file()]
+
+
+def _wanting(quilt: Path, lib: store.Library) -> list[node.Node]:
+    """The works the Library lists that lack a PDF: none a digest took from another work's bibliography alone."""
+    made = store.written(quilt)
+    return [w for w in lib.works() if not w.pdf and made.get(w.id, ("", ""))[1] != "extracted"]
+
+
+def _surname(authors: str) -> str:
+    """The first author's surname, as BibTeX writes the field: `Last, First` or `First Last`, braces kept whole."""
+    first = re.split(r"\s+and\s+", authors.strip(), maxsplit=1)[0]
+    parts, depth, cut = [], 0, 0
+    for i, c in enumerate(first + " "):
+        depth += (c == "{") - (c == "}")
+        if depth == 0 and c in ", ":
+            parts.append((first[cut:i], c))
+            cut = i + 1
+    if any(c == "," for _, c in parts):
+        return " ".join(p for p, _ in parts[: next(i for i, (_, c) in enumerate(parts) if c == ",") + 1])
+    named = [p for p, _ in parts if p]
+    return named[-1] if named else ""
+
+
+def _words(text: str) -> list[str]:
+    return find.plain(text, commands=False).split()
+
+
+def _arxiv(number: str) -> str:
+    return re.sub(r"v\d+$", "", number.strip().lower())
+
+
+def _doi(doi: str) -> str:
+    doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", doi.strip(), flags=re.I)
+    return doi.rstrip(".,;:)]}'").lower()
+
+
+def _found(quilt: Path) -> Path:
+    """Where the last scan's matches for `quilt` are kept, in loom's cache."""
+    return fence.cache_dir() / "library" / "found" / f"{hashlib.sha256(str(quilt.resolve()).encode()).hexdigest()[:16]}.json"  # fmt: skip
+
+
+def _load(path: Path) -> dict[str, Any]:
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _save(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}{door.TEMP}")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(tmp, path)

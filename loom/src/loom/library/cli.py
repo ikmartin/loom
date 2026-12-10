@@ -1,4 +1,4 @@
-"""`loom library`: the library's works, a search of its results, what the main document rests on, and digesting a work; and how `loom resolve` describes a node."""
+"""`loom library`: the library's works, a search of its results, what the main document rests on, digesting a work, and the person's scan of their folder of PDFs; and how `loom resolve` describes a node."""
 
 from __future__ import annotations
 
@@ -189,3 +189,21 @@ def attach(work: str, file: Path, quilt: Path) -> None:
     except (ValueError, OSError) as why:
         _say(f"{file} is no source loom reads: {why}", "")
     click.echo(f"Kept {file.name} as {find.head(ref, lib)}'s {'PDF' if pdf else 'TeX source'}, {made[:19]}….")
+
+
+@library.command("scan")
+@_QUILT
+def scan(quilt: Path) -> None:
+    """Scan your folder of PDFs, named in Settings › Library, for the works that lack one; each match waits in Review's Waiting for you, where Copy keeps it and Not this sets it aside. Loom only reads the folder, and reads again only the files whose size or time changed."""
+    from loom.library import pdfs
+
+    quilt = quilt.resolve()
+    try:
+        said = pdfs.scan(quilt, by=records.PERSON)
+    except records.Refused as no:
+        _say(str(no), "")
+    click.echo(f"Looked at {said['files']} files in {said['folder']}, {said['read']} read anew, {said['pdfs']} of them PDFs.")  # fmt: skip
+    click.echo(f"{said['proposed']} matches wait in Review; {said['missing']} works lack a PDF and none was found for them.")  # fmt: skip
+    lib = store.load(quilt)
+    for p in pdfs.proposals(quilt):
+        click.echo(f"  {store.entry_key(lib.nodes[p['work']].body)}: {pdfs.shown(Path(p['file']))}, by its {p['how']} {p['what']}")  # fmt: skip

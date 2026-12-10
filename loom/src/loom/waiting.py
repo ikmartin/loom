@@ -1,6 +1,6 @@
 """What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
-An item is a pending suggestion; an open comment an agent has spoken in, filing it or replying, unless an agent is left to answer the person's reply in it, since a comment only the person has written in never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the comment whose thread waits for an agent's answer, and beside a suggestion that waits for one, a library's task (`library.tasks`) last, on its work. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
+An item is a pending suggestion; an open comment an agent has spoken in, filing it or replying, unless an agent is left to answer the person's reply in it, since a comment only the person has written in never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the comment whose thread waits for an agent's answer, and beside a suggestion that waits for one, a library's task (`library.tasks`) last, on its work; or a PDF the scan of the person's folder proposes for a work (`pdf`, `library.pdfs`), just before the library's tasks. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from loom import confirmations, pdfmap, records, resolve, texsource
-from loom.library import bib, store, tasks
+from loom.library import bib, pdfs, store, tasks
 
 #: How far back the person's decisions are listed to be taken back.
 RECENT = records.RECENT
@@ -36,7 +36,7 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), a record's `variant` by its id ('' for none) and its `thread` of replies, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`. Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), a record's `variant` by its id ('' for none) and its `thread` of replies, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`, and a proposed PDF its `work` so named, its hash (`pdf`), the file it was `found` at, how it matched (`how`, `what`), the other works its file matches (`also`) and how many other files match its work (`rivals`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
     """
     asked = _asked(quilt)
     now, spots = records.place(quilt, document, out)
@@ -125,21 +125,22 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
 
 
 def _asked(quilt: Path) -> list[dict[str, Any]]:
-    """The library's tasks still open, oldest first, each naming its work by its entry's fields, for a row to name it as the Library does."""
+    """The PDFs the scan of the person's folder proposes, then the library's tasks still open, oldest first, each naming its work by its entry's fields, for a row to name it as the Library does."""
     lib, out = store.load(quilt), []
+    for p in pdfs.proposals(quilt):
+        found = {"found": pdfs.shown(Path(p["file"])), "how": p["how"], "what": p["what"], "also": [_work(lib, w) for w in p["also"]], "rivals": p["rivals"]}  # fmt: skip
+        out.append({"kind": "pdf", "id": f"pdf:{p['work']}:{p['pdf'][7:23]}", "state": "proposed", "work": _work(lib, p["work"]), "pdf": p["pdf"], **found, **_NOWHERE, "place": -1})  # fmt: skip
     for t, state in tasks.standing(quilt):
-        w = lib.nodes.get(t.record)
-        e = (bib.read(w.body) or [bib.Entry("misc", "")])[0] if w is not None else bib.Entry("misc", "")
         if state == "open":
-            work = {
-                "id": t.record,
-                "key": e.key,
-                "title": e.fields.get("title", ""),
-                "author": e.fields.get("author", ""),
-                "year": bib.year(e),
-            }
-            out.append({"kind": "task", "id": t.id, "state": "open", "asks": t.kind, "work": work, "by": t.by, "time": t.time, **_NOWHERE, "place": -1})  # fmt: skip
+            out.append({"kind": "task", "id": t.id, "state": "open", "asks": t.kind, "work": _work(lib, t.record), "by": t.by, "time": t.time, **_NOWHERE, "place": -1})  # fmt: skip
     return out
+
+
+def _work(lib: store.Library, work: str) -> dict[str, str]:
+    """A work as a row names it, by its entry's fields."""
+    w = lib.nodes.get(work)
+    e = (bib.read(w.body) or [bib.Entry("misc", "")])[0] if w is not None else bib.Entry("misc", "")
+    return {"id": work, "key": e.key, "title": e.fields.get("title", ""), "author": e.fields.get("author", ""), "year": bib.year(e)}  # fmt: skip
 
 
 def _order(item: dict[str, Any]) -> tuple[bool, int, float, int, int]:
