@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Library: whether loom fetches a work's TeX source from arXiv to digest it, on until the person turns it off; and their folder of PDFs, saved when they press Enter or leave the field, with Look now beside it, which scans it as the Library's column does and says what it found on a line kept for it (`scan`). `loom serve` reads both at each act.
+	// Settings › Library: whether loom fetches a work's TeX source from arXiv to digest it, on until the person turns it off; and their folder of PDFs, saved when they press Enter or leave the field, with Find PDFs beside it, which scans it as the Library's column does and says what it found on a line kept for it, until the field changes (`scan`). `loom serve` reads both at each act.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { mine } from '../mine.svelte';
 	import { scan } from '../scan.svelte';
@@ -20,7 +20,7 @@
 		if (value.trim() !== mine.settings.library.folder) void mine.set('library', 'folder', value.trim());
 	}
 
-	/** Look now: the folder as typed is written first, so the scan reads that one. */
+	/** Find PDFs: the folder as typed is written first, so the scan reads that one. */
 	async function look(): Promise<void> {
 		save();
 		await mine.settled();
@@ -38,7 +38,7 @@
 				void look();
 			}}
 		>
-			<input class="text mono" bind:value placeholder={words.pdfFolderPlaceholder} aria-label={words.pdfFolder} spellcheck="false" autocomplete="off" use:hovercard={{ text: words.pdfFolderHint, delay: QUICK }} onchange={save} />
+			<input class="text mono" bind:value placeholder={words.pdfFolderPlaceholder} aria-label={words.pdfFolder} spellcheck="false" autocomplete="off" use:hovercard={{ text: words.pdfFolderHint, delay: QUICK }} oninput={() => scan.forget()} onchange={save} />
 			<button class="act" type="submit" disabled={scan.running || !value.trim()} use:hovercard={{ text: library.scan.buttonHint(value.trim()), delay: QUICK }}>{words.look}</button>
 		</form>
 		<p class="said" role="status" aria-label={words.pdfFolder}>{scan.message}</p>

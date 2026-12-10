@@ -200,9 +200,12 @@ export type Item = {
 	/** A library's task: what it asks of an agent, and of which work, by its entry's fields; or a task to answer the person's reply in its record's thread. */
 	asks?: 'digest' | 'stubs' | 'reply';
 	work?: { id: string; key: string; title: string; author: string; year: string };
-	/** A PDF the scan of the person's folder proposes for `work`: its hash, the file it was found at, how it matched and what, the other works that file matches and how many other files match this work. */
+	/** A PDF the scan of the person's folder proposes for `work`: its hash, the file it was found at inside the folder, its title as it prints or its title field gives it, its pages and arXiv version, how it matched and what, the other works that file matches and how many other files match this work; one set aside has its work and hash alone. */
 	pdf?: string;
 	found?: string;
+	heading?: string;
+	pages?: number;
+	version?: string;
 	how?: 'arxiv' | 'doi' | 'title';
 	what?: string;
 	also?: { id: string; key: string; title: string; author: string; year: string }[];

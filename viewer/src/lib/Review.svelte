@@ -1,9 +1,10 @@
 <script lang="ts">
-	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
+	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes, or a scan of the person's folder of PDFs ends (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
 	import { tick, untrack } from 'svelte';
 	import { send, waiting, type Answer, type Item, type Reply, type State, type Waiting } from './api';
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
+	import { scan } from './scan.svelte';
 	import { ui } from './ui.svelte';
 	import { QUEUES, review as words, type Queue } from './words/review';
 
@@ -29,9 +30,9 @@
 	const mine = (q: Queue) => (QUEUES as readonly Queue[]).includes(q);
 	const deciding = $derived(ui.queue === 'decided');
 
-	// what waits, read afresh when a log, the PDF or a save changes
+	// what waits, read afresh when a log, the PDF or a save changes, or a scan of the person's folder ends
 	$effect(() => {
-		void [now?.records, now?.pdf, now?.pages];
+		void [now?.records, now?.pdf, now?.pages, scan.ended];
 		if (connected) untrack(() => void load());
 	});
 
@@ -123,7 +124,8 @@
 			unreply: ['/api/unreply', { id: record, reply: said }],
 			confirm: ['/api/confirm', { v: list?.pdf, result: item.result }],
 			copy: ['/api/library/copy', { work: item.work?.id, pdf: item.pdf }],
-			aside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf }]
+			aside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf }],
+			unaside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf, back: true }]
 		}[what] as [string, object];
 		busy = id;
 		const answer = await send(path, body);
@@ -131,7 +133,7 @@
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return null;
 		const at = all.findIndex((i) => i.id === id);
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
 		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.n !== said) } : item;

@@ -41,12 +41,12 @@ export const settings = {
 	fetch: 'Fetch TeX sources from arXiv',
 	fetchWhat: 'Where a work’s entry names an arXiv number, loom fetches its TeX source from arXiv to digest it exactly, when you or an agent digests that work. It fetches from arXiv only, and nothing else.',
 	fetchHint: (on: boolean) => (on ? 'Loom fetches a work’s TeX source from arXiv when it is digested. Click to stop it.' : 'Loom fetches nothing; a work is digested only from a source it already holds. Click to let it fetch from arXiv.'),
-	/** Library's folder of PDFs: its field, and Look now beside it, whose hover card is the Library's own (`library.scan.buttonHint`). */
+	/** Library's folder of PDFs: its field, and Find PDFs beside it, whose hover card is the Library's own (`library.scan.buttonHint`). */
 	pdfFolder: 'Your folder of PDFs',
-	pdfFolderWhat: 'A folder on this computer holding your papers’ PDFs, such as Zotero’s storage folder. Loom only reads it, when you ask: each PDF whose arXiv number or DOI is a work’s, or whose first page carries a work’s whole title and first author, waits in Review for you to copy into the library or set aside. Its files’ names are never read as evidence.',
+	pdfFolderWhat: 'A folder on this computer holding your papers’ PDFs, such as Zotero’s storage folder. Loom only reads it, when you ask: each PDF whose arXiv number or DOI is a work’s, or whose first page heads with a work’s whole title and first author, waits in Review for you to copy into the library or set aside. Its files’ names are never read as evidence.',
 	pdfFolderPlaceholder: '~/Zotero/storage',
 	pdfFolderHint: 'Type the folder’s path; leaving the field saves it, and Enter saves it and looks through it.',
-	look: 'Look now',
+	look: 'Find PDFs',
 	/** Notes' one setting: the field, Set…, Clear, and under them what is kept, that loom's dialog waits, or why the command was not set. */
 	command: 'New-note command',
 	commandWhat: 'Run when you choose New note, with no shell. Write `{link}`, `{quote}`, `{title}`, `{dir}` or `{quilt}` where each goes, or `{request}` for the path of a JSON file holding all five, which an editor that evaluates what it is given, such as `emacsclient -e`, must use. With none, loom writes the note in the quilt’s notes folder itself and opens it here.',

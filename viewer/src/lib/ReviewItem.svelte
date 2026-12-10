@@ -12,7 +12,7 @@
 	}
 
 	/** What takes each act back, by what was done. */
-	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', deleted: 'undo', resolved: 'reopen', confirmed: 'withdraw', asked: 'drop', dropped: 'redo' };
+	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', deleted: 'undo', resolved: 'reopen', confirmed: 'withdraw', asked: 'drop', dropped: 'redo', aside: 'unaside' };
 </script>
 
 <script lang="ts">
@@ -76,9 +76,11 @@
 	/** An edit's words, set as a formula where they were cut from one. */
 	const alone = (tex: string) => fragment(tex, item.span ? inMath(item.text, item.span[0]) : undefined);
 	const head = $derived(item.work ? short({ ...item.work, authors: item.work.author }) : item.head || (item.gone ? words.gone(item.gone.env, item.gone.label) : ''));
+	/** A found PDF as it names itself: its title, pages and arXiv version, so two files for one work read apart. */
+	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
+	const said = $derived(item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
@@ -122,7 +124,7 @@
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), ui.names, 4, 80)} />
 			{:else if item.kind === 'pdf'}
-				{decode(item.work?.title ?? '')} <span class="label">{words.pdf.found(item.found ?? '')}</span>
+				{decode(item.work?.title ?? '')}{#if item.found}{' '}<span class="label">{words.pdf.found(item.found, file)}</span>{/if}
 			{:else if item.work}
 				{decode(item.work.title)}
 			{:else if item.kind === 'comment'}
@@ -168,7 +170,7 @@
 			{#if item.kind === 'task'}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
 			{#if item.kind === 'pdf'}
 				<p class="title">{decode(item.work?.title ?? '')}</p>
-				<p class="found">{words.pdf.found(item.found ?? '')} {words.pdf.matched(item.how ?? '', item.how === 'title' ? decode(item.what ?? '') : (item.what ?? ''))}</p>
+				<p class="found">{words.pdf.found(item.found ?? '', file)} {words.pdf.matched(item.how ?? '', item.how === 'title' ? decode(item.what ?? '') : (item.what ?? ''))}</p>
 				{#if item.also?.length}<p>{words.pdf.also(item.also.map((w) => short({ ...w, authors: w.author })))}</p>{/if}
 				{#if item.rivals}<p>{words.pdf.rivals(item.rivals)}</p>{/if}
 				<p class="said">{words.pdf.what}</p>

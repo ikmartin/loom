@@ -30,7 +30,7 @@ export const review = {
 	} as Record<Queue | 'head', string>,
 	hovers: {
 		all: 'All that waits for you, in one list: suggestions, comments an agent has spoken in, Lean to confirm, and PDFs found for your works.',
-		pdfs: 'PDFs loom found in your folder for works that lack one, each with what matched. Copy keeps one in the library; Not this sets it aside for good.',
+		pdfs: 'PDFs loom found in your folder for works that lack one, each with what matched. Copy keeps one in the library; Not this sets it aside, and Decided takes that back.',
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
 		comments: 'Open comments an agent left, or replied to, unless your reply in one is left for an agent to answer. Reply to, resolve or delete each. A comment only you have written in never waits for you.',
@@ -55,15 +55,17 @@ export const review = {
 	},
 	/** A library's task, or a reply left for an agent to answer, by what it asks, in place of a row's kind; and what it says opened. */
 	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results', reply: 'Left for an agent: answer your reply' },
-	/** A PDF found in the person's folder: the row's kind, by what matched, saying where its file matches another work too or other files match its work; and, opened, where it was found, what matched, the doubles and what Copy and Not this do. */
+	/** A PDF found in the person's folder: the row's kind, by what matched, saying where its file matches another work too or other files match its work, and one set aside's under Decided; the file as it names itself; and, opened, where it was found, what matched, the doubles and what Copy and Not this do. */
 	pdf: {
 		kind: (how: string, also: number, rivals: number) => ['PDF found', ({ arxiv: 'by its arXiv number', doi: 'by its DOI', title: 'by its title and first author' } as Record<string, string>)[how], also && 'its file matches another work too', rivals && `${rivals + 1} files match this work`].filter(Boolean).join(' · '),
-		found: (path: string) => `Found at ${path}.`,
+		aside: 'PDF set aside',
+		file: (heading: string, pages: number, version: string) => [heading && `“${heading}”`, pages && count(pages, 'page', 'pages'), version && `arXiv ${version}`].filter(Boolean).join(', '),
+		found: (path: string, file: string) => `Found at ${path}${file ? `: ${file}` : ''}.`,
 		matched: (how: string, what: string) =>
 			how === 'arxiv' ? `Its first page or its metadata names arXiv ${what}, as the work’s entry does.` : how === 'doi' ? `Its first page or its metadata names the DOI ${what}, as the work’s entry does.` : `It carries the work’s whole title, “${what}”, on its first page or as its title, and its first author’s surname.`,
 		also: (works: string[]) => `The same file matches ${joined(works)} as well: copy it for the work it is, and set it aside for the other${works.length > 1 ? 's' : ''}.`,
 		rivals: (n: number) => `${count(n, 'other file matches', 'other files match')} this work as well, each on a row of its own: copy the one that is it.`,
-		what: 'Copy keeps a copy of the file in this quilt’s library, by its hash, as a PDF dropped on the work is kept; the file in your folder stays as it is. Not this sets it aside, and no scan proposes it for this work again.'
+		what: 'Copy keeps a copy of the file in this quilt’s library, by its hash, as a PDF dropped on the work is kept; the file in your folder stays as it is. Not this sets it aside: no scan proposes it for this work again until Decided takes that back.'
 	},
 	/** Before the last reply in a row's gist, by who wrote it. */
 	replied: (by: string) => (by === 'person' ? 'You replied:' : 'An agent replied:'),
@@ -128,7 +130,8 @@ export const review = {
 		reopen: 'Reopen',
 		withdraw: 'Withdraw',
 		copy: 'Copy',
-		aside: 'Not this'
+		aside: 'Not this',
+		unaside: 'Undo'
 	} as Record<string, string>,
 	hints: {
 		keep: 'Write the new text into the source in place of the old',
@@ -144,7 +147,8 @@ export const review = {
 		open: 'Open it to read the statement beside its Lean, then confirm',
 		withdraw: 'Take this confirmation back, as made by mistake; the one before it, if any, stands again',
 		copy: 'Keep a copy of this PDF as the work’s, in the quilt’s library',
-		aside: 'Not this work’s PDF: no scan proposes this file for it again'
+		aside: 'Not this work’s PDF: set it aside, so no scan proposes this file for it; Decided takes that back',
+		unaside: 'Take it back: loom proposes this file for this work again'
 	} as Record<string, string>,
 	/** A row once acted on, kept where it stood until Review is left. */
 	done: {
@@ -165,6 +169,6 @@ export const review = {
 	moved: (redone: boolean) => (redone ? 'An agent redid this edit; move off the list to see it' : 'This changed since; move off the list to see it'),
 	/** Why loom refused an act, by its code; the server's own message otherwise, as a sentence. */
 	refused: (code: string | undefined, message: string | undefined) =>
-		({ 'stale-pdf': 'A newer PDF replaced the one this was read against; try again.', changed: 'The file changed since loom read it: find PDFs in your folder again, from the Library.', 'no-such-proposal': 'Loom no longer proposes this PDF for this work.' } as Record<string, string>)[code ?? ''] ??
+		({ 'stale-pdf': 'A newer PDF replaced the one this was read against; try again.', changed: 'The file changed since loom read it: press Find PDFs again, in the Library.', 'no-such-proposal': 'Loom no longer proposes this PDF for this work.' } as Record<string, string>)[code ?? ''] ??
 		(message ? message.replace(/^(?!loom )[a-z](?=[a-z]* )/, (c) => c.toUpperCase()).replace(/(?<![.!?])$/, '.') : 'loom serve did not answer.')
 };
