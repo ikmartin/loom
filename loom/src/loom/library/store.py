@@ -22,7 +22,7 @@ from loom.library.node import Node
 ROOT = Path(".loom") / "library"
 NODES = ROOT / "nodes"
 DOCUMENTS = ROOT / "documents"
-#: The library's log, quilt-relative: `wrote` (nodes written, by hash), `digested` and `fetched` (a work's), one JSON line each.
+#: The library's log, quilt-relative: `wrote` (nodes written, by hash), `digested` and `fetched` (a work's), `set-aside` and `set-aside-taken-back` (a found PDF Not this set aside for a work, and Decided taking that back), one JSON line each.
 LOG = ROOT / "log.jsonl"
 #: The prefix of the library's ids where the quilt names none: `[library] prefix` in `quilt.toml`.
 PREFIX = "q"

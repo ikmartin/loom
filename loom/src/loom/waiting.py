@@ -36,15 +36,14 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`), a record's `variant` by its id ('' for none) and its `thread` of replies, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`, and a proposed PDF its `work` so named, its hash (`pdf`), the file it was `found` at, how it matched (`how`, `what`), the other works its file matches (`also`) and how many other files match its work (`rivals`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Both empty before the first good compile.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`, `pdf`), a record's `variant` by its id ('' for none) and its `thread` of replies, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`, and a proposed PDF its `work` so named, its hash (`pdf`), the file it was `found` at inside the folder, the file's own `heading`, `pages` and arXiv `version`, how it matched (`how`, `what`), the other works its file matches (`also`) and how many other files match its work (`rivals`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`, a PDF set `aside`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Before the first good compile, only the library's items and PDFs set aside.
     """
-    asked = _asked(quilt)
+    asked, since = _asked(quilt), (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
     now, spots = records.place(quilt, document, out)
     if now is None:
-        return asked, []
+        return asked, _aside(quilt, since)
     logs = records.read(quilt)
     folder = Path(document).parent.as_posix().removeprefix(".")
-    since = (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
 
     def on(r: records.Comment | records.Suggestion) -> dict[str, Any]:
         spot = spots.get(r.id, records.Spot("removed"))
@@ -121,19 +120,27 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
             head = resolve.title(current[found[c.id]]) if c.id in found else c.texts.get("head", c.on.env)
             done = {"kind": "confirmation", "id": c.id, "state": "confirmed", "done": "confirmed", "decided": c.time}
             decided.append({**done, **_NOWHERE, "head": head, "text": c.texts.get("statement", ""), "place": -1})
-    return sorted(items, key=_order) + asked, sorted(decided, key=lambda d: d["decided"], reverse=True)
+    return sorted(items, key=_order) + asked, sorted(
+        decided + _aside(quilt, since), key=lambda d: d["decided"], reverse=True
+    )
 
 
 def _asked(quilt: Path) -> list[dict[str, Any]]:
     """The PDFs the scan of the person's folder proposes, then the library's tasks still open, oldest first, each naming its work by its entry's fields, for a row to name it as the Library does."""
     lib, out = store.load(quilt), []
     for p in pdfs.proposals(quilt):
-        found = {"found": pdfs.shown(Path(p["file"])), "how": p["how"], "what": p["what"], "also": [_work(lib, w) for w in p["also"]], "rivals": p["rivals"]}  # fmt: skip
+        found = {"found": p["inside"], **{k: p.get(k) for k in ("heading", "pages", "version")}, "how": p["how"], "what": p["what"], "also": [_work(lib, w) for w in p["also"]], "rivals": p["rivals"]}  # fmt: skip
         out.append({"kind": "pdf", "id": f"pdf:{p['work']}:{p['pdf'][7:23]}", "state": "proposed", "work": _work(lib, p["work"]), "pdf": p["pdf"], **found, **_NOWHERE, "place": -1})  # fmt: skip
     for t, state in tasks.standing(quilt):
         if state == "open":
             out.append({"kind": "task", "id": t.id, "state": "open", "asks": t.kind, "work": _work(lib, t.record), "by": t.by, "time": t.time, **_NOWHERE, "place": -1})  # fmt: skip
     return out
+
+
+def _aside(quilt: Path, since: str) -> list[dict[str, Any]]:
+    """The PDFs Not this set aside since `since` and not taken back, as Decided lists them, each on its work."""
+    lib = store.load(quilt)
+    return [{"kind": "pdf", "id": f"pdf:{w}:{h[7:23]}", "state": "aside", "done": "aside", "decided": t, "work": _work(lib, w), "pdf": h, **_NOWHERE, "place": -1} for (w, h), t in pdfs.aside(quilt).items() if t >= since]  # fmt: skip
 
 
 def _work(lib: store.Library, work: str) -> dict[str, str]:

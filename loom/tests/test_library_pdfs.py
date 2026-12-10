@@ -1,4 +1,4 @@
-"""The person's folder of PDFs, scanned for the works that lack one: matches by arXiv number, DOI, and whole title with the first author's surname, and nothing nearer; links and files that are no PDF passed over; a second scan reading nothing unchanged; Copy keeping the PDF by hash, Not this holding, both from the viewer's page; and the scan and the copy refused to an agent. Every PDF is written by the test into a made-up folder."""
+"""The person's folder of PDFs, scanned for the works that lack one: matches by the file's own arXiv number or DOI, and by whole title with the first author's surname, and nothing nearer or cited; links and files that are no PDF passed over; a second scan reading nothing unchanged; Copy keeping the PDF by hash, Not this holding until Decided takes it back, all from the viewer's page; a scan cut short keeping what it read; and the scan and the attach refused to an agent's command. Every PDF is written by the test into a made-up folder."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from loom import person, records, waiting
+from loom import fence, person, records, waiting
 from loom.cli import main
 from loom.library import pdfs, store
 from loom.library.node import Node
@@ -54,14 +54,74 @@ def _found(quilt: Path) -> dict[str, tuple[str, str]]:
 
 
 def test_a_pdf_matches_by_arxiv_number_by_doi_and_by_title_with_author(quilt: Path, folder: Path) -> None:
-    said = pdfs.scan(quilt, by=records.PERSON)
+    logged = store.events(quilt)
+    said = pdfs.scan(quilt)
     assert (said["files"], said["read"], said["pdfs"], said["proposed"], said["missing"]) == (3, 3, 3, 3, 1)
     assert _found(quilt) == {
         ARX.id: ("arxiv", "2401.01234"),
         DOI.id: ("doi", "10.1000/abc.5"),
         TITLE.id: ("title", "Equivariant intersection theory"),
     }
-    assert [e for e in store.events(quilt) if e["event"] == pdfs.SCANNED][-1]["proposed"] == 3
+    assert store.events(quilt) == logged  # nothing of the person's folder goes into the quilt
+    # a match is the folder's only while the person names that folder
+    person.save({"library": {"folder": str(folder.parent)}})
+    assert pdfs.proposals(quilt) == []
+
+
+CITED = {
+    "Cobordism": (
+        "Thom, René",
+        ["On the h-principle", "Jane Doe", "Abstract. We use a result of Thom.", "1 Introduction", "Cobordism", "blah"],
+        {},
+    ),  # fmt: skip
+    "Stable homotopy and generalised homology": (
+        "Adams, J. F.",
+        [
+            "A short note",
+            "B. Author",
+            "References",
+            "[1] J. F. Adams,",
+            "Stable homotopy and generalised homology",
+            "Chicago 1974",
+        ],
+        {},
+    ),  # fmt: skip
+    "Elliptic cohomology": (
+        "Segal, Graeme",
+        ["Proceedings of X", "Contents", "Elliptic cohomology", "G. Segal ..... 1", "Other paper", "A. Other ..... 20"],
+        {"Title": "Proceedings of X"},
+    ),  # fmt: skip
+    "Collected papers": ("Milnor, John", ["Some paper", "In memory of John Milnor", "Collected papers"], {}),
+    "Moduli of curves and their stacks": (
+        "Mumford, David",
+        [
+            "[1] A. Writer, A book, 1990",
+            "[2] B. Writer, Another, 1991",
+            "Moduli of curves and their stacks",
+            "D. Mumford",
+            "[3] C. Writer, A third, 1992",
+        ],
+        {},
+    ),  # fmt: skip
+    "Lie groups and their actions": ("Bott, Raoul", ["Erratum", "Lie groups and their actions", "Raoul Bott"], {}),
+}
+
+
+def test_an_id_the_page_cites_and_a_title_it_does_not_bear_are_no_match(quilt: Path, tmp_path: Path) -> None:
+    f = tmp_path / "cited"
+    f.mkdir()
+    works = [Node(f"q-{10 + i:04d}-ref", "reference", f"@article{{K{i},\n  author = {{{a}}},\n  title = {{{t}}},\n  year = {{2000}},\n}}\n") for i, (t, (a, _, _)) in enumerate(CITED.items())]  # fmt: skip
+    store.write(quilt, works, how="gathered", by="loom")
+    for i, (_, lines, info) in enumerate(CITED.values()):
+        (f / f"{i}.pdf").write_bytes(pdf(lines, **info))
+    # arXiv numbers cited below the top block, in a sentence of it, by an erratum, or on a reference list
+    (f / "a.pdf").write_bytes(pdf(["A note on widgets", "B. Writer", "Abstract", "We extend arXiv:2401.01234 and arXiv:2305.00001."]))  # fmt: skip
+    (f / "b.pdf").write_bytes(pdf(["A sequel to arXiv:2401.01234", "B. Writer"]))
+    (f / "c.pdf").write_bytes(pdf(["Erratum to Widgets", "arXiv:2401.01234", "Jane Smith"]))
+    (f / "d.pdf").write_bytes(pdf(["[1] J. Smith, Widgets", "arXiv:2401.01234", "[2] N. Okafor, doi:10.1000/abc.5", "[3] A. Nother, Gizmos"]))  # fmt: skip
+    person.save({"library": {"folder": str(f)}})
+    said = pdfs.scan(quilt)
+    assert (said["pdfs"], said["proposed"]) == (len(CITED) + 4, 0)
 
 
 def test_a_near_title_a_title_without_its_author_and_a_file_s_name_are_no_match(quilt: Path, tmp_path: Path) -> None:
@@ -75,10 +135,10 @@ def test_a_near_title_a_title_without_its_author_and_a_file_s_name_are_no_match(
     # a longer title broken where the shorter one ends, which its title field gives whole
     (f / "f.pdf").write_bytes(pdf(["Equivariant intersection theory", "for stacks", "Dan Edidin"], Title="Equivariant intersection theory for stacks"))  # fmt: skip
     person.save({"library": {"folder": str(f)}})
-    assert pdfs.scan(quilt, by=records.PERSON)["proposed"] == 0
+    assert pdfs.scan(quilt)["proposed"] == 0
     # the title field whole, with the surname on the page, is enough
     (f / "e.pdf").write_bytes(pdf(["Some running head", "Dan Edidin"], Title="Equivariant Intersection Theory"))
-    pdfs.scan(quilt, by=records.PERSON)
+    pdfs.scan(quilt)
     assert _found(quilt) == {TITLE.id: ("title", "Equivariant intersection theory")}
 
 
@@ -93,20 +153,20 @@ def test_a_file_that_is_no_pdf_and_a_link_out_of_the_folder_are_passed_over(quil
     os.symlink(outside / "w.pdf", f / "linked.pdf")
     os.symlink(outside / "sub", f / "folder")
     person.save({"library": {"folder": str(f)}})
-    said = pdfs.scan(quilt, by=records.PERSON)
+    said = pdfs.scan(quilt)
     assert (said["files"], said["pdfs"], said["proposed"]) == (1, 0, 0)
 
 
 def test_a_second_scan_reads_nothing_unchanged_and_proposes_nothing_new(quilt: Path, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
-    pdfs.scan(quilt, by=records.PERSON)
+    pdfs.scan(quilt)
     first = pdfs.proposals(quilt)
     reading = pdfs._read
     read: list[Path] = []
     monkeypatch.setattr(pdfs, "_read", lambda p, size: read.append(p) or reading(p, size))
-    said = pdfs.scan(quilt, by=records.PERSON)
+    said = pdfs.scan(quilt)
     assert (said["read"], read, pdfs.proposals(quilt)) == (0, [], first)
     (folder / "CD34" / "paper.pdf").write_bytes(pdf(["Nothing here"]))
-    said = pdfs.scan(quilt, by=records.PERSON)
+    said = pdfs.scan(quilt)
     assert said["read"] == 1 and read == [folder.resolve() / "CD34" / "paper.pdf"] and DOI.id not in _found(quilt)
 
 
@@ -116,7 +176,7 @@ def test_one_pdf_matching_two_works_and_two_matching_one_are_each_proposed_and_s
     (f / "both.pdf").write_bytes(pdf(["arXiv:2401.01234", "doi:10.1000/abc.5"]))
     (f / "again.pdf").write_bytes(pdf(["arXiv:2401.01234v1", "a second copy"]))
     person.save({"library": {"folder": str(f)}})
-    pdfs.scan(quilt, by=records.PERSON)
+    pdfs.scan(quilt)
     got = {(p["work"], Path(p["file"]).name): (p["also"], p["rivals"]) for p in pdfs.proposals(quilt)}
     assert got == {
         (ARX.id, "again.pdf"): ([], 1),
@@ -127,11 +187,11 @@ def test_one_pdf_matching_two_works_and_two_matching_one_are_each_proposed_and_s
 
 def test_no_folder_and_a_missing_one_are_refused_in_words(quilt: Path, tmp_path: Path) -> None:
     with pytest.raises(records.Refused, match="Settings › Library") as no:
-        pdfs.scan(quilt, by=records.PERSON)
+        pdfs.scan(quilt)
     assert no.value.code == "no-folder"
     person.save({"library": {"folder": str(tmp_path / "gone")}})
     with pytest.raises(records.Refused) as no:
-        pdfs.scan(quilt, by=records.PERSON)
+        pdfs.scan(quilt)
     assert no.value.code == "no-such-folder"
 
 
@@ -167,7 +227,9 @@ def test_the_scan_runs_in_the_background_and_copy_and_not_this_do_what_they_say(
         threading.Event().wait(0.02)
     assert job["said"]["proposed"] == 3 and job["seen"] == job["total"] == 3
     items = {i["work"]["id"]: i for i in waiting._asked(quilt)}
-    assert items[DOI.id]["kind"] == "pdf" and items[DOI.id]["found"].endswith("CD34/paper.pdf")
+    assert items[DOI.id]["kind"] == "pdf" and items[DOI.id]["found"] == "CD34/paper.pdf"
+    shows = {k: items[ARX.id][k] for k in ("found", "heading", "pages", "version")}
+    assert shows == {"found": "AB12/paper.pdf", "heading": "On some widgets", "pages": 1, "version": "v3"}
     status, kept = _ask(port, "POST", "/api/library/copy", {"work": ARX.id, "pdf": items[ARX.id]["pdf"]})
     assert status == 200 and kept["hash"] == items[ARX.id]["pdf"]
     assert store.document(quilt, kept["hash"], ".pdf").read_bytes().startswith(b"%PDF-")
@@ -175,13 +237,41 @@ def test_the_scan_runs_in_the_background_and_copy_and_not_this_do_what_they_say(
     assert work["pdf"] == kept["hash"]
     assert _ask(port, "POST", "/api/library/aside", {"work": DOI.id, "pdf": items[DOI.id]["pdf"]})[0] == 200
     assert set(_found(quilt)) == {TITLE.id}
-    pdfs.scan(quilt, by=records.PERSON)
+    pdfs.scan(quilt)
     assert set(_found(quilt)) == {TITLE.id}
     assert _ask(port, "POST", "/api/library/copy", {"work": DOI.id, "pdf": items[DOI.id]["pdf"]})[0] == 404
+    # Not this stands under Decided until it is taken back, and the PDF is proposed again
+    (gone,) = waiting._aside(quilt, "")
+    assert (gone["done"], gone["work"]["id"], gone["pdf"]) == ("aside", DOI.id, items[DOI.id]["pdf"])
+    back = {"work": DOI.id, "pdf": items[DOI.id]["pdf"], "back": True}
+    assert _ask(port, "POST", "/api/library/aside", back)[0] == 200
+    assert waiting._aside(quilt, "") == [] and set(_found(quilt)) == {TITLE.id, DOI.id}
+    assert _ask(port, "POST", "/api/library/aside", back)[0] == 404
+
+
+def test_a_scan_cut_short_keeps_what_it_read_and_says_why(quilt: Path, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    reading, read = pdfs._read, []
+
+    def failing(p: Path, size: int) -> dict[str, Any]:
+        if len(read) == 2:
+            raise RuntimeError("the disk went away")
+        read.append(p)
+        return reading(p, size)
+
+    monkeypatch.setattr(pdfs, "_read", failing)
+    monkeypatch.setattr(pdfs, "SAVE", 1)
+    job = pdfs.Job()
+    assert job.start(quilt)
+    for _ in range(200):
+        if not job.running:
+            break
+        threading.Event().wait(0.02)
+    assert job.state()["said"] == {"error": "unreadable", "message": "RuntimeError: the disk went away", "folder": str(folder)}  # fmt: skip
+    assert set(pdfs._load(fence.cache_dir() / pdfs.CACHE)) == {str(p) for p in read}
 
 
 def test_copy_refuses_a_file_changed_since_the_scan(quilt: Path, folder: Path) -> None:
-    pdfs.scan(quilt, by=records.PERSON)
+    pdfs.scan(quilt)
     (p,) = [p for p in pdfs.proposals(quilt) if p["work"] == ARX.id]
     Path(p["file"]).write_bytes(Path(p["file"]).read_bytes() + b"\n%changed\n")
     with pytest.raises(records.Refused) as no:
@@ -189,7 +279,7 @@ def test_copy_refuses_a_file_changed_since_the_scan(quilt: Path, folder: Path) -
     assert no.value.code == "changed"
 
 
-def test_an_agent_s_command_refuses_the_scan_and_the_copy(quilt: Path, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+def test_an_agent_s_command_refuses_the_scan_and_the_attach(quilt: Path, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     monkeypatch.setenv("CLAUDECODE", "1")
     for args in (["library", "scan"], ["library", "attach", "Smi24", str(folder / "AB12" / "paper.pdf")]):
         got = CliRunner().invoke(main, [*args, "--quilt", str(quilt)])
@@ -198,3 +288,13 @@ def test_an_agent_s_command_refuses_the_scan_and_the_copy(quilt: Path, folder: P
     monkeypatch.delenv("CLAUDECODE")
     got = CliRunner().invoke(main, ["library", "scan", "--quilt", str(quilt)])
     assert got.exit_code == 0 and "3 matches wait in Review" in got.output
+
+
+def test_a_file_s_heading_passes_over_a_journal_s_running_head_and_carries_a_broken_title_on() -> None:
+    assert (
+        pdfs._heading(
+            ["Transformation Groups, Vol. 2, No. 3, 1997", "EQUIVARIANT CHOW GROUPS FOR", "TORUS ACTIONS", "M. BRION"]
+        )
+        == "EQUIVARIANT CHOW GROUPS FOR TORUS ACTIONS"
+    )
+    assert pdfs._heading(["Cycle groups for Artin stacks", "Andrew Kresch"]) == "Cycle groups for Artin stacks"

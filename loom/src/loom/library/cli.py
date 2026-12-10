@@ -199,11 +199,11 @@ def scan(quilt: Path) -> None:
 
     quilt = quilt.resolve()
     try:
-        said = pdfs.scan(quilt, by=records.PERSON)
+        said = pdfs.scan(quilt)
     except records.Refused as no:
         _say(str(no), "")
     click.echo(f"Looked at {said['files']} files in {said['folder']}, {said['read']} read anew, {said['pdfs']} of them PDFs.")  # fmt: skip
     click.echo(f"{said['proposed']} matches wait in Review; {said['missing']} works lack a PDF and none was found for them.")  # fmt: skip
     lib = store.load(quilt)
     for p in pdfs.proposals(quilt):
-        click.echo(f"  {store.entry_key(lib.nodes[p['work']].body)}: {pdfs.shown(Path(p['file']))}, by its {p['how']} {p['what']}")  # fmt: skip
+        click.echo(f"  {store.entry_key(lib.nodes[p['work']].body)}: {p['inside']}, by its {p['how']} {p['what']}")  # fmt: skip
