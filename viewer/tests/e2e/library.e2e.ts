@@ -114,7 +114,7 @@ for (const width of [1440, 720]) {
 		expect(await library(page).locator('th button:visible').evaluateAll((bs) => bs.every((b) => b.getBoundingClientRect().height < 22))).toBe(true);
 
 		const column = page.getByRole('region', { name: 'Works' });
-		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1']);
+		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1', 'Find PDFs in your folder']);
 		await column.getByRole('button', { name: /Cited in your document/ }).click();
 		expect(await titles(page)).toEqual(['Gadget towers', 'Widgets and their Bounds']);
 		await column.getByRole('button', { name: /With a PDF or source/ }).hover();
@@ -176,7 +176,7 @@ test('a work only a digested work cites is left out of the list, its counts and 
 
 	// not in the list under any filter, counted nowhere, and not found by its words
 	const column = page.getByRole('region', { name: 'Works' });
-	await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1']);
+	await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1', 'Find PDFs in your folder']);
 	await expect(library(page).locator('tbody')).not.toContainText('Behrend');
 	await library(page).getByRole('searchbox').fill('behrend');
 	await expect(library(page).locator('tbody tr')).toHaveCount(0);
@@ -206,7 +206,7 @@ test('a work only a digested work cites is left out of the list, its counts and 
 	await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
 	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: BF.id, path: 'papers/kovac.pdf', replace: false } });
 	await library(page).getByRole('tab', { name: 'Works' }).click();
-	await expect(column.getByRole('button')).toHaveText(['Your works4', 'Cited in your document2', 'With a PDF or source2']);
+	await expect(column.getByRole('button')).toHaveText(['Your works4', 'Cited in your document2', 'With a PDF or source2', 'Find PDFs in your folder']);
 	await expect(library(page).locator('tbody tr')).toHaveCount(4);
 	await expect(library(page).locator('tbody')).toContainText('Behrend');
 });

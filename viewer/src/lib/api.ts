@@ -170,7 +170,7 @@ export type Todo = { file: string; line: number; text: string };
 
 /** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, either its thread of replies (and so a task to answer the person's reply, `asks` a `reply`), a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
 export type Item = {
-	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo';
+	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo' | 'pdf';
 	id: string;
 	state: string;
 	head: string;
@@ -200,6 +200,13 @@ export type Item = {
 	/** A library's task: what it asks of an agent, and of which work, by its entry's fields; or a task to answer the person's reply in its record's thread. */
 	asks?: 'digest' | 'stubs' | 'reply';
 	work?: { id: string; key: string; title: string; author: string; year: string };
+	/** A PDF the scan of the person's folder proposes for `work`: its hash, the file it was found at, how it matched and what, the other works that file matches and how many other files match this work. */
+	pdf?: string;
+	found?: string;
+	how?: 'arxiv' | 'doi' | 'title';
+	what?: string;
+	also?: { id: string; key: string; title: string; author: string; year: string }[];
+	rivals?: number;
 	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;

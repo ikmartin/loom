@@ -5,6 +5,7 @@
 	export function offered(item: Item, open: boolean): string[] {
 		if (item.kind === 'comment') return ['resolve', 'delete'];
 		if (item.kind === 'task') return ['drop'];
+		if (item.kind === 'pdf') return ['copy', 'aside'];
 		if (item.kind === 'confirmation') return open ? [] : ['open'];
 		if (item.kind !== 'suggestion') return [];
 		return item.state === 'placed' ? ['keep', 'discard'] : item.state === 'stale' && !item.made ? ['redo', 'discard'] : ['discard'];
@@ -15,7 +16,7 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
+	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent; a PDF found in the person's folder names its work too, with where it was found and what matched, and offers Copy and Not this. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
@@ -77,7 +78,7 @@
 	const head = $derived(item.work ? short({ ...item.work, authors: item.work.author }) : item.head || (item.gone ? words.gone(item.gone.env, item.gone.label) : ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
+	const said = $derived(item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
@@ -120,6 +121,8 @@
 				<span class="label">{words.replied(last.by)}</span> <Tex tex={last.body} />
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), ui.names, 4, 80)} />
+			{:else if item.kind === 'pdf'}
+				{decode(item.work?.title ?? '')} <span class="label">{words.pdf.found(item.found ?? '')}</span>
 			{:else if item.work}
 				{decode(item.work.title)}
 			{:else if item.kind === 'comment'}
@@ -163,6 +166,13 @@
 			{#if about === 'suggestion'}{@render talk()}{/if}
 			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : words.removed}</p>{/if}
 			{#if item.kind === 'task'}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
+			{#if item.kind === 'pdf'}
+				<p class="title">{decode(item.work?.title ?? '')}</p>
+				<p class="found">{words.pdf.found(item.found ?? '')} {words.pdf.matched(item.how ?? '', item.how === 'title' ? decode(item.what ?? '') : (item.what ?? ''))}</p>
+				{#if item.also?.length}<p>{words.pdf.also(item.also.map((w) => short({ ...w, authors: w.author })))}</p>{/if}
+				{#if item.rivals}<p>{words.pdf.rivals(item.rivals)}</p>{/if}
+				<p class="said">{words.pdf.what}</p>
+			{/if}
 			{#if item.kind === 'todo'}<p class="said">{words.fill}</p>{/if}
 			<p class="where">
 				{#if item.lines}{words.lines(item.file, item.lines)}{/if}
@@ -327,6 +337,12 @@
 	}
 	.body .acts {
 		margin-top: 6px;
+	}
+	.body .found {
+		overflow-wrap: anywhere;
+	}
+	.body .title {
+		font: 15px/1.35 var(--serif);
 	}
 	.refused {
 		margin: 4px 0 0 32px;

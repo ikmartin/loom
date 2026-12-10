@@ -125,6 +125,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 		'Suggestions to keep or discard3',
 		'Comments to answer or resolve1',
 		'Lean to confirm2',
+		'PDFs to copy0',
 		'To-dos in the paper1',
 		'Waiting for an agent0',
 		'Decided0'

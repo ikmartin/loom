@@ -2,7 +2,7 @@
 import { day } from './docs';
 
 /** The person's queues in Review's column, under Waiting for you: Everything first, then the rest by name. Below a rule come the to-dos in the paper and what waits for an agent (`BELOW`), and, at the column's foot, what was decided lately (`decided`). */
-export const QUEUES = ['all', 'suggestions', 'comments', 'confirmations'] as const;
+export const QUEUES = ['all', 'suggestions', 'comments', 'confirmations', 'pdfs'] as const;
 export const BELOW = ['todos', 'tasks'] as const;
 export type Queue = (typeof QUEUES)[number] | (typeof BELOW)[number] | 'decided';
 
@@ -23,12 +23,14 @@ export const review = {
 		suggestions: 'Suggestions to keep or discard',
 		comments: 'Comments to answer or resolve',
 		confirmations: 'Lean to confirm',
+		pdfs: 'PDFs to copy',
 		todos: 'To-dos in the paper',
 		tasks: 'Waiting for an agent',
 		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
 	hovers: {
-		all: 'All that waits for you, in one list: suggestions, comments an agent has spoken in, and Lean to confirm.',
+		all: 'All that waits for you, in one list: suggestions, comments an agent has spoken in, Lean to confirm, and PDFs found for your works.',
+		pdfs: 'PDFs loom found in your folder for works that lack one, each with what matched. Copy keeps one in the library; Not this sets it aside for good.',
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
 		comments: 'Open comments an agent left, or replied to, unless your reply in one is left for an agent to answer. Reply to, resolve or delete each. A comment only you have written in never waits for you.',
@@ -41,7 +43,8 @@ export const review = {
 		const mine = [
 			n.suggestions && count(n.suggestions, 'suggestion', 'suggestions'),
 			n.comments && count(n.comments, 'comment', 'comments'),
-			n.confirmations && `Lean to confirm on ${count(n.confirmations, 'result', 'results')}`
+			n.confirmations && `Lean to confirm on ${count(n.confirmations, 'result', 'results')}`,
+			n.pdfs && count(n.pdfs, 'PDF to copy', 'PDFs to copy')
 		].filter((x): x is string => !!x);
 		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
@@ -52,6 +55,16 @@ export const review = {
 	},
 	/** A library's task, or a reply left for an agent to answer, by what it asks, in place of a row's kind; and what it says opened. */
 	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results', reply: 'Left for an agent: answer your reply' },
+	/** A PDF found in the person's folder: the row's kind, by what matched, saying where its file matches another work too or other files match its work; and, opened, where it was found, what matched, the doubles and what Copy and Not this do. */
+	pdf: {
+		kind: (how: string, also: number, rivals: number) => ['PDF found', ({ arxiv: 'by its arXiv number', doi: 'by its DOI', title: 'by its title and first author' } as Record<string, string>)[how], also && 'its file matches another work too', rivals && `${rivals + 1} files match this work`].filter(Boolean).join(' · '),
+		found: (path: string) => `Found at ${path}.`,
+		matched: (how: string, what: string) =>
+			how === 'arxiv' ? `Its first page or its metadata names arXiv ${what}, as the work’s entry does.` : how === 'doi' ? `Its first page or its metadata names the DOI ${what}, as the work’s entry does.` : `It carries the work’s whole title, “${what}”, on its first page or as its title, and its first author’s surname.`,
+		also: (works: string[]) => `The same file matches ${joined(works)} as well: copy it for the work it is, and set it aside for the other${works.length > 1 ? 's' : ''}.`,
+		rivals: (n: number) => `${count(n, 'other file matches', 'other files match')} this work as well, each on a row of its own: copy the one that is it.`,
+		what: 'Copy keeps a copy of the file in this quilt’s library, by its hash, as a PDF dropped on the work is kept; the file in your folder stays as it is. Not this sets it aside, and no scan proposes it for this work again.'
+	},
 	/** Before the last reply in a row's gist, by who wrote it. */
 	replied: (by: string) => (by === 'person' ? 'You replied:' : 'An agent replied:'),
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
@@ -113,7 +126,9 @@ export const review = {
 		open: 'Confirm…',
 		undo: 'Undo',
 		reopen: 'Reopen',
-		withdraw: 'Withdraw'
+		withdraw: 'Withdraw',
+		copy: 'Copy',
+		aside: 'Not this'
 	} as Record<string, string>,
 	hints: {
 		keep: 'Write the new text into the source in place of the old',
@@ -127,7 +142,9 @@ export const review = {
 		dropReply: 'Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again',
 		confirm: 'Record that its Lean states what the statement states, as both stand now',
 		open: 'Open it to read the statement beside its Lean, then confirm',
-		withdraw: 'Take this confirmation back, as made by mistake; the one before it, if any, stands again'
+		withdraw: 'Take this confirmation back, as made by mistake; the one before it, if any, stands again',
+		copy: 'Keep a copy of this PDF as the work’s, in the quilt’s library',
+		aside: 'Not this work’s PDF: no scan proposes this file for it again'
 	} as Record<string, string>,
 	/** A row once acted on, kept where it stood until Review is left. */
 	done: {
@@ -140,12 +157,14 @@ export const review = {
 		back: 'Taken back.',
 		asked: '',
 		dropped: 'Taken back from the agent.',
-		replied: 'Replied; left for an agent to answer.'
+		replied: 'Replied; left for an agent to answer.',
+		copied: 'Copied into the library.',
+		aside: 'Set aside.'
 	} as Record<string, string>,
 	/** A row the logs moved on from while the pointer rested on the list, in place of its acts. */
 	moved: (redone: boolean) => (redone ? 'An agent redid this edit; move off the list to see it' : 'This changed since; move off the list to see it'),
 	/** Why loom refused an act, by its code; the server's own message otherwise, as a sentence. */
 	refused: (code: string | undefined, message: string | undefined) =>
-		({ 'stale-pdf': 'A newer PDF replaced the one this was read against; try again.' })[code ?? ''] ??
+		({ 'stale-pdf': 'A newer PDF replaced the one this was read against; try again.', changed: 'The file changed since loom read it: find PDFs in your folder again, from the Library.', 'no-such-proposal': 'Loom no longer proposes this PDF for this work.' } as Record<string, string>)[code ?? ''] ??
 		(message ? message.replace(/^(?!loom )[a-z](?=[a-z]* )/, (c) => c.toUpperCase()).replace(/(?<![.!?])$/, '.') : 'loom serve did not answer.')
 };

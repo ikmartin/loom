@@ -31,16 +31,22 @@ export const settings = {
 		appearance: { name: 'Appearance', hint: 'The theme, how rendered text reads in Markdown and Org pages and on the cards over the page, and whether the PDF’s pages turn dark.' },
 		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists.' },
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
-		library: { name: 'Library', hint: 'Whether loom may fetch a work’s TeX source from arXiv, to digest it exactly.' },
+		library: { name: 'Library', hint: 'Whether loom may fetch a work’s TeX source from arXiv, to digest it exactly, and the folder where it looks for your PDFs.' },
 		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
 		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, and the TeX engine it compiles with.' },
 		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
-	/** Library's one setting. */
+	/** Library's switch for fetching. */
 	fetch: 'Fetch TeX sources from arXiv',
 	fetchWhat: 'Where a work’s entry names an arXiv number, loom fetches its TeX source from arXiv to digest it exactly, when you or an agent digests that work. It fetches from arXiv only, and nothing else.',
 	fetchHint: (on: boolean) => (on ? 'Loom fetches a work’s TeX source from arXiv when it is digested. Click to stop it.' : 'Loom fetches nothing; a work is digested only from a source it already holds. Click to let it fetch from arXiv.'),
+	/** Library's folder of PDFs: its field, and Look now beside it, whose hover card is the Library's own (`library.scan.buttonHint`). */
+	pdfFolder: 'Your folder of PDFs',
+	pdfFolderWhat: 'A folder on this computer holding your papers’ PDFs, such as Zotero’s storage folder. Loom only reads it, when you ask: each PDF whose arXiv number or DOI is a work’s, or whose first page carries a work’s whole title and first author, waits in Review for you to copy into the library or set aside. Its files’ names are never read as evidence.',
+	pdfFolderPlaceholder: '~/Zotero/storage',
+	pdfFolderHint: 'Type the folder’s path; leaving the field saves it, and Enter saves it and looks through it.',
+	look: 'Look now',
 	/** Notes' one setting: the field, Set…, Clear, and under them what is kept, that loom's dialog waits, or why the command was not set. */
 	command: 'New-note command',
 	commandWhat: 'Run when you choose New note, with no shell. Write `{link}`, `{quote}`, `{title}`, `{dir}` or `{quilt}` where each goes, or `{request}` for the path of a JSON file holding all five, which an editor that evaluates what it is given, such as `emacsclient -e`, must use. With none, loom writes the note in the quilt’s notes folder itself and opens it here.',

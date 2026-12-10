@@ -150,6 +150,21 @@ export const library = {
 		/** The message's ×. */
 		dismiss: 'Clear this message'
 	},
+	/** The scan of the person's folder of PDFs: its button in the column, while it runs, and what it found or why it did not look, `folder` the setting as typed. */
+	scan: {
+		button: 'Find PDFs in your folder',
+		buttonHint: (folder: string) => (folder ? `Look through ${folder} for the PDFs of the works that lack one; each match waits in Review for you to copy or set aside. Loom only reads the folder.` : 'Name your folder of PDFs in Settings › Library, and loom looks through it for the works that lack one.'),
+		running: (seen: number, total: number) => (total ? `Looking through your folder: ${seen} of ${plural(total, 'file', 'files')}…` : 'Looking through your folder…'),
+		said: (s: { folder?: string; files?: number; read?: number; pdfs?: number; proposed?: number; missing?: number; error?: string }, folder: string) => {
+			if (s.error === 'no-folder') return 'No folder of PDFs is named yet: name one in Settings › Library.';
+			if (s.error === 'no-such-folder') return `${s.folder || folder} is not a folder on this computer, so loom looked at nothing.`;
+			if (s.error) return s.error === 'unanswered' ? 'loom serve did not answer.' : 'Loom could not read your folder.';
+			const [files, read, pdfs, proposed, missing] = [s.files ?? 0, s.read ?? 0, s.pdfs ?? 0, s.proposed ?? 0, s.missing ?? 0];
+			const looked = !files ? `${s.folder} holds no file.` : `Looked at ${plural(files, 'file', 'files')} in ${s.folder}${read === files ? '' : read ? `, ${read} new or changed since the last look` : ', none changed since the last look'}; ${pdfs === files ? (files === 1 ? 'it is a PDF' : 'all are PDFs') : `${pdfs} ${pdfs === 1 ? 'is a PDF' : 'are PDFs'}`}.`;
+			const found = proposed ? `${plural(proposed, 'match waits', 'matches wait')} in Review, under Waiting for you.` : missing ? 'None matches a work that lacks a PDF.' : 'Every work the Library lists has its PDF already.';
+			return [looked, found, missing ? `${plural(missing, 'work still lacks', 'works still lack')} a PDF.` : ''].filter(Boolean).join(' ');
+		}
+	},
 	/** Why loom refused an act, by its code; loom's own message is never shown. */
 	refused: (code: string | undefined, status: number) =>
 		({

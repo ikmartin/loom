@@ -121,7 +121,9 @@
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
 			reply: ['/api/reply', { id: record, body: said }],
 			unreply: ['/api/unreply', { id: record, reply: said }],
-			confirm: ['/api/confirm', { v: list?.pdf, result: item.result }]
+			confirm: ['/api/confirm', { v: list?.pdf, result: item.result }],
+			copy: ['/api/library/copy', { work: item.work?.id, pdf: item.pdf }],
+			aside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf }]
 		}[what] as [string, object];
 		busy = id;
 		const answer = await send(path, body);
@@ -129,7 +131,7 @@
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return null;
 		const at = all.findIndex((i) => i.id === id);
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
 		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.n !== said) } : item;

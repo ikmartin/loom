@@ -36,7 +36,7 @@ export const SETTINGS = {
 	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
 	files: { hide_aux: true, hide_agent_config: false },
 	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' },
-	library: { fetch: true },
+	library: { fetch: true, folder: '' },
 	notes: { command: '' }
 } as Record<string, Record<string, unknown>>;
 

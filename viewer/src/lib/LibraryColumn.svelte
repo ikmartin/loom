@@ -1,8 +1,10 @@
 <script lang="ts">
-	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card. Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open. At its foot, the message the last act left (`Said.svelte`).
+	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card, then Find PDFs in your folder and what the last scan of it found (`scan`). Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open. At its foot, the message the last act left (`Said.svelte`).
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { byline, decode, listed, markOf } from './library';
+	import { mine } from './mine.svelte';
 	import Said from './Said.svelte';
+	import { scan } from './scan.svelte';
 	import { FILTERS, shelf, type Filter } from './shelf.svelte';
 	import { library as words } from './words/library';
 
@@ -11,6 +13,7 @@
 		const cited = new Set(shelf.shelf?.cited ?? []);
 		return Object.fromEntries(Object.entries(FILTERS).map(([f, keep]) => [f, works.filter((w) => keep(w, cited)).length])) as Record<Filter, number>;
 	});
+	$effect(() => void scan.load());
 	const work = $derived(shelf.shown ? shelf.work(shelf.shown) : undefined);
 	const opened = $derived(shelf.shown ? shelf.opened[shelf.shown] : undefined);
 </script>
@@ -23,6 +26,10 @@
 				<span>{words.filters[f]}</span><span class="n">{counts[f]}</span>
 			</button>
 		{/each}
+		<div class="find">
+			<button class="look" disabled={scan.running} use:hovercard={{ text: words.scan.buttonHint(mine.settings.library.folder), place: 'beside', delay: QUICK }} onclick={() => void scan.start()}>{words.scan.button}</button>
+			{#if scan.message}<p class="meta" role="status" aria-label={words.scan.button}>{scan.message}</p>{/if}
+		</div>
 	</section>
 {:else}
 	<section class="part" aria-label={decode(work.title) || work.key}>
@@ -106,6 +113,23 @@
 	}
 	section > button {
 		justify-content: space-between;
+	}
+	.find {
+		margin-top: 10px;
+		padding-top: 6px;
+		border-top: 1px solid var(--rule);
+	}
+	button.look {
+		color: var(--link);
+	}
+	button.look:disabled {
+		color: var(--ink-faint);
+		cursor: default;
+	}
+	.find .meta {
+		margin-top: 4px;
+		line-height: 1.45;
+		overflow-wrap: anywhere;
 	}
 	.n {
 		color: var(--ink-faint);

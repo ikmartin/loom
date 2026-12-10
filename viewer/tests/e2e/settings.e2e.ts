@@ -104,7 +104,7 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await section(page, 'Library').click();
 	await expect(window(page)).toContainText('It fetches from arXiv only, and nothing else.');
 	await window(page).getByRole('switch', { name: 'Fetch TeX sources from arXiv' }).uncheck();
-	await expect.poll(() => server.settings().library).toEqual({ fetch: false });
+	await expect.poll(() => server.settings().library).toEqual({ fetch: false, folder: '' });
 	await page.keyboard.press('Escape');
 
 	await page.reload();

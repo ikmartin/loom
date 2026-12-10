@@ -13,7 +13,7 @@ export type Settings = {
 	appearance: { theme: Theme; typeface: Face; size: Size; width: Width; dark_pages: boolean };
 	files: { hide_aux: boolean; hide_agent_config: boolean };
 	reader: { leader: string; marks: boolean; zoom: number | 'fit'; review_copy: 'in place' | 'beside' };
-	library: { fetch: boolean };
+	library: { fetch: boolean; folder: string };
 	notes: { command: string };
 };
 type Table = keyof Settings;
@@ -26,7 +26,7 @@ export const DEFAULTS: Settings = {
 	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
 	files: { hide_aux: true, hide_agent_config: false },
 	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' },
-	library: { fetch: true },
+	library: { fetch: true, folder: '' },
 	notes: { command: '' }
 };
 
@@ -60,6 +60,8 @@ class Mine {
 	/** What is changed here and not yet written: waiting to be sent, and sent but not yet answered. */
 	#waiting: Changes = {};
 	#flying: Changes = {};
+	/** The writing under way, which ends once nothing waits to be written. */
+	#sending: Promise<void> | null = null;
 
 	constructor() {
 		if (typeof matchMedia !== 'undefined') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => (this.#system = e.matches));
@@ -82,12 +84,17 @@ class Mine {
 		}
 	}
 
-	/** Change `table.key` to `value` at once, and have it written. */
-	set<T extends Table, K extends keyof Settings[T]>(table: T, key: K, value: Settings[T][K]): void {
+	/** Change `table.key` to `value` at once, and have it written; settled once every change made so far is answered. */
+	set<T extends Table, K extends keyof Settings[T]>(table: T, key: K, value: Settings[T][K]): Promise<void> {
 		const change = { [table]: { [key]: value } };
 		this.settings = over(this.settings, change);
 		this.#waiting = over(this.#waiting, change);
-		void this.#send();
+		return (this.#sending ??= this.#send().finally(() => (this.#sending = null)));
+	}
+
+	/** Settled once every change made so far is answered. */
+	settled(): Promise<void> {
+		return this.#sending ?? Promise.resolve();
 	}
 
 	/** Set the person's new-note command, which `loom serve` keeps only once they choose Set in its own dialog, outside the browser; '' once kept, else why not in their words. The answer waits on that dialog. */
