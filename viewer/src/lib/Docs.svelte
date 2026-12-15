@@ -918,7 +918,7 @@
 />
 
 <div class="docs">
-	<div class="tabs" role="tablist" aria-label={words.tabs.label} use:strip={`${ui.shown} ${ui.tabs.length}`} use:reorder={(from, gap) => ui.move(from, gap)}>
+	<div class="tabs" role="tablist" aria-label={words.tabs.label} use:strip={`${ui.tab?.path} ${ui.moves}`} use:reorder={(from, gap) => ui.move(from, gap)}>
 		{#each ui.tabs as t, i (t.path ?? '')}
 			{@const path = t.path ?? now?.document ?? listing?.document ?? null}
 			{@const name = path?.split('/').pop() ?? ''}

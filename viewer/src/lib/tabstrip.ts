@@ -20,7 +20,7 @@ export function moved<T>(list: T[], from: number, gap: number): T[] {
 	return [...rest.slice(0, gap > from ? gap - 1 : gap), list[from], ...rest.slice(gap > from ? gap - 1 : gap)];
 }
 
-/** `use:strip={key}`: the tab shown brought into view whenever `key` or the strip's width changes. */
+/** `use:strip={key}`: the tab shown brought into view whenever `key` or the strip's width changes. The key names the tab shown and not the others, or closing one would scroll the strip from under the pointer. */
 export function strip(node: HTMLElement, _key: unknown) {
 	const reveal = () => {
 		const tab = node.querySelector('.tab.on, .tab[aria-selected="true"]')?.getBoundingClientRect();
@@ -40,7 +40,7 @@ export function strip(node: HTMLElement, _key: unknown) {
 	return { update: () => requestAnimationFrame(reveal), destroy: () => (sized.disconnect(), node.removeEventListener('wheel', wheel)) };
 }
 
-/** `use:reorder={move}`: a tab dragged along the strip, by anything but its ×, lands where the bar stands, told to `move` by its place and its gap (`moved`); Escape drops the drag. A press that moves less than `SLOP` stays a click. */
+/** `use:reorder={move}`: a tab dragged along the strip, by anything but its ×, lands where the bar stands, told to `move` by its place and its gap (`moved`); Escape drops the drag. A press that moves less than `SLOP` stays a click, and a drag let go in its own place is one. */
 export function reorder(node: HTMLElement, move: (from: number, gap: number) => void) {
 	let drag: { from: number; pointer: number; start: number; x: number; gap: number; on: 'pressed' | 'dragging' | 'dropped' } | null = null;
 	const tabs = () => [...node.querySelectorAll<HTMLElement>(':scope > .tab')];
@@ -101,11 +101,14 @@ export function reorder(node: HTMLElement, move: (from: number, gap: number) => 
 		drag = null;
 		still();
 		if (on === 'pressed') return;
+		const dropped = on === 'dragging' && e.type === 'pointerup';
+		const stays = gap === from || gap === from + 1;
+		if (dropped && stays) tabs()[from]?.querySelector<HTMLElement>('[role="tab"]')?.click();
 		// the click a browser sends after the release is the drag's end, not a tab's
 		const swallow = (c: Event) => (c.stopImmediatePropagation(), c.preventDefault());
 		window.addEventListener('click', swallow, { capture: true, once: true });
 		setTimeout(() => window.removeEventListener('click', swallow, true));
-		if (on === 'dragging' && e.type === 'pointerup') move(from, gap);
+		if (dropped && !stays) move(from, gap);
 	}
 
 	function key(e: KeyboardEvent): void {

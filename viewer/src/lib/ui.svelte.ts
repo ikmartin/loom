@@ -72,6 +72,8 @@ class Ui {
 	#shown = $state(-1);
 	/** Whether the quilt has no document to show, so no tab for one. */
 	#lacking = false;
+	/** How often the tab shown has been moved, which brings it into view (`strip`). */
+	moves = $state(0);
 	/** Record on the tab shown where it is read, which Docs sets; run before another tab shows and as the page goes. */
 	remember: () => void = () => {};
 	get shown(): number {
@@ -179,6 +181,7 @@ class Ui {
 	move(from: number, gap: number): void {
 		const shown = this.tab;
 		if (!this.tabs[from]) return;
+		if (from === this.#shown) this.moves++;
 		this.tabs = moved(this.tabs, from, gap);
 		this.#shown = shown ? this.tabs.indexOf(shown) : -1;
 		this.keepTabs();

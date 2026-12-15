@@ -64,6 +64,11 @@ test('no scrollbar stands in the strip with two tabs or with twenty, which a whe
 	await page.mouse.wheel(0, -5000);
 	await expect(tab(page, 'draft.tex')).toBeInViewport({ ratio: 1 });
 	await expect(tab(page, 'note-20.md')).not.toBeInViewport();
+	// another tab closed leaves the strip where it is, under the pointer
+	await strip(page).getByRole('button', { name: 'Close note-02.md' }).click();
+	await expect(tabs(page)).toHaveCount(20);
+	await page.waitForTimeout(100);
+	expect(await strip(page).evaluate((el) => el.scrollLeft)).toBe(0);
 	// a file opened again from the tree brings its tab back into view
 	await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'note-15.md' }).click();
 	await expect(tab(page, 'note-15.md')).toBeInViewport({ ratio: 1 });
@@ -101,7 +106,7 @@ test('a tab is dragged to another place, a bar standing where it will land, the 
 	await expect(tabs(page)).toHaveText(['draft.tex', 'note-02.md', 'note-01.md', 'note-04.md']);
 });
 
-test('Escape drops a drag, and a drag let go where it began moves nothing, neither selecting the tab', async ({ page }) => {
+test('Escape drops a drag, selecting nothing, and a drag let go where it began is a click', async ({ page }) => {
 	await stand(page, 3);
 	const order = ['draft.tex', 'note-01.md', 'note-02.md', 'note-03.md'];
 	await grab(page, 'note-01.md', (await apart(page, 'note-01.md', 'note-03.md')) + 40);
@@ -110,13 +115,12 @@ test('Escape drops a drag, and a drag let go where it began moves nothing, neith
 	await expect(strip(page)).not.toHaveAttribute('data-landing');
 	await page.mouse.up();
 	await expect(tabs(page)).toHaveText(order);
+	await expect(tab(page, 'note-03.md')).toHaveAttribute('aria-selected', 'true');
 	await grab(page, 'note-01.md', 12);
 	await expect(strip(page)).toHaveAttribute('data-dragging', '');
 	await expect(strip(page)).not.toHaveAttribute('data-landing');
 	await page.mouse.up();
 	await expect(tabs(page)).toHaveText(order);
-	await expect(tab(page, 'note-03.md')).toHaveAttribute('aria-selected', 'true');
-	await tab(page, 'note-01.md').click();
 	await expect(tab(page, 'note-01.md')).toHaveAttribute('aria-selected', 'true');
 });
 

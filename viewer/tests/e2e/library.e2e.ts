@@ -440,6 +440,25 @@ for (const width of [1440, 720]) {
 	});
 }
 
+test('a work’s tab closed, not the one shown, leaves the Library’s strip where a wheel left it', async ({ page }) => {
+	await open(page, 1440);
+	const strip = library(page).getByRole('tablist');
+	await page.addStyleTag({ content: '.library .tabs { width: 260px }' });
+	for (const i of [0, 1, 2]) {
+		await strip.getByRole('tab').first().click();
+		await library(page).getByRole('button', { name: /^Open .* in a tab of its own$/ }).nth(i).click();
+		await expect(strip.getByRole('tab')).toHaveCount(i + 2);
+	}
+	await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(60);
+	await strip.hover();
+	await page.mouse.wheel(0, -5000);
+	await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(0);
+	await strip.getByRole('button', { name: /^Close/ }).first().click();
+	await expect(strip.getByRole('tab')).toHaveCount(3);
+	await page.waitForTimeout(100);
+	expect(await strip.evaluate((el) => [el.scrollLeft, el.scrollWidth > el.clientWidth])).toEqual([0, true]);
+});
+
 test('a library task waits in Review under Waiting for an agent, naming its work as the Library does, and Drop takes it back there', async ({ page }) => {
 	await serve(page, { 1: pdf(['one']) });
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
