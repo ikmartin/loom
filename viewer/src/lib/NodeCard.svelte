@@ -170,7 +170,7 @@
 		{#if cited.length}
 			<h4>{words.page.usedHere}</h4>
 			<ul class="cited">
-				{#each cited as c, i (i)}<li><Tex tex={words.page.citedAt(c.file, c.line, c.within)} /></li>{/each}
+				{#each cited as c, i (i)}<li><Tex tex={words.page.citedAt(c.file, c.line, c.within, cited.some((x) => x.document !== c.document && x.file === c.file) ? c.document : '')} /></li>{/each}
 			</ul>
 		{/if}
 	{/if}

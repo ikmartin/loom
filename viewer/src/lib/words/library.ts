@@ -12,7 +12,7 @@ export const library = {
 	tabs: {
 		label: 'Works and the works open',
 		works: 'Works',
-		worksHint: 'Every work your document’s bibliography names, and any other you gave a PDF or digested, listed as a reference manager lists them. Click one to read it in a tab of its own.',
+		worksHint: 'Every work the bibliographies of this quilt’s documents name, and any other you gave a PDF or digested, listed as a reference manager lists them. Click one to read it in a tab of its own.',
 		close: (work: string) => `Close ${work}`,
 		/** A close's hover card; a work the list leaves out (`listed` false) opens again from a result's Uses. */
 		closeHint: (listed: boolean) => `Close this work’s tab; it opens again from ${listed ? 'Works' : 'a result’s Uses'}.`
@@ -27,7 +27,7 @@ export const library = {
 		digestedHint: 'How many results loom has read from each work, then how many it knows of and has not read yet.',
 		holds: (pdf: boolean, tex: boolean) => [pdf && 'PDF', tex && 'TeX'].filter(Boolean).join(' · '),
 		digested: (results: number, stubs: number) => [results - stubs > 0 && plural(results - stubs, 'result', 'results'), stubs > 0 && `${stubs} not read`].filter(Boolean).join(' · '),
-		empty: 'No works yet. After your document’s next good compile, loom lists each work its bibliography names here.',
+		empty: 'No works yet. Once a document of this quilt is open and compiles, loom lists each work its bibliography names here.',
 		none: 'No work matches.',
 		problems: (n: number) => `${plural(n, 'file', 'files')} of the library did not read, and loom passes over ${n === 1 ? 'it' : 'them'}.`,
 		open: (work: string) => `Open ${work} in a tab of its own`
@@ -36,11 +36,11 @@ export const library = {
 	filters: {
 		head: 'Works',
 		yours: 'Your works',
-		cited: 'Cited in your document',
+		cited: 'Cited in this quilt',
 		held: 'With a PDF or source',
 		hints: {
-			yours: 'The works your document’s bibliography names, whether or not it cites them yet, and any other you gave a PDF or digested. A work only a digested work cites opens from a result’s Uses.',
-			cited: 'Your works your document cites, as its last good compile read it.',
+			yours: 'The works the bibliographies of this quilt’s documents name, whether or not they are cited yet, and any other you gave a PDF or digested. A work only a digested work cites opens from a result’s Uses.',
+			cited: 'Your works that a document of this quilt cites, as its last good compile read it.',
 			held: 'Your works loom keeps a PDF or a TeX source of, so they can be read or digested here.'
 		}
 	},
@@ -48,8 +48,8 @@ export const library = {
 	work: {
 		holds: (pdf: boolean, tex: boolean) => (pdf && tex ? 'PDF and TeX source' : pdf ? 'PDF' : tex ? 'TeX source' : 'entry only'),
 		results: 'Results',
-		/** What the column says of a work with no result yet; one the list leaves out (`listed` false) has none the document can cite. */
-		noResults: (listed: boolean) => `Loom holds none of its results yet. Digest it${listed ? ', or cite one of them by number in your document' : ''}.`,
+		/** What the column says of a work with no result yet; one the list leaves out (`listed` false) has none a document can cite. */
+		noResults: (listed: boolean) => `Loom holds none of its results yet. Digest it${listed ? ', or cite one of them by number in a document' : ''}.`,
 		result: (name: string, mark: string, placed: boolean) => `${name}: ${mark}${placed ? '' : ' Loom does not know where it stands on this PDF.'}`,
 		/** Where a work has no PDF to read. */
 		noPdf: 'Loom holds no PDF of this work.',
@@ -87,17 +87,17 @@ export const library = {
 		buttonHint: (work: string) => `Digest ${work}: loom reads its results from its TeX source itself, or you leave it for an agent to read from its pages.`,
 		loom: 'Loom digests it, from its TeX source',
 		agent: 'Or leave it for an agent',
-		used: (n: number) => `what my document cites (${n})`,
+		used: (n: number) => `what this quilt cites (${n})`,
 		all: 'the whole work',
 		fetch: 'fetch its TeX source from arXiv',
 		askDigest: 'ask an agent to digest it',
 		askStubs: (n: number) => `ask an agent to read the ${plural(n, 'result', 'results')} not read`,
-		usedHint: 'The results your document cites by number and loom has not read, with what their statements point at in the same work, and its other results known and not read.',
+		usedHint: 'The results this quilt’s documents cite by number and loom has not read, with what their statements point at in the same work, and its other results known and not read.',
 		allHint: 'Every result its TeX source holds.',
 		allRead: 'Loom has read every result its TeX source holds.',
 		fetchHint: 'Fetch its TeX source and keep it, without digesting yet.',
 		askHint: 'An agent reads it when you tell one “do the tasks I left you in loom”. It waits in Review, under Waiting for an agent.',
-		noneUsed: 'None of the results your document cites from it is left to read.',
+		noneUsed: 'None of its results cited in this quilt is left to read.',
 		asked: 'An agent is asked this already; it waits in Review.',
 		foot: {
 			tex: 'Loom does this itself, now, reading each result exactly from the TeX source.',
@@ -117,7 +117,7 @@ export const library = {
 			ask: (w: string) => `Leaving ${w} for an agent…`,
 			give: (w: string) => `Keeping the PDF of ${w}…`
 		} as Record<string, (work: string) => string>,
-		/** What a digest read, `read` by name: one result by its name, else a count, the results the document cites told apart from what their statements use, and the one asked for apart from what its statement uses; then what it could not read. */
+		/** What a digest read, `read` by name: one result by its name, else a count, the results the documents cite told apart from what their statements use, and the one asked for apart from what its statement uses; then what it could not read. */
 		digested: (w: string, read: string[], asked: string, cited: number, chosen: string, waiting: string[]) => {
 			const n = read.length;
 			const said =
@@ -128,9 +128,9 @@ export const library = {
 						: n === 1
 							? `Read ${read[0]} from ${w}.`
 							: asked === 'used' && cited === n
-								? `Read the ${n} results your document cites from ${w}.`
+								? `Read the ${n} results this quilt cites from ${w}.`
 								: asked === 'used' && cited > 0
-									? `Read ${n} results from ${w}: the ${plural(cited, 'result', 'results')} your document cites, and ${n - cited} their statements use.`
+									? `Read ${n} results from ${w}: the ${plural(cited, 'result', 'results')} this quilt cites, and ${n - cited} their statements use.`
 									: `Read ${n} results from ${w}.`;
 			return said + (waiting.length ? ` Not read: ${waiting.join(', ')}.` : '');
 		},
@@ -204,10 +204,10 @@ export const library = {
 		askIt: 'ask an agent to read it',
 		uses: 'Uses',
 		usedBy: 'Used by',
-		/** Where your document cites it, as text: going there would leave the Library. */
-		usedHere: 'Cited in your document',
-		citedAt: (file: string, line: number, within: { result: string; note: string; proof: boolean } | null) =>
-			`${file}, line ${line}${within ? `, in ${within.proof ? 'the proof of ' : ''}${within.result}${within.note ? ` (${within.note.replace(/^\((.*)\)$/s, '$1')})` : ''}` : ''}`,
+		/** Where this quilt's documents cite it, as text: going there would leave the Library; with the document where several read the file it stands in (`of`). */
+		usedHere: 'Cited in this quilt',
+		citedAt: (file: string, line: number, within: { result: string; note: string; proof: boolean } | null, of = '') =>
+			`${file}, line ${line}${of && `, in ${of}`}${within ? `, in ${within.proof ? 'the proof of ' : ''}${within.result}${within.note ? ` (${within.note.replace(/^\((.*)\)$/s, '$1')})` : ''}` : ''}`,
 		go: 'show it on its page',
 		goHint: 'Move the page to where it stands',
 		elsewhere: (work: string) => `open ${work} at it`,
