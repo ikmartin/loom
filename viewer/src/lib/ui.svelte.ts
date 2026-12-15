@@ -3,6 +3,7 @@
 import { describe, readChord, type Chord, type Command } from './leader';
 import { mine } from './mine.svelte';
 import { clampZoom } from './zoom';
+import { moved } from './tabstrip';
 import type { Names } from './tex';
 import type { View } from './words/frame';
 import type { Queue } from './words/review';
@@ -65,7 +66,7 @@ class Ui {
 	get leader(): Chord {
 		return readChord(mine.settings.reader.leader);
 	}
-	/** Docs' tabs, the main document's first where it is open, and the one shown, by its place among them; -1 for none. */
+	/** Docs' tabs, in the order the person gave them, and the one shown, by its place among them; -1 for none. */
 	tabs = $state<DocsTab[]>([]);
 	#shown = $state(-1);
 	/** Record on the tab shown where it is read, which Docs sets; run before another tab shows and as the page goes. */
@@ -137,7 +138,7 @@ class Ui {
 		this.#shown = was.shown;
 	}
 
-	/** Show the quilt's file `path` in Docs, at `anchor` if one is given: its tab, where it has one, else a new one, Rendered, last; null is the main document, whose tab is first. */
+	/** Show the quilt's file `path` in Docs, at `anchor` if one is given: its tab, where it has one, else a new one, Rendered, last; null is the main document, whose new tab is first. */
 	open(path: string | null, anchor: string | null = null): void {
 		let i = this.tabs.findIndex((t) => t.path === path);
 		if (i !== this.#shown) this.remember();
@@ -157,6 +158,15 @@ class Ui {
 		this.remember();
 		this.#shown = i;
 		this.anchor = null;
+		this.keepTabs();
+	}
+
+	/** Move the tab at `from` into gap `gap` among the tabs (`moved`); the one shown stays shown. */
+	move(from: number, gap: number): void {
+		const shown = this.tab;
+		if (!this.tabs[from]) return;
+		this.tabs = moved(this.tabs, from, gap);
+		this.#shown = shown ? this.tabs.indexOf(shown) : -1;
 		this.keepTabs();
 	}
 

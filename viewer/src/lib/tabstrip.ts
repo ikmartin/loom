@@ -1,0 +1,128 @@
+// A strip of tabs, Docs' and the Library's: `strip` keeps the tab shown in view and scrolls the strip by any wheel, since it shows no scrollbar; `reorder` drags a tab to another place in it, `theme.css` drawing the bar where it will land. Neither knows what the tabs hold.
+import { hovercards } from './hovercards.svelte';
+
+/** Pixels of the next tab left showing beside the one brought into view, which say there are more. */
+const PEEK = 28;
+/** Pixels the pointer moves before a press on a tab is a drag, and from the strip's ends where a drag scrolls it. */
+const SLOP = 5;
+const EDGE = 32;
+/** How fast it scrolls there, in pixels a second. */
+const RATE = 1600;
+
+/** The gap among tabs at `spans`, left to right, that a tab dropped at `x` lands in, from 0 before the first to their number after the last. */
+export function landing(spans: { left: number; width: number }[], x: number): number {
+	return spans.filter((s) => s.left + s.width / 2 < x).length;
+}
+
+/** `list` with its item at `from` moved into gap `gap`, counted among the items as they stood. */
+export function moved<T>(list: T[], from: number, gap: number): T[] {
+	const rest = list.filter((_, i) => i !== from);
+	return [...rest.slice(0, gap > from ? gap - 1 : gap), list[from], ...rest.slice(gap > from ? gap - 1 : gap)];
+}
+
+/** `use:strip={key}`: the tab shown brought into view whenever `key` or the strip's width changes. */
+export function strip(node: HTMLElement, _key: unknown) {
+	const reveal = () => {
+		const tab = node.querySelector('.tab.on, .tab[aria-selected="true"]')?.getBoundingClientRect();
+		if (!tab) return;
+		const own = node.getBoundingClientRect();
+		const [before, after] = [tab.left - PEEK - own.left, tab.right + PEEK - own.right];
+		if (before < 0 || after > 0) node.scrollLeft += before < 0 ? before : Math.min(after, before);
+	};
+	const wheel = (e: WheelEvent) => {
+		if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || node.scrollWidth <= node.clientWidth) return;
+		e.preventDefault();
+		node.scrollLeft += e.deltaY * (e.deltaMode ? 16 : 1);
+	};
+	node.addEventListener('wheel', wheel, { passive: false });
+	const sized = new ResizeObserver(reveal);
+	sized.observe(node);
+	return { update: () => requestAnimationFrame(reveal), destroy: () => (sized.disconnect(), node.removeEventListener('wheel', wheel)) };
+}
+
+/** `use:reorder={move}`: a tab dragged along the strip, by anything but its ×, lands where the bar stands, told to `move` by its place and its gap (`moved`); Escape drops the drag. A press that moves less than `SLOP` stays a click. */
+export function reorder(node: HTMLElement, move: (from: number, gap: number) => void) {
+	let drag: { from: number; pointer: number; start: number; x: number; gap: number; on: 'pressed' | 'dragging' | 'dropped' } | null = null;
+	const tabs = () => [...node.querySelectorAll<HTMLElement>(':scope > .tab')];
+
+	function draw(): void {
+		if (drag?.on !== 'dragging') return;
+		const spans = tabs().map((t) => t.getBoundingClientRect());
+		const gap = (drag.gap = landing(spans, drag.x));
+		const stays = gap === drag.from || gap === drag.from + 1;
+		const at = (gap < spans.length ? spans[gap].left : spans[gap - 1].right) - node.getBoundingClientRect().left + node.scrollLeft;
+		node.toggleAttribute('data-landing', !stays);
+		node.style.setProperty('--landing', `${at}px`);
+	}
+
+	/** Scroll the strip while the pointer rests by one of its ends, the faster the nearer the end; `since` is the frame before. */
+	function creep(now: number, since = now): void {
+		if (drag?.on !== 'dragging') return;
+		const own = node.getBoundingClientRect();
+		const [before, after] = [own.left + EDGE - drag.x, drag.x - own.right + EDGE];
+		const depth = Math.min(1, Math.max(before, after) / EDGE);
+		if (depth > 0) {
+			node.scrollLeft += Math.sign(before - after) * -(RATE / 4 + RATE * depth) * ((now - since) / 1000);
+			draw();
+		}
+		requestAnimationFrame((next) => creep(next, now));
+	}
+
+	function still(): void {
+		node.removeAttribute('data-landing');
+		node.removeAttribute('data-dragging');
+		for (const t of tabs()) t.removeAttribute('data-dragged');
+	}
+
+	function down(e: PointerEvent): void {
+		const tab = (e.target as Element).closest<HTMLElement>('.tab');
+		if (drag || e.button !== 0 || !tab || (e.target as Element).closest('.icon-button')) return;
+		drag = { from: tabs().indexOf(tab), pointer: e.pointerId, start: e.clientX, x: e.clientX, gap: -1, on: 'pressed' };
+	}
+
+	function over(e: PointerEvent): void {
+		if (!drag || e.pointerId !== drag.pointer) return;
+		drag.x = e.clientX;
+		draw();
+		if (drag.on !== 'pressed' || Math.abs(drag.x - drag.start) < SLOP) return;
+		drag.on = 'dragging';
+		node.setPointerCapture(drag.pointer);
+		node.setAttribute('data-dragging', '');
+		tabs()[drag.from]?.setAttribute('data-dragged', '');
+		hovercards.disarm();
+		draw();
+		requestAnimationFrame(creep);
+	}
+
+	function up(e: PointerEvent): void {
+		if (!drag || e.pointerId !== drag.pointer) return;
+		if (e.type === 'pointerup') over(e);
+		const { on, from, gap } = drag;
+		drag = null;
+		still();
+		if (on === 'pressed') return;
+		// the click a browser sends after the release is the drag's end, not a tab's
+		const swallow = (c: Event) => (c.stopImmediatePropagation(), c.preventDefault());
+		window.addEventListener('click', swallow, { capture: true, once: true });
+		setTimeout(() => window.removeEventListener('click', swallow, true));
+		if (on === 'dragging' && e.type === 'pointerup') move(from, gap);
+	}
+
+	function key(e: KeyboardEvent): void {
+		if (drag?.on !== 'dragging' || e.key !== 'Escape') return;
+		e.stopImmediatePropagation();
+		e.preventDefault();
+		drag.on = 'dropped';
+		still();
+	}
+
+	node.addEventListener('pointerdown', down);
+	const heard = [['pointermove', over], ['pointerup', up], ['pointercancel', up], ['keydown', key]] as [string, EventListener][];
+	for (const [name, fn] of heard) window.addEventListener(name, fn, true);
+	return {
+		destroy() {
+			node.removeEventListener('pointerdown', down);
+			for (const [name, fn] of heard) window.removeEventListener(name, fn, true);
+		}
+	};
+}

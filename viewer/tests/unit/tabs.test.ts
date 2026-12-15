@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { landing, moved } from '../../src/lib/tabstrip';
 import { tabsFrom, ui } from '../../src/lib/ui.svelte';
 
 describe('Docs’ tabs', () => {
@@ -29,5 +30,22 @@ describe('Docs’ tabs', () => {
 		expect(ui.tabs.map((t) => t.path)).toEqual([null, 'c.org']);
 		ui.prune(new Set(['a.md']));
 		expect([ui.tabs.map((t) => t.path), ui.shown]).toEqual([[null], 0]);
+	});
+
+	it('move to the gap they are dropped in, counted as they stood, the one shown staying shown', () => {
+		const spans = [0, 100, 200].map((left) => ({ left, width: 100 }));
+		expect([-20, 49, 51, 149, 151, 260, 900].map((x) => landing(spans, x))).toEqual([0, 0, 1, 1, 2, 3, 3]);
+		const all = ['a', 'b', 'c', 'd'];
+		expect([0, 1, 2, 3, 4].map((gap) => moved(all, 1, gap).join(''))).toEqual(['bacd', 'abcd', 'abcd', 'acbd', 'acdb']);
+		expect(moved(all, 3, 0)).toEqual(['d', 'a', 'b', 'c']);
+
+		for (const name of ['x.md', 'y.md', 'z.md']) ui.open(name);
+		ui.show(1);
+		ui.move(1, 4);
+		expect([ui.tabs.map((t) => t.path), ui.opened]).toEqual([[null, 'y.md', 'z.md', 'x.md'], 'x.md']);
+		ui.move(1, 0);
+		expect([ui.tabs.map((t) => t.path), ui.shown]).toEqual([['y.md', null, 'z.md', 'x.md'], 3]);
+		ui.move(9, 0);
+		expect(ui.tabs).toHaveLength(4);
 	});
 });

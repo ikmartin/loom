@@ -10,9 +10,9 @@ export const DEFAULT_LEADER: Chord = { ctrl: true, alt: false, meta: false, shif
 
 /** The commands, each by the key that runs it after the leader; which are offered depends on the view, and in Docs on what it shows (`DOCS`). */
 export type Command = 'jump' | 'view' | 'tree' | 'settings' | 'docs' | 'library' | 'web' | 'review' | DocsCommand;
-/** Docs' own: the page before and after and a page by number, zoom in and out and fit to the width, the marks shown or hidden, the next and the previous note or suggestion, the review copy in place of the paper or beside it, and the tab shown closed. */
-export type DocsCommand = 'pageUp' | 'pageDown' | 'page' | 'zoomIn' | 'zoomOut' | 'fit' | 'marks' | 'next' | 'previous' | 'copy' | 'beside' | 'close';
-export const DOCS: readonly DocsCommand[] = ['pageUp', 'pageDown', 'page', 'zoomIn', 'zoomOut', 'fit', 'marks', 'next', 'previous', 'copy', 'beside', 'close'];
+/** Docs' own: the page before and after and a page by number, zoom in and out and fit to the width, the marks shown or hidden, the next and the previous note or suggestion, the review copy in place of the paper or beside it, and the tab shown moved one place left or right, or closed. */
+export type DocsCommand = 'pageUp' | 'pageDown' | 'page' | 'zoomIn' | 'zoomOut' | 'fit' | 'marks' | 'next' | 'previous' | 'copy' | 'beside' | 'moveLeft' | 'moveRight' | 'close';
+export const DOCS: readonly DocsCommand[] = ['pageUp', 'pageDown', 'page', 'zoomIn', 'zoomOut', 'fit', 'marks', 'next', 'previous', 'copy', 'beside', 'moveLeft', 'moveRight', 'close'];
 export const KEYS: Record<Command, string> = {
 	jump: 'k',
 	view: 'v',
@@ -33,6 +33,8 @@ export const KEYS: Record<Command, string> = {
 	previous: 'p',
 	copy: 'c',
 	beside: 'b',
+	moveLeft: '<',
+	moveRight: '>',
 	close: 'x'
 };
 

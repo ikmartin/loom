@@ -97,6 +97,8 @@ export const docs = {
 			previous: 'previous comment or suggestion',
 			copy: 'review copy or paper',
 			beside: 'paper and review copy side by side',
+			moveLeft: 'move this tab left',
+			moveRight: 'move this tab right',
 			close: 'close this tab'
 		}
 	},

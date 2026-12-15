@@ -156,15 +156,37 @@ kbd {
 	background: var(--neutral-wash);
 }
 
-/* a view's tabs, the Library's and Docs', in a strip over the view: each a name and its × (a lone button where it has none), the one shown on the view's paper, joined to it */
+/* a view's tabs, the Library's and Docs', in a strip over the view: each a name and its × (a lone button where it has none), the one shown on the view's paper, joined to it: the strip's line is its own shadow, which that tab covers, so nothing overflows; a strip wider than the view scrolls with no scrollbar (`tabstrip.ts`) */
 .tabs {
 	display: flex;
 	align-items: flex-end;
 	height: 36px;
 	padding: 0 var(--gap);
-	overflow-x: auto;
+	position: relative;
+	overflow: auto hidden;
+	scrollbar-width: none;
 	background: var(--leaf);
-	border-bottom: 1px solid var(--rule);
+	box-shadow: inset 0 -1px var(--rule);
+}
+/* a tab under way to another place, and the bar where it will land */
+.tabs[data-dragging] {
+	cursor: grabbing;
+}
+.tabs[data-dragging] * {
+	cursor: inherit;
+}
+.tab[data-dragged] {
+	opacity: 0.45;
+}
+.tabs[data-landing]::after {
+	content: '';
+	position: absolute;
+	left: calc(var(--landing) - 1.5px);
+	bottom: 0;
+	width: 3px;
+	height: 32px;
+	border-radius: 2px;
+	background: var(--link);
 }
 .tab {
 	display: inline-flex;
@@ -172,8 +194,8 @@ kbd {
 	flex: none;
 	max-width: 220px;
 	height: 32px;
-	margin-bottom: -1px;
 	padding: 0 4px 0 12px;
+	user-select: none;
 	font: inherit;
 	font-size: 12.5px;
 	color: var(--ink-soft);

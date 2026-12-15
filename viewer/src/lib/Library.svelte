@@ -8,6 +8,7 @@
 	import Said from './Said.svelte';
 	import { shelf, type Column } from './shelf.svelte';
 	import { ui } from './ui.svelte';
+	import { strip } from './tabstrip';
 	import Work from './Work.svelte';
 	import { library as words } from './words/library';
 
@@ -46,7 +47,7 @@
 </script>
 
 <section class="library" aria-label={words.name} ondragover={(e) => e.preventDefault()} ondrop={(e) => ((target = null), e.preventDefault())} role="presentation">
-	<div class="tabs" role="tablist" aria-label={words.tabs.label}>
+	<div class="tabs" role="tablist" aria-label={words.tabs.label} use:strip={`${shelf.shown} ${shelf.tabs.length}`}>
 		<button class="tab" role="tab" aria-selected={shelf.shown === null} use:hovercard={{ text: words.tabs.worksHint, delay: QUICK }} onclick={() => shelf.open(null)}>{words.tabs.works}</button>
 		{#each shelf.tabs as id (id)}
 			{@const w = shelf.work(id)}
