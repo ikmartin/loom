@@ -241,3 +241,28 @@ test('a quilt with no document has no document tab, and one named later, as Sett
 	await expect(page.locator('.reader.pages .sheet')).toBeAttached();
 	await expect.poll(() => told.at(-1)).toMatchObject({ opened: null, empty: false, top: { page: 1 } });
 });
+
+test('a note read again unchanged while it is first typeset still opens at its place', async ({ page }) => {
+	const server = await stand(page);
+	const formula = { html: `${html('a')}<p data-line="200"><span class="m-math">\\(x^2\\)</span></p>`, why: null, message: '', refused: [] };
+	let read = 0;
+	await page.route('**/api/page?*', (route) => (read++, route.fulfill({ json: formula })));
+	await opened(page, 'a.md');
+	const rendered = page.locator('.rendered');
+	await expect(rendered.locator('mjx-container')).toBeAttached();
+	await toLine(rendered, 61);
+	// typesetting waits for the quilt's macros, which come only once the page has been read again
+	let macros = () => {};
+	const held = new Promise<void>((done) => (macros = done));
+	await page.route('**/api/macros', async (route) => (await held, route.fulfill({ json: {} })));
+	read = 0;
+	await page.reload();
+	await expect.poll(() => read).toBeGreaterThan(0);
+	await expect(rendered).toContainText('Paragraph 60');
+	const was = read;
+	server.next({ pages: 2 });
+	await expect.poll(() => read).toBeGreaterThan(was);
+	macros();
+	await expect(rendered.locator('mjx-container')).toBeAttached();
+	await expect.poll(() => near(rendered, 61)).toBeLessThan(3);
+});

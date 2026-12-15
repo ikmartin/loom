@@ -34,6 +34,9 @@
 	let scroller: HTMLDivElement;
 	let body: HTMLDivElement;
 	let drawn = false;
+	/** Whether the page drawn has been typeset and scrolled to its place, and whether any has, which goes to its anchor once. */
+	let settled = false;
+	let placed = false;
 	let wanted: number | null = null;
 	let refused = $state<string[]>([]);
 	/** The page drawn, its boxes' checks apart (`unchecked`), and the digest of the file it was drawn from. */
@@ -63,10 +66,10 @@
 				refused = got.refused;
 				digest = got.digest ?? '';
 				if (got.html === null) return;
-				if (drawn && unchecked(got.html) === shown) return check(got.html);
+				if (settled && unchecked(got.html) === shown) return check(got.html);
+				settled = false;
 				shown = unchecked(got.html);
 				// a line asked for and not yet scrolled to, as when a save read the page again while it was first typeset, wins over the view's place; a page at its top stays there
-				const first = !drawn;
 				const at = wanted ?? (drawn && scroller.scrollTop ? lineOf(scroller) : null);
 				for (const card of cards.splice(0)) card.destroy();
 				body.innerHTML = got.html;
@@ -92,8 +95,9 @@
 				if (gone) return;
 				if (scroller.scrollTop !== still) wanted = null;
 				else if (at !== null) scrollToLine(scroller, at);
-				else if (anchor && first) reveal(anchor);
+				else if (anchor && !placed) reveal(anchor);
 				wanted = null;
+				settled = placed = true;
 			})
 			.catch(() => {
 				if (!gone) onread(null);
