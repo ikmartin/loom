@@ -155,6 +155,20 @@ test('a note’s link to a label two documents hold asks which where none is ope
 	await expect(strip(page).getByRole('tab')).toHaveText(['a.md', 'v2.tex']);
 });
 
+test('words selected in a note are offered Quote in its own tab alone, and nothing by a document open behind it', async ({ page }) => {
+	await stand(page);
+	await file(page, 'v1.tex').click();
+	await expect(reader(page, 'v1.tex').locator('.sheet[data-pdf="1"]')).toBeAttached();
+	await note(page);
+	await page.locator('.rendered p').evaluate((el) => getSelection()!.selectAllChildren(el));
+	const quote = page.getByRole('button', { name: 'Quote', includeHidden: true });
+	await expect(quote).toHaveCount(1);
+	// longer than a selection takes to settle, in every reader that hears of it
+	await page.waitForTimeout(500);
+	await expect(quote).toHaveCount(1);
+	await expect(reader(page, 'v1.tex').getByRole('button', { name: 'Quote', includeHidden: true })).toHaveCount(0);
+});
+
 test('a document deleted while it is open says so over its last good PDF, and the other goes on', async ({ page }) => {
 	const server = await stand(page);
 	await file(page, 'v1.tex').click();

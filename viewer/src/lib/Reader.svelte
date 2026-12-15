@@ -590,7 +590,7 @@
 		const settled = () => {
 			const sel = getSelection();
 			const t = sel?.toString() ?? '';
-			if (pressed || !sel || sel.isCollapsed || composing || offered?.sel.text === t || quoting?.raw === t) return;
+			if (!on || pressed || !sel || sel.isCollapsed || composing || offered?.sel.text === t || quoting?.raw === t) return;
 			const node = sel.getRangeAt(0).commonAncestorContainer;
 			const text = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.text');
 			if (scroller?.contains(node)) void selected();
@@ -887,7 +887,7 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (e.key !== 'Escape') return;
+		if (e.key !== 'Escape' || !on) return;
 		composing = offered = quoting = choosing = null;
 		close();
 	}}
