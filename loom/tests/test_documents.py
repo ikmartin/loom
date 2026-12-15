@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import socket
+import struct
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -614,3 +616,19 @@ def test_two_papers_compile_each_on_its_own_save_with_its_own_message(
     one.write_text(DOC % "One, again.", encoding="utf-8")
     docs = v.until(lambda d: d["one.tex"]["pdf"] != before["one.tex"], 60)
     assert docs["two/two.tex"]["pdf"] == before["two/two.tex"] and not docs["two/two.tex"]["last"]["ok"]
+
+
+def test_a_request_the_page_lets_go_is_dropped_without_a_word(
+    tmp_path: Path, viewing: Callable[..., Any], capfd: pytest.CaptureFixture[str]
+) -> None:
+    v = viewing(tmp_path)
+    since = v.session.state()["version"]
+    for _ in range(3):  # as it does each time a tab opens or closes
+        with socket.create_connection(("127.0.0.1", v.port)) as conn:
+            conn.sendall(f"GET /api/state?since={since} HTTP/1.1\r\nHost: 127.0.0.1:{v.port}\r\n\r\n".encode())
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    time.sleep(0.1)
+    (tmp_path / "a.md").write_text("a note", encoding="utf-8")  # answers them all
+    v.session.state(since, 10)
+    time.sleep(0.2)
+    assert "Traceback" not in capfd.readouterr().err

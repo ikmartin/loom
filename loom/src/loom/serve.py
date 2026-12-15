@@ -858,8 +858,11 @@ def listen(
             self.send_header("Cache-Control", "no-store")
             for name, value in (headers or {}).items():
                 self.send_header(name, value)
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except ConnectionError:  # the page let the request go, as it does each time it says what it has open
+                self.close_connection = True
 
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
