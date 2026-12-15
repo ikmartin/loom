@@ -4,19 +4,14 @@ import type { Names } from './tex';
 /** How a compile ended: TeX's own message, with the file and line it stopped at, where it failed. */
 export type Last = { ok: boolean; seconds: number; message: string; file: string | null; line: number | null };
 
-/** `/api/state`: the document (null in a quilt without one), whether it compiles now, how the last compile ended, the version of the last good PDF, that of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, that of the person's own settings, and that of the source and suggestions a review copy stands for. */
-export type State = {
-	version: number;
-	document: string | null;
-	compiling: boolean;
-	pdf: number | null;
-	files?: number;
-	pages?: number;
-	records?: number;
-	settings?: number;
-	review?: number;
-	last: Last | null;
-};
+/** How an open document stands: whether it compiles now or waits its turn, how its last compile ended, the version of its last good PDF (null before one), that of the source and suggestions a review copy stands for, and why it is a document no longer (`missing`, or a file that begins none now), null while it is one. */
+export type Doc = { compiling: boolean; pdf: number | null; review: number; gone: 'missing' | 'not-document' | null; last: Last | null };
+
+/** `/api/state`: the quilt, by a key of its own; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, and that of the person's own settings. */
+export type State = { version: number; quilt: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; settings?: number };
+
+/** A query naming `document`, then each of `more`. */
+export const about = (document: string, more: Record<string, string | number> = {}): string => new URLSearchParams({ document, ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, String(v)])) }).toString();
 
 /** A point on a PDF page: the page counted from 1, then PDF points from its lower left. */
 export type Point = { page: number; x: number; y: number };
@@ -41,54 +36,68 @@ export type Block = { paper: number; left: number; width: number; top: number; h
 /** `/api/report`: the results of one PDF as TeX placed them, what it prints for each label and citation key, and each command the paper uses that loom defined because the paper left it undefined (`provided`). */
 export type Report = { block: Block | null; results: Result[]; printed?: Names; provided?: string[] };
 
-/** The report of PDF `version`; throws once a newer compile has replaced it, as the server then answers 409. */
-export async function report(version: number, get: typeof fetch = fetch): Promise<Report> {
-	const res = await get(`/api/report?v=${version}`, { cache: 'no-store' });
+/** The report of PDF `version` of `document`; throws once a newer compile has replaced it, as the server then answers 409. */
+export async function report(document: string, version: number, get: typeof fetch = fetch): Promise<Report> {
+	const res = await get(`/api/report?${about(document, { v: version })}`, { cache: 'no-store' });
 	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
 	return (await res.json()) as Report;
 }
 
+/** This page's name for itself, by which `loom serve` knows its documents from another page's. */
+const VIEWER = Math.random().toString(36).slice(2);
+
 /**
- * Hand `told` each state of the server as it changes, until `signal` aborts: each request asks for a state newer than the last one, which the server answers as soon as there is one. A request that fails is told as null, and the next waits `retry` ms and asks for the state as it is.
+ * Hand `told` each state of the server as it changes, until `signal` aborts: each request asks for a state newer than the last one, which the server answers as soon as there is one. A request that fails is told as null, and the next waits `retry` ms and asks for the state as it is. The function returned says which documents this page has open and which of them are on screen, told to the server at once and with each request after it, so that it compiles those alone.
  */
-export async function follow(
-	told: (state: State | null) => void,
-	signal: AbortSignal,
-	get: typeof fetch = fetch,
-	retry = 1000
-): Promise<void> {
+export function follow(told: (state: State | null) => void, signal: AbortSignal, get: typeof fetch = fetch, retry = 1000): (open: string[], shown: string[]) => void {
 	let since: number | null = null;
-	while (!signal.aborted) {
-		try {
-			const res = await get(since === null ? '/api/state' : `/api/state?since=${since}`, { signal, cache: 'no-store' });
-			if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
-			const state = (await res.json()) as State;
-			since = state.version;
-			told(state);
-		} catch {
-			if (signal.aborted) return;
-			since = null;
-			told(null);
-			await new Promise((done) => setTimeout(done, retry));
+	let has = '';
+	let said = 0;
+	let turn = new AbortController();
+	signal.addEventListener('abort', () => turn.abort());
+	void (async () => {
+		while (!signal.aborted) {
+			turn = new AbortController();
+			try {
+				const query = [since === null ? '' : `since=${since}`, has].filter(Boolean).join('&');
+				const res = await get(query ? `/api/state?${query}` : '/api/state', { signal: turn.signal, cache: 'no-store' });
+				if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+				const state = (await res.json()) as State;
+				if (state.version !== since) told(state);
+				since = state.version;
+			} catch {
+				if (signal.aborted) return;
+				if (turn.signal.aborted) continue;
+				since = null;
+				told(null);
+				await new Promise((done) => setTimeout(done, retry));
+			}
 		}
-	}
+	})();
+	return (open, shown) => {
+		said = Math.max(said + 1, Date.now());
+		has = new URLSearchParams([['viewer', VIEWER], ['said', String(said)], ...open.map((d) => ['open', d]), ...shown.map((d) => ['shown', d])]).toString();
+		turn.abort();
+	};
 }
 
-/** How the viewer opens a file of the quilt: as the document's PDF, as its source alone (a `.tex` file the document does not read), as its page (Markdown, Org), in loom's reader, in its own application, or not yet. */
-export type Opens = 'document' | 'source' | 'markup' | 'pdf' | 'app' | null;
+/** How the viewer opens a file of the quilt: a document as its PDF; a `.tex` file documents read (`part`) in the one it is read in; any other as its source; a Markdown or Org file as its page; a PDF in loom's reader; a file in its own application; or not yet. */
+export type Opens = 'document' | 'part' | 'source' | 'markup' | 'pdf' | 'app' | null;
 
 /** Why agents may not write a file or folder of the tree: the entry of `quilt.toml`'s list that keeps them out (or `quilt.toml` itself), whether nothing in Settings changes that (`always`), and whether a click on its mark lets them back (`own`), as no entry keeping them out names anything else listed; a folder agents may write that holds what they may not lists those, from inside it (`partial`), and a click keeps agents out of it whole. */
 export type Mark = { by: string; always: boolean; own: boolean; partial?: string[] };
 
-/** `/api/files`: the quilt's name, its document, each file it lists with how it opens, each folder holding none of them (`empty` where nothing at all is in it), and each file and folder agents may not write. */
-export type Listing = { quilt: string; document: string | null; files: { path: string; opens: Opens }[]; folders?: { path: string; empty: boolean }[]; denied?: Record<string, Mark> };
+/** A file of the quilt as it lists it: how it opens, and, of a `part`, the documents that read it. */
+export type Listed = { path: string; opens: Opens; read_by?: string[] };
+/** `/api/files`: the quilt's name, each file it lists, each folder holding none of them (`empty` where nothing at all is in it), and each file and folder agents may not write. */
+export type Listing = { quilt: string; files: Listed[]; folders?: { path: string; empty: boolean }[]; denied?: Record<string, Mark> };
 
-/** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); what the render would have read outside the quilt; and the file's digest, by which a click on one of its checkboxes is known to be on the file as it stands. */
-export type Page = { html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[]; digest?: string };
+/** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); what the render would have read outside the quilt; and the file's digest, by which a click on one of its checkboxes is known to be on the file as it stands; and, for each label the page links to, each document with a result of that label and the head it prints there, '' where none is known (`labels`). */
+export type Page = { labels?: Record<string, [string, string][]>; html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[]; digest?: string };
 
-/** The rendered page of the quilt's markup file `path`. */
-export async function page(path: string, get: typeof fetch = fetch): Promise<Page> {
-	const res = await get(`/api/page?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+/** The rendered page of the quilt's markup file `path`, its links to results read with the documents `open` in tabs. */
+export async function page(path: string, open: string[] = [], get: typeof fetch = fetch): Promise<Page> {
+	const res = await get(`/api/page?${new URLSearchParams([['path', path], ...open.map((d) => ['open', d])])}`, { cache: 'no-store' });
 	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
 	return (await res.json()) as Page;
 }
@@ -100,15 +109,15 @@ export async function source(path: string, get: typeof fetch = fetch): Promise<s
 	return res.text();
 }
 
-/** The `.tex` file and line SyncTeX gives at height `y` (PDF points from the foot) of `page` of the document's PDF; null where it does not say. */
-export async function sourceAt(page: number, y: number, get: typeof fetch = fetch): Promise<{ file: string; line: number } | null> {
-	const res = await get(`/api/place?page=${page}&y=${y.toFixed(1)}`, { cache: 'no-store' }).catch(() => null);
+/** The `.tex` file and line SyncTeX gives at height `y` (PDF points from the foot) of `page` of `document`'s PDF; null where it does not say. */
+export async function sourceAt(document: string, page: number, y: number, get: typeof fetch = fetch): Promise<{ file: string; line: number } | null> {
+	const res = await get(`/api/place?${about(document, { page, y: y.toFixed(1) })}`, { cache: 'no-store' }).catch(() => null);
 	return res?.ok ? ((await res.json()) as { file: string; line: number }) : null;
 }
 
-/** The page and height at which the document's PDF sets line `line` of `file`; null where SyncTeX does not say. */
-export async function pdfAt(file: string, line: number, get: typeof fetch = fetch): Promise<{ page: number; y: number } | null> {
-	const res = await get(`/api/place?file=${encodeURIComponent(file)}&line=${line}`, { cache: 'no-store' }).catch(() => null);
+/** The page and height at which `document`'s PDF sets line `line` of `file`; null where SyncTeX does not say. */
+export async function pdfAt(document: string, file: string, line: number, get: typeof fetch = fetch): Promise<{ page: number; y: number } | null> {
+	const res = await get(`/api/place?${about(document, { file, line })}`, { cache: 'no-store' }).catch(() => null);
 	return res?.ok ? ((await res.json()) as { page: number; y: number }) : null;
 }
 
@@ -158,9 +167,9 @@ export type Used = { head: string; text: string };
 /** `/api/records`: the document's comments and suggestions on one PDF, and each result whose `\lean` names its Lean. */
 export type Records = { comments: Comment[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[] };
 
-/** The records of PDF `version`; throws once a newer compile has replaced it. */
-export async function records(version: number, get: typeof fetch = fetch): Promise<Records> {
-	const res = await get(`/api/records?v=${version}`, { cache: 'no-store' });
+/** The records of PDF `version` of `document`; throws once a newer compile has replaced it. */
+export async function records(document: string, version: number, get: typeof fetch = fetch): Promise<Records> {
+	const res = await get(`/api/records?${about(document, { v: version })}`, { cache: 'no-store' });
 	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
 	return (await res.json()) as Records;
 }
@@ -168,9 +177,10 @@ export async function records(version: number, get: typeof fetch = fetch): Promi
 /** A `\todo` in a result: its file, line and words. */
 export type Todo = { file: string; line: number; text: string };
 
-/** One thing waiting for the person, as `/api/waiting` lists it: its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, either its thread of replies (and so a task to answer the person's reply, `asks` a `reply`), a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
+/** One thing waiting for the person, as `/api/waiting` lists it: the document it stands in ('' for the library's), its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, either its thread of replies (and so a task to answer the person's reply, `asks` a `reply`), a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
 export type Item = {
 	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo' | 'pdf';
+	document: string;
 	id: string;
 	state: string;
 	head: string;
@@ -219,8 +229,8 @@ export type Item = {
 	decided?: string;
 };
 
-/** Everything that waits for the person, what they decided in the last seven days, and the version of the PDF they were read against. */
-export type Waiting = { pdf: number | null; items: Item[]; decided: Item[] };
+/** Everything that waits for the person on every document, what they decided in the last seven days, the version of each document's PDF they were read against with what it prints for each label and citation key (`pdfs`), and how many records stand on each document no compile here has placed (`unplaced`). */
+export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; unplaced?: Record<string, number> };
 
 /** What waits, as `loom serve` lists it now. */
 export async function waiting(get: typeof fetch = fetch): Promise<Waiting> {
@@ -260,10 +270,10 @@ export async function notes(get: typeof fetch = fetch): Promise<Notes> {
 /** What became of each pending suggestion in a review copy: those in red, those applied without it, and each left out with why (`stale`, `overlaps`, `breaks`, or another of Keep's refusals) and the server's words; where each applied one prints (`at`: its page, then the top and bottom of its words and, where known, their left and right, in PDF points from the page's lower left); `basis` is the state's `review` it stands for. */
 export type Reviewed = { basis: number; red: string[]; unmarked: string[]; left: { id: string; why: string; message: string }[]; at?: Record<string, number[]> };
 
-/** Ask `loom serve` to compile the review copy, the pending suggestions applied in red: its PDF and what became of each, or why there is none, `answered` where loom serve said so rather than the request failing or being stopped by `signal`. */
-export async function review(signal?: AbortSignal, get: typeof fetch = fetch): Promise<{ pdf: Uint8Array; said: Reviewed } | { error: string; answered: boolean }> {
+/** Ask `loom serve` to compile `document`'s review copy, the pending suggestions applied in red: its PDF and what became of each, or why there is none, `answered` where loom serve said so rather than the request failing or being stopped by `signal`. */
+export async function review(document: string, signal?: AbortSignal, get: typeof fetch = fetch): Promise<{ pdf: Uint8Array; said: Reviewed } | { error: string; answered: boolean }> {
 	try {
-		const res = await get('/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal });
+		const res = await get('/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ document }), signal });
 		if (!res.ok) return { error: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'loom serve did not answer.', answered: true };
 		return { pdf: new Uint8Array(await res.arrayBuffer()), said: JSON.parse(res.headers.get('X-Loom-Review') ?? '') as Reviewed };
 	} catch {

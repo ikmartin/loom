@@ -111,7 +111,7 @@ test('a result’s Lean opens from its glyph in the margin: a faint ○ at rest 
 	expect(before.height).toBeGreaterThanOrEqual(22);
 	await button.click();
 	await expect(card).toContainText('You confirmed on 2026-12-02 that its Lean states what it states, and Lean accepted its proof on its standard axioms.');
-	expect(kept.sent).toEqual([{ v: 1, result: 1 }]);
+	expect(kept.sent).toEqual([{ document: 'draft.tex', v: 1, result: 1 }]);
 	await expect(button).toHaveAccessibleName('Withdraw');
 	expect(await button.boundingBox()).toEqual(before);
 	await expect(card.getByRole('button', { name: /Confirm/ })).toHaveCount(0);

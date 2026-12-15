@@ -39,7 +39,7 @@ const bar = (page: Page) => page.getByRole('toolbar', { name: 'reader' });
 const boxes = (page: Page) =>
 	page.evaluate(() =>
 		Object.fromEntries(
-			[...document.querySelectorAll('.docs > header button, .docs > header input')]
+			[...document.querySelectorAll('.docs .one > header button, .docs .one > header input')]
 				.filter((el) => (el as HTMLElement).offsetParent && !el.closest('[inert]'))
 				.map((el) => {
 					const r = el.getBoundingClientRect();
@@ -245,6 +245,7 @@ test('nothing in the bar moves when a control is pressed or while a compile runs
 	await page.route('**/api/review', (route: Route) =>
 		route.fulfill({ body: pdf(lines), contentType: 'application/pdf', headers: { 'X-Loom-Review': JSON.stringify({ basis: 1, red: ['s-aaaaaaaa'], unmarked: [], left: [], at: {} }) } })
 	);
+	await expect(page.getByRole('toolbar', { name: 'reader' })).toBeVisible();
 	const at = await boxes(page);
 	expect(Object.keys(at)).toEqual(expect.arrayContaining(['Previous page', 'Page', 'Zoom', 'Fit the pages to the pane’s width', 'copy', 'beside', 'View']));
 	const same = async () => {

@@ -32,7 +32,7 @@ class Kept {
 		return this.list.filter((n) => n.links.includes(path));
 	}
 
-	/** Make a new note on `on` (`v` the PDF on screen, and a result or a paragraph of it), with its quoted source and title: `loom serve` runs the person's command, or writes the note, whose path comes back; what is said names the label loom suggested with it, where it did. */
+	/** Make a new note on `on` (`document` and `v` the PDF on screen, and a result or a paragraph of it), with its quoted source and title: `loom serve` runs the person's command, or writes the note, whose path comes back; what is said names the label loom suggested with it, where it did. */
 	async make(on: object, quote: string, title: string): Promise<Made> {
 		const answer = await send('/api/note', { ...on, quote, title });
 		const body = answer.body as { how?: string; path?: string; suggested?: string };
@@ -42,9 +42,9 @@ class Kept {
 		return body.how === 'wrote' ? { said: docs.notes.wrote(body.path ?? '') + also, refused: false, path: body.path } : { said: docs.notes.ran + also, refused: false };
 	}
 
-	/** Suggest `label` for the result `result` of the PDF `v`, as the person's suggestion, which Keep alone writes into the source. */
-	async label(v: number | null, result: number, label: string): Promise<Made> {
-		const answer = await send('/api/label', { v, result, label });
+	/** Suggest `label` for the result `result` of `document`'s PDF `v`, as the person's suggestion, which Keep alone writes into the source. */
+	async label(document: string, v: number | null, result: number, label: string): Promise<Made> {
+		const answer = await send('/api/label', { document, v, result, label });
 		return answer.ok ? { said: docs.notes.suggested, refused: false } : { said: docs.notes.refused(answer.body.error, answer.body.message), refused: true };
 	}
 }

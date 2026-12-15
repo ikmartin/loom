@@ -8,7 +8,7 @@ const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: ['cycle'], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
 const theorem = { ...lemma, id: 2, env: 'theorem', printed: 'Theorem 2', number: '2', labels: [], lines: [10, 14], start: { page: 1, x: 72, y: 500 }, stop: { page: 1, x: 300, y: 420 } };
 const report = { block, results: [lemma, theorem] };
-const listing = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'notes/even.org', opens: 'markup' }, { path: 'notes/other.md', opens: 'markup' }] };
+const listing = { quilt: 'paper', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'notes/even.org', opens: 'markup' }, { path: 'notes/other.md', opens: 'markup' }] };
 const even = { path: 'notes/even.org', title: 'Even cycles', ids: ['0e1f'], labels: ['cycle'], links: [] as string[] };
 const other = { path: 'notes/other.md', title: 'Other thoughts', ids: [], labels: [], links: ['notes/even.org'] };
 const WROTE = 'notes/2026-12-05-lemma-1.md';
@@ -35,7 +35,7 @@ async function noting(page: Page) {
 	await page.route('**/api/page?*', (route: Route) => {
 		const path = new URL(route.request().url()).searchParams.get('path');
 		const html = path === 'notes/even.org' ? '<h1 data-line="1">Even cycles</h1><p data-line="3">See <a href="loom:cycle" data-label="cycle" title="Lemma 1">the lemma</a>.</p>' : '<h1 data-line="1">Lemma 1</h1>';
-		return route.fulfill({ json: { html, why: null, message: '', refused: [] } });
+		return route.fulfill({ json: { html, why: null, message: '', refused: [], labels: { cycle: [['draft.tex', 'Lemma 1']] } } });
 	});
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	return kept;
@@ -100,7 +100,7 @@ for (const width of [1440, 720]) {
 		await lemmas.click();
 		await card.getByRole('button', { name: 'New note' }).click();
 		await expect(page.locator(`.rendered[data-file="${WROTE}"]`)).toContainText('Lemma 1');
-		expect(kept.sent.at(-1)).toEqual({ path: '/api/note', v: 2, result: 1, quote: '', title: '' });
+		expect(kept.sent.at(-1)).toEqual({ path: '/api/note', document: 'draft.tex', v: 2, result: 1, quote: '', title: '' });
 	});
 }
 
@@ -128,7 +128,7 @@ test('a result without a label is offered one, which Add a label files as the pe
 	await field.fill('thm:graphs');
 	await add.click();
 	await expect(card.getByRole('status')).toHaveText('Suggested. Keep it from its mark on the page, and the label stands in your file.');
-	expect(kept.sent.at(-1)).toEqual({ path: '/api/label', v: 1, result: 2, label: 'thm:graphs' });
+	expect(kept.sent.at(-1)).toEqual({ path: '/api/label', document: 'draft.tex', v: 1, result: 2, label: 'thm:graphs' });
 	expect(await add.boundingBox()).toEqual(before);
 	await expect(field).toBeDisabled();
 });
@@ -291,7 +291,7 @@ for (const how of ['wrote', 'ran']) {
 		const buttons = async () => [await box.getByRole('button', { name: /Cancel|Close/ }).boundingBox(), await act.boundingBox()];
 		const still = await buttons();
 		await act.click();
-		expect(kept.sent.at(-1)).toEqual({ path: '/api/note', v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(X\\)', title: 'On X' });
+		expect(kept.sent.at(-1)).toEqual({ path: '/api/note', document: 'draft.tex', v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(X\\)', title: 'On X' });
 		if (how === 'wrote') {
 			await expect(box).not.toBeAttached();
 			await expect(page.locator(`.rendered[data-file="${WROTE}"]`)).toBeAttached();
@@ -350,7 +350,7 @@ test('Settings › Notes sets the quilt’s notes folder beside the note command
 	await page.getByRole('button', { name: 'Settings' }).click();
 	const settings = page.getByRole('dialog', { name: 'Settings' });
 	await settings.getByRole('navigation').getByRole('button', { name: 'Documents' }).click();
-	await expect(settings.getByRole('combobox', { name: 'Main document' })).toBeVisible();
+	await expect(settings.getByRole('radiogroup', { name: 'TeX engine' })).toBeVisible();
 	await expect(settings.getByRole('textbox', { name: 'Notes folder' })).toHaveCount(0);
 	await settings.getByRole('navigation').getByRole('button', { name: 'Notes' }).click();
 	const command = settings.getByRole('textbox', { name: 'New-note command' });

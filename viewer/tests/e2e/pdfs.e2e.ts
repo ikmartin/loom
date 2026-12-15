@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { pdf, serve, waits } from './stand-in';
 
 // The person's folder of PDFs against a stand-in for `loom serve` (`stand-in.ts`): the Library's column offers Find PDFs only once a folder is named; Settings › Library names one, written before Find PDFs scans it, says what the scan found and lets that go as the field changes; Review reads its list again as the scan ends, lists each PDF found by its path inside the folder and the file's own title, pages and arXiv version, with what matched, and Copy and Not this each post their act and say what was done; Not this stands under Decided and Undo there takes it back; a second scan from the Library's column says nothing changed.
 
@@ -28,7 +28,7 @@ async function stand(page: Page) {
 	let scans = 0;
 	let polls = 0;
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
-	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: 1, items, decided } }));
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: waits(items, decided) }));
 	await page.route('**/api/library', (route: Route) => route.fulfill({ json: { works: [], cited: [], fetch: true, tasks: [], problems: [] } }));
 	await page.route('**/api/library/scan', (route: Route) => {
 		if (route.request().method() === 'POST') {

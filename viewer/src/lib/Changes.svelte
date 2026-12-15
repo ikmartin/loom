@@ -3,18 +3,19 @@
 	import type { Part } from './api';
 	import { changed } from './tex';
 	import Tex from './Tex.svelte';
-	import { ui } from './ui.svelte';
+	import { namesHere } from './names';
 	import { docs } from './words/docs';
 
 	const words = docs.confirmations;
 
 	let { parts }: { parts: Part[] } = $props();
+	const names = namesHere();
 </script>
 
 {#each parts as p, k (k)}
 	<p class="part">{words.part(p)}</p>
 	<div class="source">
-		{#if !p.now}{words.gone}{:else if p.kind === 'lean' || p.kind === 'meant'}{#if p.was}<pre class="was">{p.was}</pre>{/if}<pre>{p.now}</pre>{:else}<Tex html={changed(p.was, p.now, ui.names)} />{/if}
+		{#if !p.now}{words.gone}{:else if p.kind === 'lean' || p.kind === 'meant'}{#if p.was}<pre class="was">{p.was}</pre>{/if}<pre>{p.now}</pre>{:else}<Tex html={changed(p.was, p.now, names())} />{/if}
 	</div>
 {/each}
 

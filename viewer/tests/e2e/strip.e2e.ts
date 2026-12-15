@@ -10,7 +10,7 @@ test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 const numbered = Array.from({ length: 20 }, (_, i) => `note-${String(i + 1).padStart(2, '0')}.md`);
 
 async function stand(page: Page, open: number, names = numbered) {
-	const listing = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, ...names.map((path) => ({ path, opens: 'markup' }))] };
+	const listing = { quilt: 'paper', files: [{ path: 'draft.tex', opens: 'document' }, ...names.map((path) => ({ path, opens: 'markup' }))] };
 	await page.route('**/api/page?*', (route) => route.fulfill({ json: { html: `<p data-line="1">${new URL(route.request().url()).searchParams.get('path')}</p>`, why: null, message: '', refused: [] } }));
 	await page.route('**/api/macros', (route) => route.fulfill({ json: {} }));
 	await serve(page, { 1: pdf(['one']) }, {}, new Set(), listing);

@@ -6,7 +6,7 @@ import { settings as words } from './words/settings';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 /** Each table of `quilt.toml`, as `loom.quiltfile.DEFAULTS` holds it, and its variants, in their order there (`loom.quiltfile.VARIANTS` where it names none). */
-export type QuiltSettings = { tex: { main: string; engine: Engine }; notes: { folder: string }; agents: { deny: string[] }; variants: Variant[] };
+export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; agents: { deny: string[] }; variants: Variant[] };
 type Table = Exclude<keyof QuiltSettings, 'variants'>;
 /** A line of the file loom passed over: the table it concerns, '' for the file whole, and what it says. */
 export type Problem = { table: Table | 'variants' | ''; said: string };
@@ -16,28 +16,20 @@ type Said = {
 	where: string;
 	settings: QuiltSettings;
 	problems: Problem[];
-	documents: string[];
-	document: string | null;
-	pinned: boolean;
-	program: Engine | null;
+	programs: Record<string, Engine>;
 	always: string[];
 	lags: string;
 	denied?: Record<string, Mark>;
 };
 
-export const DEFAULTS: QuiltSettings = { tex: { main: '', engine: 'pdflatex' }, notes: { folder: 'notes' }, agents: { deny: [] }, variants: [] };
+export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, agents: { deny: [] }, variants: [] };
 
 class Shared {
 	settings = $state<QuiltSettings>(structuredClone(DEFAULTS));
 	where = $state('quilt.toml');
 	problems = $state<Problem[]>([]);
-	/** The quilt's `.tex` files that begin a document, which the main one is chosen from. */
-	documents = $state<string[]>([]);
-	/** The document `loom serve` shows, and whether its command line named it, so `quilt.toml`'s waits for the next start. */
-	document = $state<string | null>(null);
-	pinned = $state(false);
-	/** The engine the shown document's own `% !TEX program` line names, which wins over the quilt's. */
-	program = $state<Engine | null>(null);
+	/** Each document whose own `% !TEX program` line names an engine, which wins over the quilt's, with that engine. */
+	programs = $state<Record<string, Engine>>({});
 	/** What no agent writes, whatever the list says. */
 	always = $state<string[]>(['quilt.toml', '.loom/']);
 	/** Why Claude Code's permission file lags the list; '' where it does not. */
@@ -111,10 +103,7 @@ class Shared {
 		this.settings = { tex: { ...DEFAULTS.tex, ...said.settings.tex }, notes: { ...DEFAULTS.notes, ...said.settings.notes }, agents: { ...DEFAULTS.agents, ...said.settings.agents }, variants: said.settings.variants ?? [] };
 		this.where = said.where;
 		this.problems = said.problems;
-		this.documents = said.documents;
-		this.document = said.document;
-		this.pinned = said.pinned;
-		this.program = said.program;
+		this.programs = said.programs ?? {};
 		this.always = said.always;
 		this.lags = said.lags;
 		if (said.denied) this.denied = said.denied;

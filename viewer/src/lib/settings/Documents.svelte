@@ -1,66 +1,15 @@
 <script lang="ts">
-	// Settings › Documents: the quilt's main document, chosen from the `.tex` files that begin one, and the TeX engine it compiles with; each written into `quilt.toml` at once, and `loom serve` shows and compiles as they say. Where the command line named the document, the row says so and its choice waits for the next start; where the document names its own engine, the switch is dimmed on that engine and the row says once that the document's line wins.
-	import { hovercard, QUICK } from '../hovercards.svelte';
+	// Settings › Documents: the TeX engine the quilt's documents compile with, written into `quilt.toml` at once; the row names each document whose own line names an engine, which wins over it.
 	import { shared, type Engine } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
 	import Row from './Row.svelte';
 	import Seg from './Seg.svelte';
 
-	const tex = $derived(shared.settings.tex);
-	const listed = $derived(tex.main && !shared.documents.includes(tex.main) ? [tex.main, ...shared.documents] : shared.documents);
-	const what = $derived(
-		[words.mainWhat, shared.pinned && shared.document ? words.pinned(shared.document) : '', !shared.documents.length ? words.mainNone : ''].filter(Boolean).join(' ')
-	);
-	/** The engine the shown document's own `% !TEX program` line names, which wins over the switch. */
-	const line = $derived(shared.document ? shared.program : null);
+	const own = $derived(Object.entries(shared.programs).map(([path, engine]): [string, string] => [path, words.engines[engine][0]]));
 </script>
 
 <div class="card">
-	<Row name={words.main} {what}>
-		<span class="pick">
-			<select aria-label={words.main} value={tex.main} use:hovercard={{ text: shared.pinned ? words.mainHintPinned : words.mainHint, delay: QUICK }} onchange={(e) => void shared.set('tex', 'main', e.currentTarget.value)}>
-				<option value="">{words.mainUnset(shared.documents.length === 1 ? shared.documents[0] : null)}</option>
-				{#each listed as path (path)}<option value={path}>{path}</option>{/each}
-			</select>
-		</span>
-	</Row>
-	<Row name={words.engine} what={line && shared.document ? words.engineOwn(shared.document, words.engines[line][0]) : words.engineWhat}>
-		<Seg label={words.engine} options={words.engines} current={line ?? tex.engine} dim={!!line} pick={(v) => line || void shared.set('tex', 'engine', v as Engine)} />
+	<Row name={words.engine} what={[words.engineWhat, ...own.map(([path, engine]) => words.engineOwn(path, engine))].join(' ')}>
+		<Seg label={words.engine} options={words.engines} current={shared.settings.tex.engine} pick={(v) => void shared.set('tex', 'engine', v as Engine)} />
 	</Row>
 </div>
-
-<style>
-	/* the person's documents in one list, drawn as the text field is, its chevron at the right */
-	.pick {
-		position: relative;
-		display: inline-block;
-	}
-	.pick::after {
-		content: '▾';
-		position: absolute;
-		top: 50%;
-		right: 10px;
-		transform: translateY(-50%);
-		font-size: 11px;
-		color: var(--ink-faint);
-		pointer-events: none;
-	}
-	select {
-		appearance: none;
-		width: 15rem;
-		max-width: 100%;
-		min-height: 30px;
-		padding: 5px 28px 5px 10px;
-		font: inherit;
-		font-size: 13px;
-		color: var(--ink);
-		background: var(--sheet);
-		border: 1px solid var(--rule);
-		border-radius: 8px;
-		cursor: pointer;
-	}
-	select:focus-visible {
-		outline: 2px solid var(--link);
-		outline-offset: 1px;
-	}
-</style>

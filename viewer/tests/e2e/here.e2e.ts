@@ -1,6 +1,6 @@
 import type { Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { pdf, serve, waits } from './stand-in';
 
 // Where the person reads, told to `loom serve` for an agent to ask (`loom here`), against a stand-in for it (`stand-in.ts`): the PDF's points at the edges of the view once it holds, the selected words with their box, and the view another view puts on screen.
 
@@ -16,13 +16,13 @@ test('the viewer tells the server the edges of the view on the PDF, the selected
 		return route.fulfill({ status: 204, body: '' });
 	});
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], problems: [] } }));
-	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: 1, items: [], decided: [] } }));
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: waits([], []) }));
 	await page.route('**/api/selection', (route: Route) => route.fulfill({ json: { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 3], quote: 'Let', display: false } }));
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 
-	await expect.poll(() => told.at(-1)).toMatchObject({ view: 'docs', opened: null, verbatim: false, v: 1, top: { page: 1 }, selection: null });
+	await expect.poll(() => told.at(-1)).toMatchObject({ view: 'docs', opened: 'draft.tex', verbatim: false, v: 1, top: { page: 1 }, selection: null });
 	const first = told.at(-1)!;
 	expect(first.top!.y).toBeGreaterThan(first.bottom!.y);
 

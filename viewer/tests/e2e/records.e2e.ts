@@ -108,7 +108,7 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	const wide = (await page.locator('.page[data-page="1"]').boundingBox())!.width;
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();
-	expect(sent['/api/comments']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
+	expect(sent['/api/comments']).toEqual([{ document: 'draft.tex', v: 1, result: 1, proof: null, paragraph: null, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Is X algebraic?' }]);
 
 	// drawn on its words, at rest, and nothing else; the pages keep their width, as nothing is kept beside them
 	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
@@ -151,11 +151,11 @@ test('a selection files a note as the LaTeX it came from, drawn on its words, it
 	// its card resolves it, says so, and reopens it in the same place
 	await page.mouse.click(placed.box.x + 20, placed.box.y + placed.box.height / 2);
 	await opened.getByRole('button', { name: 'Resolve' }).click();
-	expect(sent['/api/resolve']).toEqual([{ id: 'm-aaaaaaaa' }]);
+	expect(sent['/api/resolve']).toEqual([{ document: 'draft.tex', id: 'm-aaaaaaaa' }]);
 	await expect(opened).toContainText('Resolved.');
 	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(0);
 	await opened.getByRole('button', { name: 'Reopen' }).click();
-	expect(sent['/api/reopen']).toEqual([{ id: 'm-aaaaaaaa' }]);
+	expect(sent['/api/reopen']).toEqual([{ document: 'draft.tex', id: 'm-aaaaaaaa' }]);
 	await expect(opened.getByRole('button', { name: 'Resolve' })).toBeVisible();
 	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
 	expect(errors).toEqual([]);
@@ -197,14 +197,14 @@ test('a suggestion’s card, its new text typeset, keeps it, undoes it and disca
 
 	await card.getByRole('button', { name: 'Keep' }).click();
 	await expect(card).toContainText('Kept in the source.');
-	expect(sent['/api/keep']).toEqual([{ id: 's-aaaaaaaa' }]);
+	expect(sent['/api/keep']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa' }]);
 	await expect(page.locator('.mark.suggestion')).toHaveCount(0);
 
 	// undone, it says so and offers nothing until the compile places it again, drawn nowhere meanwhile; nothing moves
 	const was = (await card.boundingBox())!;
 	await card.getByRole('button', { name: 'Undo' }).click();
 	await expect(card).toContainText('Undone. It stands here again once the source compiles.');
-	expect(sent['/api/undo']).toEqual([{ id: 's-aaaaaaaa' }]);
+	expect(sent['/api/undo']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa' }]);
 	await expect(card.getByRole('button')).toHaveCount(1); // its × alone
 	await expect(page.locator('.mark.suggestion, .mark.stale[data-record="s-aaaaaaaa"]')).toHaveCount(0);
 	expect([(await card.boundingBox())!.x, (await card.boundingBox())!.y]).toEqual([was.x, was.y]);
@@ -216,7 +216,7 @@ test('a suggestion’s card, its new text typeset, keeps it, undoes it and disca
 
 	await card.getByRole('button', { name: 'Discard' }).click();
 	await expect(card).toContainText('Discarded.');
-	expect(sent['/api/discard']).toEqual([{ id: 's-aaaaaaaa' }]);
+	expect(sent['/api/discard']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa' }]);
 	await expect(page.locator('.mark.suggestion')).toHaveCount(0);
 	await card.getByRole('button', { name: 'Reopen' }).click();
 	await expect(card.getByRole('button', { name: 'Keep' })).toBeVisible();
@@ -240,7 +240,7 @@ test('words in the prose outside every result file a note on their paragraph, na
 	await page.keyboard.type('Which letters?');
 	await box.getByRole('button', { name: 'File' }).click();
 	await expect(box).not.toBeAttached();
-	expect(sent['/api/comments']).toEqual([{ v: 1, result: null, proof: null, paragraph: 4, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Which letters?' }]);
+	expect(sent['/api/comments']).toEqual([{ document: 'draft.tex', v: 1, result: null, proof: null, paragraph: 4, quote: 'Let \\(\\cX\\) be a', span: [0, 18], body: 'Which letters?' }]);
 	await expect(page.locator('.page[data-page="1"] .mark.comment')).toHaveCount(1);
 	expect(errors).toEqual([]);
 });

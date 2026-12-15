@@ -1,7 +1,7 @@
 // Review's words: its column's queues and their hover cards, the sentence that states the whole list, each item's row and what it opens to, a stale confirmation's narrative, and the acts on each.
 import { day } from './docs';
 
-/** The person's queues in Review's column, under Waiting for you: Everything first, then the rest by name. Below a rule come the to-dos in the paper and what waits for an agent (`BELOW`), and, at the column's foot, what was decided lately (`decided`). */
+/** The person's queues in Review's column, under Waiting for you: Everything first, then the rest by name. Below a rule come the to-dos in the source and what waits for an agent (`BELOW`), and, at the column's foot, what was decided lately (`decided`). */
 export const QUEUES = ['all', 'suggestions', 'comments', 'confirmations', 'pdfs'] as const;
 export const BELOW = ['todos', 'tasks'] as const;
 export type Queue = (typeof QUEUES)[number] | (typeof BELOW)[number] | 'decided';
@@ -24,7 +24,7 @@ export const review = {
 		comments: 'Comments to answer or resolve',
 		confirmations: 'Lean to confirm',
 		pdfs: 'PDFs to copy',
-		todos: 'To-dos in the paper',
+		todos: 'To-dos in the source',
 		tasks: 'Waiting for an agent',
 		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
@@ -34,7 +34,7 @@ export const review = {
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
 		comments: 'Open comments an agent left, or replied to, unless your reply in one is left for an agent to answer. Reply to, resolve or delete each. A comment only you have written in never waits for you.',
-		todos: 'Results with a \\todo in their statement or a proof, which the paper itself holds. Finish each in the source.',
+		todos: 'Results with a \\todo in their statement or a proof, which the source itself holds. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
 		decided: 'What you decided in the last seven days, newest first. Any of it can be taken back here.'
 	} as Record<Queue, string>,
@@ -72,8 +72,18 @@ export const review = {
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
 	/** Atop the decided queue. */
 	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
-	/** Under the sentence, while a queue other than Everything is chosen, named as the column names it. */
-	only: (queue: string) => `Showing ${queue}.`,
+	/** Review's column, its documents: its head, every one of them, and the hover card of each. */
+	papers: {
+		head: 'Documents',
+		all: 'Every document',
+		allHint: 'What waits in every document of this quilt, and in its library.',
+		hint: (path: string) => `Only what waits in ${path}.`
+	},
+	/** Under the sentence, while a queue other than Everything is chosen, named as the column names it, or one document; '' for neither. */
+	only: (queue: string, document = '') => `Showing ${queue || 'everything'}${document ? `, in ${document} alone` : ''}.`,
+	/** Beside it, the documents whose records no compile here has placed, each with how many stand on it: they are listed once it is opened. */
+	unplaced: (of: [string, number][]) =>
+		`${joined(of.map(([d, n]) => `${d} (${n})`))} ${of.length === 1 ? 'has' : 'have'} comments or suggestions loom has not placed, as it has not compiled ${of.length === 1 ? 'it' : 'them'} here. Open ${of.length === 1 ? 'it' : 'each'} in Docs once to list them.`,
 	/** Where the chosen queue holds nothing now. */
 	none: 'Nothing here waits now.',
 	/** The view's accessible name, and what shows before loom serve has answered. */
@@ -89,7 +99,7 @@ export const review = {
 			todo: 'To-do'
 		})[kind] ?? kind,
 	/** What a record on a removed statement stood on. */
-	gone: (env: string, label: string) => `${env === 'prose' ? 'A paragraph' : `A ${env}`}${label ? ` (${label})` : ''} no longer in the document`,
+	gone: (env: string, label: string) => `${env === 'prose' ? 'A paragraph' : `A ${env}`}${label ? ` (${label})` : ''} no longer in its document`,
 	/** The row's fold, by whether it is open. */
 	unfold: 'Show what it stands on',
 	fold: 'Hide what it stands on',
@@ -106,7 +116,7 @@ export const review = {
 	why: 'Why',
 	proof: 'Proof',
 	stale: 'Its words have changed since it was filed, so it cannot be kept. Leave it for an agent to redo on the text as it stands, or discard it.',
-	removed: 'What it was filed on is no longer in the document, so it cannot be kept. Discard it.',
+	removed: 'What it was filed on is no longer in its document, so it cannot be kept. Discard it.',
 	made: 'Already made in the source: its new text stands where its old text stood. Nothing is left to do but discard it.',
 	task: 'Left for an agent. Tell one “do the tasks I left you in loom”; its new edit then takes this one’s place here. Drop the task to decide on this edit yourself.',
 	fill: 'Finish the to-do in the source.',

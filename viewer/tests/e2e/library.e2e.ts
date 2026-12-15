@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { pdf, serve, waits } from './stand-in';
 
 // The Library against a stand-in for `loom serve` (`stand-in.ts`): its own tabs, the list of works leftmost and kept open across a reload; the list as a reference manager has it, with what loom holds of each, filtered from the column, searched and sorted, its rows holding still until sorted again, a work only a digested work cites left out of it until given a PDF and opened from a result's Uses; a work in a tab of its own, read in Docs' reader, its digest marks off until View ▾ turns them on; a mark opening the result's page beside its place and inside the window, which asks whether loom's copy matches the paper only of a node an agent transcribed, follows a use in place, says where the document cites it and confirms in place; the digest menu, whose acts complete in place and leave one message in the column; and a work given its PDF by a drop from the Finder or from the quilt's own. No control but the view names changes view.
 
@@ -20,7 +20,7 @@ const OK = (n: string, head: string, stub: boolean) => ({ ...brief(n, `${head} o
 const OK_BEFORE = [OK('q-0011', 'Lemma 2.1', true), OK('q-0012', 'Theorem 2.3', true)];
 const OK_AFTER = [OK('q-0011', 'Lemma 2.1', false), OK('q-0012', 'Theorem 2.3', false), OK('q-0013', 'Definition 1.1', false), OK('q-0014', 'Lemma 1.2', false)];
 /** The quilt's files: its document and one PDF of its own, which a work can be given. */
-const LISTING = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'papers/kovac.pdf', opens: 'pdf' }] };
+const LISTING = { quilt: 'paper', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'papers/kovac.pdf', opens: 'pdf' }] };
 
 /** The stand-in's library: what each read answers and what each POST did, a confirmation of the lemma and a digest of Okafor 2022 changing what it answers after. */
 async function shelve(page: Page) {
@@ -114,8 +114,8 @@ for (const width of [1440, 720]) {
 		expect(await library(page).locator('th button:visible').evaluateAll((bs) => bs.every((b) => b.getBoundingClientRect().height < 22))).toBe(true);
 
 		const column = page.getByRole('region', { name: 'Works' });
-		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1']);
-		await column.getByRole('button', { name: /Cited in your document/ }).click();
+		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in this quilt2', 'With a PDF or source1']);
+		await column.getByRole('button', { name: /Cited in this quilt/ }).click();
 		expect(await titles(page)).toEqual(['Gadget towers', 'Widgets and their Bounds']);
 		await column.getByRole('button', { name: /With a PDF or source/ }).hover();
 		await expect(page.getByRole('tooltip')).toContainText('loom keeps a PDF or a TeX source of');
@@ -176,7 +176,7 @@ test('a work only a digested work cites is left out of the list, its counts and 
 
 	// not in the list under any filter, counted nowhere, and not found by its words
 	const column = page.getByRole('region', { name: 'Works' });
-	await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in your document2', 'With a PDF or source1']);
+	await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in this quilt2', 'With a PDF or source1']);
 	await expect(library(page).locator('tbody')).not.toContainText('Behrend');
 	await library(page).getByRole('searchbox').fill('behrend');
 	await expect(library(page).locator('tbody tr')).toHaveCount(0);
@@ -206,7 +206,7 @@ test('a work only a digested work cites is left out of the list, its counts and 
 	await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
 	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: BF.id, path: 'papers/kovac.pdf', replace: false } });
 	await library(page).getByRole('tab', { name: 'Works' }).click();
-	await expect(column.getByRole('button')).toHaveText(['Your works4', 'Cited in your document2', 'With a PDF or source2']);
+	await expect(column.getByRole('button')).toHaveText(['Your works4', 'Cited in this quilt2', 'With a PDF or source2']);
 	await expect(library(page).locator('tbody tr')).toHaveCount(4);
 	await expect(library(page).locator('tbody')).toContainText('Behrend');
 });
@@ -296,18 +296,18 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	const row = library(page).locator('tbody tr').filter({ hasText: 'Gadget towers' });
 	await row.getByRole('button', { name: 'digest…' }).click();
 	const menu = page.getByRole('menu', { name: 'digest…' });
-	await expect(menu.getByRole('menuitem')).toHaveText(['what my document cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…']);
-	await menu.getByRole('menuitem', { name: 'what my document cites (2)' }).hover();
+	await expect(menu.getByRole('menuitem')).toHaveText(['what this quilt cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…']);
+	await menu.getByRole('menuitem', { name: 'what this quilt cites (2)' }).hover();
 	await expect(page.getByRole('tooltip')).toContainText('what their statements point at');
 	await expect(menu).toContainText('Loom first fetches its TeX source from arXiv (arXiv 2209.01234), then reads each result exactly.');
 	// the menu's words stay inside its box
 	expect(await menu.evaluate((el) => [...el.querySelectorAll('p, button')].every((x) => x.scrollWidth <= x.clientWidth + 1))).toBe(true);
-	await menu.getByRole('menuitem', { name: 'what my document cites (2)' }).click();
-	await expect(said(page)).toHaveText('Read 4 results from Okafor et al. 2022: the 2 results your document cites, and 2 their statements use. Not read: Theorem 4.1.');
+	await menu.getByRole('menuitem', { name: 'what this quilt cites (2)' }).click();
+	await expect(said(page)).toHaveText('Read 4 results from Okafor et al. 2022: the 2 results this quilt cites, and 2 their statements use. Not read: Theorem 4.1.');
 	expect(posted).toEqual([{ path: '/api/library/digest', body: { work: OKAFOR.id, scope: 'cited', nodes: [] } }]);
 	// nothing is left of what the document cites, so the item says so
 	await row.getByRole('button', { name: 'digest…' }).click();
-	await expect(menu.getByRole('menuitem', { name: 'what my document cites (0)' })).toHaveAttribute('aria-disabled', 'true');
+	await expect(menu.getByRole('menuitem', { name: 'what this quilt cites (0)' })).toHaveAttribute('aria-disabled', 'true');
 	await page.keyboard.press('Escape');
 	await expect(row).toContainText('4 results');
 	await expect(row).not.toContainText('Read from');
@@ -466,7 +466,7 @@ test('a library task waits in Review under Waiting for an agent, naming its work
 	const task = { kind: 'task', id: 't-aaaaaaaa', state: 'open', asks: 'stubs', work: { id: OKAFOR.id, key: 'Oka22', title: 'Gadget {T}owers', author: OKAFOR.authors, year: '2022' }, by: 'person', time: '2026-12-05T09:00:00+00:00', head: '', text: '', span: null, file: '', lines: null, at: null, place: -1 };
 	let items = [task];
 	const dropped: unknown[] = [];
-	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: 1, items, decided: [] } }));
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: waits(items, []) }));
 	await page.route('**/api/drop', (route: Route) => (dropped.push(route.request().postDataJSON()), (items = []), route.fulfill({ json: {} })));
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/');

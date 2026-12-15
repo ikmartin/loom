@@ -1,14 +1,14 @@
 <script lang="ts">
-	// ⌘K: find a result by what its head prints ("Lemma 3.2"), its number or a label, and jump to it; Enter jumps to the chosen match, the arrows choose, Escape or a click elsewhere closes.
+	// ⌘K: find a result by what its head prints ("Lemma 3.2"), its number or a label, and jump to it; the document they are of named where several are open (`of`), and said where none is (`results` null); Enter jumps to the chosen match, the arrows choose, Escape or a click elsewhere closes.
 	import type { Result } from './api';
 	import { find } from './search';
 	import { docs as words } from './words/docs';
 
-	let { results, onjump, onclose }: { results: Result[]; onjump: (r: Result) => void; onclose: () => void } = $props();
+	let { results, of = '', onjump, onclose }: { results: Result[] | null; of?: string; onjump: (r: Result) => void; onclose: () => void } = $props();
 	let query = $state('');
 	let chosen = $state(0);
 	let input: HTMLInputElement;
-	const matches = $derived(find(query, results));
+	const matches = $derived(find(query, results ?? []));
 
 	$effect(() => input.focus());
 
@@ -34,7 +34,7 @@
 		bind:value={query}
 		oninput={() => (chosen = 0)}
 		onkeydown={key}
-		placeholder={words.jump.placeholder}
+		placeholder={words.jump.placeholder(of)}
 		aria-label={words.jump.field}
 		spellcheck="false"
 		autocomplete="off"
@@ -51,7 +51,7 @@
 					</button>
 				</li>
 			{:else}
-				<li class="none">{words.jump.none}</li>
+				<li class="none">{results ? words.jump.none : words.jump.closed}</li>
 			{/each}
 		</ul>
 	{/if}

@@ -1,31 +1,31 @@
-// What the frame holds between its parts: the view on screen, the column folded or not, the leader, Docs' tabs (the main document and each file of the quilt opened, the one shown, and each one's Rendered or Verbatim, zoom and place), whether ⌘K's box is open, the reader's zoom, whether it shows the marks and whether the review copy stands beside the paper, the commands Docs offers the leader, and the queue Review shows. The leader, the zoom a tab opens at, the marks and the review copy's place are the person's own settings (`mine.svelte.ts`); the column's fold and Docs' tabs are this browser's window state, and until the person folds or opens the column it starts folded where open it would leave the pages too narrow.
+// What the frame holds between its parts: the view on screen, the column folded or not, the leader, Docs' tabs (each document and each other file of the quilt opened, the one shown, and each one's Rendered or Verbatim, zoom and place), whether ⌘K's box is open, the reader's zoom, whether it shows the marks and whether the review copy stands beside the paper, the commands Docs offers the leader, and the queue Review shows. The leader, the zoom a tab opens at, the marks and the review copy's place are the person's own settings (`mine.svelte.ts`); the tabs are kept for each quilt by `loom serve` (`/api/tabs`), so that they follow it whatever port serves it; the column's fold is this browser's, and until the person folds or opens the column it starts folded where open it would leave the pages too narrow.
 
 import { describe, readChord, type Chord, type Command } from './leader';
 import { mine } from './mine.svelte';
 import { clampZoom } from './zoom';
+import { named, settled } from './documents';
+import { send, type Listed } from './api';
 import { moved } from './tabstrip';
-import type { Names } from './tex';
 import type { View } from './words/frame';
 import type { Queue } from './words/review';
 
 const COLUMN = 'loom.column';
-const TABS = 'loom.docs-tabs';
 
-/** A tab of Docs: the main document (`path` null) or a file of the quilt opened from the file tree, by its quilt-relative path; whether it shows Verbatim, the `.tex` file the document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`). */
-export type DocsTab = { path: string | null; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null };
-/** The tabs, the one shown, and whether the quilt last served had no document (`lacking`), so that its tab opens once one is named. */
-export type DocsTabs = { tabs: DocsTab[]; shown: number; lacking: boolean };
+/** A tab of Docs: a file of the quilt by its quilt-relative path; whether it is a document, read as its PDF (`document`); whether it shows Verbatim, the `.tex` file a document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`). */
+export type DocsTab = { path: string; document: boolean; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null };
+/** What the reader on screen does for the frame and the tabs: what it can switch between Rendered and Verbatim (the PDF and its source, a page and its source, or nothing), that switch at the same place, recording on its tab where it is read, and each command it offers the leader now. */
+export type Front = { forms: 'pdf' | 'page' | null; toggle: (verbatim?: boolean) => void; remember: () => void; commands: Partial<Record<Command, () => void>> };
+/** The tabs and the one shown. */
+export type DocsTabs = { tabs: DocsTab[]; shown: number };
+/** Where a document's tab is to go once its PDF is on screen: a result by its label or its id in the report, or the place it sets the first line of a `.tex` file it reads. */
+export type Goal = { document: string; label?: string; result?: number; file?: string };
 
-/** Docs' tabs as this browser kept them, read back; the main document's tab alone, shown, where it kept none it can read. */
-export function tabsFrom(raw: string | null): DocsTabs {
-	try {
-		const got = JSON.parse(raw ?? 'null') as DocsTabs | null;
-		const tabs = (Array.isArray(got?.tabs) ? got.tabs : []).filter((t) => t && (t.path === null || typeof t.path === 'string'));
-		if (got && tabs.length === got.tabs.length) return { tabs: tabs.map((t) => ({ ...t, verbatim: !!t.verbatim, source: t.source ?? null })), shown: tabs.length ? Math.min(Math.max(0, Number(got.shown) || 0), tabs.length - 1) : -1, lacking: !!got.lacking };
-	} catch {
-		// read as none kept
-	}
-	return { tabs: [{ path: null, verbatim: false, source: null }], shown: 0, lacking: false };
+/** The tabs as they were kept, read back; null where none were, or nothing that reads as tabs. */
+export function tabsFrom(got: unknown): DocsTabs | null {
+	const was = got as DocsTabs | null;
+	if (!Array.isArray(was?.tabs) || !was.tabs.every((t) => typeof t?.path === 'string')) return null;
+	const tabs = was.tabs.map((t) => ({ ...t, document: !!t.document, verbatim: !!t.verbatim, source: t.source ?? null }));
+	return { tabs, shown: tabs.length ? Math.min(Math.max(0, Number(was.shown) || 0), tabs.length - 1) : -1 };
 }
 
 /** The column's width open, and the narrowest the pages may be before it starts folded. */
@@ -70,12 +70,17 @@ class Ui {
 	/** Docs' tabs, in the order the person gave them, and the one shown, by its place among them; -1 for none. */
 	tabs = $state<DocsTab[]>([]);
 	#shown = $state(-1);
-	/** Whether the quilt has no document to show, so no tab for one. */
-	#lacking = false;
+	/** The quilt whose tabs these are, by its key in `/api/state`; '' before they are read, when none are kept. */
+	#quilt = $state('');
+	get ready(): boolean {
+		return this.#quilt !== '';
+	}
+	/** Whether none were kept for this quilt, so that the person sees it for the first time. */
+	#first = false;
 	/** How often the tab shown has been moved, which brings it into view (`strip`). */
 	moves = $state(0);
-	/** Record on the tab shown where it is read, which Docs sets; run before another tab shows and as the page goes. */
-	remember: () => void = () => {};
+	/** The reader on screen; null with no tab open. */
+	front = $state.raw<Front | null>(null);
 	get shown(): number {
 		return this.#shown;
 	}
@@ -83,32 +88,27 @@ class Ui {
 	get tab(): DocsTab | null {
 		return this.tabs[this.#shown] ?? null;
 	}
-	/** The file of the quilt the tab shown holds (a PDF, a Markdown or Org file, a `.tex` file the document does not read), by its quilt-relative path; null for the main document's tab, or none. */
+	/** The file the tab shown holds, by its quilt-relative path; null for no tab. */
 	get opened(): string | null {
 		return this.tab?.path ?? null;
 	}
+	/** The documents open in tabs, in the tabs' order, and the one on screen among them, null for none. */
+	get documents(): string[] {
+		return this.tabs.filter((t) => t.document).map((t) => t.path);
+	}
+	get document(): string | null {
+		return this.tab?.document ? this.tab.path : null;
+	}
+	/** Each tab's name: its file's, with as much of its folders as tells it from another open. */
+	titles = $derived(named(this.tabs.map((t) => t.path)));
 	/** Whether the tab shown shows the source (Verbatim) rather than the rendered page or the PDF (Rendered). */
 	get verbatim(): boolean {
 		return this.tab?.verbatim ?? false;
 	}
-	set verbatim(on: boolean) {
-		if (this.tab) this.tab.verbatim = on;
-		this.keepTabs();
-	}
-	/** The `.tex` file the document's Verbatim shows; null for the document's own. */
-	get source(): string | null {
-		return this.tab?.source ?? null;
-	}
-	set source(path: string | null) {
-		if (this.tab) this.tab.source = path;
-		this.keepTabs();
-	}
+	/** Where a document's tab is to go, which its reader does once its PDF is on screen. */
+	goal = $state.raw<Goal | null>(null);
 	/** An anchor of the file opened to scroll to once it is drawn. */
 	anchor = $state<string | null>(null);
-	/** What Docs can switch between Rendered and Verbatim: the PDF and its source, a page and its source, or nothing. */
-	forms = $state<'pdf' | 'page' | null>(null);
-	/** Docs' switch between Rendered and Verbatim at the same place, which the view menu and the leader run. */
-	toggle: (verbatim?: boolean) => void = () => {};
 	jumping = $state(false);
 	/** Whether Settings' panel is open, from its gear or the leader. */
 	settings = $state(false);
@@ -129,49 +129,85 @@ class Ui {
 	get beside(): boolean {
 		return mine.settings.reader.review_copy === 'beside';
 	}
-	/** What Docs runs for each command it offers the leader now, which the leader's list shows. */
-	commands = $state.raw<Partial<Record<Command, () => void>>>({});
+	/** What Docs runs for each command it offers the leader now, the tabs' own with the reader's, which the leader's list shows. */
+	get commands(): Partial<Record<Command, () => void>> {
+		if (!this.tab) return {};
+		return {
+			...this.front?.commands,
+			...(this.#shown > 0 ? { moveLeft: () => this.move(this.#shown, this.#shown - 1) } : {}),
+			...(this.#shown < this.tabs.length - 1 ? { moveRight: () => this.move(this.#shown, this.#shown + 2) } : {}),
+			close: () => this.close(this.#shown)
+		};
+	}
 	/** The queue Review shows, chosen in its column, and how many items each holds, which Review counts. */
 	queue = $state<Queue>('all');
 	counts = $state<Partial<Record<Queue, number>>>({});
-	/** What the last good PDF prints for each label and citation key, from its report, so a statement shown from source reads as it prints. */
-	names = $state.raw<Names>({});
+	/** The document Review is narrowed to, '' for every one; and each document with something in its list, with how many items wait on it. */
+	narrowed = $state('');
+	papers = $state.raw<{ path: string; n: number }[]>([]);
 
-	constructor() {
-		const was = tabsFrom(kept(TABS));
-		this.tabs = was.tabs;
-		this.#shown = was.shown;
-		this.#lacking = was.lacking;
+	/** Read the tabs kept for `quilt`, the one `loom serve` serves now, in place of those on screen; another is served once it was started again on the same port. */
+	async load(quilt: string, get: typeof fetch = fetch): Promise<void> {
+		if (quilt === this.#quilt) return;
+		const res = await get('/api/tabs', { cache: 'no-store' });
+		if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
+		const was = tabsFrom(await res.json());
+		this.tabs = was?.tabs ?? [];
+		this.#shown = was?.shown ?? -1;
+		this.#first = !was;
+		this.goal = null;
+		this.#quilt = quilt;
 	}
 
-	/** Follow the quilt's document as `loom serve` names it: with none (null) its tab goes, and once one is named, now or at a later visit, its tab opens. */
-	follow(document: string | null): void {
-		if (this.#lacking === !document) return;
-		this.#lacking = !document;
-		if (document) return this.open(null);
-		this.close(this.tabs.findIndex((t) => t.path === null));
+	/** Set the tabs against the quilt's `files`, as they are first listed after the tabs were read: those of files it lists no longer close, and each is a document's where its file begins one. A quilt seen for the first time opens its document, where it has one alone. */
+	settle(files: Listed[]): void {
+		const opens = new Map(files.map((f) => [f.path, f.opens]));
+		const shown = this.tab;
+		this.tabs = this.tabs.filter((t) => opens.has(t.path));
+		for (const t of this.tabs) t.document = opens.get(t.path) === 'document';
+		this.#shown = shown ? this.tabs.indexOf(shown) : -1;
+		if (this.#shown < 0 && this.tabs.length) this.#shown = 0;
+		const documents = files.filter((f) => f.opens === 'document');
+		if (this.#first && !this.tabs.length && documents.length === 1) this.open(documents[0].path, true);
+		else this.keepTabs();
+		this.#first = false;
+	}
+
+	/** Hold each tab whose `.tex` file begins a document now as that document's, still at its source, which Rendered then turns into its PDF. */
+	began(files: Listed[]): void {
+		for (const f of files) {
+			const t = f.opens === 'document' && this.tabs.find((x) => x.path === f.path && !x.document);
+			if (t) Object.assign(t, { document: true, verbatim: true });
+		}
+	}
+
+	/** Show the file `path` in its tab, where it has one, else in a new one, Rendered, last; as a document's PDF where `document`, else as the file itself, at `anchor` if one is given. */
+	open(path: string, document = false, anchor: string | null = null): void {
+		let i = this.tabs.findIndex((t) => t.path === path);
+		if (i !== this.#shown) this.front?.remember();
+		if (i < 0) i = this.tabs.push({ path, document, verbatim: false, source: null }) - 1;
+		else if (this.tabs[i].document !== document) Object.assign(this.tabs[i], { document, verbatim: false, source: null });
+		this.#shown = i;
+		this.anchor = anchor;
 		this.keepTabs();
 	}
 
-	/** Show the quilt's file `path` in Docs, at `anchor` if one is given: its tab, where it has one, else a new one, Rendered, last; null is the main document, whose new tab is first, and which a quilt without one does not open. */
-	open(path: string | null, anchor: string | null = null): void {
-		if (path === null && this.#lacking) return;
-		let i = this.tabs.findIndex((t) => t.path === path);
-		if (i !== this.#shown) this.remember();
-		if (i < 0) {
-			const t = { path, verbatim: false, source: null };
-			this.tabs = path === null ? [t, ...this.tabs] : [...this.tabs, t];
-			i = path === null ? 0 : this.tabs.length - 1;
-		}
-		this.#shown = i;
-		this.anchor = anchor;
+	/** Show the file `f` of the quilt as the file tree does: a document's PDF; a `.tex` file documents read in the one the person has open, or the only one, at its place, else as its source, which says so; any other that loom opens as itself. */
+	choose(f: Listed, anchor: string | null = null): void {
+		const document = f.opens === 'document' ? f.path : f.opens === 'part' ? settled(f.read_by ?? [], this.documents, this.document) : null;
+		if (!document) return this.open(f.path, false, anchor);
+		this.open(document, true);
+		const source = f.path === document ? null : f.path;
+		if (this.tab!.source === source) return;
+		this.tab!.source = source;
+		if (source) this.goal = { document, file: source };
 		this.keepTabs();
 	}
 
 	/** Show the tab at `i`. */
 	show(i: number): void {
 		if (i === this.#shown || !this.tabs[i]) return;
-		this.remember();
+		this.front?.remember();
 		this.#shown = i;
 		this.anchor = null;
 		this.keepTabs();
@@ -190,23 +226,26 @@ class Ui {
 	/** Close the tab at `i`; where it was shown, the one after it shows, else the one before. */
 	close(i: number): void {
 		if (!this.tabs[i]) return;
+		if (this.goal?.document === this.tabs[i].path) this.goal = null;
 		this.tabs = this.tabs.filter((_, j) => j !== i);
 		if (this.#shown > i || this.#shown >= this.tabs.length) this.#shown--;
 		this.anchor = null;
 		this.keepTabs();
 	}
 
-	/** Close the tabs of files no longer among `paths`, the quilt's files as the server lists them. */
-	prune(paths: Set<string>): void {
-		const shown = this.tab;
-		this.tabs = this.tabs.filter((t) => t.path === null || paths.has(t.path));
-		this.#shown = shown ? this.tabs.indexOf(shown) : -1;
-		if (this.#shown < 0 && this.tabs.length) this.#shown = 0;
-		this.keepTabs();
-	}
-
-	keepTabs(): void {
-		keep(TABS, JSON.stringify({ tabs: $state.snapshot(this.tabs), shown: this.#shown, lacking: this.#lacking }));
+	/** Have the tabs kept for this quilt, one write after another and the last as they stand then; `leaving` as the page goes. */
+	#writing = false;
+	#owed = false;
+	keepTabs(leaving = false): void {
+		if (!this.#quilt) return;
+		if (this.#writing && !leaving) return void (this.#owed = true);
+		this.#writing = true;
+		this.#owed = false;
+		const body = { quilt: this.#quilt, tabs: { tabs: $state.snapshot(this.tabs), shown: this.#shown } };
+		void send('/api/tabs', body, leaving ? (url, init) => fetch(url, { ...init, keepalive: true }) : undefined).then(() => {
+			this.#writing = false;
+			if (this.#owed) this.keepTabs();
+		});
 	}
 
 	fold(folded: boolean): void {

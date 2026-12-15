@@ -6,10 +6,9 @@ import { pdf, serve } from './stand-in';
 
 const listing = {
 	quilt: 'quant',
-	document: 'paper/draft.tex',
 	files: [
 		{ path: 'paper/draft.tex', opens: 'document' },
-		{ path: 'paper/intro.tex', opens: 'document' },
+		{ path: 'paper/intro.tex', opens: 'part', read_by: ['paper/draft.tex'] },
 		{ path: 'notes/a.md', opens: 'markup' },
 		{ path: 'notes/b.org', opens: 'markup' },
 		{ path: 'old/sketch.tex', opens: 'source' }
@@ -130,13 +129,13 @@ test('the document switches between its PDF and the source SyncTeX names, at the
 	await expect(page.locator('header')).toContainText('paper/intro.tex');
 	await expect(tree(page).getByRole('button', { name: 'intro.tex' })).toHaveAttribute('aria-current', 'page');
 	expect(Math.abs((await below(verbatim, 40)) - 24)).toBeLessThan(3);
-	expect(asked[0]).toMatch(/^page=\d&y=/);
+	expect(asked[0]).toMatch(/&page=\d&y=/);
 
 	await page.keyboard.press('Control+l');
 	await expect(page.getByRole('dialog', { name: 'commands after the leader' })).toContainText('vshow the PDF');
 	await page.keyboard.press('v');
 	await expect(pdfView).toBeVisible();
-	expect(asked[1]).toBe('file=paper%2Fintro.tex&line=40');
+	expect(asked[1]).toBe('document=paper%2Fdraft.tex&file=paper%2Fintro.tex&line=40');
 	const expected = await pdfView.evaluate((el) => {
 		const third = el.querySelector<HTMLElement>('[data-page="3"]')!;
 		return third.offsetTop + ((792 - 500) * third.offsetHeight) / 792 - 24;

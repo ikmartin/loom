@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { pdf, serve, waits } from './stand-in';
 
 // Review against a stand-in for `loom serve` (`stand-in.ts`) that keeps what waits and closes, reopens or turns an item as the viewer's POSTs ask: one list, stated whole before it is broken down, filtered from the column as mark 7 lays it out, each item opened in place and decided where it stands, every act a POST from the page, rows that never move under the pointer, a Decided queue to take any of it back, and Docs drawing what Review decided.
 
@@ -36,7 +36,7 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 	const state = { records: 1, pdf: 1 };
 	const notes = () => list.filter((i) => i.kind === 'comment').map((i) => ({ ...i, result: 1, boxes: [[1, 72, 590, 300, 640]] }));
 	const edits = () => list.filter((i) => i.kind === 'suggestion' || i.kind === 'task').map((i) => ({ ...i, id: i.record, result: 1, boxes: i.state === 'placed' ? [[1, 72, 540, 300, 560]] : [], task: i.kind === 'task' ? i.id : null }));
-	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdf: state.pdf, items: list, decided } }));
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: waits(list, decided, state.pdf, report.printed) }));
 	await page.route('**/api/records*', (route: Route) => {
 		if (Number(new URL(route.request().url()).searchParams.get('v')) !== state.pdf) return route.fulfill({ status: 409, body: 'a newer PDF replaced it' });
 		return route.fulfill({ json: { comments: notes(), suggestions: edits(), confirmations: [], problems: [] } });
@@ -85,7 +85,7 @@ async function open(page: Page) {
 	// the records of a PDF asked for once the page has drawn a newer one; one asked for while the newer was on its way is refused and dropped, as loom serve does
 	const drawn = { pdf: 1 };
 	const late: string[] = [];
-	page.on('request', (r) => Number(/\/api\/records\?v=(\d+)/.exec(r.url())?.[1] ?? drawn.pdf) < drawn.pdf && late.push(r.url()));
+	page.on('request', (r) => Number(/\/api\/records\?.*v=(\d+)/.exec(r.url())?.[1] ?? drawn.pdf) < drawn.pdf && late.push(r.url()));
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']), 2: pdf(['Let X be a stack', 'three']) }, { 1: report, 2: report });
 	const stand = await waiting(page, server);
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -126,7 +126,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 		'Comments to answer or resolve1',
 		'Lean to confirm2',
 		'PDFs to copy0',
-		'To-dos in the paper1',
+		'To-dos in the source1',
 		'Waiting for an agent0',
 		'Decided0'
 	]);
@@ -135,7 +135,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 	await queues.getByRole('button', { name: /Lean to confirm/ }).click();
 	await expect(review.locator('.item')).toHaveCount(2);
 	await expect(review.locator('.only')).toHaveText('Showing Lean to confirm.');
-	await queues.getByRole('button', { name: /To-dos in the paper/ }).click();
+	await queues.getByRole('button', { name: /To-dos in the source/ }).click();
 	await expect(review.locator('.item')).toHaveCount(1);
 	await expect(row(page, 'draft.tex:20')).toContainText('To-do');
 	await row(page, 'draft.tex:20').getByRole('button', { name: 'Show what it stands on' }).click();
@@ -225,13 +225,13 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await expect(row(page, 's-aaaaaaaa').locator('.acts button')).toHaveCount(0);
 	await page.mouse.move(1400, 880); // the pointer off the rows: the list read is shown, the edit back as it was
 	await expect(row(page, 's-aaaaaaaa').getByRole('button', { name: 'Keep' })).toBeVisible();
-	expect([sent['/api/keep'], sent['/api/undo']]).toEqual([[{ id: 's-aaaaaaaa' }], [{ id: 's-aaaaaaaa' }]]);
+	expect([sent['/api/keep'], sent['/api/undo']]).toEqual([[{ document: 'draft.tex', id: 's-aaaaaaaa' }], [{ id: 's-aaaaaaaa' }]]);
 
 	// a stale edit is left for an agent, its row becoming the task in the same place, the words to tell one said, the sentence atop the list still one line
 	const slot = await top(page, 's-bbbbbbbb');
 	const header = (await page.locator('.review header').boundingBox())!.height;
 	await act('s-bbbbbbbb', 'Leave for an agent to redo');
-	expect(sent['/api/redo']).toEqual([{ id: 's-bbbbbbbb' }]);
+	expect(sent['/api/redo']).toEqual([{ document: 'draft.tex', id: 's-bbbbbbbb' }]);
 	await expect(row(page, 't-aaaaaaaa')).toContainText('Left for an agent to redo');
 	await expect(row(page, 's-bbbbbbbb')).toHaveCount(0);
 	await expect(page.locator('.whole')).toHaveText(/Waiting for an agent: 1 edit to redo\.$/);
@@ -245,7 +245,7 @@ test('each act is a POST from the page, its row holding still with the act that 
 	// a stale confirmation made again, then withdrawn: the new confirmation is the one taken back
 	await row(page, 'c-aaaaaaaa').getByRole('button', { name: 'Confirm…' }).click();
 	await act('c-aaaaaaaa', 'Confirm');
-	expect(sent['/api/confirm']).toEqual([{ v: 2, result: 2 }]);
+	expect(sent['/api/confirm']).toEqual([{ document: 'draft.tex', v: 2, result: 2 }]);
 	await expect(row(page, 'c-aaaaaaaa')).toContainText('Confirmed.');
 	await expect(row(page, 'c-aaaaaaaa').locator('.kind')).toHaveText('Your confirmation of its Lean');
 	await act('c-aaaaaaaa', 'Withdraw');

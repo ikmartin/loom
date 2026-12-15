@@ -2,13 +2,14 @@
 	// A fragment of the paper's LaTeX as it reads (`tex.ts`), its formulas typeset by MathJax from source with the quilt's macros (`mathjax.ts`), its references and citations as the PDF prints them; until MathJax has run, the source shows, and a formula MathJax cannot set shows as its source, wrapped. A display wider than the text scrolls sideways inside it. Given a span, its words are marked, or struck through and followed by `insert`, wherever no formula is cut, and brought into view; given `html`, a change already marked (`changed`), that is shown.
 	import { typeset } from './mathjax';
 	import { marked } from './tex';
-	import { ui } from './ui.svelte';
+	import { namesHere } from './names';
 
 	let { tex = '', span = null, insert, html }: { tex?: string; span?: [number, number] | null; insert?: string; html?: string } = $props();
 	let el: HTMLElement;
+	const names = namesHere();
 
 	$effect(() => {
-		el.innerHTML = html ?? marked(tex, span, insert, ui.names);
+		el.innerHTML = html ?? marked(tex, span, insert, names());
 		void typeset(el)
 			.then(() => {
 				for (const f of el.querySelectorAll('mjx-container:has([data-mml-node="merror"])')) {

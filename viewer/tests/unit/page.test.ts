@@ -13,7 +13,7 @@ describe('the page', () => {
 		const body = render(Page).body;
 		for (const view of ['docs', 'library', 'web', 'review']) expect(body).toContain(`data-view="${view}"`);
 		expect(body).toMatch(/aria-current="page" data-view="docs"/);
-		expect(body).toContain('class="reader pages');
+		expect(body).toContain('role="tablist');
 		expect(body).toContain('connecting');
 		expect(body).toContain('<footer');
 	});

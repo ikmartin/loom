@@ -33,7 +33,7 @@ export const settings = {
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
 		library: { name: 'Library', hint: 'Whether loom may fetch a work’s TeX source from arXiv, to digest it exactly, and the folder where it looks for your PDFs.' },
 		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
-		documents: { name: 'Documents', hint: 'Which document loom compiles and shows as its PDF, and the TeX engine it compiles with.' },
+		documents: { name: 'Documents', hint: 'The TeX engine this quilt’s documents compile with.' },
 		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
@@ -99,17 +99,10 @@ export const settings = {
 	hideAgentsWhat: 'Leave out the files an agent’s app reads its instructions from: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and the like, wherever they stand.',
 	hideAgentsHint: (on: boolean) => (on ? 'Agents’ config files are left out of Docs’ list. Click to list them.' : 'Agents’ config files are listed. Click to leave them out.'),
 	/** Documents' settings. */
-	main: 'Main document',
-	mainWhat: 'The document loom compiles and shows as its PDF, for everyone who opens this quilt.',
-	mainUnset: (only: string | null) => (only ? `Unset: ${only}, the one document` : 'Unset'),
-	mainHint: 'Choose the document loom compiles; it shows at once.',
-	mainHintPinned: 'Choose the main document for everyone who opens this quilt; loom shows it the next time loom serve starts without --main.',
-	mainNone: 'No .tex file in this quilt begins a document.',
-	pinned: (document: string) => `loom serve was started with --main ${document}, which it shows until it stops.`,
 	engine: 'TeX engine',
-	engineWhat: 'What compiles the main document. A document’s own `% !TEX program` line wins over it.',
-	/** Where the document shown names its own engine, which wins: said once, the switch dimmed on that engine. */
-	engineOwn: (document: string, engine: string) => `What compiles the main document. ${document} names ${engine} in its own \`% !TEX program\` line, which wins; this choice is for documents without one.`,
+	engineWhat: 'What compiles this quilt’s documents, for everyone who opens it. A document’s own `% !TEX program` line wins over it.',
+	/** Each document that names its own engine. */
+	engineOwn: (document: string, engine: string) => `${document} names ${engine}.`,
 	engines: {
 		pdflatex: ['pdfLaTeX', 'pdfLaTeX, as loom starts: TeX Live’s usual engine, the quickest'],
 		xelatex: ['XeLaTeX', 'XeLaTeX: Unicode input, and this computer’s fonts by name through fontspec'],

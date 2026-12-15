@@ -1,0 +1,259 @@
+import type { Page, Route } from '@playwright/test';
+import { expect, test } from './policed';
+import { OK, pdf, serve } from './stand-in';
+
+// A quilt of several documents, none of them its main one, against a stand-in for `loom serve` (`stand-in.ts`): each opens as its PDF in a tab of its own, with its own results, marks and compile; the server is told which are open and which is on screen; a `.tex` file two of them read opens in the one meant, or as its source; a note's link that several could mean asks which; a document gone says so in its tab; Review covers them all and narrows to one; and the tabs are the quilt's.
+
+const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
+/** A draft's report: the lemma both drafts hold under one label, printed as each prints it. */
+const report = (name: string, printed: string) => ({
+	block,
+	results: [{ id: 1, env: 'lemma', printed, number: '1', note: '', labels: ['cycle'], file: name, lines: [4, 6], start: { page: 2, x: 72, y: 560 }, stop: { page: 2, x: 300, y: 500 } }],
+	printed: { heads: { cycle: printed } }
+});
+const listing = {
+	quilt: 'drafts',
+	files: [
+		{ path: 'notes/a.md', opens: 'markup' },
+		{ path: 'shared.tex', opens: 'part', read_by: ['v1.tex', 'v2.tex'] },
+		{ path: 'v1.tex', opens: 'document' },
+		{ path: 'v2.tex', opens: 'document' }
+	]
+};
+const sheets = (name: string) => pdf(Array.from({ length: 4 }, (_, i) => `${name} ${i + 1}`));
+const stands = (v: number | null) => ({ compiling: false, pdf: v, review: 1, gone: null as string | null, last: v === null ? null : OK });
+
+type Asked = { path: string; document: string | null };
+
+/** The stand-in of two drafts, compiled, with a note linking to the lemma both hold; and the document each request about one named. */
+async function stand(page: Page, tabs: unknown = null) {
+	const asked: Asked[] = [];
+	page.on('request', (r) => {
+		const url = new URL(r.url());
+		if (/\/api\/(pdf|report|records|place)$/.test(url.pathname)) asked.push({ path: url.pathname, document: url.searchParams.get('document') });
+	});
+	await page.route('**/api/page?*', (route: Route) => {
+		const html = '<h1 data-line="1">A note</h1><p data-line="3">See <a href="loom:cycle" data-label="cycle" title="cycle">the lemma</a>.</p>';
+		return route.fulfill({ json: { html, why: null, message: '', refused: [], labels: { cycle: [['v1.tex', 'Lemma 1'], ['v2.tex', 'Lemma 7']] } } });
+	});
+	await page.route('**/api/source?*', (route: Route) => route.fulfill({ body: 'the shared words\n', contentType: 'text/plain' }));
+	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
+	await page.route('**/api/place?*', (route: Route) => route.fulfill({ json: { page: 3, y: 700 } }));
+	await page.route('**/api/records?*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], problems: [] } }));
+	const pdfs = { 1: sheets('first'), 2: sheets('second'), 3: sheets('second again'), 4: sheets('first again') };
+	const reports = { 1: report('v1.tex', 'Lemma 1'), 2: report('v2.tex', 'Lemma 7'), 3: report('v2.tex', 'Lemma 8'), 4: report('v1.tex', 'Lemma 1') };
+	const server = await serve(page, pdfs, reports, new Set(), listing, tabs);
+	server.next({ docs: { 'v1.tex': stands(1), 'v2.tex': stands(2) } });
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+	if (!tabs) await expect(page.getByText('Nothing is open.')).toBeVisible();
+	return { ...server, asked };
+}
+
+const tree = (page: Page) => page.getByRole('region', { name: 'Files' });
+const file = (page: Page, name: string) => tree(page).getByRole('button', { name, exact: true });
+const strip = (page: Page) => page.getByRole('tablist', { name: 'Open files' });
+const tab = (page: Page, name: string) => strip(page).getByRole('tab', { name, exact: true });
+const reader = (page: Page, name: string) => page.locator(`.one[data-tab="${name}"]`);
+const note = async (page: Page) => {
+	await tree(page).getByRole('button', { name: '▸ notes' }).click();
+	await file(page, 'a.md').click();
+	await expect(page.locator('.rendered')).toContainText('See the lemma');
+};
+
+test('two papers open in tabs of their own, each told to the server, keeping its place, and drawn anew on its own save alone', async ({ page }) => {
+	const server = await stand(page);
+	expect(server.asked).toEqual([]);
+	await file(page, 'v1.tex').click();
+	await expect(reader(page, 'v1.tex').locator('.sheet[data-pdf="1"]')).toBeAttached();
+	await reader(page, 'v1.tex').locator('.reader.pages').evaluate((el) => (el.scrollTop = 1200));
+	await file(page, 'v2.tex').click();
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="2"]')).toBeAttached();
+	await expect(tab(page, 'v2.tex')).toHaveAttribute('aria-selected', 'true');
+	await expect.poll(() => server.told.at(-1)).toEqual({ open: ['v1.tex', 'v2.tex'], shown: ['v2.tex'] });
+	await expect(reader(page, 'v1.tex')).toBeHidden();
+
+	// a save of one, its compile and its PDF are its own
+	server.next({ docs: { 'v2.tex': { ...stands(2), compiling: true } } });
+	await expect(reader(page, 'v2.tex').locator('.status')).toHaveText('compiling');
+	await tab(page, 'v1.tex').click();
+	await expect(reader(page, 'v1.tex').locator('.status')).toHaveCount(0);
+	server.next({ docs: { 'v2.tex': stands(3) } });
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="3"]')).toBeAttached();
+	await expect(reader(page, 'v1.tex').locator('.sheet[data-pdf="1"]')).toBeAttached();
+	expect(await reader(page, 'v1.tex').locator('.reader.pages').evaluate((el) => el.scrollTop)).toBe(1200);
+	server.next({ docs: { 'v1.tex': stands(4) } });
+	await expect(reader(page, 'v1.tex').locator('.sheet[data-pdf="4"]')).toBeAttached();
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="3"]')).toBeAttached();
+
+	// a failed compile of one says so under it alone
+	server.next({ docs: { 'v1.tex': { ...stands(4), last: { ok: false, seconds: 1, message: 'Undefined control sequence.', file: 'v1.tex', line: 3 } } } });
+	await expect(reader(page, 'v1.tex').getByRole('region', { name: 'compile error' })).toContainText('Undefined control sequence.');
+	await expect(reader(page, 'v2.tex').getByRole('region', { name: 'compile error', includeHidden: true })).toHaveCount(0);
+
+	// closed, it is said to be open no longer
+	await strip(page).getByRole('button', { name: 'Close v1.tex' }).click();
+	await expect.poll(() => server.told.at(-1)).toEqual({ open: ['v2.tex'], shown: ['v2.tex'] });
+	expect(new Set(server.asked.map((a) => a.document))).toEqual(new Set(['v1.tex', 'v2.tex']));
+});
+
+test('⌘K goes to a result of the document on screen, which the box names where several are open', async ({ page }) => {
+	await stand(page);
+	await page.keyboard.press('ControlOrMeta+k');
+	const box = page.getByRole('dialog', { name: 'go to a result' });
+	await box.getByRole('textbox').fill('cycle');
+	await expect(box).toContainText('Open a document to go to its results.');
+	await page.keyboard.press('Escape');
+	await file(page, 'v1.tex').click();
+	await file(page, 'v2.tex').click();
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="2"]')).toBeAttached();
+	await page.keyboard.press('ControlOrMeta+k');
+	await expect(box.getByRole('textbox')).toHaveAttribute('placeholder', 'Lemma 3.2, 3.2 or a label, in v2.tex');
+	await box.getByRole('textbox').fill('cycle');
+	await expect(box.getByRole('button')).toHaveText(/Lemma 7/);
+	await page.keyboard.press('Enter');
+	await expect(reader(page, 'v2.tex').locator('.outline[data-result="1"]').first()).toHaveClass(/found/);
+	await expect(tab(page, 'v2.tex')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a .tex file two documents read opens at its place in the one on screen, and as its source where none is open', async ({ page }) => {
+	const server = await stand(page);
+	await file(page, 'shared.tex').click();
+	await expect(strip(page).getByRole('tab')).toHaveText(['shared.tex']);
+	await expect(page.locator('.source')).toContainText('the shared words');
+	await strip(page).getByRole('button', { name: 'Close shared.tex' }).click();
+	await file(page, 'v2.tex').click();
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="2"]')).toBeAttached();
+	await file(page, 'shared.tex').click();
+	await expect(strip(page).getByRole('tab')).toHaveText(['v2.tex']);
+	await expect.poll(() => reader(page, 'v2.tex').locator('.reader.pages').evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
+	expect(server.asked.filter((a) => a.path === '/api/place').at(-1)?.document).toBe('v2.tex');
+	await expect(file(page, 'shared.tex')).toHaveAttribute('aria-current', 'page');
+});
+
+test('a note’s link to a label two documents hold asks which where none is open, and goes to the one open where one is', async ({ page }) => {
+	await stand(page);
+	await note(page);
+	const link = page.locator('.rendered a[data-label]');
+	await link.hover();
+	await expect(page.getByRole('tooltip')).toHaveText('2 documents have a result cycle: v1.tex, v2.tex. Open the one you mean, or click to choose.');
+	await link.click();
+	const which = page.getByRole('group', { name: 'which document' });
+	await expect(which).toContainText('More than one document has a result cycle. Show it in:');
+	await expect(strip(page).getByRole('tab')).toHaveText(['a.md']);
+	await which.getByRole('button', { name: 'v2.tex: Lemma 7' }).click();
+	await expect(tab(page, 'v2.tex')).toHaveAttribute('aria-selected', 'true');
+	await expect(reader(page, 'v2.tex').locator('.outline[data-result="1"]').first()).toHaveClass(/found/);
+
+	await tab(page, 'a.md').click();
+	await expect(which).toHaveCount(0);
+	await page.mouse.move(5, 700);
+	await link.hover();
+	await expect(page.getByRole('tooltip')).toHaveText('Show cycle in v2.tex');
+	await link.click();
+	await expect(tab(page, 'v2.tex')).toHaveAttribute('aria-selected', 'true');
+	await expect(strip(page).getByRole('tab')).toHaveText(['a.md', 'v2.tex']);
+});
+
+test('a document deleted while it is open says so over its last good PDF, and the other goes on', async ({ page }) => {
+	const server = await stand(page);
+	await file(page, 'v1.tex').click();
+	await file(page, 'v2.tex').click();
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="2"]')).toBeAttached();
+	server.next({ docs: { 'v2.tex': { ...stands(null), gone: 'missing' } } });
+	await expect(reader(page, 'v2.tex').getByRole('note')).toHaveText('v2.tex is no longer in the quilt: it was deleted, moved or renamed. This is its last good PDF.');
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="2"]')).toBeAttached();
+	await tab(page, 'v1.tex').click();
+	await expect(reader(page, 'v1.tex').getByRole('note')).toHaveCount(0);
+	server.next({ docs: { 'v1.tex': stands(4) } });
+	await expect(reader(page, 'v1.tex').locator('.sheet[data-pdf="4"]')).toBeAttached();
+	// back again, it is the document it was
+	server.next({ docs: { 'v2.tex': stands(3) } });
+	await tab(page, 'v2.tex').click();
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="3"]')).toBeAttached();
+	await expect(reader(page, 'v2.tex').getByRole('note')).toHaveCount(0);
+});
+
+test('the tabs are the quilt’s: another served on the same address brings its own, and a reload finds each again', async ({ page }) => {
+	const server = await stand(page, { tabs: [{ path: 'v2.tex', document: true }, { path: 'notes/a.md' }, { path: 'deleted.md' }], shown: 0 });
+	await expect(strip(page).getByRole('tab')).toHaveText(['v2.tex', 'a.md']);
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="2"]')).toBeAttached();
+	await file(page, 'v1.tex').click();
+	await page.reload();
+	await expect(strip(page).getByRole('tab')).toHaveText(['v2.tex', 'a.md', 'v1.tex']);
+	await expect(tab(page, 'v1.tex')).toHaveAttribute('aria-selected', 'true');
+	const first = server.tabs();
+
+	// another quilt, never opened, of one paper: its paper opens
+	let other: unknown = null;
+	await page.route('**/api/tabs', async (route: Route) => {
+		if (route.request().method() === 'GET') return route.fulfill({ json: other });
+		other = (route.request().postDataJSON() as { quilt: string; tabs: unknown }).tabs;
+		expect((route.request().postDataJSON() as { quilt: string }).quilt).toBe('another');
+		return route.fulfill({ status: 204 });
+	});
+	await page.route('**/api/files', (route: Route) => route.fulfill({ json: { quilt: 'one paper', files: [{ path: 'v1.tex', opens: 'document' }, { path: 'notes/a.md', opens: 'markup' }] } }));
+	server.next({ quilt: 'another' });
+	await expect(strip(page).getByRole('tab')).toHaveText(['v1.tex']);
+	await expect.poll(() => (other as { tabs: object[] } | null)?.tabs.length).toBe(1);
+	expect(server.tabs()).toEqual(first);
+});
+
+test('Review lists every document’s items, each saying which it is from, and narrows to one', async ({ page }) => {
+	const item = (document: string, id: string, n: number) => ({ document, kind: 'comment', id, state: 'placed', head: `Lemma ${n}`, text: 'Every cycle is even.', span: null, file: document, lines: [4, 6], by: 'agent', body: `Is this so in ${document}?`, quote: '', at: { page: 2, y: 560 } });
+	const sent: object[] = [];
+	await page.route('**/api/waiting', (route: Route) =>
+		route.fulfill({
+			json: {
+				pdfs: { 'v1.tex': { v: 1, printed: {} }, 'v2.tex': { v: 2, printed: {} } },
+				items: [item('v1.tex', 'm-aaaaaaaa', 1), item('v2.tex', 'm-bbbbbbbb', 7), item('v2.tex', 'm-cccccccc', 7), { ...item('v2.tex', 's-aaaaaaaa', 7), kind: 'suggestion', old: 'even', new: 'odd', span: [15, 19] }],
+				decided: [],
+				unplaced: { 'old/v0.tex': 3 }
+			}
+		})
+	);
+	await page.route('**/api/keep', (route: Route) => (sent.push(route.request().postDataJSON() as object), route.fulfill({ json: {} })));
+	const server = await stand(page);
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
+	const review = page.getByRole('region', { name: 'Review' });
+	const papers = page.getByRole('group', { name: 'Documents' });
+	await expect(review.locator('.item .paper')).toHaveText(['v1.tex', 'v2.tex', 'v2.tex', 'v2.tex']);
+	await expect(papers.getByRole('button')).toHaveText(['Every document', 'v0.tex0', 'v1.tex1', 'v2.tex3']);
+	await expect(review).toContainText('old/v0.tex (3) has comments or suggestions loom has not placed, as it has not compiled it here. Open it in Docs once to list them.');
+	await papers.getByRole('button', { name: /v2/ }).click();
+	await expect(review.locator('.item')).toHaveCount(3);
+	await expect(review).toContainText('Waiting for you: 1 suggestion and 2 comments.');
+	await expect(review).toContainText('Showing everything, in v2.tex alone.');
+	await expect(page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Comments to answer/ })).toHaveText(/2$/);
+	await review.locator('[data-id="s-aaaaaaaa"]').getByRole('button', { name: 'Keep', exact: true }).click();
+	await expect.poll(() => sent).toEqual([{ document: 'v2.tex', id: 's-aaaaaaaa' }]);
+	// its place shows over Review, never in another view, and nothing was opened or compiled for any of it
+	await review.locator('[data-id="m-bbbbbbbb"]').getByRole('button', { name: 'Show what it stands on' }).click();
+	await review.getByRole('button', { name: 'see it in v2.tex' }).click();
+	await expect(page.getByRole('dialog', { name: 'see it in v2.tex' }).locator('.sheet')).toBeAttached();
+	expect(server.asked.map((a) => a.document)).toEqual(['v2.tex']);
+	expect(server.told.every((t) => !t.open.length)).toBe(true);
+	await page.keyboard.press('Escape');
+	await papers.getByRole('button', { name: 'Every document' }).click();
+	await expect(review.locator('.item')).toHaveCount(4);
+});
+
+test('a quilt of one paper opens it, and says nothing of which document is meant', async ({ page }) => {
+	const server = await serve(page, { 1: sheets('paper') }, {}, new Set(), { quilt: 'one', files: [{ path: 'notes/a.md', opens: 'markup' }, { path: 'paper.tex', opens: 'document' }] });
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdfs: { 'paper.tex': { v: 1, printed: {} } }, items: [{ document: 'paper.tex', kind: 'todo', id: 'paper.tex#paper.tex:4', state: '', head: 'Lemma 1', text: 'x', span: null, file: 'paper.tex', lines: [4, 6], todos: [] }], decided: [] } }));
+	await page.goto('/');
+	await expect(strip(page).getByRole('tab')).toHaveText(['paper.tex']);
+	await expect(reader(page, 'paper.tex').locator('.sheet[data-pdf="1"]')).toBeAttached();
+	await expect.poll(() => server.told.at(-1)).toEqual({ open: ['paper.tex'], shown: ['paper.tex'] });
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
+	await page.getByRole('button', { name: /To-dos in the source/ }).click();
+	await expect(page.locator('.item')).toHaveCount(1);
+	await expect(page.locator('.item .paper')).toHaveCount(0);
+	await expect(page.getByRole('group', { name: 'Documents' })).toHaveCount(0);
+	// closed, it stays closed
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Docs', exact: true }).click();
+	await strip(page).getByRole('button', { name: 'Close paper.tex' }).click();
+	await expect.poll(() => server.tabs()?.tabs).toEqual([]);
+	await page.reload();
+	await expect(page.getByText('Nothing is open.')).toBeVisible();
+});

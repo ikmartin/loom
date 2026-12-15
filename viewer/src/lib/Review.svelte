@@ -1,9 +1,10 @@
 <script lang="ts">
-	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes, or a scan of the person's folder of PDFs ends (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
+	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes, or a scan of the person's folder of PDFs ends (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it, and so does a document chosen there, where the quilt has more than one with something in it, when each row says which it stands in; under it, how many records stand on a document no compile here has placed. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
 	import { tick, untrack } from 'svelte';
 	import { send, waiting, type Answer, type Item, type Reply, type State, type Waiting } from './api';
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
+	import { named } from './documents';
 	import { scan } from './scan.svelte';
 	import { ui } from './ui.svelte';
 	import { QUEUES, review as words, type Queue } from './words/review';
@@ -19,10 +20,7 @@
 	let pins = $state.raw(new Map<string, Pin>());
 	let busy = $state<string | null>(null);
 	let refused = $state.raw<Record<string, string>>({});
-	let seeing = $state<{ page: number; y: number } | null>(null);
-	/** How many of the tasks waiting for an agent are the library's, and how many answer a reply of the person's. */
-	let works = $state(0);
-	let replies = $state(0);
+	let seeing = $state<{ document: string; page: number; y: number } | null>(null);
 	let section: HTMLElement;
 
 	const queueOf = (i: Item): Queue => (i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
@@ -30,9 +28,10 @@
 	const mine = (q: Queue) => (QUEUES as readonly Queue[]).includes(q);
 	const deciding = $derived(ui.queue === 'decided');
 
+	const compiled = $derived(Object.entries(now?.docs ?? {}).map(([d, s]) => `${d} ${s.pdf}`).join('\n'));
 	// what waits, read afresh when a log, the PDF or a save changes, or a scan of the person's folder ends
 	$effect(() => {
-		void [now?.records, now?.pdf, now?.pages, scan.ended];
+		void [now?.records, compiled, now?.pages, scan.ended];
 		if (connected) untrack(() => void load());
 	});
 
@@ -40,12 +39,27 @@
 		const got = await waiting().catch(() => null);
 		if (!got) return;
 		incoming = got;
-		const n: Partial<Record<Queue, number>> = { decided: got.decided.length };
-		for (const i of got.items) n[queueOf(i)] = (n[queueOf(i)] ?? 0) + 1;
-		ui.counts = { ...n, all: got.items.filter((i) => mine(queueOf(i))).length };
-		works = got.items.filter((i) => i.asks && i.asks !== 'reply').length;
-		replies = got.items.filter((i) => i.asks === 'reply').length;
 	}
+
+	/** Whether an item stands in the document the list is narrowed to, or the list is not. */
+	const within = (i: Item) => !ui.narrowed || i.document === ui.narrowed;
+	const waits = $derived((incoming?.items ?? []).filter(within));
+	/** How many of the tasks waiting for an agent are the library's, and how many answer a reply of the person's. */
+	const works = $derived(waits.filter((i) => i.asks && i.asks !== 'reply').length);
+	const replies = $derived(waits.filter((i) => i.asks === 'reply').length);
+	// what the column counts: each queue's items, and each document's among what waits for the person
+	$effect(() => {
+		if (!incoming) return;
+		const n: Partial<Record<Queue, number>> = { decided: incoming.decided.filter(within).length };
+		for (const i of waits) n[queueOf(i)] = (n[queueOf(i)] ?? 0) + 1;
+		ui.counts = { ...n, all: waits.filter((i) => mine(queueOf(i))).length };
+		const found = new Set([...incoming.items, ...incoming.decided].map((i) => i.document).filter(Boolean));
+		for (const d of [...Object.keys(incoming.unplaced ?? {}), ui.narrowed].filter(Boolean)) found.add(d);
+		ui.papers = [...found].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((path) => ({ path, n: incoming!.items.filter((i) => i.document === path && mine(queueOf(i))).length }));
+	});
+	const several = $derived(ui.papers.length > 1);
+	const titles = $derived(named(ui.papers.map((p) => p.path)));
+	const unplaced = $derived(Object.entries(incoming?.unplaced ?? {}).filter(([d]) => !ui.narrowed || d === ui.narrowed));
 
 	/** Whether a pin shows a row waiting, its own acts live: one taken back, an edit left for an agent, a task to redo an edit dropped; a library's task dropped is done with. */
 	const live = (pin: Pin) => pin.done === null || pin.done === 'asked' || (pin.done === 'dropped' && !pin.item.asks);
@@ -83,7 +97,7 @@
 		}
 		return out;
 	});
-	const rows = $derived(all.filter((i) => deciding || pinOf(i.id)?.queue === ui.queue || (ui.queue === 'all' ? mine(queueOf(i)) : queueOf(i) === ui.queue)));
+	const rows = $derived(all.filter((i) => within(i) && (deciding || pinOf(i.id)?.queue === ui.queue || (ui.queue === 'all' ? mine(queueOf(i)) : queueOf(i) === ui.queue))));
 	/** The key of the pin showing a row, by the row's id; its own key where none does. */
 	const keyOf = (id: string) => (pins.has(key(id)) ? key(id) : ([...pins].find(([k, p]) => k.startsWith(key('')) && p.item.id === id)?.[0] ?? key(id)));
 	const pinOf = (id: string) => pins.get(keyOf(id));
@@ -104,25 +118,25 @@
 
 	/** Do `what` to `item` as its POST asks (a `reply` saying `said`, an `unreply` taking back reply `said`), then pin its row where it stood, saying what was done; the POST's answer where done, null where refused. A comment's reply that leaves an agent to answer it pins its row as replied; any other reply, or one taken back, pins it waiting still, its thread as it now stands, until the list is read again. */
 	async function act(item: Item, what: string, said: string | number = ''): Promise<Answer['body'] | null> {
-		const { id } = item;
+		const { id, document } = item;
 		const record = item.record ?? id;
 		const done = doneOf(item);
 		const k = keyOf(id);
 		const was = pins.get(k);
 		const shown = offered(item, opened === id);
 		const [path, body]: [string, object] = {
-			keep: ['/api/keep', { id: record }],
+			keep: ['/api/keep', { document, id: record }],
 			undo: [done === 'kept' ? '/api/undo' : '/api/reopen', { id: record }],
 			reopen: ['/api/reopen', { id }],
 			discard: ['/api/discard', { id: record }],
 			resolve: ['/api/resolve', { id }],
 			delete: ['/api/delete', { id }],
-			redo: ['/api/redo', { id: record }],
+			redo: ['/api/redo', { document, id: record }],
 			drop: ['/api/drop', { id }],
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
 			reply: ['/api/reply', { id: record, body: said }],
 			unreply: ['/api/unreply', { id: record, reply: said }],
-			confirm: ['/api/confirm', { v: list?.pdf, result: item.result }],
+			confirm: ['/api/confirm', { document, v: list?.pdfs[document]?.v, result: item.result }],
 			copy: ['/api/library/copy', { work: item.work?.id, pdf: item.pdf }],
 			aside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf }],
 			unaside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf, back: true }]
@@ -166,10 +180,11 @@
 <section class="review" aria-label={words.name} bind:this={section}>
 	<header>
 		<p class="whole">
-			<span class="yours">{!list ? words.loading : deciding ? words.decided(list.decided.length) : words.whole(ui.counts)}</span>
+			<span class="yours">{!list ? words.loading : deciding ? words.decided(ui.counts.decided ?? 0) : words.whole(ui.counts)}</span>
 			{#if list && !deciding && words.agents(ui.counts, works, replies)}{' '}<span class="agents">{words.agents(ui.counts, works, replies)}</span>{/if}
 		</p>
-		{#if ui.queue !== 'all' && !deciding}<p class="only">{words.only(words.queues[ui.queue])}</p>{/if}
+		{#if ui.narrowed || (ui.queue !== 'all' && !deciding)}<p class="only">{words.only(ui.queue === 'all' || deciding ? '' : words.queues[ui.queue], ui.narrowed)}</p>{/if}
+		{#if unplaced.length && !deciding}<p class="only">{words.unplaced(unplaced)}</p>{/if}
 	</header>
 	<div class="list" role="presentation" onpointerenter={() => (over = true)} onpointerleave={() => ((over = false), incoming && (incoming = { ...incoming }))}>
 		{#each rows as item (item.id)}
@@ -182,18 +197,19 @@
 				moved={moved[item.id] ?? null}
 				busy={busy === item.id}
 				refused={refused[item.id] || null}
-				document={now?.document ?? ''}
+				paper={several && item.document ? titles[item.document] : ''}
+				names={list?.pdfs[item.document]?.printed}
 				ontoggle={() => void toggle(item)}
 				onact={(what) => void act(item, what)}
 				onreply={async (said) => ((await act(item, 'reply', said))?.reply as Reply | undefined) ?? null}
 				onunreply={async (n) => !!(await act(pinOf(item.id)?.item ?? item, 'unreply', n))}
-				onsee={() => (seeing = item.at ?? null)}
+				onsee={() => (seeing = item.at ? { document: item.document, ...item.at } : null)}
 			/>
 		{:else}
-			{#if list && ui.queue !== 'all'}<p class="none">{words.none}</p>{/if}
+			{#if list && (ui.queue !== 'all' || ui.narrowed)}<p class="none">{words.none}</p>{/if}
 		{/each}
 	</div>
-	{#if seeing && list?.pdf}<Glance pdf={list.pdf} at={seeing} name={now?.document ?? ''} onclose={() => (seeing = null)} />{/if}
+	{#if seeing && list?.pdfs[seeing.document]}<Glance document={seeing.document} pdf={list.pdfs[seeing.document].v} at={seeing} onclose={() => (seeing = null)} />{/if}
 </section>
 
 <style>

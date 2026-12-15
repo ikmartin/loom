@@ -10,10 +10,11 @@
 	import { changed, fragment } from './tex';
 	import Tex from './Tex.svelte';
 	import Thread from './Thread.svelte';
-	import { ui } from './ui.svelte';
+	import { namesHere } from './names';
 	import { docs } from './words/docs';
 
 	const words = docs.records;
+	const names = namesHere();
 
 	let {
 		comment = null,
@@ -129,7 +130,7 @@
 	{@const stale = !done && suggestion.state === 'stale'}
 	<div class="card suggestion" class:stale role="dialog" tabindex="-1" aria-label={words.card} data-record={suggestion.id} {style} bind:clientHeight={height} onpointerenter={enter} onpointerleave={leave}>
 		{@render head('suggestion', suggestion.variant, who(suggestion.by, suggestion.name))}
-		<p class="edit"><Tex html={changed(fragment(suggestion.old), fragment(suggestion.new), ui.names, 6)} /></p>
+		<p class="edit"><Tex html={changed(fragment(suggestion.old), fragment(suggestion.new), names(), 6)} /></p>
 		{#if suggestion.body}<p class="why"><Tex tex={suggestion.body} /></p>{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
 		{#if stale}<p class="said">{suggestion.made ? words.made : suggestion.task ? words.asked : words.stale}</p>{/if}

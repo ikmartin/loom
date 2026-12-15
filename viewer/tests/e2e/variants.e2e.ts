@@ -149,7 +149,7 @@ test('Settings › Variants shows each variant in its look and writes each chang
 	expect((await looks())[1]).toEqual(chosen);
 	await box.getByRole('textbox', { name: 'your comment' }).fill('Reword it.');
 	await box.getByRole('button', { name: 'File' }).click();
-	await expect.poll(() => sent['/api/comments']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, variant: 'revision', quote: 'Let X', span: [0, 5], body: 'Reword it.' }]);
+	await expect.poll(() => sent['/api/comments']).toEqual([{ document: 'draft.tex', v: 1, result: 1, proof: null, paragraph: null, variant: 'revision', quote: 'Let X', span: [0, 5], body: 'Reword it.' }]);
 	await expect(box).not.toBeAttached(); // filed, the box goes and the selection with it
 
 	// suggestions have one variant: no row to pick from, and each is filed with that one
@@ -157,7 +157,7 @@ test('Settings › Variants shows each variant in its look and writes each chang
 	await expect(again.getByRole('radiogroup', { name: 'variant' })).toHaveCount(0);
 	await again.getByRole('textbox', { name: 'the new text, as LaTeX' }).fill('Let Y');
 	await again.getByRole('button', { name: 'File' }).click();
-	await expect.poll(() => sent['/api/suggestions']).toEqual([{ v: 1, result: 1, proof: null, paragraph: null, variant: 'suggestion', old: 'Let X', new: 'Let Y', at: 0, body: '' }]);
+	await expect.poll(() => sent['/api/suggestions']).toEqual([{ document: 'draft.tex', v: 1, result: 1, proof: null, paragraph: null, variant: 'suggestion', old: 'Let X', new: 'Let Y', at: 0, body: '' }]);
 });
 
 test('a comment is drawn in its variant’s look; its card, headed by the variant’s name, offers Resolve then Delete, and after Delete its Undo stands where Delete was', async ({ page }) => {
@@ -176,14 +176,14 @@ test('a comment is drawn in its variant’s look; its card, headed by the varian
 	await card.getByRole('button', { name: 'Delete' }).hover();
 	await expect(page.getByRole('tooltip')).toContainText('Review’s Decided brings it back for seven days');
 	await page.mouse.click(middle(del).x, middle(del).y);
-	await expect.poll(() => sent['/api/delete']).toEqual([{ id: 'm-aaaaaaaa' }]);
+	await expect.poll(() => sent['/api/delete']).toEqual([{ document: 'draft.tex', id: 'm-aaaaaaaa' }]);
 	await expect(card).toContainText('Deleted.');
 	await expect(mark).toHaveCount(0);
 	expect(await card.getByRole('button', { name: 'Undo' }).boundingBox()).toEqual(del); // Undo where Delete was, under the pointer
 	await page.mouse.move(middle(del).x + 1, middle(del).y);
 	await expect(page.getByRole('tooltip')).toContainText('Bring the comment back, as it was before');
 	await card.getByRole('button', { name: 'Undo' }).click();
-	await expect.poll(() => sent['/api/reopen']).toEqual([{ id: 'm-aaaaaaaa' }]);
+	await expect.poll(() => sent['/api/reopen']).toEqual([{ document: 'draft.tex', id: 'm-aaaaaaaa' }]);
 	await expect(card.getByRole('button', { name: 'Delete' })).toBeVisible();
 	await expect(mark).toHaveCount(1);
 });

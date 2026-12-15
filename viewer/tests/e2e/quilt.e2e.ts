@@ -2,11 +2,10 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, QUILT, serve } from './stand-in';
 
-// The quilt's settings, against a stand-in for `loom serve` (`stand-in.ts`): Settings' Quilt group after the Loom group, each page saying it is kept in `quilt.toml`, its main document and engine sent at once, nothing on its pages moving under the pointer; and the file tree's AI mark, struck through on what agents may not write, faint and half struck on a folder holding some of that, and shown elsewhere only under the pointer, a click on it sent to `/api/deny` and its answer drawn without anything moving, its card shown again in its new words, each mark saying in its hover card what a click does.
+// The quilt's settings, against a stand-in for `loom serve` (`stand-in.ts`): Settings' Quilt group after the Loom group, each page saying it is kept in `quilt.toml`, its engine sent at once, and each document with an engine of its own named, nothing on its pages moving under the pointer; and the file tree's AI mark, struck through on what agents may not write, faint and half struck on a folder holding some of that, and shown elsewhere only under the pointer, a click on it sent to `/api/deny` and its answer drawn without anything moving, its card shown again in its new words, each mark saying in its hover card what a click does.
 
 const listing = {
 	quilt: 'quant',
-	document: 'draft.tex',
 	files: [
 		{ path: 'draft.tex', opens: 'document' },
 		{ path: 'notes/a.md', opens: 'markup' },
@@ -27,7 +26,7 @@ async function stand(page: Page, width: number, quilt: Partial<typeof QUILT> = {
 	await page.route('**/api/deny', async (route: Route) => {
 		toggled.push(route.request().postDataJSON() as object);
 		const marks: Record<string, object> = { 'quilt.toml': listing.denied['quilt.toml'], notes: { by: '/notes/', always: false, own: true }, 'notes/a.md': { by: '/notes/', always: false, own: false }, 'notes/b.md': { by: '/notes/', always: false, own: false } };
-		await route.fulfill({ json: { ...server.quilt(), settings: { tex: { main: '', engine: 'pdflatex' }, agents: { deny: ['/notes/'] } }, denied: toggled.length % 2 ? marks : listing.denied } });
+		await route.fulfill({ json: { ...server.quilt(), settings: { tex: { engine: 'pdflatex' }, agents: { deny: ['/notes/'] } }, denied: toggled.length % 2 ? marks : listing.denied } });
 	});
 	// loom serve refuses a pattern that leaves the quilt, in the person's words; the stand-in keeps the rest
 	await page.route('**/api/quilt', async (route: Route) => {
@@ -47,14 +46,12 @@ const section = (page: Page, name: string) => window(page).getByRole('navigation
 const boxes = (page: Page) => window(page).getByRole('radio').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as object));
 
 for (const width of [1440, 720]) {
-	test(`at ${width} wide Settings' Quilt group chooses the main document and the engine, each kept in quilt.toml and sent at once, and nothing moves under the pointer`, async ({ page }) => {
+	test(`at ${width} wide Settings' Quilt group chooses the engine, kept in quilt.toml and sent at once, and nothing moves under the pointer`, async ({ page }) => {
 		const { server } = await stand(page, width);
 		await page.getByRole('button', { name: 'Settings' }).first().click();
 		await section(page, 'Documents').click();
 		await expect(window(page)).toContainText('Kept in this quilt’s quilt.toml, shared and committed with it');
-		const main = window(page).getByRole('combobox', { name: 'Main document' });
-		await main.selectOption('paper/other.tex');
-		await expect.poll(() => server.quilt().tex.main).toBe('paper/other.tex');
+		await expect(window(page).getByRole('combobox')).toHaveCount(0);
 		const before = await boxes(page);
 		await window(page).getByRole('radio', { name: 'LuaLaTeX' }).click();
 		await expect.poll(() => server.quilt().tex.engine).toBe('lualatex');
@@ -82,22 +79,14 @@ for (const width of [1440, 720]) {
 		await expect(page.getByRole('tooltip')).toContainText('Let agents write here again.');
 	});
 
-	test(`at ${width} wide a document's own engine dims the switch on it, said once, and a pinned document's list says when a choice shows`, async ({ page }) => {
-		const { server } = await stand(page, width, { program: 'lualatex' as never, pinned: true });
+	test(`at ${width} wide each document that names its own engine is named beside the quilt's engine, which still chooses for the others`, async ({ page }) => {
+		const { server } = await stand(page, width, { programs: { 'v1.tex': 'lualatex', 'v2.tex': 'xelatex' } });
 		await page.getByRole('button', { name: 'Settings' }).first().click();
 		await section(page, 'Documents').click();
-		const engine = window(page).getByRole('radiogroup', { name: 'TeX engine' });
-		await expect(engine).toHaveAttribute('aria-disabled', 'true');
-		await expect(window(page).getByRole('radio', { name: 'LuaLaTeX' })).toHaveAttribute('aria-checked', 'true');
-		await expect(window(page)).toContainText('draft.tex names LuaLaTeX in its own % !TEX program line, which wins');
-		expect((await window(page).innerText()).match(/wins/g)).toHaveLength(1);
-		const code = window(page).locator('code', { hasText: '% !TEX program' });
-		expect(await code.evaluate((el) => el.getClientRects().length)).toBe(1);
-		await window(page).getByRole('radio', { name: 'pdfLaTeX' }).click({ force: true });
-		expect(server.quilt().tex.engine).toBe('pdflatex');
-		await expect(window(page).getByRole('radio', { name: 'LuaLaTeX' })).toHaveAttribute('aria-checked', 'true');
-		await window(page).getByRole('combobox', { name: 'Main document' }).hover();
-		await expect(page.getByRole('tooltip')).toContainText('the next time loom serve starts without --main');
+		await expect(window(page)).toContainText('A document’s own % !TEX program line wins over it. v1.tex names LuaLaTeX. v2.tex names XeLaTeX.');
+		await expect(window(page).getByRole('radio', { name: 'pdfLaTeX' })).toHaveAttribute('aria-checked', 'true');
+		await window(page).getByRole('radio', { name: 'XeLaTeX' }).click();
+		await expect.poll(() => server.quilt().tex.engine).toBe('xelatex');
 	});
 
 	test(`at ${width} wide a folder holding a denied file is marked faintly and says so, and a click keeps agents out of it whole, its card shown again in its new words`, async ({ page }) => {

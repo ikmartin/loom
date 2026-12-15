@@ -11,7 +11,6 @@ const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', 
 const inLemma = { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 10], quote: 'Let \\(X\\)', display: false };
 const listing = {
 	quilt: 'paper',
-	document: 'draft.tex',
 	files: [
 		{ path: 'draft.tex', opens: 'document' },
 		{ path: 'notes/a.md', opens: 'markup' }

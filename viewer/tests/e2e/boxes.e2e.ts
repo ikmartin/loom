@@ -89,7 +89,7 @@ test('a half-done box and another file’s are drawn, no click checks them, and 
 	await page.route('**/api/macros', (route) => route.fulfill({ json: {} }));
 	const sent: unknown[] = [];
 	await page.route('**/api/box', (route) => (sent.push(route.request().postDataJSON()), route.abort()));
-	await serve(page, { 1: pdf(['one']) }, {}, new Set(), { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'b.org', opens: 'markup' }] });
+	await serve(page, { 1: pdf(['one']) }, {}, new Set(), { quilt: 'paper', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'b.org', opens: 'markup' }] });
 	await page.goto('/');
 	await page.getByRole('button', { name: 'b.org', exact: true }).click();
 	const half = box(page, 'half');

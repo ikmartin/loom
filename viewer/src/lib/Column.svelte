@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the paper and what waits for an agent below a rule, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the source and what waits for an agent below a rule, where more than one document has something there, those documents, one of which narrows the list, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -7,10 +7,12 @@
 	import LibraryColumn from './LibraryColumn.svelte';
 	import Settings from './Settings.svelte';
 	import { ui } from './ui.svelte';
+	import { named } from './documents';
 	import { frame as words, VIEWS } from './words/frame';
-	import { BELOW, QUEUES, review } from './words/review';
+	import { BELOW, QUEUES, review, type Queue } from './words/review';
 
 	let { listing, connected }: { listing: Listing | null; connected: boolean } = $props();
+	const titles = $derived(named(ui.papers.map((p) => p.path)));
 	const foot = $derived(connected ? words.foot.connected : words.foot.offline);
 	const keys = $derived(`${describe(ui.leader)} ${KEYS.tree}`);
 </script>
@@ -35,6 +37,12 @@
 	</nav>
 {/snippet}
 
+{#snippet queue(q: Queue)}
+	<button class:on={ui.queue === q} class:apart={q === BELOW[0]} class:foot={q === 'decided'} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)} use:hovercard={{ text: review.hovers[q], place: 'beside', delay: QUICK }}>
+		<span>{review.queues[q]}</span><span class="n">{ui.counts[q] ?? 0}</span>
+	</button>
+{/snippet}
+
 <aside class="column" class:folded={ui.folded}>
 	{#if ui.folded}
 		<button class="icon-button unfold" aria-label={words.column.show} aria-expanded="false" use:hovercard={{ text: words.column.showHint(keys), place: 'beside', delay: QUICK }} onclick={() => ui.fold(false)}>
@@ -57,11 +65,18 @@
 			{#if ui.view === 'review'}
 				<section class="queues" aria-label={review.queues.head}>
 					<h2>{review.queues.head}</h2>
-					{#each [...QUEUES, ...BELOW, 'decided'] as const as q (q)}
-						<button class:on={ui.queue === q} class:apart={q === BELOW[0]} class:foot={q === 'decided'} aria-pressed={ui.queue === q} onclick={() => (ui.queue = q)} use:hovercard={{ text: review.hovers[q], place: 'beside', delay: QUICK }}>
-							<span>{review.queues[q]}</span><span class="n">{ui.counts[q] ?? 0}</span>
-						</button>
-					{/each}
+					{#each [...QUEUES, ...BELOW] as const as q (q)}{@render queue(q)}{/each}
+					{#if ui.papers.length > 1}
+						<h2 class="papers">{review.papers.head}</h2>
+						<div class="list" role="group" aria-label={review.papers.head}>
+							{#each [{ path: '', n: -1 }, ...ui.papers] as p (p.path)}
+								<button class:on={ui.narrowed === p.path} aria-pressed={ui.narrowed === p.path} onclick={() => (ui.narrowed = p.path)} use:hovercard={{ text: p.path ? review.papers.hint(p.path) : review.papers.allHint, place: 'beside', delay: QUICK }}>
+									<span class="cut">{p.path ? titles[p.path] : review.papers.all}</span>{#if p.path}<span class="n">{p.n}</span>{/if}
+								</button>
+							{/each}
+						</div>
+					{/if}
+					{@render queue('decided')}
 				</section>
 			{/if}
 		</div>
@@ -197,7 +212,21 @@
 		display: flex;
 		flex-direction: column;
 	}
-	/* the to-dos in the paper and what waits for an agent, below a rule; what was decided, below another at the column's foot */
+	/* the documents, between the queues and what was decided, scrolling where they are many */
+	.queues .papers {
+		margin-top: 18px;
+	}
+	.queues .list {
+		min-height: 0;
+		overflow: auto;
+	}
+	.queues .cut {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* the to-dos in the source and what waits for an agent, below a rule; what was decided, below another at the column's foot */
 	.queues .apart,
 	.queues .foot {
 		margin-top: 8px;

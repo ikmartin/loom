@@ -1,9 +1,10 @@
 <script lang="ts">
-	// The document's PDF over Review, at the place an item stands on, as a panel the person closes with its × or Escape; it never changes view.
+	// An item's document as its PDF over Review, at the place an item stands on, as a panel the person closes with its × or Escape; it never changes view.
 	import { onMount } from 'svelte';
+	import { about } from './api';
 	import { review as words } from './words/review';
 
-	let { pdf, at, name, onclose }: { pdf: number; at: { page: number; y: number }; name: string; onclose: () => void } = $props();
+	let { document: name, pdf, at, onclose }: { document: string; pdf: number; at: { page: number; y: number }; onclose: () => void } = $props();
 	let scroller: HTMLDivElement;
 
 	onMount(() => {
@@ -13,7 +14,7 @@
 			if (gone) return;
 			const reader = new PdfPages(scroller);
 			pages = reader;
-			if (await reader.show(`/api/pdf?v=${pdf}`, pdf).catch(() => false)) reader.goTo(at.page, at.y);
+			if (await reader.show(`/api/pdf?${about(name, { v: pdf })}`, pdf).catch(() => false)) reader.goTo(at.page, at.y);
 		});
 		return () => {
 			gone = true;

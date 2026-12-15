@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left; one with nothing to open has no `▾` and says beside its name that it is empty, or that nothing in it is shown. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
+	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left; one with nothing to open has no `▾` and says beside its name that it is empty, or that nothing in it is shown. A `.tex` file that begins a document opens as its PDF; one a document reads, where that PDF sets it, in the document the person has open or the only one that reads it, and else as its source; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader; each in a tab of its own; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding a document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
 	import { openInApp, type Listing, type Mark } from './api';
 	import { tick } from 'svelte';
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
@@ -11,8 +11,8 @@
 	let { listing }: { listing: Listing } = $props();
 	const KEY = 'loom.tree';
 	const root = $derived(tree(listing.files, listing.folders));
-	const starts = $derived(new Set(listing.document ? ancestors(listing.document) : []));
-	const current = $derived(ui.tab ? (ui.opened ?? ui.source ?? listing.document) : null);
+	const starts = $derived(new Set(listing.files.filter((f) => f.opens === 'document').flatMap((f) => ancestors(f.path))));
+	const current = $derived(ui.tab ? (ui.tab.source ?? ui.tab.path) : null);
 	const marks = $derived<Record<string, Mark>>(shared.denied ?? listing.denied ?? {});
 	let toggled = $state<Record<string, boolean>>({});
 	let refused = $state('');
@@ -60,14 +60,9 @@
 
 	async function choose(row: Row): Promise<void> {
 		refused = '';
-		if (row.opens === 'document') {
-			ui.open(null);
-			ui.source = row.path === listing.document ? null : row.path;
-		} else if (row.opens === 'markup' || row.opens === 'source' || row.opens === 'pdf') ui.open(row.path);
-		else if (row.opens === 'app') {
-			const no = await openInApp(row.path);
-			if (no) refused = words.tree.refused(row.name, no);
-		}
+		if (row.opens !== 'app') return ui.choose(row);
+		const no = await openInApp(row.path);
+		if (no) refused = words.tree.refused(row.name, no);
 	}
 </script>
 
@@ -109,7 +104,7 @@
 			{#if row.opens}
 				<button
 					class="file"
-					class:document={row.path === listing.document}
+					class:document={row.opens === 'document'}
 					class:here={row.path === current}
 					aria-current={row.path === current ? 'page' : undefined}
 					data-opens={row.opens}

@@ -6,7 +6,6 @@ import { pdf, serve, SETTINGS } from './stand-in';
 
 const listing = {
 	quilt: 'quant',
-	document: 'paper/draft.tex',
 	files: [
 		{ path: 'paper/draft.tex', opens: 'document' },
 		{ path: 'notes/a.md', opens: 'markup' }
@@ -108,7 +107,7 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await page.keyboard.press('Escape');
 
 	await page.reload();
-	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+	await expect(body).toContainText('A page of words.');
 	expect([await html(page, 'data-theme'), await html(page, 'data-face'), await html(page, 'data-size'), await html(page, 'data-width')]).toEqual(['dark', 'sans', 'large', 'wide']);
 	await page.getByRole('button', { name: 'Settings' }).click();
 	await expect(window(page).getByRole('textbox', { name: 'Your name' })).toHaveValue('Ada Lovelace');

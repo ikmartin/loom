@@ -16,17 +16,17 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind and what it stands on, a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent; a PDF found in the person's folder names its work too, with where it was found and what matched, and offers Copy and Not this. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
+	// One row of Review: its kind, what it stands on and, where the quilt has more than one document, quietly which (`paper`), a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent; a PDF found in the person's folder names its work too, with where it was found and what matched, and offers Copy and Not this. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
 	import { PLAIN, variantOf, vars } from './looks';
 	import { shared } from './quilt.svelte';
 	import { decode, short } from './library';
-	import { changed, fragment, inMath } from './tex';
+	import { changed, fragment, inMath, type Names } from './tex';
 	import Tex from './Tex.svelte';
 	import Thread from './Thread.svelte';
-	import { ui } from './ui.svelte';
+	import { giveNames } from './names';
 	import { review as words } from './words/review';
 
 	let {
@@ -38,7 +38,8 @@
 		moved = null,
 		busy = false,
 		refused = null,
-		document = '',
+		paper = '',
+		names = {},
 		ontoggle,
 		onact,
 		onreply,
@@ -53,7 +54,9 @@
 		moved?: string | null;
 		busy?: boolean;
 		refused?: string | null;
-		document?: string;
+		paper?: string;
+		/** What its document's PDF prints for each label and citation key. */
+		names?: Names;
 		ontoggle: () => void;
 		onact: (act: string) => void;
 		/** Reply in the row's record's thread; the reply as filed, null where refused. */
@@ -63,6 +66,7 @@
 		onsee: () => void;
 	} = $props();
 
+	giveNames(() => names);
 	/** What the row stands for: its kind, or, a task to answer a reply, the kind of the record replied in. */
 	const about = $derived(item.asks === 'reply' ? (item.record?.startsWith('s-') ? 'suggestion' : 'comment') : item.kind);
 	const edit = $derived(about === 'suggestion' || (item.kind === 'task' && !item.asks));
@@ -102,6 +106,7 @@
 		<button class="what" onclick={ontoggle} tabindex="-1">
 			<span class="kind">{#if chip}<span class="look-sample look-{chip.look.style}" style={vars(chip.look)}>{chip.name}</span>{said.slice(chip.name.length)}{:else}{said}{/if}</span>
 			<span class="head">{head}</span>
+			{#if paper}<span class="paper" title={item.document}>{paper}</span>{/if}
 		</button>
 		<span class="acts">
 			{#if moved}
@@ -122,7 +127,7 @@
 			{#if last}
 				<span class="label">{words.replied(last.by)}</span> <Tex tex={last.body} />
 			{:else if edit}
-				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), ui.names, 4, 80)} />
+				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />
 			{:else if item.kind === 'pdf'}
 				{decode(item.work?.title ?? '')}{#if item.found}{' '}<span class="label">{words.pdf.found(item.found, file)}</span>{/if}
 			{:else if item.work}
@@ -178,7 +183,7 @@
 			{#if item.kind === 'todo'}<p class="said">{words.fill}</p>{/if}
 			<p class="where">
 				{#if item.lines}{words.lines(item.file, item.lines)}{/if}
-				{#if item.at && document}<button class="see" title={words.seeHint} onclick={onsee}>{words.see(document)}</button>{/if}
+				{#if item.at}<button class="see" title={words.seeHint} onclick={onsee}>{words.see(item.document)}</button>{/if}
 			</p>
 		</div>
 	{/if}
@@ -225,6 +230,11 @@
 	.head {
 		margin-left: 6px;
 		font-weight: 500;
+	}
+	.paper {
+		margin-left: 8px;
+		font-size: 12px;
+		color: var(--ink-faint);
 	}
 	.acts {
 		display: flex;

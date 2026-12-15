@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { pdf, serve, waits } from './stand-in';
 
 // Replies, against a stand-in for `loom serve` (`stand-in.ts`) that keeps each record's thread as the viewer's POSTs to `/api/reply` and `/api/unreply` change it: a card no one has replied to gains only a quiet Reply among its acts, which opens a field under them; a draft is kept by its record, so it follows no other card and outlives the card's closing; a reply sent stands in the field's place with Undo where Send was; an agent's answer waits while the pointer rests on the card; a long thread shows its last two replies, the card held inside the window with its thread scrolling; and Review keeps a suggestion replied to under Waiting for you, with its task beside it under Waiting for an agent.
 
@@ -37,7 +37,7 @@ async function threaded(page: Page, next: (change: object) => void, held: Rec[])
 			const asked = task(r) ? [{ ...item, kind: 'task', id: task(r), asks: 'reply' }] : [];
 			return r.kind === 'suggestion' ? [...asked, item] : asked.length ? asked : spoken(r) ? [item] : [];
 		});
-		return route.fulfill({ json: { pdf: 1, items, decided: [] } });
+		return route.fulfill({ json: waits(items, []) });
 	});
 	await page.route('**/api/{reply,unreply,resolve,drop}', (route: Route) => {
 		const path = new URL(route.request().url()).pathname;

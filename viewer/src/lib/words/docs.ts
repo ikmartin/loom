@@ -27,9 +27,6 @@ export const docs = {
 		agentsPartly: (name: string, kept: string[]) =>
 			`Agents may write in ${name}, except ${kept.length > 3 ? `${kept.slice(0, 3).join(', ')} and ${kept.length - 3} more` : kept.join(kept.length === 2 ? ' and ' : ', ')}. Click to keep them out of all of it.`,
 		keptBy: (name: string, by: string) => `Agents may not write ${name}: ${by} keeps them out, as Settings › Agents lists it, so a click here changes nothing.`,
-		/** In the pane where several files begin a document and quilt.toml names none. */
-		several: (n: number) => `${n} files in this quilt begin a document. Which is its main one?`,
-		choose: (path: string) => `Show ${path} as this quilt’s main document, for everyone who opens it. Settings › Documents changes it later.`,
 		/** Said under the tree when a file did not open, by the server's reason. */
 		refused: (name: string, code: string) =>
 			`${name} did not open: ${
@@ -40,12 +37,13 @@ export const docs = {
 				}[code] ?? 'its application did not start.'
 			}`
 	},
-	/** The tabs over the pane: the main document's, then one for each file opened from the file tree; each tab's hover card, its ×'s and what the pane says with none open. */
+	/** The tabs over the pane, one for each file opened: each ×'s hover card, what the pane says with none open, and what a document's tab says over its pages once its file is gone, or begins no document (`why`), with or without a PDF still shown. */
 	tabs: {
 		label: 'Open files',
-		main: (path: string) => `${path}, this quilt’s main document`,
 		closeHint: (name: string, keys: string) => `Close ${name}; it opens again from the file tree. ${keys} closes the tab shown.`,
-		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`
+		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`,
+		gone: (path: string, why: string, showing: boolean) =>
+			`${why === 'missing' ? `${path} is no longer in the quilt: it was deleted, moved or renamed.` : `${path} no longer begins a document, so loom does not compile it.`}${showing ? ' This is its last good PDF.' : ''}`
 	},
 	pane: {
 		/** A tab's ×, by the file it holds. */
@@ -133,7 +131,7 @@ export const docs = {
 		hideMarksHint: (keys: string) => `Hide the marks of comments and suggestions on their words, and the glyphs in the margin, Lean’s and your notes’ (${keys}). Comments and suggestions still open from the reader’s arrows.`,
 		showMarksHint: (keys: string) => `Show the marks of comments and suggestions on their words, and the glyphs in the margin, Lean’s and your notes’ (${keys})`,
 		/** Hover text of Rendered where a file has no rendered page. */
-		sourceOnly: 'This .tex file is not part of the document, so it has no PDF.',
+		sourceOnly: 'This .tex file begins no document, so it has no PDF of its own. Open a document that reads it to see where it prints.',
 		/** The leader's command, by what it would show. */
 		showSource: 'show the source',
 		showPdf: 'show the PDF',
@@ -162,12 +160,13 @@ export const docs = {
 			scheme: 'A link loom does not follow.',
 			'no-id': 'No note in this quilt has this id.',
 			'no-cite': 'No note in this quilt has this citation key.',
-			'no-label': 'No result of the document has this label, as its last good compile read it. A label loom suggested stands once you keep it.',
+			'no-label': 'No result of this quilt’s documents has this label, as loom last read them. A label loom suggested stands once you keep it.',
 			macro: 'A macro that runs code, which loom does not run.'
 		} as Record<string, string>
 	},
 	/** How the document's compile stands, in the pane's head; nothing while the PDF is the document as last saved. */
 	compile: {
+		gone: { missing: 'no longer in the quilt', 'not-document': 'no longer a document' },
 		connecting: 'connecting',
 		compiling: 'compiling',
 		failedShowing: 'did not compile; showing the last good PDF',
@@ -357,7 +356,13 @@ export const docs = {
 		/** At the foot of a note's page: the notes that link to it, and each one's hover card. */
 		linkedFrom: 'Linked from',
 		/** Hover text on a link to a result. */
-		toResult: (head: string) => `Show ${head} in the paper`
+		toResult: (head: string, of: string | null = null) => `Show ${head} in ${of ?? 'the paper'}`,
+		/** A link to a label several documents hold, none of them settled by what is open: its hover card; and once it is clicked, over the page, the box that asks which, its accessible name and each choice; and what the document then says where it holds the label no longer. */
+		toWhich: (label: string, of: string[]) => `${of.length} documents have a result ${label}: ${of.join(', ')}. Open the one you mean, or click to choose.`,
+		whichLabel: 'which document',
+		which: (label: string) => `More than one document has a result ${label}. Show it in:`,
+		whichOne: (head: string, document: string) => `${document}: ${head}`,
+		unfound: (label: string, document: string) => `No result of ${document} has the label ${label}, as it last compiled.`
 	},
 	/** The button at selected words, its menu and their hover cards: what the menu offers where the words are, and why less where it offers less. */
 	selection: {
@@ -378,10 +383,11 @@ export const docs = {
 		refused: 'The browser would not copy'
 	},
 	jump: {
-		/** ⌘K's box: its accessible name, its field's and the field's placeholder. */
+		/** ⌘K's box: its accessible name, its field's, and the field's placeholder, naming the document searched where several are open (`of`); no match; and no document open to search. */
 		label: 'go to a result',
 		field: 'result to go to',
-		placeholder: 'Lemma 3.2, 3.2 or a label',
+		placeholder: (of: string) => `Lemma 3.2, 3.2 or a label${of ? `, in ${of}` : ''}`,
+		closed: 'Open a document to go to its results.',
 		none: 'no result is named so',
 		page: (n: number) => `p. ${n}`
 	}

@@ -112,7 +112,7 @@ test('each result is outlined on its page, ⌘K goes to it, and a save that move
 	await expect(page.locator('.page[data-page="1"] :is(.outline, .glyph)')).toHaveCount(0);
 
 	// a report the server refused as replaced is asked for again with the next state
-	const refusal = page.waitForResponse((r) => r.url().includes('/api/report?v=3') && r.status() === 409);
+	const refusal = page.waitForResponse((r) => r.url().includes('v=3') && r.status() === 409);
 	server.next({ pdf: 3 });
 	await refusal;
 	await expect(page.locator('.sheet[data-pdf="2"]')).toBeAttached();

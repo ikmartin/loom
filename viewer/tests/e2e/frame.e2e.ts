@@ -10,10 +10,9 @@ const pages = pdf(['one', 'two', 'three', 'four']);
 function quilt() {
 	return {
 		quilt: 'relloc',
-		document: 'paper/draft.tex',
 		files: [
 			{ path: 'paper/draft.tex', opens: 'document' },
-			{ path: 'paper/intro.tex', opens: 'document' },
+			{ path: 'paper/intro.tex', opens: 'part', read_by: ['paper/draft.tex'] },
 			{ path: 'paper/macros.sty', opens: null },
 			{ path: 'figures/sketch.pdf', opens: 'pdf' },
 			{ path: 'figures/plan.pdf', opens: 'pdf' },
@@ -113,7 +112,7 @@ test('the leader lists the commands after it, runs the one whose key follows, an
 	await page.keyboard.press('Escape');
 
 	// Escape, a key that names nothing, and the leader again each end it doing nothing
-	for (const key of ['Escape', 'x', 'Control+l']) {
+	for (const key of ['Escape', 'q', 'Control+l']) {
 		await page.keyboard.press('Control+l');
 		await expect(list).toBeVisible();
 		await page.keyboard.press(key);

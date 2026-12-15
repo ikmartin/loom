@@ -1,7 +1,7 @@
 <script lang="ts">
-	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the document's reader, kept at its place while another view shows, as the Library keeps its tabs once shown; Review lists what waits for the person; the Web says what it will hold. ⌘K goes to a result in Docs; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open.
+	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the readers of what is open, kept at their places while another view shows, as the Library keeps its tabs once shown; Review lists what waits for the person; the Web says what it will hold. ⌘K goes to a result in Docs; what is open there is kept for the quilt and told to the server, which compiles those documents alone; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open.
 	import '$lib/theme.css';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { follow, listing as listFiles, type Listing, type State } from '$lib/api';
 	import Column from '$lib/Column.svelte';
 	import Docs from '$lib/Docs.svelte';
@@ -27,8 +27,14 @@
 	let leading = $state(false);
 	let listShown = $state(false);
 	let asked = '';
+	/** The quilt whose tabs are read, and the one whose tabs were set against its files. */
+	let kept = $state('');
+	let settled = '';
 	let heard = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	/** Says to the server which documents are open and which is on screen. */
+	let attend = $state.raw<((open: string[], shown: string[]) => void) | null>(null);
+	const open = $derived(ui.documents.join('\n'));
 	const away = $derived(ui.view === 'docs' ? null : ui.view);
 	/** Whether the Library has been shown, after which it stays laid out under another view, so its works keep their tabs and places. */
 	let read = $state(false);
@@ -40,7 +46,7 @@
 		void mine.load();
 		void shared.load();
 		const stop = new AbortController();
-		void follow((next) => {
+		attend = follow((next) => {
 			connected = next !== null;
 			if (next) now = next;
 		}, stop.signal);
@@ -56,14 +62,35 @@
 		heard = v;
 	});
 
-	// the quilt's files, read again when their list changes or a new PDF does, since a compile changes which .tex files the document reads, and when the person's settings change what is listed
+	// the tabs kept for the quilt, read once it is known which one this is, and again where another is served in its place
 	$effect(() => {
-		const key = connected && now ? `${now.files ?? 0}/${now.pdf ?? 0}/${now.settings ?? 0}` : '';
+		const quilt = connected && now?.quilt;
+		if (!quilt) return;
+		void untrack(() => ui.load(quilt)).then(() => (kept = quilt), () => (kept = ''));
+	});
+
+	// the documents open and the one on screen, said as either changes
+	$effect(() => {
+		if (!kept || !attend) return;
+		attend(open.split('\n').filter(Boolean), ui.document ? [ui.document] : []);
+	});
+
+	// the quilt's files, read again when their list changes or a new PDF does, since a compile changes which .tex files a document reads, and when the person's settings change what is listed; the tabs are set against the first list after they were read
+	const compiled = $derived(Object.entries(now?.docs ?? {}).map(([d, s]) => `${d} ${s.pdf}`).join('\n'));
+	$effect(() => {
+		const key = connected && now && kept === now.quilt ? `${now.quilt}/${now.files ?? 0}/${compiled}/${now.settings ?? 0}` : '';
 		if (!key) asked = '';
 		if (!key || key === asked) return;
 		asked = key;
+		const quilt = kept;
 		listFiles()
-			.then((l) => ((listing = l), (shared.denied = null)))
+			.then((l) => {
+				listing = l;
+				shared.denied = null;
+				if (settled === quilt) ui.began(l.files);
+				else ui.settle(l.files);
+				settled = quilt;
+			})
 			.catch(() => (asked = ''));
 	});
 
@@ -75,7 +102,7 @@
 	/** The commands the leader offers in this view, with the key that runs each; going to a result, switching Rendered and Verbatim where what is open has both, and the reader's own commands where it offers them, are Docs' alone. */
 	const entries = $derived(
 		(['jump', 'view', 'tree', 'settings', ...VIEWS, ...DOCS] as Command[])
-			.filter((c) => (c !== 'jump' || !away) && (c !== 'view' || (!away && ui.forms)) && (!isDocs(c) || (!away && !!ui.commands[c])))
+			.filter((c) => (c !== 'jump' || !away) && (c !== 'view' || (!away && ui.front?.forms)) && (!isDocs(c) || (!away && !!ui.commands[c])))
 			.map((c) => ({ c, key: KEYS[c], name: nameOf(c), here: c === ui.view }))
 	);
 
@@ -87,7 +114,7 @@
 		if (c === 'jump') return words.leader.jump;
 		if (c === 'marks') return ui.marks ? docsWords.bar.leader.hideMarks : docsWords.bar.leader.showMarks;
 		if (isDocs(c)) return docsWords.bar.leader[c];
-		if (c === 'view') return !ui.verbatim ? docsWords.view.showSource : ui.forms === 'pdf' ? docsWords.view.showPdf : docsWords.view.showPage;
+		if (c === 'view') return !ui.verbatim ? docsWords.view.showSource : ui.front?.forms === 'pdf' ? docsWords.view.showPdf : docsWords.view.showPage;
 		if (c === 'settings') return words.leader.settings;
 		if (c !== 'tree') return words.views[c].name;
 		return ui.folded ? words.leader.showColumn : words.leader.hideColumn;
@@ -95,7 +122,7 @@
 
 	function run(c: Command): void {
 		if (c === 'jump') ui.jumping = true;
-		else if (c === 'view') ui.toggle();
+		else if (c === 'view') ui.front?.toggle();
 		else if (c === 'tree') ui.fold(!ui.folded);
 		else if (c === 'settings') ui.settings = !ui.settings;
 		else if (isDocs(c)) ui.commands[c]?.();
@@ -128,7 +155,7 @@
 </script>
 
 <svelte:head>
-	<title>{now?.document ?? listing?.quilt ?? words.column.unnamed}</title>
+	<title>{listing?.quilt ?? words.column.unnamed}</title>
 </svelte:head>
 
 <svelte:window onkeydown={keydown} onpointerdown={() => leading && lead(false)} onresize={() => (ui.narrow = narrowAt(window.innerWidth))} />
