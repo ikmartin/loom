@@ -757,6 +757,23 @@ def test_a_new_pdf_is_the_viewer_s_before_the_library_s_work_and_no_report_is_an
         go.set()
 
 
+def test_a_document_opened_while_the_server_looks_for_saves_compiles_once(tmp_path: Path, viewing: Callable[..., Viewer]) -> None:  # fmt: skip
+    q = Queue(tmp_path / "q", "a.tex")
+    q.gate.set()
+
+    def make(document: str) -> Build:
+        build = q.make(document)
+        files = build.files
+        build.files = lambda: (time.sleep(0.1), files())[1]  # type: ignore[method-assign, func-returns-value]
+        return build
+
+    v = viewing(q.root, make=make)  # which looks every 20 ms
+    v.open("a.tex", shown="a.tex")
+    v.until(lambda d: bool(d["a.tex"]["pdf"]))
+    time.sleep(0.4)
+    assert q.began == ["a.tex"]
+
+
 def test_a_file_two_documents_read_compiles_both_and_a_note_beside_them_neither(
     tmp_path: Path, viewing: Callable[..., Viewer]
 ) -> None:

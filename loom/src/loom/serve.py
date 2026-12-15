@@ -322,6 +322,7 @@ class Session:
         self._viewers: dict[str, Viewer] = {}
         self._missed: dict[str, int] = {}
         self._running: Doc | None = None
+        self._following = threading.Lock()
         self._owed: list[Doc] = []  # compiled since what follows a compile was last done (`_follows`)
         self._stopped = False
         self._threads: list[threading.Thread] = []
@@ -416,24 +417,25 @@ class Session:
             return list(dict.fromkeys(d for v in self._viewers.values() if now - v.heard < LAPSE for d in v.open))
 
     def _follow(self) -> None:
-        """Open and close documents as the viewers now have them."""
-        names = self.opened()
-        for name in names:
-            doc = self.doc(name)
-            if doc is not None and not doc.open:
-                doc.open, doc.seen = True, doc.build.files()
-                self.want(name)
-        for name, doc in list(self._docs.items()):
-            if doc.open and name not in names:
-                doc.open, doc.wanted = False, 0
-                doc.release()
-                self._halt(doc)
-                self._changed()
-        with self._cond:
-            if set(self._missed) != set(names):
-                self._missed = {n: self._missed.get(n, 0 if self.doc(n) else MISSED) for n in names}
-                self._changed()
-        self._prefer()
+        """Open and close documents as the viewers now have them, one caller at a time, so that a document opened is asked for once."""
+        with self._following:
+            names = self.opened()
+            for name in names:
+                doc = self.doc(name)
+                if doc is not None and not doc.open:
+                    doc.open, doc.seen = True, doc.build.files()
+                    self.want(name)
+            for name, doc in list(self._docs.items()):
+                if doc.open and name not in names:
+                    doc.open, doc.wanted = False, 0
+                    doc.release()
+                    self._halt(doc)
+                    self._changed()
+            with self._cond:
+                if set(self._missed) != set(names):
+                    self._missed = {n: self._missed.get(n, 0 if self.doc(n) else MISSED) for n in names}
+                    self._changed()
+            self._prefer()
 
     def _changed(self) -> None:
         with self._cond:
