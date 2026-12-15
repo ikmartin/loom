@@ -44,7 +44,7 @@ export async function report(document: string, version: number, get: typeof fetc
 }
 
 /** This page's name for itself, by which `loom serve` knows its documents from another page's. */
-const VIEWER = Math.random().toString(36).slice(2);
+export const VIEWER = Math.random().toString(36).slice(2);
 
 /**
  * Hand `told` each state of the server as it changes, until `signal` aborts: each request asks for a state newer than the last one, which the server answers as soon as there is one. A request that fails is told as null, and the next waits `retry` ms and asks for the state as it is. The function returned says which documents this page has open and which of them are on screen, told to the server at once and with each request after it, so that it compiles those alone.
@@ -230,7 +230,7 @@ export type Item = {
 };
 
 /** Everything that waits for the person on every document, what they decided in the last seven days, the version of each document's PDF they were read against with what it prints for each label and citation key (`pdfs`), and how many records stand on each document no compile here has placed (`unplaced`). */
-export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; unplaced?: Record<string, number> };
+export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; unplaced?: Record<string, number>; gone?: Record<string, number> };
 
 /** What waits, as `loom serve` lists it now. */
 export async function waiting(get: typeof fetch = fetch): Promise<Waiting> {
@@ -240,15 +240,15 @@ export async function waiting(get: typeof fetch = fetch): Promise<Waiting> {
 }
 
 /** `/api/selection`: where a selection came from: a result by its id, with the index of its proof where the words are in one, or a paragraph of prose by its index (all null for words no source holds, as a running head); how the filing box names it (`head`); the span of its source and that source (`quote`, '' for it whole), and whether a display was taken whole. */
-export type Picked = { result: number | null; proof?: number | null; paragraph?: number | null; head?: string; span: [number, number] | null; quote: string; display: boolean };
+export type Picked = { result: number | null; proof?: number | null; paragraph?: number | null; head?: string; span: [number, number] | null; quote: string; display: boolean; chosen?: object };
 
 /** What `loom serve` answered a POST: `ok` when it did what was asked, and its JSON; status 0 where the request failed. */
 export type Answer = { ok: boolean; status: number; body: { error?: string; message?: string } & Record<string, unknown> };
 
 /** POST `body` as JSON to `path` of `loom serve`. */
-export async function send(path: string, body: object, get: typeof fetch = fetch): Promise<Answer> {
+export async function send(path: string, body: object, get: typeof fetch = fetch, keepalive = false): Promise<Answer> {
 	try {
-		const res = await get(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+		const res = await get(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive });
 		return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
 	} catch {
 		return { ok: false, status: 0, body: {} };

@@ -29,16 +29,20 @@
 		if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onclose();
 	}}
 >
-	<input
-		bind:this={input}
-		bind:value={query}
-		oninput={() => (chosen = 0)}
-		onkeydown={key}
-		placeholder={words.jump.placeholder(of)}
-		aria-label={words.jump.field}
-		spellcheck="false"
-		autocomplete="off"
-	/>
+	<div class="ask">
+		<input
+			bind:this={input}
+			bind:value={query}
+			oninput={() => (chosen = 0)}
+			onkeydown={key}
+			placeholder={words.jump.placeholder}
+			aria-describedby={of ? 'jump-of' : undefined}
+			aria-label={words.jump.field}
+			spellcheck="false"
+			autocomplete="off"
+		/>
+		{#if of}<span class="of" id="jump-of">{words.jump.of(of)}</span>{/if}
+	</div>
 	{#if query.trim()}
 		<ul>
 			{#each matches as r, i (r.id)}
@@ -71,9 +75,24 @@
 		z-index: 10;
 		overflow: hidden;
 	}
+	.ask {
+		display: flex;
+		align-items: baseline;
+	}
+	.of {
+		flex: none;
+		max-width: 45%;
+		padding-right: 12px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--ink-faint);
+		font-size: 13px;
+	}
 	input {
 		box-sizing: border-box;
-		width: 100%;
+		flex: 1;
+		min-width: 0;
 		padding: 10px 12px;
 		border: 0;
 		font: inherit;

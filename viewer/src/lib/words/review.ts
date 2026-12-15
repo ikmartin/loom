@@ -80,10 +80,13 @@ export const review = {
 		hint: (path: string) => `Only what waits in ${path}.`
 	},
 	/** Under the sentence, while a queue other than Everything is chosen, named as the column names it, or one document; '' for neither. */
-	only: (queue: string, document = '') => `Showing ${queue || 'everything'}${document ? `, in ${document} alone` : ''}.`,
+	only: (queue: string, document = '') => (queue ? `Showing ${queue}${document ? ` in ${document} alone` : ''}.` : `Showing only ${document}.`),
 	/** Beside it, the documents whose records no compile here has placed, each with how many stand on it: they are listed once it is opened. */
 	unplaced: (of: [string, number][]) =>
 		`${joined(of.map(([d, n]) => `${d} (${n})`))} ${of.length === 1 ? 'has' : 'have'} comments or suggestions loom has not placed, as it has not compiled ${of.length === 1 ? 'it' : 'them'} here. Open ${of.length === 1 ? 'it' : 'each'} in Docs once to list them.`,
+	/** Beside it, the names records stand on that no document of the quilt has now, each with how many. */
+	lost: (of: [string, number][]) =>
+		`${joined(of.map(([d, n]) => `${d} (${n})`))} ${of.length === 1 ? 'is no document' : 'are no documents'} of this quilt now: renamed, moved or deleted. The comments and suggestions on ${of.length === 1 ? 'it' : 'them'} are kept, and are listed again once a document has that name.`,
 	/** Where the chosen queue holds nothing now. */
 	none: 'Nothing here waits now.',
 	/** The view's accessible name, and what shows before loom serve has answered. */

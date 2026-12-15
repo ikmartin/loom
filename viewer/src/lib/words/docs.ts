@@ -251,6 +251,7 @@ export const docs = {
 		refused: (code: string | undefined, message: string | undefined) =>
 			({
 				'stale-pdf': 'A newer PDF replaced this one; select again.',
+				moved: 'A save since you selected these words changed them, so loom files nothing. Copy what you wrote, then select them again.',
 				'not-there': 'These words stand more than once in the statement; select more of them.',
 				'says-nothing': 'Write a comment, or change the text.'
 			})[code ?? ''] ??
@@ -345,7 +346,7 @@ export const docs = {
 		suggestedWith: (label: string) => `Its link reaches the result once you keep the suggested label ${label}, from its mark on the page.`,
 		/** Why loom refused, by its code; the server's own message otherwise. */
 		refused: (code: string | undefined, message: string | undefined) =>
-			({ 'stale-pdf': 'A newer PDF replaced this one; try again.' })[code ?? ''] ?? message ?? 'loom serve did not answer.',
+			({ 'stale-pdf': 'A newer PDF replaced this one; try again.', moved: 'A save since you selected these words changed them, so no note was made. Select them again.' })[code ?? ''] ?? message ?? 'loom serve did not answer.',
 		/** New note in the selection's menu and its hover card; in the filing box, the title field's label and hover card, the act, Close once nothing is left to cancel, and what it says where the words' result has no label. */
 		hint: 'Start a note of your own on these words, quoting their source, with a link back to the result by its label.',
 		title: 'Title',
@@ -383,10 +384,11 @@ export const docs = {
 		refused: 'The browser would not copy'
 	},
 	jump: {
-		/** ⌘K's box: its accessible name, its field's, and the field's placeholder, naming the document searched where several are open (`of`); no match; and no document open to search. */
+		/** ⌘K's box: its accessible name, its field's, the field's placeholder, and beside it the document searched, where several are open (`of`); no match; and no document open to search. */
 		label: 'go to a result',
 		field: 'result to go to',
-		placeholder: (of: string) => `Lemma 3.2, 3.2 or a label${of ? `, in ${of}` : ''}`,
+		placeholder: 'Lemma 3.2, 3.2 or a label',
+		of: (document: string) => `in ${document}`,
 		closed: 'Open a document to go to its results.',
 		none: 'no result is named so',
 		page: (n: number) => `p. ${n}`

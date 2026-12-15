@@ -1,22 +1,24 @@
 <script lang="ts">
-	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on; any other file's only while it shows. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
+	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; any other file's only while it shows. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
 	import { onMount } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
-	import { tell } from './here';
+	import { back, leave, tell } from './here';
 	import Jump from './Jump.svelte';
 	import { describe, KEYS } from './leader';
 	import { noted } from './notes.svelte';
 	import Reader from './Reader.svelte';
 	import { reorder, strip } from './tabstrip';
-	import { ui } from './ui.svelte';
+	import { ui, type DocsTab } from './ui.svelte';
 	import { docs as words } from './words/docs';
 
 	let { now, connected, listing = null }: { now: State | null; connected: boolean; listing?: Listing | null } = $props();
 	let readers = $state<Record<string, Reader | null>>({});
-	/** The documents whose readers are made, and the one last on screen. */
-	let made = $state<string[]>([]);
+	/** The documents whose readers are made, each with the quilt it is of, and the one last on screen. */
+	let made = $state.raw<{ quilt: string; tab: DocsTab }[]>([]);
+	/** Those kept: of each tab open, and, out of sight, of a document whose tab closed while a comment, a suggestion or a note was being written on it, which shows again where it was once the document opens. */
+	const keeping = $derived(made.filter((m) => m.quilt === ui.quilt && (ui.tabs.some((t) => t.path === m.tab.path && t.document) || readers[m.tab.path]?.writing())));
 	let last = $state<string | null>(null);
 	const documents = $derived(ui.documents);
 	const target = $derived(ui.document ?? (last && documents.includes(last) ? last : documents.length === 1 ? documents[0] : null));
@@ -26,8 +28,9 @@
 		const shown = ui.document;
 		if (shown) last = shown;
 		const wanted = shown ?? (ui.jumping ? target : null);
-		if (wanted && !made.includes(wanted)) made = [...made, wanted];
-		if (made.some((d) => !documents.includes(d))) made = made.filter((d) => documents.includes(d));
+		const tab = ui.tabs.find((t) => t.document && t.path === wanted);
+		if (tab && !keeping.some((m) => m.tab === tab)) made = [...keeping.filter((m) => m.tab.path !== tab.path), { quilt: ui.quilt, tab }];
+		else if (keeping.length < made.length) made = keeping;
 	});
 
 	// the notes that link to results, read again as the quilt's notes change
@@ -38,13 +41,19 @@
 
 	// where the person reads is the reader's to say, or here that nothing is open
 	$effect(() => {
+		if (!ui.tab) ui.front = null;
 		if (ui.ready && !ui.tab) tell({ view: ui.view, opened: null, verbatim: false, v: null, top: null, bottom: null, selection: null, passage: null });
 	});
 
 	onMount(() => {
-		const going = () => (ui.front?.remember(), ui.keepTabs(true));
+		const going = () => (ui.front?.remember(), ui.keepTabs(true), leave());
+		const came = (e: PageTransitionEvent) => e.persisted && back();
 		window.addEventListener('pagehide', going);
-		return () => window.removeEventListener('pagehide', going);
+		window.addEventListener('pageshow', came);
+		return () => {
+			window.removeEventListener('pagehide', going);
+			window.removeEventListener('pageshow', came);
+		};
 	});
 </script>
 
@@ -59,7 +68,7 @@
 		{/each}
 	</div>
 	<div class="readers">
-		{#each ui.tabs.filter((t) => t.document && made.includes(t.path)) as t (t.path)}
+		{#each keeping as { quilt, tab: t } (`${quilt} ${t.path}`)}
 			<Reader bind:this={readers[t.path]} tab={t} on={ui.tab === t} {now} {connected} {listing} />
 		{/each}
 		{#each others as t (t.path)}

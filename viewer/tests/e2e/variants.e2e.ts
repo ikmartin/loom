@@ -157,7 +157,7 @@ test('Settings › Variants shows each variant in its look and writes each chang
 	await expect(again.getByRole('radiogroup', { name: 'variant' })).toHaveCount(0);
 	await again.getByRole('textbox', { name: 'the new text, as LaTeX' }).fill('Let Y');
 	await again.getByRole('button', { name: 'File' }).click();
-	await expect.poll(() => sent['/api/suggestions']).toEqual([{ document: 'draft.tex', v: 1, result: 1, proof: null, paragraph: null, variant: 'suggestion', old: 'Let X', new: 'Let Y', at: 0, body: '' }]);
+	await expect.poll(() => sent['/api/suggestions']).toEqual([{ document: 'draft.tex', v: 1, result: 1, proof: null, paragraph: null, variant: 'suggestion', old: 'Let X', new: 'Let Y', span: [0, 5], body: '' }]);
 });
 
 test('a comment is drawn in its variant’s look; its card, headed by the variant’s name, offers Resolve then Delete, and after Delete its Undo stands where Delete was', async ({ page }) => {

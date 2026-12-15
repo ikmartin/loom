@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
-import { OK, pdf, serve } from './stand-in';
+import { choose, OK, pdf, serve } from './stand-in';
 
 // A quilt of several documents, none of them its main one, against a stand-in for `loom serve` (`stand-in.ts`): each opens as its PDF in a tab of its own, with its own results, marks and compile; the server is told which are open and which is on screen; a `.tex` file two of them read opens in the one meant, or as its source; a note's link that several could mean asks which; a document gone says so in its tab; Review covers them all and narrows to one; and the tabs are the quilt's.
 
@@ -108,12 +108,81 @@ test('⌘K goes to a result of the document on screen, which the box names where
 	await file(page, 'v2.tex').click();
 	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="2"]')).toBeAttached();
 	await page.keyboard.press('ControlOrMeta+k');
-	await expect(box.getByRole('textbox')).toHaveAttribute('placeholder', 'Lemma 3.2, 3.2 or a label, in v2.tex');
+	await expect(box.getByRole('textbox')).toHaveAccessibleDescription('in v2.tex');
 	await box.getByRole('textbox').fill('cycle');
+	await expect(box.getByText('in v2.tex')).toBeVisible(); // typed over, it is named still
 	await expect(box.getByRole('button')).toHaveText(/Lemma 7/);
 	await page.keyboard.press('Enter');
 	await expect(reader(page, 'v2.tex').locator('.outline[data-result="1"]').first()).toHaveClass(/found/);
 	await expect(tab(page, 'v2.tex')).toHaveAttribute('aria-selected', 'true');
+});
+
+/** Select the first page's first words in document `name`, as a drag would, and choose `act` of them. */
+async function chooseOn(page: Page, name: string, act: string): Promise<void> {
+	await expect(reader(page, name).locator('.page[data-page="1"] .textLayer span').first()).toBeAttached();
+	await reader(page, name).evaluate((el) => {
+		const words = [...el.querySelectorAll('.page[data-page="1"] .textLayer span')].find((s) => s.firstChild?.nodeType === 3)!;
+		getSelection()!.selectAllChildren(words);
+		words.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+	});
+	await choose(page, act);
+}
+
+test('what is half written on a document is there when its tab closes and opens again, and is filed on the words selected, whatever PDF has come since', async ({ page }) => {
+	const sent: Record<string, unknown>[] = [];
+	const chosen = { on: { label: 'cycle' } };
+	await page.route('**/api/selection', (route: Route) => route.fulfill({ json: { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 5], quote: 'first', display: false, chosen } }));
+	await page.route('**/api/comments', (route: Route) => {
+		sent.push(route.request().postDataJSON() as Record<string, unknown>);
+		return sent.length === 1 ? route.fulfill({ status: 409, json: { error: 'moved', message: 'changed' } }) : route.fulfill({ status: 201, json: { id: 'm-aaaaaaaa' } });
+	});
+	const server = await stand(page);
+	const box = (name: string) => reader(page, name).getByRole('dialog', { name: 'comment, suggestion or note on the selection' });
+	await file(page, 'v1.tex').click();
+	await chooseOn(page, 'v1.tex', 'Comment');
+	await box('v1.tex').getByLabel('your comment').fill('Half a thought');
+	await file(page, 'v2.tex').click();
+	await chooseOn(page, 'v2.tex', 'Suggest');
+	await box('v2.tex').getByLabel('the new text, as LaTeX').fill('third');
+	for (const name of ['v2.tex', 'v1.tex']) await strip(page).getByRole('button', { name: `Close ${name}` }).click();
+	await expect.poll(() => server.told.at(-1)).toEqual({ open: [], shown: [] }); // nothing compiles for it
+	await expect(page.getByText('Nothing is open.')).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+
+	server.next({ docs: { 'v1.tex': stands(4), 'v2.tex': stands(2) } }); // a save renumbered the first
+	await file(page, 'v2.tex').click();
+	await expect(box('v2.tex').getByLabel('the new text, as LaTeX')).toHaveValue('third');
+	await file(page, 'v1.tex').click();
+	await expect(reader(page, 'v1.tex').locator('.sheet[data-pdf="4"]')).toBeAttached();
+	await expect(box('v1.tex').getByLabel('your comment')).toHaveValue('Half a thought');
+	const save = box('v1.tex').getByRole('button', { name: 'File', exact: true });
+	await save.click();
+	await expect(box('v1.tex')).toContainText('A save since you selected these words changed them');
+	await expect(box('v1.tex').getByLabel('your comment')).toHaveValue('Half a thought');
+	await save.click();
+	await expect(box('v1.tex')).toHaveCount(0);
+	for (const body of sent) expect(body).toMatchObject({ document: 'v1.tex', v: 1, result: 1, span: [0, 5], chosen, body: 'Half a thought' });
+	// with nothing being written, a tab closed is let go
+	await strip(page).getByRole('button', { name: 'Close v1.tex' }).click();
+	await expect(reader(page, 'v1.tex')).toHaveCount(0);
+});
+
+test('each document brought back on screen answers the leader as it did', async ({ page }) => {
+	const server = await stand(page);
+	for (const name of ['v1.tex', 'v2.tex']) {
+		await file(page, name).click();
+		await expect(reader(page, name).locator('.textLayer span').first()).toBeAttached();
+	}
+	for (const name of ['v1.tex', 'v2.tex', 'v1.tex']) {
+		await tab(page, name).click();
+		await page.keyboard.press('Control+l');
+		await page.keyboard.press('v');
+		await expect(reader(page, name).locator('.source')).toBeVisible();
+		await page.keyboard.press('Control+l');
+		await page.keyboard.press('v');
+		await expect(reader(page, name).locator('.page').first()).toBeVisible();
+	}
+	expect(server.told.at(-1)?.shown).toEqual(['v1.tex']);
 });
 
 test('a .tex file two documents read opens at its place in the one on screen, and as its source where none is open', async ({ page }) => {
@@ -141,6 +210,7 @@ test('a note’s link to a label two documents hold asks which where none is ope
 	const which = page.getByRole('group', { name: 'which document' });
 	await expect(which).toContainText('More than one document has a result cycle. Show it in:');
 	await expect(strip(page).getByRole('tab')).toHaveText(['a.md']);
+	await expect(which.getByRole('button', { name: 'v1.tex: Lemma 1' })).toBeFocused(); // so the keys choose too
 	await which.getByRole('button', { name: 'v2.tex: Lemma 7' }).click();
 	await expect(tab(page, 'v2.tex')).toHaveAttribute('aria-selected', 'true');
 	await expect(reader(page, 'v2.tex').locator('.outline[data-result="1"]').first()).toHaveClass(/found/);
@@ -222,7 +292,8 @@ test('Review lists every document’s items, each saying which it is from, and n
 				pdfs: { 'v1.tex': { v: 1, printed: {} }, 'v2.tex': { v: 2, printed: {} } },
 				items: [item('v1.tex', 'm-aaaaaaaa', 1), item('v2.tex', 'm-bbbbbbbb', 7), item('v2.tex', 'm-cccccccc', 7), { ...item('v2.tex', 's-aaaaaaaa', 7), kind: 'suggestion', old: 'even', new: 'odd', span: [15, 19] }],
 				decided: [],
-				unplaced: { 'old/v0.tex': 3 }
+				unplaced: { 'old/v0.tex': 3 },
+				gone: { 'draft.tex': 2 }
 			}
 		})
 	);
@@ -232,12 +303,14 @@ test('Review lists every document’s items, each saying which it is from, and n
 	const review = page.getByRole('region', { name: 'Review' });
 	const papers = page.getByRole('group', { name: 'Documents' });
 	await expect(review.locator('.item .paper')).toHaveText(['v1.tex', 'v2.tex', 'v2.tex', 'v2.tex']);
-	await expect(papers.getByRole('button')).toHaveText(['Every document', 'v0.tex0', 'v1.tex1', 'v2.tex3']);
+	await expect(papers.getByRole('button')).toHaveText(['Every document', 'draft.tex0', 'v0.tex0', 'v1.tex1', 'v2.tex3']);
 	await expect(review).toContainText('old/v0.tex (3) has comments or suggestions loom has not placed, as it has not compiled it here. Open it in Docs once to list them.');
+	await expect(review).toContainText('draft.tex (2) is no document of this quilt now: renamed, moved or deleted.');
 	await papers.getByRole('button', { name: /v2/ }).click();
 	await expect(review.locator('.item')).toHaveCount(3);
 	await expect(review).toContainText('Waiting for you: 1 suggestion and 2 comments.');
-	await expect(review).toContainText('Showing everything, in v2.tex alone.');
+	await expect(review).toContainText('Showing only v2.tex.');
+	await expect(review).not.toContainText('draft.tex (2)'); // which is another document’s
 	await expect(page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Comments to answer/ })).toHaveText(/2$/);
 	await review.locator('[data-id="s-aaaaaaaa"]').getByRole('button', { name: 'Keep', exact: true }).click();
 	await expect.poll(() => sent).toEqual([{ document: 'v2.tex', id: 's-aaaaaaaa' }]);

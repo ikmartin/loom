@@ -82,8 +82,8 @@
 	let geometry = $state.raw<Geometry | null>(null);
 	let recs = $state.raw<Records | null>(null);
 	/** Selected words on the PDF: what they map to, their page, their lines' boxes in the column's pixels, kept marked while the box that files on them has the focus, and the words as the server is told of them (`sel`). */
-	type Words = { picked: Picked | null; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected };
-	/** The selection offered its button and menu (`AtSelection`), until an act is chosen or the selection goes; `picked` null until loom says where the words come from. */
+	type Words = { v: number; picked: Picked | null; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected };
+	/** The selection offered its button and menu (`AtSelection`), until an act is chosen or the selection goes; `v` the PDF it was made on, and `picked` null until loom says where the words come from. */
 	let offered = $state.raw<(Words & { range: Range }) | null>(null);
 	/** The selection being filed on, as the act chosen from its menu. */
 	let composing = $state.raw<(Words & { picked: Picked; kind: 'comment' | 'suggestion' | 'note' }) | null>(null);
@@ -567,7 +567,7 @@
 		const box: Selected['box'] = [(r.left - at.left) / scale, foot - (r.bottom - at.top) / scale, (r.right - at.left) / scale, foot - (r.top - at.top) / scale];
 		held = hovered = null;
 		composing = null;
-		const asked = (offered = { range, picked: null, page: n, top: r.top + dy, bottom: r.bottom + dy, lines, sel: { page: n, x, y, text, box: box.map((v) => Math.round(v * 10) / 10) as Selected['box'] } });
+		const asked = (offered = { v, range, picked: null, page: n, top: r.top + dy, bottom: r.bottom + dy, lines, sel: { page: n, x, y, text, box: box.map((v) => Math.round(v * 10) / 10) as Selected['box'] } });
 		const answer = await send('/api/selection', { document: tab.path, v, page: n, x, y, text });
 		if (answer.ok && v === shown && offered === asked) offered = { ...asked, picked: answer.body as unknown as Picked };
 	}
@@ -686,14 +686,19 @@
 		held = id;
 	}
 
+	/** What a request says of the words `p`, selected on the PDF `v`: what they stand in there, and what finds them again in a PDF that replaced it (`chosen`). */
+	function chosenOn(v: number, p: Picked): object {
+		return { document: tab.path, v, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null, chosen: p.chosen };
+	}
+
 	async function fileOn(kind: 'comment' | 'suggestion', text: string, why: string, variant: string): Promise<string | null> {
 		const p = composing?.picked;
-		if (!p || (p.result === null && p.paragraph == null)) return null;
-		const at = { document: tab.path, v: shown, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null, ...(variant ? { variant } : {}) };
+		if (!composing || !p || (p.result === null && p.paragraph == null)) return null;
+		const at = { ...chosenOn(composing.v, p), span: p.quote ? p.span : null, ...(variant ? { variant } : {}) };
 		const answer =
 			kind === 'comment'
-				? await send('/api/comments', { ...at, quote: p.quote, span: p.quote ? p.span : null, body: text })
-				: await send('/api/suggestions', { ...at, old: p.quote, new: text, at: p.span?.[0], body: why });
+				? await send('/api/comments', { ...at, quote: p.quote, body: text })
+				: await send('/api/suggestions', { ...at, old: p.quote, new: text, body: why });
 		if (!answer.ok) return words.records.refused(answer.body.error, answer.body.message);
 		composing = null;
 		window.getSelection()?.removeAllRanges();
@@ -787,9 +792,9 @@
 
 	/** Make a new note on the words selected, quoting their source; null once the note written is open in a tab of its own. */
 	async function noteOnWords(title: string): Promise<Made | null> {
-		const p = composing?.picked;
-		if (!p) return null;
-		const got = await noted.make({ document: tab.path, v: shown, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null }, p.quote, title);
+		if (!composing) return null;
+		const p = composing.picked;
+		const got = await noted.make(chosenOn(composing.v, p), p.quote, title);
 		if (!got.path) return got;
 		composing = null;
 		window.getSelection()?.removeAllRanges();
@@ -816,6 +821,11 @@
 		const document = settled(holders.map(([d]) => d), ui.documents, ui.document);
 		choosing = document ? null : { label, holders };
 		if (document) show(document, label);
+	}
+
+	/** Take the keyboard's focus as it is drawn, where `first`. */
+	function focused(el: HTMLElement, first: boolean): void {
+		if (first) el.focus();
 	}
 
 	function show(document: string, label: string): void {
@@ -856,14 +866,14 @@
 	});
 
 	const forms = $derived(kind === 'document' ? 'pdf' : kind === 'markup' && !unrendered ? 'page' : null);
-	// what the frame and the tabs ask of the reader on screen, the leader's commands for what it shows now among them
+	// what the frame and the tabs ask of the reader on screen, the leader's commands for what it shows now among them; each reader coming on screen puts its own in place of the last's, and Docs takes them away with no tab open
 	$effect(() => {
 		if (!on) return;
 		const at = reading;
 		const view = () => untrack(() => onScreen?.view);
 		const page = (by: number) => view() && at?.goToPage(view()!.page + by);
 		const zoom = (by: 1 | -1) => view() && ui.setZoom(stepZoom(view()!.scale, by));
-		const front: Front = (ui.front = {
+		const front: Front = {
 			forms,
 			toggle: (to) => void toggle(to),
 			remember,
@@ -873,15 +883,18 @@
 				...((paper && pending) || kind === 'review' ? { copy: toggleCopy } : {}),
 				...(kind === 'review' && paneWidth >= BESIDE ? { beside: () => ui.setBeside(!ui.beside) } : {})
 			}
-		});
-		return () => {
-			if (ui.front === front) ui.front = null;
 		};
+		ui.front = front;
 	});
 
 	/** The document's results as its PDF on screen has them, for ⌘K. */
 	export function found(): Result[] {
 		return results;
+	}
+
+	/** Whether a comment, a suggestion or a note is being written on the document. */
+	export function writing(): boolean {
+		return composing !== null;
 	}
 </script>
 
@@ -932,8 +945,8 @@
 		{#if choosing}
 			<div class="over unrendered which" role="group" aria-label={words.notes.whichLabel}>
 				<span>{words.notes.which(choosing.label)}</span>
-				{#each choosing.holders as [document, head] (document)}
-					<button class="choose" onclick={() => choosing && show(document, choosing.label)}>{words.notes.whichOne(head || choosing.label, document)}</button>
+				{#each choosing.holders as [document, head], i (document)}
+					<button class="choose" use:focused={i === 0} onclick={() => choosing && show(document, choosing.label)}>{words.notes.whichOne(head || choosing.label, document)}</button>
 				{/each}
 				<button class="icon-button" aria-label={words.page.dismiss} onclick={() => (choosing = null)}><Icon name="close" /></button>
 			</div>

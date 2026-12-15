@@ -75,6 +75,9 @@ class Ui {
 	get ready(): boolean {
 		return this.#quilt !== '';
 	}
+	get quilt(): string {
+		return this.#quilt;
+	}
 	/** Whether none were kept for this quilt, so that the person sees it for the first time. */
 	#first = false;
 	/** How often the tab shown has been moved, which brings it into view (`strip`). */
