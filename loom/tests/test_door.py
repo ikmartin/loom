@@ -5,9 +5,13 @@ Random sequences of keeps, undos and outside edits run on copies of the real pap
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import plistlib
 import random
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -288,11 +292,38 @@ def test_a_keep_refuses_when_the_person_saves_while_it_writes(quilt: Path, monke
             (quilt / "main.tex").write_text(TEXT + "% saved in the editor\n")
 
     monkeypatch.setattr(os, "fsync", save_meanwhile)
-    with pytest.raises(door.Refused, match="changed while"):
+    with pytest.raises(door.Changed, match="changed while"):
         door.keep(quilt, "main.tex", TEXT.index("Every"), "Every", "Each", "s-1")
     monkeypatch.undo()
     assert (quilt / "main.tex").read_text() == TEXT + "% saved in the editor\n"
     assert not list(quilt.rglob("*.loom-tmp")) and [a.state for a in door.acts(quilt)] == ["abandoned"]
+
+
+@pytest.mark.skipif(sys.platform not in ("darwin", "linux"), reason="no extended attributes loom copies")
+def test_a_write_keeps_the_file_s_extended_attributes_and_gives_it_a_new_time(quilt: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    path, name = quilt / "main.tex", "com.apple.metadata:_kMDItemUserTags" if sys.platform == "darwin" else "user.tags"
+    tag = plistlib.dumps(["Draft\n6"], fmt=plistlib.FMT_BINARY)
+
+    def tags() -> bytes:
+        if sys.platform == "linux":
+            return os.getxattr(path, name)
+        return bytes.fromhex(subprocess.run(["xattr", "-px", name, path], check=True, capture_output=True, text=True).stdout)  # fmt: skip
+
+    if sys.platform == "linux":
+        os.setxattr(path, name, tag)
+    else:
+        subprocess.run(["xattr", "-wx", name, tag.hex(), path], check=True)
+    os.utime(path, (1, 1))
+    door.keep(quilt, "main.tex", TEXT.index("Every"), "Every", "Each", "s-1")
+    assert tags() == tag and path.stat().st_mtime > 1
+
+    def fails(*_: object) -> None:
+        raise OSError("no attributes here")
+
+    where, what = (ctypes, "CDLL") if sys.platform == "darwin" else (os, "listxattr")
+    monkeypatch.setattr(where, what, fails)
+    door.keep(quilt, "main.tex", TEXT.index("Every"), "Each", "Any", "s-2")
+    assert path.read_text() == TEXT.replace("Every", "Any", 1)
 
 
 def test_a_write_cut_short_is_settled_by_the_next_act_as_done_or_abandoned(

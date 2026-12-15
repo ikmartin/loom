@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import ctypes
 import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
+import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -342,16 +344,17 @@ def append(path: Path, entry: dict[str, Any]) -> None:
 
 
 def _write(path: Path, was: bytes, data: bytes, rel: str) -> None:
-    """Replace `path` with `data` whole, through a temporary file beside it, keeping its mode; refused where it no longer holds `was`."""
+    """Replace `path` with `data` whole, through a temporary file beside it, keeping its mode and its extended attributes; refused where it no longer holds `was`."""
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}{TEMP}")
     try:
         with open(tmp, "xb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        _attributes(path, tmp)
         os.chmod(tmp, path.stat().st_mode & 0o7777)
         if path.read_bytes() != was:
-            raise Refused(f"{rel} changed while loom wrote it; nothing was written")
+            raise Changed(f"{rel} changed while loom wrote it; nothing was written")
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -360,6 +363,20 @@ def _write(path: Path, was: bytes, data: bytes, rel: str) -> None:
         os.fsync(folder)
     finally:
         os.close(folder)
+
+
+def _attributes(path: Path, tmp: Path) -> None:
+    """Copy `path`'s extended attributes, Finder tags among them, to `tmp`.
+
+    One the system will not copy is left, and fails no write. Not `COPYFILE_METADATA`, which would give the new file the old one's time, so nothing watching it would see the change.
+    """
+    with contextlib.suppress(OSError, AttributeError):
+        if sys.platform == "darwin":
+            ctypes.CDLL(None).copyfile(os.fsencode(path), os.fsencode(tmp), None, 1 << 2)  # COPYFILE_XATTR
+        elif sys.platform == "linux":
+            for name in os.listxattr(path):
+                with contextlib.suppress(OSError):
+                    os.setxattr(tmp, name, os.getxattr(path, name))
 
 
 def _inside(quilt: Path, rel: str) -> Path:
