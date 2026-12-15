@@ -83,7 +83,7 @@ ORG = """\
 
 
 def render(q: Path, rel: str) -> markup.Page:
-    return markup.render(q, rel, files.walk(q))
+    return markup.render(q, rel, files.walk(q, set()).files)
 
 
 def drawn(page: markup.Page) -> list[str]:
@@ -111,7 +111,7 @@ def ticked(q: Path, rel: str, words: str, checked: bool) -> tuple[bytes, bytes]:
     """The file before and after a click on the box whose line holds `words`."""
     before, page = (q / rel).read_bytes(), render(q, rel)
     n = line(before.decode(), words)
-    now = markup.tick(q, rel, files.walk(q), page.digest, n, checked)
+    now = markup.tick(q, rel, files.walk(q, set()).files, page.digest, n, checked)
     after = (q / rel).read_bytes()
     assert now == door.digest(after) == render(q, rel).digest
     return before, after
@@ -185,7 +185,7 @@ def test_a_box_on_the_first_line_after_a_byte_order_mark_is_drawn_and_written(qu
 
 
 def test_a_file_changed_since_it_was_drawn_is_refused_whole_and_a_line_with_no_box_or_a_read_only_file_too(quilt: Path) -> None:  # fmt: skip
-    path, listed = quilt / "notes/a.md", files.walk(quilt)
+    path, listed = quilt / "notes/a.md", files.walk(quilt, set()).files
     page = render(quilt, "notes/a.md")
     n = line(MARKDOWN, "] open")
     for wrong in (line(MARKDOWN, "fenced"), line(MARKDOWN, "# Plan"), 0, -1, 999):

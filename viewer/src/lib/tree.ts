@@ -3,13 +3,14 @@
 import type { Opens } from './api';
 
 export type Row = { name: string; path: string; opens: Opens };
-export type Folder = { name: string; path: string; folders: Folder[]; files: Row[] };
+/** A folder; `empty` says, of one with no file listed in it, whether it holds nothing at all. */
+export type Folder = { name: string; path: string; folders: Folder[]; files: Row[]; empty?: boolean };
 
 const byName = (a: { name: string }, b: { name: string }) =>
 	a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
 
-/** `files` as a tree from the quilt's root: each folder's folders first, then its files, each in the order a person sorts names. */
-export function tree(files: { path: string; opens: Opens }[]): Folder {
+/** `files`, and the `bare` folders holding none of them, as a tree from the quilt's root: each folder's folders first, then its files, each in the order a person sorts names. */
+export function tree(files: { path: string; opens: Opens }[], bare: { path: string; empty: boolean }[] = []): Folder {
 	const root: Folder = { name: '', path: '', folders: [], files: [] };
 	const at = new Map([['', root]]);
 	const folder = (path: string): Folder => {
@@ -26,6 +27,7 @@ export function tree(files: { path: string; opens: Opens }[]): Folder {
 		const cut = path.lastIndexOf('/');
 		folder(cut < 0 ? '' : path.slice(0, cut)).files.push({ name: path.slice(cut + 1), path, opens });
 	}
+	for (const { path, empty } of bare) folder(path).empty = empty;
 	for (const f of at.values()) {
 		f.folders.sort(byName);
 		f.files.sort(byName);

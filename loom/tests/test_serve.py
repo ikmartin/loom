@@ -360,7 +360,11 @@ def test_a_file_added_to_the_quilt_raises_the_files_version(tmp_path: Path, star
     first = _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
     (build.quilt / "notes.md").write_text("new", encoding="utf-8")
     later = _until(session, lambda s: s["files"] > first["files"])
-    assert later["pdf"] == 1 and build.compiles == 1
+    (build.quilt / "plans").mkdir()
+    added = _until(session, lambda s: s["files"] > later["files"])
+    (build.quilt / "plans").rmdir()
+    gone = _until(session, lambda s: s["files"] > added["files"])
+    assert gone["pdf"] == 1 and build.compiles == 1
 
 
 def test_the_person_s_settings_are_read_and_written_from_their_own_page_and_the_file_list_follows_them(
@@ -526,6 +530,7 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
     """A quilt of notes compiles nothing; `/api/page` renders a Markdown file it lists, `/api/source` gives a markup or `.tex` file as it stands, `/api/file` serves an image sandboxed, and a saved note raises the pages' version."""
     q = tmp_path / "notes"
     (q / "lessons").mkdir(parents=True)
+    (q / "ideas").mkdir()
     (q / "lessons/one.md").write_text("# One\n\n![a plot](plot.png) and $x^2$\n", encoding="utf-8")
     (q / "lessons/plot.png").write_bytes(b"\x89PNG plot")
     (q / "solution.tex").write_text("\\section{Not a document}\n", encoding="utf-8")
@@ -541,7 +546,7 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
         assert (state["document"], state["pdf"], state["compiling"]) == (None, None, False)
         listed = json.loads(_get(port, "/api/files")[2])
         opens = {f["path"]: f["opens"] for f in listed["files"]}
-        assert listed["document"] is None
+        assert listed["document"] is None and listed["folders"] == [{"path": "ideas", "empty": True}]
         assert (opens["lessons/one.md"], opens["solution.tex"], opens["lessons/plot.png"]) == (
             "markup",
             "source",
@@ -572,6 +577,9 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
         (q / "lessons/one.md").write_text("# One, edited\n", encoding="utf-8")
         later = _until(session, lambda s: s["pages"] > state["pages"])
         assert later["files"] == state["files"]
+        status, body = _post(port, "/api/deny", b'{"path": "ideas", "folder": true}', f"http://127.0.0.1:{port}")
+        assert status == 200 and json.loads(body)["denied"]["ideas"]["own"]
+        assert json.loads(_get(port, "/api/files")[2])["denied"]["ideas"]["by"] == "/ideas/"
     finally:
         server.shutdown()
         server.server_close()

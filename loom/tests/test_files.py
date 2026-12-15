@@ -75,6 +75,176 @@ def test_in_a_git_work_tree_what_git_ignores_is_not_listed(tmp_path: Path) -> No
     assert "data/table.xlsx" in paths and "draft.tex" in paths
 
 
+def _git(at: Path, *args: str) -> None:
+    """git at `at`, with no configuration but the repository's: HOME is the test's own (`conftest`), and the machine's file is not read."""
+    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "protocol.file.allow=always"]
+    subprocess.run(["git", *who, "-C", str(at), *args], check=True, capture_output=True, env=env)
+
+
+def _put(q: Path, held: dict[str, str]) -> None:
+    for rel, text in held.items():
+        (q / rel).parent.mkdir(parents=True, exist_ok=True)
+        (q / rel).write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("repository", [True, False], ids=["a repository", "not one"])
+def test_each_repository_in_the_quilt_is_listed_as_its_own_git_lists_it(tmp_path: Path, repository: bool) -> None:
+    """At the top, three folders down, and one inside that; what each ignores is not listed, and neither a repository under a dot name nor a folder one ignores is ever entered."""
+    q = tmp_path / "q"
+    inner = {"trading": "*.log\n", "a/b/rec": "data/\n", "a/b/rec/lib/deep": "out/\n", ".claude/worktrees/w": ""}
+    for at, rules in inner.items():
+        _put(q, {f"{at}/.gitignore": rules, f"{at}/kept.md": "", f"{at}/x.log": "", f"{at}/data/d.bin": "", f"{at}/out/o": ""})  # fmt: skip
+    _put(q, {"draft.tex": "", "a/b/x.log": ""})
+    for at in [*inner, *([""] if repository else [])]:
+        _git(q / at, "init", "-q")
+    _git(q / "trading", "add", "-f", "x.log")  # one git tracks is listed, whatever the rules say
+    found = files.walk(q)
+    assert found.files == [
+        "a/b/rec/kept.md",
+        "a/b/rec/lib/deep/data/d.bin",
+        "a/b/rec/lib/deep/kept.md",
+        "a/b/rec/lib/deep/x.log",
+        "a/b/rec/out/o",
+        "a/b/rec/x.log",
+        "a/b/x.log",
+        "draft.tex",
+        "trading/data/d.bin",
+        "trading/kept.md",
+        "trading/out/o",
+        "trading/x.log",
+    ]
+    assert "a/b/rec/data" not in found.folders and "a/b/rec/lib/deep/out" not in found.folders
+
+
+def test_a_repository_the_quilt_s_git_ignores_is_listed_and_so_is_a_submodule(tmp_path: Path) -> None:
+    """Ignoring a repository is the ordinary way to keep it and the quilt's own apart, so one an ignore rule names, at any depth, is listed by its own git. An ignored folder that is no repository stays out, whatever is deeper in it, and so does one whose `.git` is broken."""
+    q, other = tmp_path / "q", tmp_path / "other"
+    _put(other, {".gitignore": "*.bin\n", "lib.sty": ""})
+    _git(other, "init", "-q")
+    _git(other, "add", ".")
+    _git(other, "commit", "-qm", "one")
+    _put(q, {".gitignore": "/trading/\nvendor/\nrec/\nbroken*/\nnode_modules/\n.venv/\n", "draft.tex": ""})
+    inside = ("trading", "a/b/rec", "vendor/repo", "node_modules/m", ".venv")
+    for at in inside:
+        _put(q, {f"{at}/.gitignore": "*.log\n", f"{at}/kept.md": "", f"{at}/x.log": ""})
+    _put(q, {"broken1/.git": "gitdir: /nowhere\n", "broken1/a.md": "", "broken2/a.md": ""})
+    (q / "broken2/.git").mkdir()
+    for at in ("", *inside):
+        _git(q / at, "init", "-q")
+    _git(q, "submodule", "add", "-q", str(other), "sub")
+    _put(q, {"sub/big.bin": "", "sub/new.md": ""})
+    assert (q / "sub/.git").is_file()
+    found = files.walk(q)
+    assert found.files == ["a/b/rec/kept.md", "draft.tex", "sub/lib.sty", "sub/new.md", "trading/kept.md"]
+    assert set(found.folders) == {"a", "a/b", "a/b/rec", "sub", "trading"}
+    assert files.walk(q, found.ignored) == found
+
+
+@pytest.mark.parametrize("ignored", [True, False], ids=["ignored", "not ignored"])
+def test_a_repository_s_linked_worktrees_are_not_listed_beside_it(tmp_path: Path, ignored: bool) -> None:
+    """Each is a second copy of a repository the quilt lists; one whose repository is outside the quilt is the only copy there, and is listed."""
+    q, away = tmp_path / "q", tmp_path / "away"
+    _put(q, {".gitignore": "trading/\n" if ignored else "", "draft.tex": "", "trading/kept.md": ""})
+    _put(away, {"a.md": ""})
+    for repo in (q, q / "trading", away):
+        _git(repo, "init", "-q")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-qm", "one")
+    for i, at in enumerate((".claude/worktrees/one", "two", "../three", str(tmp_path / "four"))):
+        _git(q / "trading", "worktree", "add", "-q", "-b", f"w{i}", at)
+    _git(away, "worktree", "add", "-q", "-b", "w", str(q / "paper"))
+    found = files.walk(q)
+    assert found.files == ["draft.tex", "paper/a.md", "trading/kept.md"]
+    assert found.folders == {"paper": False, "trading": False} and files.walk(q, found.ignored) == found
+
+
+@pytest.mark.parametrize("repository", [True, False], ids=["a repository", "not one"])
+def test_a_folder_with_no_file_listed_is_named_and_empty_only_where_it_is(tmp_path: Path, repository: bool) -> None:
+    q = tmp_path / "q"
+    _put(q, {"draft.tex": "", "seen/x.md": "", "dots/.keep": "", "aux/x.aux": "", "rec/.gitignore": "*.log\nout/\n"})
+    _put(q, {"rec/logs/deep/a.log": "", "rec/out/o": "", ".hid/x": "", "node_modules/x": "", "only/__pycache__/x": ""})
+    for at in ("empty/nested", "rec/none"):
+        (q / at).mkdir(parents=True)
+    _git(q / "rec", "init", "-q")
+    if repository:
+        _git(q, "init", "-q")
+    (q / "linked").symlink_to(tmp_path)
+    found = files.walk(q)
+    paths = [f["path"] for f in files.listing(q, "draft.tex", found=found)]
+    assert paths == ["draft.tex", "seen/x.md"]
+    assert {d["path"]: d["empty"] for d in files.bare(found, paths)} == {
+        "aux": False,
+        "dots": False,
+        "empty": False,
+        "empty/nested": True,
+        "only": False,
+        "rec": False,
+        "rec/logs": False,
+        "rec/logs/deep": False,
+        "rec/none": True,
+    }
+
+
+def test_a_broken_repository_inside_is_listed_by_the_rules_around_it(tmp_path: Path) -> None:
+    q = tmp_path / "q"
+    _put(q, {".gitignore": "*.log\n", "file/.git": "gitdir: /nowhere\n", "file/a.md": "", "file/a.log": ""})
+    _put(q, {"folder/a.md": "", "folder/a.log": ""})
+    (q / "folder/.git").mkdir()
+    _git(q, "init", "-q")
+    assert files.shown(q) == ["file/a.md", "folder/a.md"]
+
+
+def test_with_no_git_every_file_is_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    q = tmp_path / "q"
+    _put(q, {"in/.gitignore": "*.log\n", "in/a.log": "", "b.md": ""})
+    _git(q / "in", "init", "-q")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert files.shown(q) == ["b.md", "in/a.log"]
+
+
+def test_a_quilt_in_a_folder_the_repository_around_it_ignores_lists_nothing(tmp_path: Path) -> None:
+    _put(tmp_path, {".gitignore": "q/\n", "q/a.md": "", "q/b/c.md": ""})
+    _git(tmp_path, "init", "-q")
+    assert files.walk(tmp_path / "q")[:2] == ([], {})
+
+
+def test_a_repository_inside_neither_reaches_outside_the_quilt_nor_runs_a_program(tmp_path: Path) -> None:
+    """One whose config names a work tree elsewhere, links that lead out, and one whose config names a file monitor."""
+    q, away, ran = tmp_path / "q", tmp_path / "away", tmp_path / "ran"
+    _put(away, {"secret.md": ""})
+    _put(q, {"in/mine.md": "", "mon/a.md": ""})
+    for at in ("in", "mon"):
+        _git(q / at, "init", "-q")
+    _git(q / "in", "config", "core.worktree", str(away))
+    (q / "in/out.md").symlink_to(away / "secret.md")
+    (q / "in/away").symlink_to(away)
+    program = tmp_path / "monitor"
+    program.write_text(f"#!/bin/sh\ntouch '{ran}'\n", encoding="utf-8")
+    program.chmod(0o755)
+    _git(q / "mon", "add", ".")
+    _git(q / "mon", "config", "core.fsmonitor", str(program))
+    assert files.shown(q) == ["in/mine.md", "mon/a.md"] and "in/away" not in files.walk(q).folders
+    assert not ran.exists()
+
+
+def test_a_look_given_what_git_ignored_before_starts_no_git_and_differs_when_a_rule_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    q = tmp_path / "q"
+    _put(q, {".gitignore": "data/\n", "a.md": "", "data/d.bin": ""})
+    _git(q, "init", "-q")
+    first = files.walk(q)
+    monkeypatch.setattr(files, "_ignored", lambda *_: pytest.fail("asked git"))
+    assert files.walk(q, first.ignored) == first
+    (q / "new").mkdir()
+    assert files.walk(q, first.ignored).folders == {"new": True}
+    (q / "new").rmdir()
+    (q / ".gitignore").write_text("", encoding="utf-8")
+    os.utime(q / ".gitignore", ns=(1, 1))
+    assert files.walk(q, first.ignored) != first
+
+
 @pytest.mark.parametrize(
     ("rel", "code"),
     [

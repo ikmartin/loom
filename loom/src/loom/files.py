@@ -1,17 +1,18 @@
 """A quilt's files as the viewer lists them, and opening one in its own application on the person's click.
 
-Listed: every file git does not ignore, where the quilt is in a git work tree, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): the document, and a `.tex` file its last good compile read, as the document's PDF; any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
+Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): the document, and a `.tex` file its last good compile read, as the document's PDF; any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
 import sys
 from collections.abc import Collection
 from pathlib import Path, PurePosixPath
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 
 from loom.markup import MARKUP
 
@@ -39,6 +40,13 @@ class Listed(TypedDict):
     opens: str | None
 
 
+class Bare(TypedDict):
+    """A folder with no file listed in it: its quilt-relative `path`, and whether it is `empty` or holds only what is not listed."""
+
+    path: str
+    empty: bool
+
+
 class Refused(Exception):
     """Why a file will not open in its application: `code` is `unsupported`, `no-such-file` or `not-openable`."""
 
@@ -52,35 +60,98 @@ def hidden(rel: str) -> bool:
     return any(p.startswith(".") or p in TOOL_DIRS for p in rel.split("/"))
 
 
-def walk(quilt: Path) -> list[str]:
-    """Every file of `quilt` not `hidden`, quilt-relative and sorted, not asking git; a link that leads out of the quilt is left out."""
-    root = quilt.resolve()
-    found = []
+class Found(NamedTuple):
+    """What a look at the quilt found: its `files`, sorted; its `folders`, each with whether it holds nothing at all; what git has it leave out, `ignored` (`_ignored`); and the `rules` it read that from, each repository and each `.gitignore` by its time."""
+
+    files: list[str]
+    folders: dict[str, bool]
+    ignored: set[str]
+    rules: dict[str, int]
+
+
+def walk(quilt: Path, ignored: set[str] | None = None) -> Found:
+    """Every file and folder of `quilt` not `hidden`, quilt-relative, less what git ignores: each repository in it, at any depth, is asked by its own git.
+
+    A repository inside that the one around it ignores is listed all the same, since ignoring it is how the two are kept apart; any other folder git ignores is not entered, so a repository deeper in one stays out, as does a linked worktree of a repository in the quilt, a second copy of it. A linked folder is not entered either, and a link that leads out of the quilt is left out. Given `ignored`, an earlier look's, no git is asked, so an idle server starts none; look again without it where that differs.
+    """
+    root, known = os.path.realpath(quilt), ignored is not None
+    found = Found([], {}, set(ignored or ()), {})
     for folder, dirs, names in os.walk(quilt):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in TOOL_DIRS]
+        at = Path(folder).relative_to(quilt).as_posix().removeprefix(".")
+        under = f"{at}/" if at else ""
+        if under and ".git" in names and _second(Path(folder), root):
+            dirs.clear()
+            continue
+        if ".git" in dirs or ".git" in names:
+            found.rules[f"{under}.git"] = 0
+        if ".gitignore" in names:
+            with contextlib.suppress(OSError):
+                found.rules[f"{under}.gitignore"] = os.stat(f"{folder}/.gitignore").st_mtime_ns
+        if not known and (not under or f"{under}.git" in found.rules):
+            told = _ignored(quilt, under)
+            if told is not None:
+                found.ignored.discard(at)
+                found.ignored.update(told)
+        if at in found.ignored:  # a broken repository, or the quilt itself, in what the repository around it ignores
+            dirs.clear()
+            continue
+        if under:
+            found.folders[at] = not dirs and not names
+        dirs[:] = [
+            d
+            for d in dirs
+            if not hidden(d) and (under + d not in found.ignored or os.path.lexists(f"{folder}/{d}/.git"))
+        ]
         for name in names:
-            path = Path(folder) / name
-            rel = path.relative_to(quilt).as_posix()
-            if not hidden(rel) and path.resolve().is_relative_to(root):
-                found.append(rel)
-    return sorted(found)
+            rel = under + name
+            if hidden(name) or rel in found.ignored:
+                continue
+            if os.path.islink(quilt / rel) and not Path(os.path.realpath(quilt / rel)).is_relative_to(root):
+                continue
+            found.files.append(rel)
+    found.files.sort()
+    return found
+
+
+def _second(folder: Path, root: str) -> bool:
+    """Whether `folder`, whose `.git` is a file, is a linked worktree of a repository kept under `root`; git marks one by a `commondir` in the folder that file names."""
+    try:
+        named = (folder / ".git").read_text(encoding="utf-8", errors="replace").removeprefix("gitdir:").strip()
+    except OSError:
+        return False
+    held = Path(os.path.realpath(folder / named))
+    return held.is_relative_to(root) and (held / "commondir").is_file()
+
+
+def _ignored(quilt: Path, under: str) -> set[str] | None:
+    """What git ignores in the repository at `under` (`''` or `folder/`), quilt-relative, a folder ignored whole as itself alone; None where git is missing or cannot read it.
+
+    Git names a folder holding only ignored files too, before those files: that one is not ignored itself. `core.fsmonitor` is a program a repository's own config may name, so it is off.
+    """
+    ask = ["git", "-c", "core.fsmonitor=false", "-C", str(quilt / under), "ls-files", "-z", "--others", "--ignored"]
+    try:
+        done = subprocess.run([*ask, "--exclude-standard", "--directory"], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    names = sorted("" if n == "./" else n for n in os.fsdecode(done.stdout).split("\0")[:-1])
+    return {
+        (under + n).rstrip("/")
+        for n, after in zip(names, [*names, None][1:], strict=True)
+        if (n and not n.endswith("/")) or after is None or not after.startswith(n)
+    }
 
 
 def shown(quilt: Path) -> list[str]:
-    """The files the viewer lists: `walk`'s, less what the quilt's git ignores where the quilt is in a git work tree."""
-    files = walk(quilt)
-    try:
-        done = subprocess.run(
-            ["git", "-C", str(quilt), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            capture_output=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return files
-    if done.returncode != 0:  # not a work tree, or no git
-        return files
-    kept = set(done.stdout.decode("utf-8", errors="replace").split("\0"))
-    return [f for f in files if f in kept]
+    """The files the viewer lists, quilt-relative and sorted (`walk`)."""
+    return walk(quilt).files
+
+
+def bare(found: Found, listed: Collection[str]) -> list[Bare]:
+    """Each folder of `found` holding none of the `listed` files at any depth, with whether it is empty or holds only what is not listed."""
+    holding = {f[:i] for f in listed for i, c in enumerate(f) if c == "/"}
+    return [Bare(path=d, empty=empty) for d, empty in sorted(found.folders.items()) if d not in holding]
 
 
 def opens(rel: str, document: str | None, read: Collection[str]) -> str | None:
@@ -98,7 +169,13 @@ def opens(rel: str, document: str | None, read: Collection[str]) -> str | None:
 
 
 def listing(
-    quilt: Path, document: str | None, read: Collection[str] = (), *, aux: bool = False, agents: bool = True
+    quilt: Path,
+    document: str | None,
+    read: Collection[str] = (),
+    *,
+    aux: bool = False,
+    agents: bool = True,
+    found: Found | None = None,
 ) -> list[Listed]:
     """Each listed file of `quilt`, by its quilt-relative `path`, with how the viewer `opens` it.
 
@@ -114,6 +191,8 @@ def listing(
         Whether LaTeX's files for its next run are listed (`LATEX_AUX`).
     agents : bool, default True
         Whether an agent's config files are listed (`AGENT_CONFIG`).
+    found : Found, optional
+        A look at the quilt just taken (`walk`); by default one is taken.
 
     Returns
     -------
@@ -124,7 +203,7 @@ def listing(
         name = rel.rpartition("/")[2]
         return (aux or not LATEX_AUX.search(name)) and (agents or name not in AGENT_CONFIG)
 
-    return [Listed(path=f, opens=opens(f, document, read)) for f in shown(quilt) if kept(f)]
+    return [Listed(path=f, opens=opens(f, document, read)) for f in (found or walk(quilt)).files if kept(f)]
 
 
 def open_command(quilt: Path, rel: str, listed: Collection[str], platform: str = sys.platform) -> list[str]:

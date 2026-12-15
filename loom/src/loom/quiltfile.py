@@ -12,6 +12,7 @@ import re
 import tempfile
 import threading
 import tomllib
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -255,8 +256,8 @@ def keeps(quilt: Path, path: Path) -> str | None:
     return next((p.text for p in patterns(read(quilt)) if p.hits(rel)), None)
 
 
-def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
-    """What the file tree marks: each listed file, and each folder holding one, that agents may not write.
+def marks(quilt: Path, files: list[str], bare: Collection[str] = ()) -> dict[str, dict[str, Any]]:
+    """What the file tree marks: each listed file, and each folder, that agents may not write.
 
     Parameters
     ----------
@@ -264,6 +265,8 @@ def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
         The quilt's folder.
     files : list of str
         The files the tree lists, quilt-relative.
+    bare : collection of str, default ()
+        The folders it shows that hold none of them.
 
     Returns
     -------
@@ -271,8 +274,8 @@ def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
         By quilt-relative path: `by`, the entry that keeps agents out, or `quilt.toml` itself; `always` where nothing in Settings changes that; `own` where a click on its mark lets agents write it again, as every entry keeping them out names nothing listed outside it. A folder agents may write that holds what they may not says `partial`, the outermost of those from inside it, and a click keeps agents out of it whole. A path agents may write, holding nothing kept from them, is absent.
     """
     denying = patterns(read(quilt))
-    reach = {p.text: [f for f in files if p.hits(f)] for p in denying}
-    folders = sorted({str(PurePosixPath(f).parents[i]) for f in files for i in range(f.count("/"))})
+    reach = {p.text: [*(f for f in files if p.hits(f)), *(d for d in bare if p.hits(d, True))] for p in denying}
+    folders = sorted({str(PurePosixPath(f).parents[i]) for f in files for i in range(f.count("/"))} | set(bare))
     out: dict[str, dict[str, Any]] = {}
     for rel, folder in [*((f, False) for f in files), *((d, True) for d in folders)]:
         if rel == FILE:
@@ -293,7 +296,9 @@ def marks(quilt: Path, files: list[str]) -> dict[str, dict[str, Any]]:
     return out
 
 
-def toggle(quilt: Path, rel: str, folder: bool, files: list[str]) -> tuple[person.Read, str]:
+def toggle(
+    quilt: Path, rel: str, folder: bool, files: list[str], bare: Collection[str] = ()
+) -> tuple[person.Read, str]:
     """Keep agents out of a file or folder they may write, or let them back into one they may not, as a click on its mark in the file tree does.
 
     Parameters
@@ -306,6 +311,8 @@ def toggle(quilt: Path, rel: str, folder: bool, files: list[str]) -> tuple[perso
         Whether `rel` is a folder.
     files : list of str
         The files the tree lists, against which `marks` judges.
+    bare : collection of str, default ()
+        The folders it shows that hold none of them.
 
     Returns
     -------
@@ -318,7 +325,7 @@ def toggle(quilt: Path, rel: str, folder: bool, files: list[str]) -> tuple[perso
         `rel` is always kept from agents, or an entry keeping them out names more than it (`marks`' `own`); nothing is written.
     """
     with _ACT:
-        mark = marks(quilt, files).get(rel)
+        mark = marks(quilt, files, bare).get(rel)
         deny = list(read(quilt).settings["agents"]["deny"])
         if mark is None or "partial" in mark:
             deny.append("/" + re.sub(r"([*?\[\]\\])", r"\\\1", rel) + ("/" if folder else ""))

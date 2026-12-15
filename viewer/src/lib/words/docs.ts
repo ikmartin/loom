@@ -13,6 +13,10 @@ export const docs = {
 		head: 'Files',
 		/** The hover card of a row that opens in its own application. */
 		inApp: (name: string) => `${name} opens in its own application`,
+		/** Beside the name of a folder with nothing to open: it holds nothing at all, or only what the tree leaves out, as its hover card says. */
+		empty: '(empty)',
+		nothingShown: '(nothing shown)',
+		unshown: (name: string) => `${name} is not empty. It holds only what this tree leaves out, such as files git ignores, names that start with a dot and LaTeX’s own files.`,
 		/** A row's mark: its accessible name, a toggle pressed where agents may not write the row, and its hover card, which names the row, by what keeps them out. */
 		mark: 'Keep agents out',
 		/** The mark's glyph, v0.1's, struck through where agents may not write. */

@@ -254,3 +254,31 @@ test('every row of the file tree is one line of 20 pixels, a name too long for t
 	await mark.hover();
 	await expect(page.getByRole('tooltip')).toContainText('Agents may write 01-trees.md.');
 });
+
+test('a folder with nothing to open stands in the tree as any folder does, saying it is empty, or that nothing in it is shown and why', async ({ page }) => {
+	const long = 'a-folder-whose-name-is-longer-than-the-column';
+	const folders = [{ path: 'ideas', empty: true }, { path: 'recordings', empty: false }, { path: long, empty: true }];
+	await serve(page, { 1: pages }, {}, new Set(), { ...quilt(), folders });
+	await page.goto('/');
+	const tree = page.getByRole('region', { name: 'Files' });
+	const row = (name: string) => tree.locator('.row', { hasText: name });
+	await expect(row('ideas').locator('.none')).toHaveText('(empty)');
+	await expect(row('recordings').locator('.none')).toHaveText('(nothing shown)');
+	await expect(row('ideas').locator('.none')).toHaveCSS('font-style', 'italic');
+	const ink = (name: string) => row(name).locator('.fold').evaluate((el) => getComputedStyle(el).color);
+	expect(await ink('ideas')).toBe(await ink('figures'));
+	const rows = await tree.locator('.row').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+	expect(rows).toEqual(rows.map(() => 20));
+	// a name too long is cut, and what is said beside it is not
+	const cut = row(long);
+	expect(await cut.locator('.name').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+	expect(await cut.locator('.none').evaluate((el) => el.getBoundingClientRect().right <= el.closest('.row')!.querySelector('.ai')!.getBoundingClientRect().left)).toBe(true);
+	await cut.locator('.fold').hover();
+	await expect(page.getByRole('tooltip')).toHaveText(long);
+	await row('recordings').locator('.fold').hover();
+	await expect(page.getByRole('tooltip')).toContainText('recordings is not empty.');
+	await row('ideas').locator('.fold').hover();
+	await expect(page.getByRole('tooltip')).toHaveCount(0);
+	await row('ideas').locator('.ai').hover();
+	await expect(page.getByRole('tooltip')).toContainText('Agents may write anything in ideas.');
+});

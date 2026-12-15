@@ -78,7 +78,7 @@ def quilt(tmp_path: Path) -> Path:
 
 
 def render(q: Path, rel: str = "notes/a.org") -> markup.Page:
-    return markup.render(q, rel, files.walk(q))
+    return markup.render(q, rel, files.walk(q, set()).files)
 
 
 @needs_emacs
@@ -160,7 +160,7 @@ def test_each_block_carries_its_line_in_the_note_itself_whatever_was_transcluded
 
 @needs_emacs
 def test_an_export_is_kept_until_anything_it_was_made_from_changes(quilt: Path) -> None:
-    known = org.notes(quilt, files.walk(quilt))
+    known = org.notes(quilt, files.walk(quilt, set()).files)
     program = org.emacs()
     assert program is not None
 
@@ -214,7 +214,9 @@ def test_emacs_loads_its_own_lisp_during_an_export_but_a_note_never_reads_it(
     _ran(monkeypatch, UNDUMPED_CASE)
     note = quilt / "notes/a.org"
     note.write_text(note.read_text(encoding="utf-8") + keyword.format(table) + "\n", encoding="utf-8")
-    text, _ = org.splice(quilt, "notes/a.org", note.read_text(encoding="utf-8"), org.notes(quilt, files.walk(quilt)))
+    text, _ = org.splice(
+        quilt, "notes/a.org", note.read_text(encoding="utf-8"), org.notes(quilt, files.walk(quilt, set()).files)
+    )
     done = org.export(quilt.resolve(), "notes/a.org", text, program)
     assert done.html is not None, done.message
     assert done.read and all(Path(p).is_relative_to(quilt.resolve()) for p in done.read)
@@ -286,7 +288,7 @@ def test_an_ordinary_export_succeeds_fenced_and_is_kept_under_the_key_an_unfence
     fenced = render(quilt)
     assert started == [fence.SANDBOX] and fenced.html is not None and "Every \\(a_{i}\\) is fine." in fenced.html
     monkeypatch.setenv(fence.OFF, "off")
-    known = org.notes(quilt, files.walk(quilt))
+    known = org.notes(quilt, files.walk(quilt, set()).files)
     text, _ = org.splice(quilt, "notes/a.org", (quilt / "notes/a.org").read_text(encoding="utf-8"), known)
     program = org.emacs()
     assert program is not None
@@ -308,7 +310,7 @@ def test_transclusion_splices_the_note_and_links_back_to_it_and_never_loops(quil
     )
     (quilt / "sub").mkdir()
     (quilt / "sub/host.org").write_text("Host.\n#+transclude: [[id:cccc-0004]]\nAfter.\n", encoding="utf-8")
-    known = org.notes(quilt, files.walk(quilt))
+    known = org.notes(quilt, files.walk(quilt, set()).files)
     text, lines = org.splice(quilt, "sub/host.org", (quilt / "sub/host.org").read_text(encoding="utf-8"), known)
     assert "C words." in text and "#+filetags" not in text and ":ID:" not in text
     assert "[[file:../notes/part.org][part]]" in text

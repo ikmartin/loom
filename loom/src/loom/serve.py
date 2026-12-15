@@ -1,6 +1,6 @@
 """The server for one quilt: it compiles the main document on each save and serves the viewer, the last good PDF and how the compile stands.
 
-The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it), that of the person's own settings (`settings`, raised when their file changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), with a POST to `/api/box` to check or uncheck a checkbox of it (`boxed`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's comments and suggestions, where each stands on the last good PDF and where its words print there, and, for each result whose `\\lean` names its Lean, that Lean beside its statement with Lean's verdict and how the person's confirmation of it stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/comments` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/confirm` records the person's confirmation that a result's Lean states what it states, to `/api/redo` asks an agent to redo a stale suggestion, to `/api/reply` replies in a record's thread and to `/api/unreply` takes a reply back, and to one of `ACTS` resolves, deletes or reopens a comment, discards or reopens a suggestion, withdraws a confirmation, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). `/api/settings` is the person's own settings, where they are kept and what of that file loom passed over, and a POST to it with `{table: {key: value}}` writes those (`loom.person`), answering the same, or 409 with why. The file tree lists LaTeX's files and the agents' config files as those settings say. `/api/quilt` is the quilt's own settings, in `quilt.toml`, its variants a list, with the documents a main one is chosen from (`shared`), and a POST to it writes those (`loom.quiltfile`), Claude Code's permission file with them, and the orientation where loom placed it when the variants change; a POST to `/api/deny` with `{"path": P, "folder": F}` lets agents write the listed P or keeps them out of it, as a click on its mark in the file tree does, and `/api/files` says which files and folders agents may not write (`denied`). The document shown is the one `quilt.toml` names, followed as it changes, unless `loom serve` was given one. A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion and where each applied one prints in its `X-Loom-Review` header (`loom.review`). A POST to `/api/here` says where the person is reading (`here.place`), held in memory alone, and `/api/here` reads it against the last good compile (`looking`) for a command or the viewer's own page, never for another site's. `/api/notes` is the person's notes, the quilt's Markdown and Org files, each with what it links to (`loom.notes`), and a rendered page's links to results resolve by the last good PDF's labels; a POST to `/api/note` makes a new note on a result or a paragraph, running the person's command or writing it in the notes folder, and to `/api/label` files the person's suggestion giving a result a label (`noted`), the label loom proposes read from it first (`proposal`); the new-note command, sent to `/api/settings`, is set only once the person chooses Set in loom's dialog outside the browser (`saved`). `/api/library` and the paths under it are the library's, for the Library view (`loom.library.api`), a POST to its `DROP` taking a PDF's bytes as its body, read only within its `LARGEST`, and each good compile makes the library's references and stubs (`loom.library.gather`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds. A build that holds no policy, or no `index.html`, is answered at every path with a page, without script, that says to build the viewer.
+The viewer reads these. `/api/state` says the document (None in a quilt without one, which compiles nothing), whether a compile is running, how the last one ended (TeX's own message where it failed), the version of the PDF, that of the quilt's list of files, that of its markup (`pages`, raised when a `.md`, `.org`, `.tex` or `.sty` file changes), that of its records (`records`, raised when a log of `LOGS` changes, whoever wrote it), that of the person's own settings (`settings`, raised when their file changes, whoever wrote it) and that of the review copy (`review`, raised when the document's folder or the suggestions change); given `?since=N` it answers once the state is newer than version N, or after `WAIT` seconds, so the viewer hears of a change as it happens. `/api/pdf` is the last good PDF and `/api/report` its results as TeX placed them (`outlines`); given `?v=N` either answers 409 once version N is no longer the last, so a PDF and a report fetched apart are always of one compile. `/api/place?page=P&y=Y` is the `.tex` file and line SyncTeX gives for that height of the last good PDF, and `/api/place?file=F&line=L` the page and height it sets that line at. `/api/files` lists the quilt's files and how each opens, and under `folders` those holding none of them (`loom.files`), `/api/file?path=P` is a PDF or an image it lists, served sandboxed, and a POST to `/api/open` with `{"path": P}` opens a file it lists in its own application, answering 204, or 4xx with `{"error": code}`. `/api/page?path=P` is a Markdown or Org file it lists, rendered (`loom.markup.Page`), with a POST to `/api/box` to check or uncheck a checkbox of it (`boxed`), `/api/source?path=P` such a file, or a `.tex` one, as it stands, and `/api/macros` the quilt's macros for MathJax. `/api/records` gives the document's comments and suggestions, where each stands on the last good PDF and where its words print there, and, for each result whose `\\lean` names its Lean, that Lean beside its statement with Lean's verdict and how the person's confirmation of it stands (`shown`); a POST to `/api/selection` says where a selection on that PDF came from in the source (`selection`), to `/api/comments` or `/api/suggestions` files one on a result, a proof or a paragraph of the PDF it names, to `/api/keep` or `/api/undo` keeps a suggestion or takes it back out, to `/api/confirm` records the person's confirmation that a result's Lean states what it states, to `/api/redo` asks an agent to redo a stale suggestion, to `/api/reply` replies in a record's thread and to `/api/unreply` takes a reply back, and to one of `ACTS` resolves, deletes or reopens a comment, discards or reopens a suggestion, withdraws a confirmation, or drops a task (`record`). `/api/waiting` is everything that waits for the person, in one list, and the version of the PDF it was read against (`loom.waiting`). `/api/settings` is the person's own settings, where they are kept and what of that file loom passed over, and a POST to it with `{table: {key: value}}` writes those (`loom.person`), answering the same, or 409 with why. The file tree lists LaTeX's files and the agents' config files as those settings say. `/api/quilt` is the quilt's own settings, in `quilt.toml`, its variants a list, with the documents a main one is chosen from (`shared`), and a POST to it writes those (`loom.quiltfile`), Claude Code's permission file with them, and the orientation where loom placed it when the variants change; a POST to `/api/deny` with `{"path": P, "folder": F}` lets agents write the listed P or keeps them out of it, as a click on its mark in the file tree does, and `/api/files` says which files and folders agents may not write (`denied`). The document shown is the one `quilt.toml` names, followed as it changes, unless `loom serve` was given one. A POST to `/api/modes` places loom's modes in the quilt as skills, sparing those the person edited, and answers what was done with each (`loom.modes.place`). A POST to `/api/review` compiles the review copy and answers with its PDF, what became of each pending suggestion and where each applied one prints in its `X-Loom-Review` header (`loom.review`). A POST to `/api/here` says where the person is reading (`here.place`), held in memory alone, and `/api/here` reads it against the last good compile (`looking`) for a command or the viewer's own page, never for another site's. `/api/notes` is the person's notes, the quilt's Markdown and Org files, each with what it links to (`loom.notes`), and a rendered page's links to results resolve by the last good PDF's labels; a POST to `/api/note` makes a new note on a result or a paragraph, running the person's command or writing it in the notes folder, and to `/api/label` files the person's suggestion giving a result a label (`noted`), the label loom proposes read from it first (`proposal`); the new-note command, sent to `/api/settings`, is set only once the person chooses Set in loom's dialog outside the browser (`saved`). `/api/library` and the paths under it are the library's, for the Library view (`loom.library.api`), a POST to its `DROP` taking a PDF's bytes as its body, read only within its `LARGEST`, and each good compile makes the library's references and stubs (`loom.library.gather`). Everything else is the built viewer, with its `index.html` for any path it does not hold, every file of it served with the viewer's content policy (`_policy`), under which script runs only from the viewer's own files: no inline script, event handler or `javascript:` URL, whatever a rendered page holds. A build that holds no policy, or no `index.html`, is answered at every path with a page, without script, that says to build the viewer.
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ VIEWER = Path(__file__).resolve().parents[3] / "viewer" / "build"
 class Session:
     """One document's compiles and what the viewer is told of them.
 
-    A save, seen by a look at the document's folder every `poll` seconds, asks for a compile; one asked for while another runs runs once after it, however often it was asked. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change to how the compile stands raises `version`; each new PDF raises the PDF's own version too, a file added to the quilt, removed or renamed, seen every `look` seconds, that of its list of files, and a markup file saved that of its pages. A change to `quilt.toml` raises that of the settings, and the session follows it (`settle`).
+    A save, seen by a look at the document's folder every `poll` seconds, asks for a compile; one asked for while another runs runs once after it, however often it was asked. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change to how the compile stands raises `version`; each new PDF raises the PDF's own version too, a file or folder added to the quilt, removed or renamed, seen every `look` seconds, that of its list of files, and a markup file saved that of its pages. A change to `quilt.toml` raises that of the settings, and the session follows it (`settle`).
 
     Parameters
     ----------
@@ -308,13 +308,14 @@ class Session:
             made = review.Review(None, failed="the source or the suggestions changed while it compiled; ask again")
         return made, basis
 
-    def listing(self) -> list[files.Listed]:
+    def listing(self, found: files.Found | None = None) -> list[files.Listed]:
         """The quilt's files as `/api/files` lists them (`files.listing`), LaTeX's own and the agents' config files as the person's settings say."""
         hide = person.read().settings["files"]
         aux, agents = not hide["hide_aux"], not hide["hide_agent_config"]
         if self.build is None:
-            return files.listing(self.quilt, None, aux=aux, agents=agents)
-        return files.listing(self.quilt, self.build.document, self.build.inputs(), aux=aux, agents=agents)
+            return files.listing(self.quilt, None, aux=aux, agents=agents, found=found)
+        read = self.build.inputs()
+        return files.listing(self.quilt, self.build.document, read, aux=aux, agents=agents, found=found)
 
     def place(self, query: dict[str, str]) -> dict[str, Any] | None:
         """`/api/place`: given `page` and `y`, the `.tex` file, quilt-relative, and line SyncTeX gives at that height of the last good PDF; given `file` and `line`, the page and height it sets that line at. None where SyncTeX does not say."""
@@ -359,8 +360,10 @@ class Session:
 
     def _watch(self) -> None:
         build = self.build
-        seen, listed, looked = build.files() if build else {}, files.walk(self.quilt), time.monotonic()
-        pages, logged, mine = self._pages(listed), self._logged(), (person.stamp(), quiltfile.stamp(self.quilt))
+        # what the state follows first: the look at the quilt asks git, and a change made meanwhile is still a change
+        seen, logged = build.files() if build else {}, self._logged()
+        mine, listed = (person.stamp(), quiltfile.stamp(self.quilt)), files.walk(self.quilt)
+        pages, looked = self._pages(listed.files), time.monotonic()
         while True:
             with self._cond:
                 if self._cond.wait_for(lambda: self._stopped, self.poll):
@@ -387,15 +390,17 @@ class Session:
                 seen = now
                 self.want()
             if time.monotonic() - looked >= self.look:
-                looked, walked = time.monotonic(), files.walk(self.quilt)
-                saved = self._pages(walked)
-                if walked != listed or saved != pages:
+                looked, walked = time.monotonic(), files.walk(self.quilt, listed.ignored)
+                if walked != listed:
+                    walked = files.walk(self.quilt)
+                saved, moved = self._pages(walked.files), walked[:2] != listed[:2]
+                if moved or saved != pages:
                     with self._cond:
-                        self._files_version += walked != listed
+                        self._files_version += moved
                         self._pages_version += saved != pages
                         self._version += 1
                         self._cond.notify_all()
-                    listed, pages = walked, saved
+                listed, pages = walked, saved
 
     def _work(self) -> None:
         while True:
@@ -490,7 +495,7 @@ def listen(
                 status, said = proposal(session, query)
                 return self._send(status, json.dumps(said).encode(), "application/json")
             if url.path in ("/api/files", "/api/file", "/api/page", "/api/source", "/api/macros"):
-                listed = {f["path"]: f["opens"] for f in session.listing()}
+                listed = {f["path"]: f["opens"] for f in session.listing()} if url.path != "/api/files" else {}
                 return self._quilt(url.path, query.get("path", ""), listed)
             if url.path == "/api/place":
                 place = session.place(query)
@@ -606,9 +611,12 @@ def listen(
             """What the quilt's files answer: their list, a PDF or an image, a page, a source, the macros."""
             if path == "/api/files":
                 document = session.build.document if session.build is not None else None
-                listing = session.listing()
-                denied = quiltfile.marks(session.quilt, [f["path"] for f in listing])
+                listing = session.listing(found := files.walk(session.quilt))
+                paths = [f["path"] for f in listing]
+                folders = files.bare(found, paths)
+                denied = quiltfile.marks(session.quilt, paths, [d["path"] for d in folders])
                 body: Any = {"quilt": session.quilt.name, "document": document, "files": listing, "denied": denied}
+                body["folders"] = folders
                 return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
             if path == "/api/macros":
                 return self._send(
@@ -781,8 +789,10 @@ def shared(session: Session) -> dict[str, Any]:
 
 
 def quilted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to `/api/quilt`, `{table: {key: value}}` written into `quilt.toml`, or to `/api/deny`, where agents may not write toggled for `asked["path"]`, a listed file or a folder holding one (`asked["folder"]`); the status and `shared`'s answer, the file tree's marks with it, or `{"error": code, "message": why}`."""
-    listed = [f["path"] for f in session.listing()]
+    """A POST to `/api/quilt`, `{table: {key: value}}` written into `quilt.toml`, or to `/api/deny`, where agents may not write toggled for `asked["path"]`, a listed file or a folder of the tree (`asked["folder"]`); the status and `shared`'s answer, the file tree's marks with it, or `{"error": code, "message": why}`."""
+    found = files.walk(session.quilt)
+    listed = [f["path"] for f in session.listing(found)]
+    bare = [d["path"] for d in files.bare(found, listed)]
     try:
         if path == QUILT:
             _, session.lags = quiltfile.save(session.quilt, asked)
@@ -790,13 +800,13 @@ def quilted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPSta
                 modes.orient(session.quilt)
         else:
             rel, folder = asked.get("path"), asked.get("folder") is True
-            shown = rel in listed if not folder else any(f.startswith(f"{rel}/") for f in listed)
+            shown = rel in listed if not folder else rel in bare or any(f.startswith(f"{rel}/") for f in listed)
             if not isinstance(rel, str) or not shown:
                 return HTTPStatus.NOT_FOUND, {"error": "no-such-file", "message": f"{rel} is not listed"}
-            _, session.lags = quiltfile.toggle(session.quilt, rel, folder, listed)
+            _, session.lags = quiltfile.toggle(session.quilt, rel, folder, listed, bare)
     except person.Refused as no:
         return HTTPStatus.CONFLICT, {"error": "refused", "message": str(no)}
-    return HTTPStatus.OK, {**shared(session), "denied": quiltfile.marks(session.quilt, listed)}
+    return HTTPStatus.OK, {**shared(session), "denied": quiltfile.marks(session.quilt, listed, bare)}
 
 
 def saved(asked: dict[str, Any]) -> person.Read:

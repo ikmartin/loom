@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
+	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left; one with nothing to open has no `▾` and says beside its name that it is empty, or that nothing in it is shown. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
 	import { openInApp, type Listing, type Mark } from './api';
 	import { tick } from 'svelte';
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
@@ -10,7 +10,7 @@
 
 	let { listing }: { listing: Listing } = $props();
 	const KEY = 'loom.tree';
-	const root = $derived(tree(listing.files));
+	const root = $derived(tree(listing.files, listing.folders));
 	const starts = $derived(new Set(listing.document ? ancestors(listing.document) : []));
 	const current = $derived(ui.tab ? (ui.opened ?? ui.source ?? listing.document) : null);
 	const marks = $derived<Record<string, Mark>>(shared.denied ?? listing.denied ?? {});
@@ -92,7 +92,13 @@
 	{#each f.folders as sub (sub.path)}
 		<li>
 			<div class="row">
-				<button class="fold" aria-expanded={open(sub.path)} use:hovercard={{ text: sub.name, place: 'beside', delay: QUICK, when: cut }} onclick={() => toggle(sub.path)}>{open(sub.path) ? '▾' : '▸'} {sub.name}</button>
+				{#if sub.folders.length || sub.files.length}
+					<button class="fold" aria-expanded={open(sub.path)} use:hovercard={{ text: sub.name, place: 'beside', delay: QUICK, when: cut }} onclick={() => toggle(sub.path)}>{open(sub.path) ? '▾' : '▸'} {sub.name}</button>
+				{:else}
+					<span class="fold bare" use:hovercard={{ text: sub.empty ? sub.name : words.tree.unshown(sub.name), place: 'beside', delay: QUICK, when: (el) => !sub.empty || cut(el) }}
+						><span class="name"><span class="blank" aria-hidden="true">▸</span> {sub.name}</span><span class="none">{sub.empty ? words.tree.empty : words.tree.nothingShown}</span></span
+					>
+				{/if}
 				{@render agents(sub.path, sub.name, true)}
 			</div>
 			{#if open(sub.path)}<ul class="level">{@render level(sub)}</ul>{/if}
@@ -186,10 +192,20 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	.bare,
 	.file {
 		display: flex;
 	}
-	.fold:hover,
+	.blank {
+		visibility: hidden;
+	}
+	.none {
+		flex: none;
+		margin: 0 4px;
+		font-style: italic;
+		color: var(--ink-faint);
+	}
+	button.fold:hover,
 	.file:hover {
 		color: var(--ink);
 	}

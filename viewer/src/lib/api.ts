@@ -80,8 +80,8 @@ export type Opens = 'document' | 'source' | 'markup' | 'pdf' | 'app' | null;
 /** Why agents may not write a file or folder of the tree: the entry of `quilt.toml`'s list that keeps them out (or `quilt.toml` itself), whether nothing in Settings changes that (`always`), and whether a click on its mark lets them back (`own`), as no entry keeping them out names anything else listed; a folder agents may write that holds what they may not lists those, from inside it (`partial`), and a click keeps agents out of it whole. */
 export type Mark = { by: string; always: boolean; own: boolean; partial?: string[] };
 
-/** `/api/files`: the quilt's name, its document, each file it lists with how it opens, and each file and folder agents may not write. */
-export type Listing = { quilt: string; document: string | null; files: { path: string; opens: Opens }[]; denied?: Record<string, Mark> };
+/** `/api/files`: the quilt's name, its document, each file it lists with how it opens, each folder holding none of them (`empty` where nothing at all is in it), and each file and folder agents may not write. */
+export type Listing = { quilt: string; document: string | null; files: { path: string; opens: Opens }[]; folders?: { path: string; empty: boolean }[]; denied?: Record<string, Mark> };
 
 /** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); what the render would have read outside the quilt; and the file's digest, by which a click on one of its checkboxes is known to be on the file as it stands. */
 export type Page = { html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[]; digest?: string };

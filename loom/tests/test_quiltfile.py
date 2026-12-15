@@ -178,6 +178,18 @@ def test_the_tree_s_marks_say_what_keeps_agents_out_and_a_click_toggles_a_folder
     assert "partial" not in quiltfile.marks(q, files)["notes"]
 
 
+def test_a_folder_with_no_file_listed_is_marked_and_toggled_as_any_other(tmp_path: Path) -> None:
+    q = _quilt(tmp_path, '[agents]\ndeny = ["drafts/"]\n')
+    listed, bare = _listed(q), ["drafts", "new", "new/drafts"]
+    marks = quiltfile.marks(q, listed, bare)
+    assert marks["drafts"] == {"by": "drafts/", "always": False, "own": False}  # its entry names another folder too
+    assert marks["new"]["partial"] == ["drafts"]
+    quiltfile.toggle(q, "new", True, listed, bare)
+    assert quiltfile.marks(q, listed, bare)["new"] == {"by": "/new/", "always": False, "own": True}
+    quiltfile.toggle(q, "new", True, listed, bare)
+    assert quiltfile.read(q).settings["agents"]["deny"] == ["drafts/"]
+
+
 def test_claude_code_s_file_denies_what_quilt_toml_does_and_keeps_the_person_s_own_rules(tmp_path: Path) -> None:
     q = _quilt(tmp_path)
     (q / ".claude").mkdir()
