@@ -907,6 +907,122 @@
 	onpointerdown={(e) => held && away(e.target as Element) && close()}
 />
 
+<!-- what stands over the pages, scrolling with them: the card on screen, the filing box, and the button at selected words -->
+{#snippet standing()}
+	<div
+		class="cards"
+		bind:this={overlay}
+		role="presentation"
+		onpointerdown={(e) => {
+			if (card && !(e.target as Element).closest('.composer')) held = card.id;
+		}}
+	>
+		{#snippet notesOn(id: number)}
+			{@const r = results.find((x) => x.id === id)}
+			<Noted
+				printed={r?.printed ?? ''}
+				labels={r?.labels ?? []}
+				proposed={proposals[`${shown}:${id}`] ?? ''}
+				linking={noted.linking(r?.labels ?? [])}
+				folder={noted.folder}
+				command={!!mine.settings.notes.command}
+				busy={busy === `lean:${id}`}
+				made={madeOn?.id === id ? madeOn.made : null}
+				suggested={suggested(id)}
+				place={cardAt?.up ? 'above' : 'below'}
+				onnote={(label) => noteOn(id, label)}
+				onlabel={(label) => labelOn(id, label)}
+				onopen={(path) => {
+					close();
+					ui.open(path);
+				}}
+			/>
+		{/snippet}
+		{#if card && cardAt}
+			{@const style = placed(cardAt, cardWidth)}
+			{#if card.confirming !== undefined}
+				{@const id = card.confirming}
+				{@const confirmation = recs?.confirmations?.find((x) => x.result === id)}
+				{#if !confirmation}
+					<ResultCard printed={results.find((r) => r.id === id)?.printed ?? ''} {style} place={cardAt.up ? 'above' : 'below'} onheight={measured} onclose={close} onpointerenter={stay} onpointerleave={leave}>
+						{@render notesOn(id)}
+					</ResultCard>
+				{:else}
+					<ConfirmCard
+						printed={results.find((r) => r.id === id)?.printed ?? ''}
+						{confirmation}
+						busy={busy === card.id}
+						refused={confirmRefused}
+						{style}
+						place={cardAt.up ? 'above' : 'below'}
+						onheight={measured}
+						onconfirm={() => confirm(id)}
+						onwithdraw={() => withdraw(id, confirmation.id ?? '')}
+						onclose={close}
+						onpointerenter={stay}
+						onpointerleave={leave}
+					>
+						{@render notesOn(id)}
+					</ConfirmCard>
+				{/if}
+			{:else}
+				{@const id = card.id}
+				<RecordCard
+					comment={card.comment}
+					suggestion={card.suggestion}
+					done={card.done}
+					busy={busy === id}
+					refused={refusals[id] || null}
+					previewing={previewing === id}
+					{style}
+					place={cardAt.up ? 'above' : 'below'}
+					onheight={measured}
+					onkeep={() => act(id, '/api/keep', 'kept')}
+					onundo={() => act(id, '/api/undo', 'undone')}
+					ondiscard={() => act(id, '/api/discard', 'discarded')}
+					onresolve={() => act(id, '/api/resolve', 'resolved')}
+					ondelete={() => act(id, '/api/delete', 'deleted')}
+					onreopen={() => act(id, '/api/reopen', null)}
+					onredo={() => act(id, '/api/redo', null)}
+					onreply={(text) => reply(id, text)}
+					onunreply={(n) => unreply(id, n)}
+					onpreview={() => {
+						previewing = previewing === id ? null : id;
+						if (previewing) void ensureCopy();
+					}}
+					onclose={close}
+					onpointerenter={stay}
+					onpointerleave={leave}
+				>
+					{#snippet preview()}
+						<Preview {id} copy={copy && copy.said.basis === doc?.review ? copy : null} busy={copying} failed={failed && failed.basis === doc?.review ? failed.message : null} block={outlined?.block ?? null} scale={geometry?.scale ?? 1} />
+					{/snippet}
+				</RecordCard>
+			{/if}
+		{/if}
+		{#if composing}
+			{#each composing.lines as q, i (i)}
+				<div class="picked" style={`left:${q.left}px; top:${q.top}px; width:${q.width}px; height:${q.height}px`}></div>
+			{/each}
+			{#key composing}
+				<Composer
+					picked={composing.picked}
+					kind={composing.kind}
+					printed={results.find((r) => r.id === composing?.picked.result)?.printed ?? ''}
+					selected={composing.sel.text}
+					unlabelled={results.find((r) => r.id === composing?.picked.result)?.labels.length === 0}
+					style={composerStyle(composing)}
+					onfile={fileOn}
+					onnote={noteOnWords}
+					onclose={() => (composing = null)}
+				/>
+			{/key}
+		{/if}
+		<!-- among the pages, so its button takes their ground -->
+		{#if offered}<AtSelection range={offered.range} text={offer.text} at={offer.at} acts={offer.acts} hint={offer.hint} />{/if}
+	</div>
+{/snippet}
+
 <div class="one" class:off={!on} inert={!on} data-tab={tab.path}>
 	<header>
 		<span class="what">
@@ -959,118 +1075,7 @@
 		{/if}
 		{#if tab.document}
 		<div class="reader pages" class:under={!(paper || together)} class:unmarked={!ui.marks} bind:this={scroller} onpointerup={(e) => void selected(e)} onclick={clicked} onpointermove={pointed} onpointerleave={leave} onscroll={() => scrolled++} role="presentation">
-			<div
-				class="cards"
-				bind:this={overlay}
-				role="presentation"
-				onpointerdown={(e) => {
-					if (card && !(e.target as Element).closest('.composer')) held = card.id;
-				}}
-			>
-				{#snippet notesOn(id: number)}
-					{@const r = results.find((x) => x.id === id)}
-					<Noted
-						printed={r?.printed ?? ''}
-						labels={r?.labels ?? []}
-						proposed={proposals[`${shown}:${id}`] ?? ''}
-						linking={noted.linking(r?.labels ?? [])}
-						folder={noted.folder}
-						command={!!mine.settings.notes.command}
-						busy={busy === `lean:${id}`}
-						made={madeOn?.id === id ? madeOn.made : null}
-						suggested={suggested(id)}
-						place={cardAt?.up ? 'above' : 'below'}
-						onnote={(label) => noteOn(id, label)}
-						onlabel={(label) => labelOn(id, label)}
-						onopen={(path) => {
-							close();
-							ui.open(path);
-						}}
-					/>
-				{/snippet}
-				{#if card && cardAt}
-					{@const style = placed(cardAt, cardWidth)}
-					{#if card.confirming !== undefined}
-						{@const id = card.confirming}
-						{@const confirmation = recs?.confirmations?.find((x) => x.result === id)}
-						{#if !confirmation}
-							<ResultCard printed={results.find((r) => r.id === id)?.printed ?? ''} {style} place={cardAt.up ? 'above' : 'below'} onheight={measured} onclose={close} onpointerenter={stay} onpointerleave={leave}>
-								{@render notesOn(id)}
-							</ResultCard>
-						{:else}
-							<ConfirmCard
-								printed={results.find((r) => r.id === id)?.printed ?? ''}
-								{confirmation}
-								busy={busy === card.id}
-								refused={confirmRefused}
-								{style}
-								place={cardAt.up ? 'above' : 'below'}
-								onheight={measured}
-								onconfirm={() => confirm(id)}
-								onwithdraw={() => withdraw(id, confirmation.id ?? '')}
-								onclose={close}
-								onpointerenter={stay}
-								onpointerleave={leave}
-							>
-								{@render notesOn(id)}
-							</ConfirmCard>
-						{/if}
-					{:else}
-						{@const id = card.id}
-						<RecordCard
-							comment={card.comment}
-							suggestion={card.suggestion}
-							done={card.done}
-							busy={busy === id}
-							refused={refusals[id] || null}
-							previewing={previewing === id}
-							{style}
-							place={cardAt.up ? 'above' : 'below'}
-							onheight={measured}
-							onkeep={() => act(id, '/api/keep', 'kept')}
-							onundo={() => act(id, '/api/undo', 'undone')}
-							ondiscard={() => act(id, '/api/discard', 'discarded')}
-							onresolve={() => act(id, '/api/resolve', 'resolved')}
-							ondelete={() => act(id, '/api/delete', 'deleted')}
-							onreopen={() => act(id, '/api/reopen', null)}
-							onredo={() => act(id, '/api/redo', null)}
-							onreply={(text) => reply(id, text)}
-							onunreply={(n) => unreply(id, n)}
-							onpreview={() => {
-								previewing = previewing === id ? null : id;
-								if (previewing) void ensureCopy();
-							}}
-							onclose={close}
-							onpointerenter={stay}
-							onpointerleave={leave}
-						>
-							{#snippet preview()}
-								<Preview {id} copy={copy && copy.said.basis === doc?.review ? copy : null} busy={copying} failed={failed && failed.basis === doc?.review ? failed.message : null} block={outlined?.block ?? null} scale={geometry?.scale ?? 1} />
-							{/snippet}
-						</RecordCard>
-					{/if}
-				{/if}
-				{#if composing}
-					{#each composing.lines as q, i (i)}
-						<div class="picked" style={`left:${q.left}px; top:${q.top}px; width:${q.width}px; height:${q.height}px`}></div>
-					{/each}
-					{#key composing}
-						<Composer
-							picked={composing.picked}
-							kind={composing.kind}
-							printed={results.find((r) => r.id === composing?.picked.result)?.printed ?? ''}
-							selected={composing.sel.text}
-							unlabelled={results.find((r) => r.id === composing?.picked.result)?.labels.length === 0}
-							style={composerStyle(composing)}
-							onfile={fileOn}
-							onnote={noteOnWords}
-							onclose={() => (composing = null)}
-						/>
-					{/key}
-				{/if}
-				<!-- among the pages, so its button takes their ground -->
-				{#if offered}<AtSelection range={offered.range} text={offer.text} at={offer.at} acts={offer.acts} hint={offer.hint} />{/if}
-			</div>
+			{@render standing()}
 		</div>
 		{/if}
 		{#if kind === 'pdf' || kind === 'review'}<div class="reader file" data-file={kind === 'pdf' ? tab.path : ''} bind:this={layer}></div>{/if}
