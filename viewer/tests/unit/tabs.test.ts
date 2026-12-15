@@ -4,13 +4,13 @@ import { tabsFrom, ui } from '../../src/lib/ui.svelte';
 
 describe('Docs’ tabs', () => {
 	it('read back as kept, the shown one within them, and as the main document’s tab alone where nothing readable was kept', () => {
-		const main = { tabs: [{ path: null, verbatim: false, source: null }], shown: 0 };
+		const main = { tabs: [{ path: null, verbatim: false, source: null }], shown: 0, lacking: false };
 		expect(tabsFrom(null)).toEqual(main);
 		expect(tabsFrom('not json')).toEqual(main);
 		expect(tabsFrom('{"tabs":[{"path":3}],"shown":0}')).toEqual(main);
-		expect(tabsFrom('{"tabs":[],"shown":-1}')).toEqual({ tabs: [], shown: -1 });
+		expect(tabsFrom('{"tabs":[],"shown":-1}')).toEqual({ tabs: [], shown: -1, lacking: false });
 		const kept = tabsFrom('{"tabs":[{"path":"a.md","verbatim":true,"line":12},{"path":null}],"shown":7}');
-		expect(kept).toEqual({ tabs: [{ path: 'a.md', verbatim: true, source: null, line: 12 }, { path: null, verbatim: false, source: null }], shown: 1 });
+		expect(kept).toEqual({ tabs: [{ path: 'a.md', verbatim: true, source: null, line: 12 }, { path: null, verbatim: false, source: null }], shown: 1, lacking: false });
 	});
 
 	it('open a file once, show the one after a closed tab or else the one before, and put the main document first again', () => {
@@ -47,5 +47,22 @@ describe('Docs’ tabs', () => {
 		expect([ui.tabs.map((t) => t.path), ui.shown]).toEqual([['y.md', null, 'z.md', 'x.md'], 3]);
 		ui.move(9, 0);
 		expect(ui.tabs).toHaveLength(4);
+	});
+
+	it('hold none for the document where the quilt has none, and open it once one is named', () => {
+		while (ui.tabs.length) ui.close(0);
+		ui.open(null);
+		ui.open('a.md');
+		ui.show(0);
+		ui.follow(null);
+		expect([ui.tabs.map((t) => t.path), ui.opened]).toEqual([['a.md'], 'a.md']);
+		ui.open(null);
+		expect(ui.tabs).toHaveLength(1);
+		ui.follow('paper.tex');
+		expect([ui.tabs.map((t) => t.path), ui.shown]).toEqual([[null, 'a.md'], 0]);
+		// one the person closed stays closed
+		ui.close(0);
+		ui.follow('paper.tex');
+		expect(ui.tabs.map((t) => t.path)).toEqual(['a.md']);
 	});
 });

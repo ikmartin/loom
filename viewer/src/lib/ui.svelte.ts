@@ -13,18 +13,19 @@ const TABS = 'loom.docs-tabs';
 
 /** A tab of Docs: the main document (`path` null) or a file of the quilt opened from the file tree, by its quilt-relative path; whether it shows Verbatim, the `.tex` file the document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`). */
 export type DocsTab = { path: string | null; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null };
-export type DocsTabs = { tabs: DocsTab[]; shown: number };
+/** The tabs, the one shown, and whether the quilt last served had no document (`lacking`), so that its tab opens once one is named. */
+export type DocsTabs = { tabs: DocsTab[]; shown: number; lacking: boolean };
 
 /** Docs' tabs as this browser kept them, read back; the main document's tab alone, shown, where it kept none it can read. */
 export function tabsFrom(raw: string | null): DocsTabs {
 	try {
 		const got = JSON.parse(raw ?? 'null') as DocsTabs | null;
 		const tabs = (Array.isArray(got?.tabs) ? got.tabs : []).filter((t) => t && (t.path === null || typeof t.path === 'string'));
-		if (got && tabs.length === got.tabs.length) return { tabs: tabs.map((t) => ({ ...t, verbatim: !!t.verbatim, source: t.source ?? null })), shown: tabs.length ? Math.min(Math.max(0, Number(got.shown) || 0), tabs.length - 1) : -1 };
+		if (got && tabs.length === got.tabs.length) return { tabs: tabs.map((t) => ({ ...t, verbatim: !!t.verbatim, source: t.source ?? null })), shown: tabs.length ? Math.min(Math.max(0, Number(got.shown) || 0), tabs.length - 1) : -1, lacking: !!got.lacking };
 	} catch {
 		// read as none kept
 	}
-	return { tabs: [{ path: null, verbatim: false, source: null }], shown: 0 };
+	return { tabs: [{ path: null, verbatim: false, source: null }], shown: 0, lacking: false };
 }
 
 /** The column's width open, and the narrowest the pages may be before it starts folded. */
@@ -69,6 +70,8 @@ class Ui {
 	/** Docs' tabs, in the order the person gave them, and the one shown, by its place among them; -1 for none. */
 	tabs = $state<DocsTab[]>([]);
 	#shown = $state(-1);
+	/** Whether the quilt has no document to show, so no tab for one. */
+	#lacking = false;
 	/** Record on the tab shown where it is read, which Docs sets; run before another tab shows and as the page goes. */
 	remember: () => void = () => {};
 	get shown(): number {
@@ -136,10 +139,21 @@ class Ui {
 		const was = tabsFrom(kept(TABS));
 		this.tabs = was.tabs;
 		this.#shown = was.shown;
+		this.#lacking = was.lacking;
 	}
 
-	/** Show the quilt's file `path` in Docs, at `anchor` if one is given: its tab, where it has one, else a new one, Rendered, last; null is the main document, whose new tab is first. */
+	/** Follow the quilt's document as `loom serve` names it: with none (null) its tab goes, and once one is named, now or at a later visit, its tab opens. */
+	follow(document: string | null): void {
+		if (this.#lacking === !document) return;
+		this.#lacking = !document;
+		if (document) return this.open(null);
+		this.close(this.tabs.findIndex((t) => t.path === null));
+		this.keepTabs();
+	}
+
+	/** Show the quilt's file `path` in Docs, at `anchor` if one is given: its tab, where it has one, else a new one, Rendered, last; null is the main document, whose new tab is first, and which a quilt without one does not open. */
 	open(path: string | null, anchor: string | null = null): void {
+		if (path === null && this.#lacking) return;
 		let i = this.tabs.findIndex((t) => t.path === path);
 		if (i !== this.#shown) this.remember();
 		if (i < 0) {
@@ -189,7 +203,7 @@ class Ui {
 	}
 
 	keepTabs(): void {
-		keep(TABS, JSON.stringify({ tabs: $state.snapshot(this.tabs), shown: this.#shown }));
+		keep(TABS, JSON.stringify({ tabs: $state.snapshot(this.tabs), shown: this.#shown, lacking: this.#lacking }));
 	}
 
 	fold(folded: boolean): void {

@@ -55,7 +55,7 @@ export const QUILT = {
 
 /** A stand-in server whose state the test moves on with `next`; each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`; `/api/settings` the person's settings, which `settings` gives as written; `/api/quilt` the quilt's, which `quilt` gives. */
 export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>(), files: object = ONLY_THE_DOCUMENT) {
-	let state = { version: 1, document: 'draft.tex', compiling: false, pdf: 1 as number | null, files: 1, pages: 1, settings: 1, review: 1, last: OK as Last | null };
+	let state = { version: 1, document: 'draft.tex' as string | null, compiling: false, pdf: 1 as number | null, files: 1, pages: 1, settings: 1, review: 1, last: OK as Last | null };
 	const mine = structuredClone(SETTINGS);
 	await page.route('**/api/settings', async (route: Route) => {
 		if (route.request().method() === 'POST') for (const [table, keys] of Object.entries(route.request().postDataJSON() as typeof mine)) Object.assign(mine[table], keys);

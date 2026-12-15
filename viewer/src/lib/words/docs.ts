@@ -39,13 +39,8 @@ export const docs = {
 	/** The tabs over the pane: the main document's, then one for each file opened from the file tree; each tab's hover card, its ×'s and what the pane says with none open. */
 	tabs: {
 		label: 'Open files',
-		/** The main document's tab in a quilt that has none. */
-		document: 'document',
 		main: (path: string) => `${path}, this quilt’s main document`,
-		noDocument: 'The main document, which this quilt has not named yet',
 		closeHint: (name: string, keys: string) => `Close ${name}; it opens again from the file tree. ${keys} closes the tab shown.`,
-		/** The × of the main document's tab in a quilt that names none. */
-		closeUnnamed: (keys: string) => `Close this tab; once Settings › Documents names a main document, the file tree opens it. ${keys} closes the tab shown.`,
 		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`
 	},
 	pane: {
@@ -147,8 +142,6 @@ export const docs = {
 		failed: (message: string) => `Emacs could not render this file, so it is shown as its source: ${message}`,
 		/** Above a page whose render left something out. */
 		refused: (paths: string[]) => `loom reads nothing outside the quilt, so this page leaves out ${paths.join(', ')}.`,
-		/** In a quilt without a document, while no file is open. */
-		noDocument: 'This quilt has no document to compile. Open a note or a PDF from its files.',
 		/** Hover text of a link or an image the page could not resolve, by why. */
 		why: {
 			outside: 'Outside the quilt: loom opens nothing there.',

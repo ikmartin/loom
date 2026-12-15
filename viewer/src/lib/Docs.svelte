@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed a faint ○, a confirmation waiting. A result naming no Lean has the mark of the person's own notes there instead, a small page, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening in a tab of its own, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words show one quiet button at their end (`AtSelection`), whose menu opens the box that files on them, a comment, a suggestion or a new note chosen, or quotes them; on a file's page or source it offers Quote alone, comments and suggestions being the document's. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. The pane holds tabs, as the Library does: the main document's first, then one for each file chosen in the file tree, a file already open shown rather than opened twice, each dragged to another place, or moved there by the leader's < and >; each closes by its × or the leader's x, the main document's too, which the file tree opens again, and a pane with none open points to the file tree. A PDF opens in the same reader as the document, a Markdown or Org file as its page, which lists the notes that link to it, and whose links to results show them in the paper. Each tab keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for a reload; the document's pages stay laid out under the others, so it keeps its place without being drawn again. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, or the words selected on a file's page or source with their lines, is told to the server for an agent to ask (`here.ts`).
+	// Docs' pane: the quilt's document as its PDF, followed as `loom serve` compiles it; a new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and ⌘K goes to a result, its outline flashing. No result is outlined at rest: its outline shows only after ⌘K and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed a faint ○, a confirmation waiting. A result naming no Lean has the mark of the person's own notes there instead, a small page, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening in a tab of its own, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words show one quiet button at their end (`AtSelection`), whose menu opens the box that files on them, a comment, a suggestion or a new note chosen, or quotes them; on a file's page or source it offers Quote alone, comments and suggestions being the document's. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. The pane holds tabs, as the Library does: the main document's first, where the quilt has one, then one for each file chosen in the file tree, a file already open shown rather than opened twice, each dragged to another place, or moved there by the leader's < and >; each closes by its × or the leader's x, the main document's too, which the file tree opens again, and a pane with none open points to the file tree. A PDF opens in the same reader as the document, a Markdown or Org file as its page, which lists the notes that link to it, and whose links to results show them in the paper. Each tab keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for a reload; the document's pages stay laid out under the others, so it keeps its place without being drawn again. The view menu, or the leader's v, switches the document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, or the words selected on a file's page or source with their lines, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -132,16 +132,14 @@
 	/** What the head says under the file's name of how its compile stands. */
 	const said = $derived(status.words);
 	const broken = $derived(now?.last && !now.last.ok ? now.last : null);
-	/** What is on screen: the document, its review copy, no document at all, a PDF, a note or a `.tex` file in a tab of its own, or no tab. */
+	/** What is on screen: the document, its review copy, a PDF, a note or a `.tex` file in a tab of its own, or no tab. */
 	const kind = $derived(
-		!ui.tab
+		!ui.tab || (ui.opened === null && now && !now.document)
 			? 'empty'
 			: ui.opened === null
 			? showing && copy
 				? 'review'
-				: now === null || now.document
-					? 'document'
-					: 'none'
+				: 'document'
 			: /\.pdf$/i.test(ui.opened)
 				? 'pdf'
 				: /\.tex$/i.test(ui.opened)
@@ -303,6 +301,12 @@
 		if (!listing?.files.length || pruned) return;
 		pruned = true;
 		untrack(() => ui.prune(new Set(listing.files.map((f) => f.path))));
+	});
+
+	// a quilt with no document has no tab for one; one named later, as in Settings, opens
+	$effect(() => {
+		const document = now?.document;
+		if (document !== undefined) untrack(() => ui.follow(document));
 	});
 
 	/** Keep the tab shown's place for a reload once a scroll has rested a moment, as well as when the page goes, which a browser may not say. */
@@ -917,14 +921,15 @@
 	<div class="tabs" role="tablist" aria-label={words.tabs.label} use:strip={`${ui.shown} ${ui.tabs.length}`} use:reorder={(from, gap) => ui.move(from, gap)}>
 		{#each ui.tabs as t, i (t.path ?? '')}
 			{@const path = t.path ?? now?.document ?? listing?.document ?? null}
-			{@const name = path?.split('/').pop() ?? words.tabs.document}
-			<span class="tab" class:on={ui.shown === i}>
-				<button role="tab" aria-selected={ui.shown === i} use:hovercard={{ text: t.path === null ? (path ? words.tabs.main(path) : words.tabs.noDocument) : t.path, delay: QUICK }} onclick={() => ui.show(i)}>{name}</button>
-				<button class="icon-button" aria-label={words.pane.close(path ?? name)} use:hovercard={{ text: path ? words.tabs.closeHint(name, `${describe(ui.leader)} ${KEYS.close}`) : words.tabs.closeUnnamed(`${describe(ui.leader)} ${KEYS.close}`), delay: QUICK }} onclick={() => ui.close(i)}><Icon name="close" /></button>
+			{@const name = path?.split('/').pop() ?? ''}
+			<!-- the document's, before loom serve has named it, keeps its place unseen -->
+			<span class="tab" class:on={ui.shown === i} class:unnamed={!path}>
+				<button role="tab" aria-selected={ui.shown === i} use:hovercard={{ text: t.path ?? words.tabs.main(path ?? ''), delay: QUICK }} onclick={() => ui.show(i)}>{name}</button>
+				<button class="icon-button" aria-label={words.pane.close(path ?? name)} use:hovercard={{ text: words.tabs.closeHint(name, `${describe(ui.leader)} ${KEYS.close}`), delay: QUICK }} onclick={() => ui.close(i)}><Icon name="close" /></button>
 			</span>
 		{/each}
 	</div>
-	{#if ui.tab}
+	{#if kind !== 'empty'}
 	<header>
 		<span class="what">
 			<!-- the file's name only where it is not the tab's: the review copy, or a .tex file the document reads shown as its source -->
@@ -1105,14 +1110,12 @@
 		{/if}
 		{#if (kind === 'pdf' || kind === 'review') && unreadable}
 			<p class="waiting">{words.pane.unreadable}</p>
-		{:else if kind === 'none' && shared.documents.length > 1}
+		{:else if kind === 'empty' && now && !now.document && shared.documents.length > 1}
 			<!-- several drafts and none named: the person names the main one here, as Settings › Documents does -->
 			<div class="waiting">
 				<p>{words.tree.several(shared.documents.length)}</p>
 				{#each shared.documents as path (path)}<button class="choose" use:hovercard={{ text: words.tree.choose(path), delay: QUICK }} onclick={() => void shared.set('tex', 'main', path)}>{path}</button>{/each}
 			</div>
-		{:else if kind === 'none'}
-			<p class="waiting">{words.page.noDocument}</p>
 		{:else if kind === 'empty'}
 			<p class="waiting">{words.tabs.empty(ui.folded, `${describe(ui.leader)} ${KEYS.tree}`)}</p>
 		{:else if kind === 'document' && !verbatim && shown === null && !broken}
@@ -1135,7 +1138,7 @@
 	{#if quoting}
 		<AtSelection range={quoting.range} text={quoting.text} at={{ link: `/${quoting.file}`, name: quoting.file.split('/').pop() ?? quoting.file }} acts={[]} hint={words.selection.onFile} direct />
 	{/if}
-	{#if broken && ui.tab && !ui.opened}
+	{#if broken && kind !== 'empty' && !ui.opened}
 		<section class="failed" aria-label={words.pane.error}>
 			{#if broken.file}<h2>{stoppedAt(broken.file, broken.line)}</h2>{/if}
 			<pre>{broken.message}</pre>
@@ -1157,6 +1160,9 @@
 		padding: 0 var(--gap) 0 var(--gap-wide);
 		border-bottom: 1px solid var(--rule);
 		background: var(--paper);
+	}
+	.unnamed {
+		visibility: hidden;
 	}
 	/* the file's name, and under it how its compile stands, in a slot of its own width, so nothing said there moves the bar */
 	.what {

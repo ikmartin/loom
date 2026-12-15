@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './policed';
-import { pdf, serve } from './stand-in';
+import { pdf, QUILT, serve } from './stand-in';
 
 // Docs' tabs against a stand-in for `loom serve` (`stand-in.ts`): the main document's first, then one for each file opened from the file tree, a file already open shown rather than opened twice; each keeping its own place, zoom and Rendered or Verbatim; each closed by its × or the leader's x, the main document's too, which the file tree opens again; the tabs and the one shown kept across a reload; and `loom here` told the tab shown, or that none is open.
 
@@ -206,4 +206,38 @@ test('`loom here` is told the tab shown, and that none is open', async ({ page }
 	await expect.poll(() => told.at(-1)).toMatchObject({ opened: null, verbatim: false, empty: false, top: { page: 1 } });
 	for (const name of ['draft.tex', 'notes/a.md', 'figures/sketch.pdf']) await strip(page).getByRole('button', { name: `Close ${name}` }).click();
 	await expect.poll(() => told.at(-1)).toMatchObject({ view: 'docs', opened: null, verbatim: false, empty: true, top: null });
+});
+
+test('a quilt with no document has no document tab, and one named later, as Settings names it, opens in its tab; `loom here` is told none is open, then the document', async ({ page }) => {
+	const told: Told[] = [];
+	await page.route('**/api/here', (route) => {
+		told.push(route.request().postDataJSON() as Told);
+		return route.fulfill({ status: 204, body: '' });
+	});
+	await page.route('**/api/page?*', (route) => route.fulfill({ json: { html: html('a note'), why: null, message: '', refused: [] } }));
+	await page.route('**/api/macros', (route) => route.fulfill({ json: {} }));
+	const server = await serve(page, { 1: pdf(six('paper')) }, {}, new Set(), { ...listing, document: null, files: listing.files.map((f) => (f.opens === 'document' ? { ...f, opens: 'source' } : f)) });
+	server.next({ document: null, pdf: null, last: null });
+	let sent: unknown = null;
+	await page.route('**/api/quilt', (route) => {
+		if (route.request().method() === 'POST') sent = route.request().postDataJSON();
+		return route.fulfill({ json: { ...QUILT, document: null } });
+	});
+	await page.goto('/');
+	await expect(page.getByText('2 files in this quilt begin a document. Which is its main one?')).toBeVisible();
+	await expect(strip(page).getByRole('tab')).toHaveCount(0);
+	await expect(page.locator('header')).toHaveCount(0);
+	await expect.poll(() => told.at(-1)).toMatchObject({ opened: null, empty: true, top: null });
+	await opened(page, 'a.md');
+	await expect(strip(page).getByRole('tab')).toHaveText(['a.md']);
+	await page.reload();
+	await expect(strip(page).getByRole('tab')).toHaveText(['a.md']);
+	await strip(page).getByRole('button', { name: 'Close notes/a.md' }).click();
+	await page.getByRole('button', { name: 'draft.tex', exact: true }).last().click();
+	await expect.poll(() => sent).toEqual({ tex: { main: 'draft.tex' } });
+	server.next({ document: 'draft.tex', pdf: 1 });
+	await expect(strip(page).getByRole('tab')).toHaveText(['draft.tex']);
+	await expect(strip(page).getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+	await expect(page.locator('.reader.pages .sheet')).toBeAttached();
+	await expect.poll(() => told.at(-1)).toMatchObject({ opened: null, empty: false, top: { page: 1 } });
 });
