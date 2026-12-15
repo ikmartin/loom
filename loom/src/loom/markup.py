@@ -22,7 +22,7 @@ MARKUP = frozenset({".md", ".markdown", ".org"})
 #: A checkbox at the start of a Markdown list item's words, as GitHub reads one.
 _TASK = re.compile(r"\[([ xX])\](?=\s|$)")
 #: A line whose words begin with a checkbox, after its quote marks, its bullets or numbers and Org's `[@3]`; the group is the box's mark.
-_BOX = re.compile(r"(?:[\s>]|[-+*]|\d{1,9}[.)]|[A-Za-z][.)]|\[@(?:\d+|[A-Za-z])\])*\[([ xX-])\](?=\s|$)")
+_BOX = re.compile(r"\ufeff?(?:[\s>]|[-+*]|\d{1,9}[.)]|[A-Za-z][.)]|\[@(?:\d+|[A-Za-z])\])*\[([ xX-])\](?=\s|$)")
 
 
 @dataclass
@@ -68,9 +68,10 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
 
 
 def read(path: Path) -> tuple[str, str]:
-    """A markup file's text, as Python reads text, and its digest, both of the same bytes."""
+    """A markup file's text, as Python reads text and without a byte-order mark, and its digest, both of the same bytes."""
     data = path.read_bytes()
-    return io.StringIO(data.decode("utf-8", errors="replace"), newline=None).read(), door.digest(data)
+    text = data.decode("utf-8", errors="replace").removeprefix("\ufeff")
+    return io.StringIO(text, newline=None).read(), door.digest(data)
 
 
 def box_key(made_from: str) -> str:

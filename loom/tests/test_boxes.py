@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 from collections.abc import Iterator
@@ -173,6 +174,16 @@ def test_an_org_item_s_box_is_drawn_and_written_its_half_done_one_drawn_alone_an
     assert (quilt / "notes/b.org").read_bytes() == other
 
 
+@pytest.mark.parametrize("rel", ["notes/bom.md", pytest.param("notes/bom.org", marks=needs_emacs)])
+def test_a_box_on_the_first_line_after_a_byte_order_mark_is_drawn_and_written(quilt: Path, rel: str) -> None:
+    (quilt / rel).write_bytes(b"\xef\xbb\xbf- [ ] one\n- [ ] two\n")
+    assert drawn(render(quilt, rel)) == ['data-box="1"', 'data-box="2"']
+    mark = "X" if rel.endswith(".org") else "x"
+    for words in ("] one", "] two"):
+        assert differs(*ticked(quilt, rel, words, True)) == [(" ", mark)]
+    assert (quilt / rel).read_bytes() == f"\ufeff- [{mark}] one\n- [{mark}] two\n".encode()
+
+
 def test_a_file_changed_since_it_was_drawn_is_refused_whole_and_a_line_with_no_box_or_a_read_only_file_too(quilt: Path) -> None:  # fmt: skip
     path, listed = quilt / "notes/a.md", files.walk(quilt)
     page = render(quilt, "notes/a.md")
@@ -203,7 +214,7 @@ def port(quilt: Path) -> Iterator[int]:
 
 
 def test_the_server_takes_a_click_from_its_own_page_alone_on_a_listed_note_alone(
-    quilt: Path, port: int, tmp_path: Path
+    quilt: Path, port: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     own, path = f"http://127.0.0.1:{port}", quilt / "notes/a.md"
     outside = tmp_path / "outside.md"
@@ -229,6 +240,17 @@ def test_the_server_takes_a_click_from_its_own_page_alone_on_a_listed_note_alone
     assert status == 200 and path.read_bytes() == MARKDOWN.replace("- [ ] open", "- [x] open").encode()
     assert post()[1]["error"] == "changed"  # drawn before the click
     assert post(digest=said["digest"], checked=False)[0] == 200 and path.read_bytes() == MARKDOWN.encode()
+    real = os.fsync
+
+    def save_meanwhile(fd: int) -> None:
+        real(fd)
+        path.write_bytes(MARKDOWN.encode() + b"saved\n")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fsync", save_meanwhile)
+        assert post()[1]["error"] == "changed"  # while loom wrote it
+    assert path.read_bytes() == MARKDOWN.encode() + b"saved\n"
+    path.write_bytes(MARKDOWN.encode())
     path.chmod(0o444)
     status, said = post()
     assert (status, said["error"], said["message"]) == (409, "refused", "notes/a.md is read-only")
