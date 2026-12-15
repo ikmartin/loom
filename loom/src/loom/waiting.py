@@ -5,8 +5,10 @@ An item is a pending suggestion; an open comment an agent has spoken in, filing 
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -47,12 +49,13 @@ def listed(quilt: Path, documents: dict[str, Path]) -> tuple[list[dict[str, Any]
     return items + library, sorted(decided + aside, key=lambda d: d["decided"], reverse=True)
 
 
-def unplaced(quilt: Path, documents: dict[str, Path]) -> dict[str, int]:
-    """How many comments and suggestions stand open on each document no compile on this machine has placed, so `listed` gives none of them."""
+def unplaced(quilt: Path, documents: dict[str, Path]) -> tuple[dict[str, int], dict[str, int]]:
+    """How many comments and suggestions stand open on each document `listed` gives none of: those no compile on this machine has placed; and those on what is no document of the quilt now, its file deleted, moved or renamed."""
     logs = records.read(quilt)
     every: list[records.Comment | records.Suggestion] = [*logs.comments.values(), *logs.suggestions.values()]
-    filed = [r.document for r in every if records.standing(r)]
-    return {d: filed.count(d) for d, out in documents.items() if d in filed and records.compiled(out, d) is None}
+    filed = Counter(r.document for r in every if records.standing(r))
+    fresh = {d: n for d, n in filed.items() if d in documents and records.compiled(documents[d], d) is None}
+    return fresh, {d: n for d, n in filed.items() if d not in documents}
 
 
 def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -61,6 +64,7 @@ def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[st
     if now is None:
         return [], []
     logs = records.read(quilt)
+    later = cache(lambda: records.current(quilt, document, out, now))
     folder = Path(document).parent.as_posix().removeprefix(".")
 
     def on(r: records.Comment | records.Suggestion) -> dict[str, Any]:
@@ -71,7 +75,7 @@ def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[st
         )
         if isinstance(r, records.Suggestion):
             made = {"kind": "suggestion", "old": r.old, "new": r.new, "body": r.body, "redoes": r.redoes}
-            made["made"] = r.pending and spot.state == "stale" and u is not None and r.made(u.text)
+            made["made"] = records.made(r, spot, now, later)
         place = span[0] if span else r.at if isinstance(r, records.Suggestion) else -1
         made |= {"id": r.id, "by": r.by, "variant": r.variant, "time": r.time, "state": spot.state, "place": place}
         made["thread"] = [asdict(x) for x in r.thread]

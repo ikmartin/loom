@@ -178,15 +178,17 @@ def crop(pdf: bytes, page: int, box: tuple[float, float, float, float]) -> bytes
 def said(got: dict[str, Any], quilt: Path) -> list[str]:
     """`loom here`'s lines for the server's answer (`ask`), its crop handed over (`hand`)."""
     p, doc = got.get("place"), got.get("document")
-    others = [d for d in got.get("open", []) if d != doc]
+    reading = doc if p and p["view"] == "docs" else None
+    others = [d for d in got.get("open", []) if d != reading]
     also = [f"Also open in {'a tab' if len(others) == 1 else 'tabs'}: {', '.join(others)}."] if others else []
     if p is None:
-        return ["loom serve is running, but no viewer has said where the person is reading: its page is not open."]
+        none = "loom serve is running, but no viewer has said where the person is reading"
+        return [f"{none}.", *also] if others else [f"{none}: its page is not open."]
     ago = f" (as the viewer said {p['age']} s ago)" if p["age"] >= 10 else ""
     if p["view"] != "docs":
         return [f"The person is in loom's {p['view'].capitalize()} view, reading no document{ago}.", *also]
     if p["opened"] is None:
-        return [f"The person is in loom's Docs view with no file open{ago}."]
+        return [f"The person is in loom's Docs view with no file open{ago}.", *also]
     if "page" not in p:
         lines = [
             f"The person has {p['opened']} open in loom's viewer{', as its source' if p['verbatim'] else ''}{ago}."

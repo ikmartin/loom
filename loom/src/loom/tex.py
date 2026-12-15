@@ -14,9 +14,10 @@ import shutil
 import signal
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from loom import fence, quiltfile, texreport
 
@@ -33,6 +34,9 @@ ENGINE = ".engine"
 FONT_NAMES = Path("luatex-cache") / "generic" / "names"
 #: Seconds a compile may run before it is stopped.
 TIMEOUT = 300
+#: A file TeX reads where this stands, and a label, in text without its comments.
+_READS = re.compile(r"\\(?:input|include|subfile)(?![A-Za-z@])\s*(?:\{([^{}]*)\}|([^\s{}\\%]+))")
+_LABEL = re.compile(r"\\label(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}")
 #: A line TeX starts an error with, under `-file-line-error`: the file, its line and the message; or `!` and the message where TeX has no file.
 _ERROR = re.compile(r"^(?:(?P<file>[^\s:][^:]*):(?P<line>\d+): |! )(?P<what>.+)$")
 #: A line a package's error goes on over: its name in parentheses, then more of the message.
@@ -49,22 +53,55 @@ def documents(folder: Path) -> list[str]:
     for at, dirs, names in os.walk(folder):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         found += [(Path(at) / n).relative_to(folder).as_posix() for n in names if n.endswith(".tex")]
-    return sorted(f for f in found if begins(folder / f))
+    return sorted(f for f in found if begins(folder / f, folder))
 
 
-def begins(path: Path) -> bool:
-    """Whether the `.tex` file at `path` begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments; read again only when its time or size changes."""
+class Scan(NamedTuple):
+    """What a `.tex` file holds outside its comments: the files it names to be read where it stands, as it names them, its labels, and whether it has `\\documentclass` and `\\begin{document}`."""
+
+    names: frozenset[str] = frozenset()
+    labels: frozenset[str] = frozenset()
+    classed: bool = False
+    opens: bool = False
+
+
+def scan(path: Path) -> Scan:
+    """What the `.tex` file at `path` holds (`Scan`), nothing where it cannot be read; read again only when its time or size changes."""
     try:
         st = path.stat()
-        return _begins(path, st.st_mtime_ns, st.st_size)
+        return _scanned(path, st.st_mtime_ns, st.st_size)
     except OSError:
-        return False
+        return Scan()
 
 
 @functools.lru_cache(maxsize=4096)
-def _begins(path: Path, mtime: int, size: int) -> bool:
+def _scanned(path: Path, mtime: int, size: int) -> Scan:
     text = re.sub(r"(?<!\\)%.*", "", path.read_text(encoding="utf-8", errors="replace"))
-    return bool(re.search(r"\\documentclass\b", text) and re.search(r"\\begin\s*\{document\}", text))
+    named = ((m[1] if m[1] is not None else m[2]).strip() for m in _READS.finditer(text))
+    labels = frozenset(m[1].strip() for m in _LABEL.finditer(text))
+    opens = re.search(r"\\begin\s*\{document\}", text) is not None
+    return Scan(frozenset(n for n in named if n), labels, re.search(r"\\documentclass\b", text) is not None, opens)
+
+
+def follow(top: Path, document: str, known: Iterable[str] = ()) -> Iterator[str]:
+    r"""The `.tex` files under `top` that `document` reads as its source stands, each once and itself first: those it and they name by `\input`, `\include` and `\subfile`, at any depth, and after it those `known` already, with what they name."""
+    folder, seen = os.path.dirname(document), {document, *known}
+    waiting = [*(seen - {document}), document]
+    while waiting:
+        rel = waiting.pop()
+        yield rel
+        for name in scan(top / rel).names:
+            read = os.path.normpath(os.path.join(folder, name if name.endswith(".tex") else f"{name}.tex"))
+            if read not in seen and not read.startswith(("..", "/")) and (top / read).is_file():
+                seen.add(read)
+                waiting.append(read)
+
+
+def begins(path: Path, top: Path) -> bool:
+    """Whether the `.tex` file at `path` begins a document: `\\begin{document}` stands in it, and `\\documentclass` in it or in a file under `top` it reads (`follow`), neither in a comment."""
+    if not scan(path).opens:
+        return False
+    return any(scan(top / f).classed for f in follow(top, path.relative_to(top).as_posix()))
 
 
 @dataclass(frozen=True)
@@ -264,6 +301,8 @@ class Build:
                 with contextlib.suppress(OSError, ValueError):
                     self.carry(self.out if self.out.is_dir() else None, run)
             new = not self.pdf.is_file() or self.pdf.read_bytes() != (run / f"{stem}.pdf").read_bytes()
+            if not new:  # the same PDF keeps its time, by which the server tells one from the next
+                shutil.copystat(self.pdf, run / f"{stem}.pdf")
             old = self.folder / "old"
             shutil.rmtree(old, ignore_errors=True)
             if self.out.is_dir():

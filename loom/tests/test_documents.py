@@ -9,6 +9,7 @@ import struct
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +17,12 @@ import pytest
 from click.testing import CliRunner, Result
 
 from conftest import needs_tex
-from loom import confirmations, documents, here, notes, records, serve, texsource, waiting
+from loom import confirmations, documents, formal, here, notes, records, review, serve, texreport, texsource, waiting
 from loom.cli import main
+from loom.library import gather
 from loom.serve import Session, listen
 from loom.tex import Build, Outcome
-from test_formal import ran
+from test_formal import PAPER, ran
 from test_lean import _project
 from test_records import SOURCE, Quilt
 from test_serve import _get, _post, loom_file
@@ -58,11 +60,11 @@ class Viewer:
         self.announced = here.announce(root, self.port)
         self.said = 0
 
-    def open(self, *names: str, shown: str | None = None) -> None:
-        """Open `names` in tabs, `shown` on screen."""
+    def open(self, *names: str, shown: str | None = None, window: str = "v", view: str = "docs") -> None:
+        """Open `names` in tabs of a window, `shown` on screen, or last in Docs where another `view` is."""
         self.said += 1
-        self.session.attend("v", names, [shown] if shown else [], self.said)
-        self.session.tell(here.place({"view": "docs", "opened": shown}))
+        self.session.attend(window, names, [shown] if shown in names else [], self.said)
+        self.session.tell(window, here.place({"view": view, "opened": shown}))
 
     def get(self, path: str) -> tuple[int, Any]:
         status, _, body = _get(self.port, path)
@@ -151,7 +153,117 @@ def test_the_document_on_screen_settles_which_is_meant_then_the_only_one_open_an
     assert documents.settled([], [a], a) is None
 
 
+def test_a_document_s_class_may_stand_in_a_file_it_reads_at_any_depth_and_a_save_of_any_of_them_tells(tmp_path: Path) -> None:  # fmt: skip
+    body = "\\begin{document}\nx\n\\end{document}\n"
+    (tmp_path / "p/set").mkdir(parents=True)
+    (tmp_path / "p/a.tex").write_text("\\input{set/one}\n\\input{none}\n" + body, encoding="utf-8")
+    (tmp_path / "p/set/one.tex").write_text("\\input a.tex \\include{set/two}\n", encoding="utf-8")  # a loop
+    (tmp_path / "p/set/two.tex").write_text("% \\documentclass{article}\n", encoding="utf-8")
+    (tmp_path / "p/b.tex").write_text("% \\input{set/three}\n" + body, encoding="utf-8")
+    (tmp_path / "p/set/three.tex").write_text("\\documentclass{article}\n", encoding="utf-8")
+    assert documents.listed(tmp_path) == [] and not documents.holds(tmp_path, "p/a.tex")
+    (tmp_path / "p/set/two.tex").write_text("\\documentclass{article}\n", encoding="utf-8")
+    assert documents.listed(tmp_path) == ["p/a.tex"] and documents.holds(tmp_path, "p/a.tex")
+    (tmp_path / "p/set/one.tex").write_text("", encoding="utf-8")
+    assert documents.listed(tmp_path) == []
+
+
+@needs_tex
+def test_a_paper_whose_class_stands_in_a_file_it_reads_compiles_has_a_review_copy_and_is_offered_lean(tmp_path: Path) -> None:  # fmt: skip
+    quilt = tmp_path / "quilt"
+    quilt.mkdir()
+    preamble, _, rest = (PAPER % "").partition("\\begin{document}")
+    (quilt / "preamble.tex").write_text(preamble, encoding="utf-8")
+    (quilt / "paper.tex").write_text("\\input{preamble}\n\\begin{document}" + rest, encoding="utf-8")
+    assert documents.listed(quilt) == ["paper.tex"]
+    build = Build(quilt, "paper.tex", carry=records.carry(quilt, "paper.tex"))
+    assert build.compile().ok
+    report = texreport.read(build.report)
+    assert report.results and report.provided == ["lean", "uses"]  # the hooks were there before the class
+    offer = formal.offer(quilt, "paper.tex", build.out)
+    assert offer is not None and offer.old == "\\begin{document}"
+    made = review.build(build)
+    assert made.pdf is not None and [*made.red, *made.unmarked] == [offer.id] and not made.left
+    records.keep(quilt, "paper.tex", build.out, offer.id, by="person")
+    assert build.compile().ok and texreport.read(build.report).provided == []
+
+
 # ---------------------------------------------------------------- the commands
+
+
+def test_a_window_or_a_tab_the_person_closed_settles_nothing_and_is_not_said_to_be_read(
+    drafts: list[Quilt], viewing: Callable[..., Viewer]
+) -> None:
+    root, (one, two) = drafts[0].root, DRAFTS
+    v = viewing(root, make=still(root))
+    filed = ["cycle", "--quote", "an even cycle", "--says", "Why?"]
+
+    def said() -> list[str]:
+        return run(root, "here").output.splitlines()
+
+    v.open(two, shown=two, window="w2")
+    v.open(one, shown=one, window="w1")  # the window last used
+    assert said()[0].startswith(f"The person is reading {one}") or f"has {one} open" in said()[0]
+    assert v.post("/api/here", viewer="w1", gone=True)[0] == 204
+    assert two in said()[0] and not any(one in x for x in said())
+    assert run(root, "comment", *filed).exit_code == 0
+    assert [r.document for r in records.read(root).comments.values()] == [two]
+
+    v.said += 1
+    v.session.attend("w2", [], [], v.said)  # its tab closed, before the window says where the person is now
+    assert said() == ["The person is in loom's Docs view with no file open."]
+    got = run(root, "comment", *filed)
+    assert got.exit_code == 2 and "has none of them open" in got.stderr
+    v.session.leave("w2")
+    v.open(one, shown=one, window="w3")
+    v.session._viewers["w3"] = replace(v.session._viewers["w3"], heard=time.monotonic() - serve.LAPSE)  # went silent
+    assert "its page is not open" in run(root, "here").output
+    assert run(root, "comment", *filed).exit_code == 2 and len(records.read(root).comments) == 1
+
+
+def test_loom_here_names_the_document_last_on_screen_as_open_while_another_view_shows(
+    drafts: list[Quilt], viewing: Callable[..., Viewer]
+) -> None:
+    root = drafts[0].root
+    viewing(root, make=still(root)).open(*DRAFTS, shown="draft1.tex", view="review")
+    assert run(root, "here").output.splitlines() == [
+        "The person is in loom's Review view, reading no document.",
+        "Also open in tabs: draft1.tex, draft2.tex.",
+    ]
+
+
+def test_a_command_on_words_of_a_file_several_documents_read_names_the_document_it_took(tmp_path: Path) -> None:
+    quilt = tmp_path / "quilt"
+    quilt.mkdir()
+    (quilt / "cycles.tex").write_text("\\begin{lemma}\\label{cycle}\nEvery graph contains an even cycle.\n\\end{lemma}\n", encoding="utf-8")  # fmt: skip
+    for name in DRAFTS:
+        (quilt / name).write_text("\\input{cycles}\n" + DOC % "\\input{cycles}", encoding="utf-8")
+        out = Build(quilt, name).out
+        (out / ".sources").mkdir(parents=True)
+        for f in (name, "cycles.tex"):
+            shutil.copy(quilt / f, out / ".sources" / f)
+        out.joinpath(name).with_suffix(".loom").write_text("loom|1\nenv|lemma\nbegin|1|0|./cycles.tex|1|lemma\nnumber|1|1\nname|1|Lemma\nhead|1|1|1\nlabel|1|./cycles.tex|1|cycle|1\nend|1|3\n")  # fmt: skip
+    to = ["--document", "draft2.tex", "cycle"]
+    assert run(quilt, "resolve", *to).output.startswith("Lemma 1, cycles.tex lines 1–3, in draft2.tex\n")
+    assert run(quilt, "comment", *to, "--says", "Why?").output.startswith("Filed a comment on Lemma 1 (cycles.tex:1) in draft2.tex, ")  # fmt: skip
+    edit = ["--old", "an even cycle", "--new", "a cycle"]
+    assert run(quilt, "suggest", *to, *edit).output.startswith("Filed a suggestion on Lemma 1 (cycles.tex:1) in draft2.tex; ")  # fmt: skip
+
+
+def test_a_printed_number_asked_before_a_compile_is_refused_naming_what_has_not_compiled_and_what_to_do(
+    drafts: list[Quilt],
+) -> None:
+    root = drafts[0].root
+    shutil.rmtree(drafts[1].out)
+    for asked in (["resolve", "Lemma 9"], ["comment", "Lemma 9", "--says", "Why?"]):
+        got = run(root, *asked)
+        assert got.exit_code == 2 and got.stderr.splitlines()[0].startswith("'Lemma 9' names no result or section of draft1.tex")  # fmt: skip
+        assert got.stderr.splitlines()[1].startswith("draft2.tex has not compiled here")
+    shutil.rmtree(drafts[0].out)
+    for asked in (["resolve", "Lemma 1"], ["comment", "Lemma 1", "--says", "Why?"]):
+        got = run(root, *asked)
+        assert got.exit_code == 2 and "names no" not in got.stderr
+        assert got.stderr.startswith("draft1.tex, draft2.tex have not compiled here") and "loom serve compiles" in got.stderr  # fmt: skip
 
 
 def test_a_label_both_drafts_hold_is_refused_with_both_listed_where_neither_is_open_and_nothing_is_filed(
@@ -376,7 +488,90 @@ def test_review_lists_every_document_s_items_and_compiles_nothing(
     shutil.rmtree(drafts[1].out)  # as on a machine that never compiled it
     said = v.get("/api/waiting")[1]
     assert [i["document"] for i in said["items"]] == ["draft1.tex"] and said["unplaced"] == {"draft2.tex": 1}
-    assert waiting.unplaced(root, {"draft1.tex": drafts[0].out}) == {}
+    assert waiting.unplaced(root, {"draft1.tex": drafts[0].out}) == ({}, {"draft2.tex": 1})
+
+
+def test_review_counts_what_stands_on_a_document_renamed_or_deleted_and_names_it(
+    drafts: list[Quilt], viewing: Callable[..., Viewer]
+) -> None:
+    root = drafts[0].root
+    for q, lemma in zip(drafts, ("0", "1"), strict=True):
+        records.file_comment(root, q.document, q.now(), lemma, "Why?", quote="an even cycle", by="agent")
+    (root / "draft2.tex").rename(root / "final.tex")
+    said = viewing(root, make=still(root)).get("/api/waiting")[1]
+    assert [i["document"] for i in said["items"]] == ["draft1.tex"]
+    assert said["unplaced"] == {} and said["gone"] == {"draft2.tex": 1}
+
+
+def test_an_edit_is_said_to_be_made_where_the_source_as_it_stands_holds_it_and_not_where_only_the_last_compile_did(
+    drafts: list[Quilt], viewing: Callable[..., Viewer]
+) -> None:
+    root, q = drafts[0].root, drafts[0]
+    was = records.file_suggestion(root, q.document, q.now(), "0", "an even cycle", "an odd cycle", by="agent").id
+    v = viewing(root, make=still(root))
+
+    def made() -> tuple[bool, bool]:
+        item = next(i for i in v.get("/api/waiting")[1]["items"] if i["id"] == was)
+        assert item["state"] == "stale"
+        shown = next(s for s in serve.shown(v.session, v.session.named(q.document))["suggestions"] if s["id"] == was)
+        return item["made"], shown["made"]
+
+    q.edit("an even cycle", "an odd cycle")
+    q.compile()
+    q.out.joinpath("draft1.pdf").write_bytes(b"%PDF")
+    assert made() == (True, True)
+    q.edit("an odd cycle", "a long cycle")  # saved since, its document closed and so not compiled
+    assert made() == (False, False)
+    assert records.ask(root, q.document, q.out, was, by="person")
+
+
+def renumbered(q: Quilt, old: str = "\\begin{document}\n", new: str = "\\begin{document}\n\\begin{lemma}\nOne more.\n\\end{lemma}\n") -> None:  # fmt: skip
+    """A save that changes `old` to `new`, by default putting a lemma before the rest, and its compile's PDF."""
+    q.edit(old, new)
+    q.compile()
+    q.out.joinpath(q.document).with_suffix(".pdf").write_bytes(b"%PDF " + new.encode())
+
+
+def test_what_is_filed_on_words_of_a_pdf_replaced_since_lands_on_those_words_or_is_refused_with_why(
+    drafts: list[Quilt], viewing: Callable[..., Viewer]
+) -> None:
+    root, q = drafts[0].root, drafts[0]
+    v = viewing(root, make=still(root))
+    doc = v.session.named("draft1.tex")
+    words = q.now().unit("1").text.index("at most five")  # type: ignore[union-attr]
+
+    def chose(unit: str, span: tuple[int, int] | None) -> dict[str, Any]:
+        at = q.now()
+        r = at.unit(unit).result  # type: ignore[union-attr]
+        return {"document": "draft1.tex", "v": doc.version(), "result": r.report.id, "span": span, "chosen": records.chosen(at, unit, span)}  # type: ignore[union-attr]  # fmt: skip
+
+    was = chose("1", (words, words + 12))
+    whole = chose("2", None)
+    renumbered(q)  # each lemma one further on
+    assert doc.version() != was["v"]
+    bare = {k: x for k, x in was.items() if k != "chosen"}
+    assert v.post("/api/comments", **bare, quote="at most five", body="Why?")[1]["error"] == "stale-pdf"
+    assert v.post("/api/comments", **was, quote="at most five", body="Why?")[0] == 201
+    assert v.post("/api/comments", **whole, quote="", body="Which tree?")[0] == 201
+    assert v.post("/api/suggestions", **was, old="at most five", new="at most 5")[0] == 201
+    assert v.post("/api/note", **whole, quote="", title="On trees")[0] == 200
+    assert v.post("/api/label", **whole, label="lem:tree")[0] == 201
+    logs = records.read(root)
+    at, spots = records.place(root, "draft1.tex", q.out)
+    assert at is not None
+    heads = [at.unit(spots[k].statement).text for k in (*logs.comments, *logs.suggestions)]  # type: ignore[union-attr]
+    assert ["planar" in t for t in heads] == [True, False, True, False, False]
+    assert all("A tree" in heads[k] for k in (1, 3, 4))
+
+    renumbered(q, "at most five", "at most six")
+    renumbered(q, "n minus one", "n - 1")
+    filed = len(records.read(root).comments)
+    for asked, quote in ((was, "at most five"), (whole, "")):
+        status, no = v.post("/api/comments", **asked, quote=quote, body="Why?")
+        assert (status, no["error"]) == (409, "moved") and "since you chose these words" in no["message"]
+    renumbered(q, "Every planar graph has a vertex of degree at most six, by counting edges.\n", "Gone.\n")
+    assert v.post("/api/suggestions", **was, old="at most five", new="x")[1]["error"] == "moved"
+    assert len(records.read(root).comments) == filed
 
 
 def test_a_note_s_link_shows_the_open_draft_s_head_and_carries_every_document_that_holds_its_label(
@@ -520,9 +715,46 @@ def test_closing_a_tab_stops_its_compile_and_its_saves_compile_nothing_until_it_
     assert q.began == ["a.tex"] and q.ended == [] and v.session.state()["docs"] == {}
     v.open("a.tex", shown="a.tex")
     v.until(lambda d: not d["a.tex"]["compiling"] and bool((d["a.tex"]["last"] or {}).get("ok")))
-    assert v.session.named("a.tex")._pdf is not None
+    assert v.get("/api/pdf?document=a.tex")[0] == 200 and v.session.named("a.tex")._pdf is not None
     v.open()
     assert v.session.named("a.tex")._pdf is None and v.session.named("a.tex")._read is None  # nothing held once closed
+
+
+def test_a_new_pdf_is_the_viewer_s_before_the_library_s_work_and_no_report_is_answered_against_another_s(
+    drafts: list[Quilt], viewing: Callable[..., Viewer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, q, began, go = drafts[0].root, drafts[0], threading.Event(), threading.Event()
+
+    def heads(v: int) -> tuple[int, Any]:
+        status, got = viewer.get(f"/api/report?document=draft1.tex&v={v}")
+        return status, got["printed"]["heads"] if status == 200 else None
+
+    def paged() -> None:
+        report = q.out / "draft1.loom"
+        report.write_text(report.read_text() + "page|1|1|1|1|1|1|1|1\n")
+
+    def slow(*_: Any) -> list[str]:
+        began.set()
+        assert go.wait(10)
+        return []
+
+    monkeypatch.setattr(gather, "gather", slow)
+    paged()
+    viewer = viewing(root, make=still(root))
+    viewer.open("draft1.tex", shown="draft1.tex")
+    assert began.wait(5)
+    try:
+        state = viewer.session.state()["docs"]["draft1.tex"]  # the library's work not done
+        assert state["compiling"] is False and state["last"]["ok"] and state["pdf"]
+        assert heads(state["pdf"]) == (200, {"cycle": "Lemma 1"})
+        renumbered(q)  # a PDF in the last one's place, before anything says so
+        paged()
+        assert heads(state["pdf"])[0] == 409
+        now = viewer.session.named("draft1.tex").version()
+        assert now is not None and now != state["pdf"] and heads(now) == (200, {"cycle": "Lemma 2"})
+        assert viewer.get(f"/api/pdf?document=draft1.tex&v={now}")[1] == (q.out / "draft1.pdf").read_bytes()
+    finally:
+        go.set()
 
 
 def test_a_file_two_documents_read_compiles_both_and_a_note_beside_them_neither(

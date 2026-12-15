@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import functools
 import html
 import itertools
 import json
@@ -21,7 +22,7 @@ from dataclasses import asdict, dataclass, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from loom import (
@@ -58,6 +59,8 @@ DEFAULT_PORT = 8930
 WAIT = 25.0
 #: Seconds after a viewer was last heard from that its documents still count as open, longer than `WAIT`, so a page reloaded or slow to ask again closes nothing.
 LAPSE = 40.0
+#: Seconds after a viewer's page went that its documents still count as open to a compile, so a reload closes none.
+GRACE = 3.0
 #: Seconds between two looks at the open documents' folders for a save.
 POLL = 0.2
 #: Seconds between two looks at the quilt's files for one added, removed or renamed.
@@ -140,6 +143,9 @@ class Unnamed(Exception):
         self.status, self.code = status, code
 
 
+T = TypeVar("T")
+
+
 class Doc:
     """One document as its session holds it: its build, its last good PDF and how its compile stands.
 
@@ -164,39 +170,60 @@ class Doc:
         self._read: tuple[int, list[list[pdfmap.Word]], pdfmap.Macros] | None = None
 
     def version(self) -> int | None:
-        """The version of the last good PDF, None before one is made."""
+        """The version of the last good PDF, None before one is made: a new one once another PDF, this server's or another run's, stands in its place, and what was held of the last is let go."""
         with self._lock:
-            if self._pdf is None:
-                try:
-                    st = self.build.pdf.stat()
-                except OSError:
-                    return None
-                if (st.st_mtime_ns, st.st_size) != self._stamp:
-                    self._stamp, self._version, self._read = (st.st_mtime_ns, st.st_size), self._number(), None
-            return self._version
+            if (stamp := self._at()) is not None and stamp != self._stamp:
+                self._stamp, self._version = stamp, self._number()
+                self._pdf = self._report = self._read = None
+            return self._version or None  # between two compiles' folders, the last's
+
+    def _at(self) -> tuple[int, int] | None:
+        """The time and size of the last good PDF; None where none stands, as while a compile's folder replaces the last."""
+        try:
+            st = self.build.pdf.stat()
+        except OSError:
+            return None
+        return st.st_mtime_ns, st.st_size
+
+    def steady(self, read: Callable[[], T]) -> tuple[T, int] | None:
+        """What `read` reads of the last good compile's folder, with the version of the PDF it is all of, read again where a compile replaced the folder meanwhile; None before a PDF is made."""
+        for _ in range(100):
+            if (v := self.version()) is None:
+                return None
+            before = self._at()
+            with contextlib.suppress(OSError):
+                got = read()
+                if before is not None and self._at() == before == self._stamp:
+                    return got, v
+            time.sleep(0.01)
+        return None
 
     def pdf(self) -> tuple[bytes, int] | None:
         """The last good PDF and its version, or None before one is made."""
         with self._lock:
-            if (v := self.version()) is None:
-                return None
-            try:
-                data = self._pdf if self._pdf is not None else self.build.pdf.read_bytes()
-            except OSError:
-                return None
-            if self.open:
-                self._pdf = data
-            return data, v
+            if (v := self.version()) is not None and self._pdf is not None:
+                return self._pdf, v
+        got = self.steady(self.build.pdf.read_bytes)
+        with self._lock:
+            if got is not None and self.open and got[1] == self._version:
+                self._pdf = got[0]
+        return got
 
     def report(self) -> tuple[dict[str, Any], int] | None:
         """The results of the last good PDF as the viewer draws them (`outlines`) and the PDF's version, or None before one is made."""
         with self._lock:
-            if (v := self.version()) is None:
-                return None
-            said = self._report if self._report is not None else outlines(self.build.report)
-            if self.open:
-                self._report = said
-            return said, v
+            if (v := self.version()) is not None and self._report is not None:
+                return self._report, v
+        got = self.steady(lambda: outlines(self.build.report))
+        with self._lock:
+            if got is not None and self.open and got[1] == self._version:
+                self._report = got[0]
+        return got
+
+    def compiled(self) -> tuple[records.Compiled | None, int | None]:
+        """The last good compile as the records read it, and the version of its PDF."""
+        got = self.steady(lambda: records.compiled(self.build.out, self.build.document))
+        return got or (None, None)
 
     def page(self, macros: Callable[[], pdfmap.Macros]) -> tuple[int, list[list[pdfmap.Word]], pdfmap.Macros] | None:
         """The last good PDF's version, its words on each page (`pdfmap.pages`) and the quilt's `macros`, read once for each PDF; None before one is made."""
@@ -206,15 +233,6 @@ class Doc:
             if self._read is None or self._read[0] != got[1]:
                 self._read = (got[1], pdfmap.pages(got[0]), macros())
             return self._read
-
-    def replaced(self) -> None:
-        """Hold the PDF and report the last compile made, under a version of their own."""
-        data, said, st = self.build.pdf.read_bytes(), outlines(self.build.report), self.build.pdf.stat()
-        with self._lock:
-            if (st.st_mtime_ns, st.st_size) != self._stamp:  # else `version` met it first
-                self._stamp, self._version = (st.st_mtime_ns, st.st_size), self._number()
-            self._pdf, self._report = data, said
-        self.release()
 
     def release(self) -> None:
         """Let go of what a closed document need not hold."""
@@ -244,12 +262,15 @@ class Doc:
 
 @dataclass(frozen=True)
 class Viewer:
-    """What one viewer has open: its documents in tabs, those on screen, when it said so by its own clock, and when it was last heard from by this one's."""
+    """What one viewer has open: its documents in tabs, those on screen, when it said so by its own clock, when it was last heard from by this one's, whether its page has gone (`left`), and where the person was last reading in it (`here.place`) and when it said that."""
 
-    open: tuple[str, ...]
-    shown: tuple[str, ...]
-    said: int
-    heard: float
+    open: tuple[str, ...] = ()
+    shown: tuple[str, ...] = ()
+    said: int = 0
+    heard: float = 0.0
+    left: bool = False
+    place: dict[str, Any] | None = None
+    placed: float = 0.0
 
 
 class Session:
@@ -301,19 +322,29 @@ class Session:
         self._viewers: dict[str, Viewer] = {}
         self._missed: dict[str, int] = {}
         self._running: Doc | None = None
+        self._owed: list[Doc] = []  # compiled since what follows a compile was last done (`_follows`)
         self._stopped = False
         self._threads: list[threading.Thread] = []
-        self._place: tuple[dict[str, Any], float] | None = None
 
-    def tell(self, place: dict[str, Any]) -> None:
-        """Hold where the person is reading, as the viewer posts it (`here.place`): in memory alone, forgotten when the server stops."""
+    def tell(self, viewer: str, place: dict[str, Any]) -> None:
+        """Hold where the person is reading in a viewer, as it posts it (`here.place`): in memory alone, forgotten when the server stops, though it counts only while the viewer is heard from."""
         with self._cond:
-            self._place = (place, time.monotonic())
+            now = time.monotonic()
+            self._viewers[viewer] = replace(self._viewers.get(viewer, Viewer()), place=place, placed=now, heard=now, left=False)  # fmt: skip
 
-    def told(self) -> tuple[dict[str, Any], float] | None:
-        """Where the person is reading and how many seconds ago the viewer said so; None before it has."""
+    def leave(self, viewer: str) -> None:
+        """Say a viewer's page has gone: nothing in it is the person's any more, and its documents close in `GRACE` seconds, unless a page reloaded opens them again."""
         with self._cond:
-            return None if self._place is None else (self._place[0], time.monotonic() - self._place[1])
+            if (held := self._viewers.get(viewer)) is not None:
+                self._viewers[viewer] = replace(held, left=True, heard=time.monotonic() - LAPSE + GRACE)
+
+    def reading(self) -> tuple[Viewer | None, list[str]]:
+        """The viewer the person last moved in of those whose pages are there, None before one has said where; and the documents open in any of them, in the order opened."""
+        with self._cond:
+            now = time.monotonic()
+            there = [v for v in self._viewers.values() if not v.left and now - v.heard < LAPSE]
+            last = max((v for v in there if v.place is not None), key=lambda v: v.placed, default=None)
+            return last, list(dict.fromkeys(d for v in there for d in v.open))
 
     def start(self) -> None:
         """Watch the quilt, and compile what a viewer opens."""
@@ -369,21 +400,20 @@ class Session:
             if held is not None and held.said > said:
                 self._viewers[viewer] = replace(held, heard=time.monotonic())
                 return
-            self._viewers[viewer] = Viewer(tuple(opened), tuple(shown), said, time.monotonic())
+            self._viewers[viewer] = replace(held or Viewer(), open=tuple(opened), shown=tuple(shown), said=said, heard=time.monotonic(), left=False)  # fmt: skip
         self._follow()
 
     def heard(self, viewer: str) -> None:
         """Say a viewer is still there."""
         with self._cond:
-            if viewer in self._viewers:
-                self._viewers[viewer] = replace(self._viewers[viewer], heard=time.monotonic())
+            if (held := self._viewers.get(viewer)) is not None and not held.left:
+                self._viewers[viewer] = replace(held, heard=time.monotonic())
 
     def opened(self) -> list[str]:
         """What the viewers have open as documents, in the order they opened them, whether or not each is one still."""
         with self._cond:
             now = time.monotonic()
-            self._viewers = {k: v for k, v in self._viewers.items() if now - v.heard < LAPSE}
-            return list(dict.fromkeys(d for v in self._viewers.values() for d in v.open))
+            return list(dict.fromkeys(d for v in self._viewers.values() if now - v.heard < LAPSE for d in v.open))
 
     def _follow(self) -> None:
         """Open and close documents as the viewers now have them."""
@@ -582,26 +612,21 @@ class Session:
     def _work(self) -> None:
         while True:
             with self._cond:
-                self._cond.wait_for(lambda: self._stopped or self._next() is not None)
-                doc = self._next()
-                if self._stopped or doc is None:
+                self._cond.wait_for(lambda: self._stopped or self._owed or self._next() is not None)
+                if self._stopped:
                     return
-                doc.wanted, doc.compiling, doc.halted, self._running = 0, True, False, doc
-                self._changed()
+                if (doc := self._next()) is not None:
+                    doc.wanted, doc.compiling, doc.halted, self._running = 0, True, False, doc
+                    self._changed()
+            if doc is None:
+                self._owed = self._follows(self._owed)
+                continue
             build = doc.build
             doc.engine = quiltfile.engine(self.quilt, build.document)
             try:
                 outcome = build.compile()
             except OSError as exc:
                 outcome = Outcome(False, 0.0, f"loom could not compile: {exc}")
-            if outcome.ok:
-                # a paper that uses \lean or \uses undefined is offered their definitions, and the library takes the documents' references and stubs
-                with contextlib.suppress(OSError, ValueError, records.Refused):
-                    formal.offer(self.quilt, build.document, build.out)
-                with contextlib.suppress(OSError, ValueError, records.Refused):
-                    gather.gather(self.quilt, documents.compiled(self.quilt))
-                if outcome.new_pdf or doc.version() is None:
-                    doc.replaced()
             with self._cond:
                 self._running, doc.compiling = None, False
                 if spent := doc.halted and not outcome.ok:  # stopped for another, or closed
@@ -611,6 +636,21 @@ class Session:
                 self._changed()
             if not spent:
                 self._told(build.document, outcome)
+            if outcome.ok and doc not in self._owed:
+                self._owed.append(doc)
+
+    def _follows(self, owed: Sequence[Doc]) -> list[Doc]:
+        """What follows the compiles of `owed`, once their PDFs are the viewer's: a paper that uses `\\lean` or `\\uses` undefined is offered their definitions, and the library takes the documents' references and stubs. Each writes a log of `LOGS`, by which the viewer hears of it. Gives what it leaves owed, all the library's where a compile is wanted meanwhile."""
+        for doc in owed:
+            with contextlib.suppress(OSError, ValueError, records.Refused):
+                formal.offer(self.quilt, doc.build.document, doc.build.out)
+        with contextlib.suppress(OSError, ValueError, records.Refused):
+            outs = documents.compiled(self.quilt)
+            with self._cond:
+                if self._next() is not None:
+                    return list(owed)
+            gather.gather(self.quilt, outs)
+        return []
 
 
 def listen(
@@ -672,9 +712,13 @@ def listen(
                 return self._send(HTTPStatus.OK, json.dumps(got[0]).encode(), "application/json")
             if url.path == "/api/records":
                 doc, v = session.named(query.get("document")), query.get("v", "")
-                if v and (now := doc.version()) is not None and v != str(now):
+                now = doc.version()
+                if v and now is not None and v != str(now):
                     return self._send(HTTPStatus.CONFLICT, b"a newer PDF replaced it", "text/plain")
-                return self._send(HTTPStatus.OK, json.dumps(shown(session, doc)).encode(), "application/json")
+                body = shown(session, doc)
+                if v and doc.version() != now:  # a compile replaced what they were read against
+                    return self._send(HTTPStatus.CONFLICT, b"a newer PDF replaced it", "text/plain")
+                return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
             if url.path == TABS:
                 if not own:
                     return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
@@ -790,8 +834,12 @@ def listen(
                     body = json.dumps({"error": code, "message": str(no)}).encode()
                     return self._send(HTTPStatus.CONFLICT, body, "application/json")
             if path == "/api/here":
+                who = str(asked.get("viewer") or "")[:64]
+                if asked.get("gone"):
+                    session.leave(who)
+                    return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
                 try:
-                    session.tell(here.place(asked))
+                    session.tell(who, here.place(asked))
                 except (ValueError, KeyError, TypeError):
                     return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
                 return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
@@ -904,6 +952,7 @@ def shown(session: Session, doc: Doc) -> dict[str, Any]:
     """A document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, the variant it carries among them by its id ('' for none), its `thread` of replies and the task waiting for an agent to answer the person's last (`answering`, None for none), its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); and each log line that did not read."""
     build = doc.build
     now, spots = records.place(build.quilt, build.document, build.out)
+    later = functools.cache(lambda: records.current(build.quilt, build.document, build.out, now))  # type: ignore[arg-type]
     logs = records.read(build.quilt)
     page = session.page(doc)
 
@@ -950,8 +999,7 @@ def shown(session: Session, doc: Doc) -> dict[str, Any]:
         if s.document == build.document and not (s.discarded or s.redone):
             said = {"id": s.id, "by": s.by, "name": s.name, "variant": s.variant, "time": s.time, "old": s.old}
             said |= {"new": s.new, "body": s.body}
-            u = now.unit(spots[s.id].statement) if now is not None and s.id in spots and not s.kept else None
-            made = u is not None and spots[s.id].state == "stale" and s.made(u.text)
+            made = now is not None and s.id in spots and records.made(s, spots[s.id], now, later)
             task = t.id if (t := logs.asked(s.id)) else None
             suggestions.append({**said, **talk(s), **where(s.id, bool(s.kept)), "task": task, "made": made})
     confirmed: list[dict[str, Any]] = []
@@ -1016,13 +1064,28 @@ def saved(asked: dict[str, Any]) -> person.Read:
 def proposal(session: Session, query: dict[str, str]) -> tuple[HTTPStatus, dict[str, Any]]:
     """`LABEL` read: the label the result `query["result"]` of the PDF version `query["v"]` of `query["document"]` has, else the one a pending suggestion gives it (`notes.waiting`), else the one loom proposes (`notes.proposed`); 404 for none, 409 once a newer PDF replaced it."""
     doc = session.named(query.get("document"))
-    now = records.compiled(doc.build.out, doc.build.document)
-    if now is None or query.get("v") != str(doc.version()):
+    now, v = doc.compiled()
+    if now is None or query.get("v") != str(v):
         return HTTPStatus.CONFLICT, {"error": "stale-pdf"}
     r = next((r for r in now.results if r.report is not None and str(r.report.id) == query.get("result")), None)
     if r is None or r.report is None:
         return HTTPStatus.NOT_FOUND, {"error": "no-such-result"}
     return HTTPStatus.OK, {"label": r.label or _proposed(doc, now, r)}
+
+
+def _aimed(doc: Doc, asked: dict[str, Any]) -> tuple[records.Compiled, str, tuple[int, int] | None]:
+    """The last good compile, the unit of it a request is on and the span of the words chosen there: as `asked` names it in the PDF version `asked["v"]`, a result `asked["result"]` (its id in `/api/report`), its proof `asked["proof"]` or a paragraph `asked["paragraph"]`, where that version is the last; else as what was chosen on the version since replaced is found again (`asked["chosen"]`, which `/api/selection` gave, `records.again`)."""
+    now, v = doc.compiled()
+    if now is not None and asked.get("v") == v:
+        i = next((k for k, r in enumerate(now.results) if r.report is not None and r.report.id == asked.get("result")), -1)  # fmt: skip
+        unit = f"{i}" if asked.get("proof") is None else f"{i}/{int(asked['proof'])}"
+        if asked.get("paragraph") is not None:
+            unit = f"p{int(asked['paragraph'])}"
+        a, b = asked.get("span") or (0, 0)
+        return now, unit, (int(a), int(b)) if asked.get("span") else None
+    if now is None or not asked.get("chosen"):
+        raise records.Refused("stale-pdf", "a newer PDF replaced the one this was asked on")
+    return now, *records.again(now, asked["chosen"])
 
 
 def _proposed(doc: Doc, now: records.Compiled, r: texsource.Result) -> str:
@@ -1043,14 +1106,10 @@ def noted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatu
     """A POST to `NOTE`, a new note on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]` of `asked["document"]`) or on paragraph `asked["paragraph"]`, given its quoted source and title, linking back by the result's label or the paragraph's section's (`notes.run`); or to `LABEL`, a suggestion of the person's giving that result `asked["label"]` (`notes.label_edit`). A note on a result without a label links to the one a pending suggestion gives it, else to `asked["label"]` or the one `_proposed` gives, filed as that suggestion in the same act, so the link reaches it once the person keeps it; a label refused is refused before any note is written. A title not given is the result's own name as it prints, else its label, else the paragraph's section's title. The status and the answer: how the note was made (`how`, and `path` or what the command `said`), its `link`, '' for none, and the label it `suggested`, '' for none; the suggestion's `id`; or `{"error": code, "message": why}`."""
     doc = session.named(asked.get("document"))
     build = doc.build
-    now = records.compiled(build.out, build.document)
-    if now is None or asked.get("v") != doc.version():
-        return HTTPStatus.CONFLICT, {"error": "stale-pdf", "message": "a newer PDF replaced the one this was asked on"}
     try:
-        i = next((k for k, r in enumerate(now.results) if r.report is not None and r.report.id == asked.get("result")), -1)  # fmt: skip
-        u = now.unit(
-            f"p{int(asked['paragraph'])}" if asked.get("paragraph") is not None else f"{i}" if i >= 0 else None
-        )
+        now, unit, _ = _aimed(doc, asked)
+        i = unit.partition("/")[0]  # the result, for words in its proof
+        u = now.unit(i)
         if u is None:
             return HTTPStatus.NOT_FOUND, {"error": "no-such-result", "message": "the last good compile has no such result"}  # fmt: skip
         if path == LABEL:
@@ -1062,7 +1121,7 @@ def noted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatu
             )
             old, new = notes.label_edit(u.result.text, given, taken)
             why = f"A label, {given}, so that your notes can link to this result."
-            got = records.file_suggestion(build.quilt, build.document, now, f"{i}", old, new, body=why, by=PERSON)
+            got = records.file_suggestion(build.quilt, build.document, now, i, old, new, body=why, by=PERSON)
             return HTTPStatus.CREATED, {"id": got.id}
         r, suggested, edit = u.result, "", None
         label = r.label if r is not None else u.heading.label if u.heading is not None else ""
@@ -1078,7 +1137,7 @@ def noted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatu
         done = notes.run(build.quilt, req, [f["path"] for f in session.listing()])
         if edit is not None:
             why = f"A label, {suggested}, so that your notes can link to this result."
-            records.file_suggestion(build.quilt, build.document, now, f"{i}", *edit, body=why, by=PERSON)
+            records.file_suggestion(build.quilt, build.document, now, i, *edit, body=why, by=PERSON)
         return HTTPStatus.OK, {"how": done.how, "path": done.path, "said": done.said, "link": req.link, "suggested": suggested}  # fmt: skip
     except (notes.Refused, records.Refused) as no:
         return HTTPStatus.CONFLICT, {"error": no.code, "message": str(no)}
@@ -1142,13 +1201,10 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
             return HTTPStatus.OK, {"act": records.keep(quilt, build.document, build.out, str(asked["id"]), by=PERSON)}
         if path == "/api/redo":
             return HTTPStatus.CREATED, {"id": records.ask(quilt, build.document, build.out, str(asked["id"]), by=PERSON)}  # fmt: skip
-        now = records.compiled(build.out, build.document)
-        if now is None or asked.get("v") != doc.version():
-            return HTTPStatus.CONFLICT, {
-                "error": "stale-pdf",
-                "message": "a newer PDF replaced the one this was filed on",
-            }
         if path == "/api/confirm":
+            now, v = doc.compiled()
+            if now is None or asked.get("v") != v:
+                raise records.Refused("stale-pdf", "a newer PDF replaced the one this was asked on")
             current = texsource.read(build.quilt / build.document, now.report, build.out / ".sources")
             i = next((k for k, r in enumerate(current) if r.report is not None and r.report.id == asked["result"]), -1)
             if i < 0:
@@ -1157,13 +1213,8 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
                 raise records.Refused("changed", "it has changed since the PDF you see; confirm it once that save compiles")  # fmt: skip
             made = confirmations.confirm(build.quilt, build.document, now, current, i, by=PERSON)
             return HTTPStatus.CREATED, {"id": made.id}
-        i = next((k for k, r in enumerate(now.results) if r.report is not None and r.report.id == asked["result"]), -1)
-        unit = f"{i}" if asked.get("proof") is None else f"{i}/{int(asked['proof'])}"
-        if asked.get("paragraph") is not None:
-            unit = f"p{int(asked['paragraph'])}"
+        now, unit, span = _aimed(doc, asked)
         if path == "/api/comments":
-            a, b = asked.get("span") or (0, 0)
-            span = (int(a), int(b)) if asked.get("span") else None
             got: records.Comment | records.Suggestion = records.file_comment(
                 build.quilt,
                 build.document,
@@ -1183,7 +1234,7 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
                 unit,
                 str(asked["old"]),
                 str(asked["new"]),
-                offset=asked.get("at"),
+                offset=span[0] if span else None,
                 body=str(asked.get("body", "")),
                 variant=str(asked.get("variant") or ""),
                 by=PERSON,
@@ -1200,7 +1251,7 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
 
 
 def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to `SELECTION`: where a selection on PDF version `asked["v"]` of `asked["document"]` came from (`pdfmap.pick`), given its page, a point in it (`x`, `y`, PDF points) and its text; the result's id in `/api/report`, with the index of its proof where the words are in one (`proof`), or the paragraph of prose (`paragraph`), all None where the words are in none of them; what the words stand in as the filing box heads it (`head`); the span of its text and the source there (`quote`, '' for the unit whole), and whether a display was taken whole."""
+    """A POST to `SELECTION`: where a selection on PDF version `asked["v"]` of `asked["document"]` came from (`pdfmap.pick`), given its page, a point in it (`x`, `y`, PDF points) and its text; the result's id in `/api/report`, with the index of its proof where the words are in one (`proof`), or the paragraph of prose (`paragraph`), all None where the words are in none of them; what the words stand in as the filing box heads it (`head`); the span of its text and the source there (`quote`, '' for the unit whole), whether a display was taken whole, and what finds the same words again in a later compile (`chosen`, `records.chosen`)."""
     doc = session.named(asked.get("document"))
     try:
         page, x, y, text = int(asked["page"]), float(asked["x"]), float(asked["y"]), str(asked["text"])
@@ -1209,41 +1260,47 @@ def selection(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPS
             "error": "bad-request",
             "message": "the request lacks a field or holds one of the wrong kind",
         }
-    read, now = session.page(doc), records.compiled(doc.build.out, doc.build.document)
-    if read is None or now is None or asked.get("v") != read[0]:
+    read, (found, v) = session.page(doc), doc.compiled()
+    if read is None or found is None or not asked.get("v") == read[0] == v:
         return HTTPStatus.CONFLICT, {
             "error": "stale-pdf",
             "message": "a newer PDF replaced the one this was selected on",
         }
-    got = pdfmap.pick(now.results, now.report, page, x, y, text, read[2], now.prose.paragraphs, read[1])
-    u = now.unit(got.statement) if got is not None else None
-    if got is None or u is None:
+    got = pdfmap.pick(found.results, found.report, page, x, y, text, read[2], found.prose.paragraphs, read[1])
+    if got is None or found.unit(got.statement) is None:
         nothing = {"result": None, "proof": None, "paragraph": None, "head": ""}
         return HTTPStatus.OK, {**nothing, "span": None, "quote": "", "display": False}
-    r = u.result
+    key, span = str(got.statement), got.span
+    u = found.unit(key)
+    assert u is not None, key
     return HTTPStatus.OK, {
-        "result": r.report.id if r is not None and r.report is not None else None,
+        "result": u.result.report.id if u.result is not None and u.result.report is not None else None,
         "proof": u.proof,
-        "paragraph": int(u.key[1:]) if u.key.startswith("p") else None,
+        "paragraph": int(key[1:]) if key.startswith("p") else None,
         "head": resolving.named(u),
-        "span": list(got.span) if got.span else None,
-        "quote": u.text[got.span[0] : got.span[1]] if got.span else "",
+        "span": list(span) if span else None,
+        "quote": u.text[span[0] : span[1]] if span else "",
         "display": got.display,
+        "chosen": records.chosen(found, key, span),
     }
 
 
 def looking(session: Session, crop: bool = False) -> dict[str, Any]:
-    """`/api/here`: where the person is reading, as the viewer last said (`Session.told`), read against the last good compile of the document on screen.
+    """`/api/here`: where the person is reading, as the viewer they last moved in said (`Session.reading`), read against the last good compile of the document on screen.
 
-    `document` is the one Docs' tab shows, None where it shows another file or none, and `open` every document the viewers have open. `place` is None before a viewer has said; else it holds the view, the file of Docs' tab shown, None for no tab open, whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
+    `document` is the one in the tab that viewer's Docs shows or, in another view, last showed, None where that tab holds another file or there is none, and `open` every document the viewers have open. `place` is None before a viewer has said; else it holds the view, the file of Docs' tab shown, None for no tab open, whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
     """
-    told, alive = session.told(), [d for d in session.opened() if documents.holds(session.quilt, d)]
-    doc = session.doc(told[0]["opened"]) if told is not None and told[0]["opened"] else None
+    viewer, opened = session.reading()
+    doc = session.doc(viewer.shown[0]) if viewer is not None and viewer.shown else None
     out: dict[str, Any] = {"quilt": str(session.quilt), "document": doc.build.document if doc else None, "place": None}
-    out["open"] = alive
-    if told is None:
+    out["open"] = [d for d in opened if documents.holds(session.quilt, d)]
+    if viewer is None or viewer.place is None:
         return out
-    place, age = told
+    place = viewer.place
+    front = viewer.shown[0] if viewer.shown else None
+    if place["opened"] != front and (front or documents.holds(session.quilt, str(place["opened"]))):
+        place = here.place({"view": place["view"], "opened": front})  # a tab opened, shown or closed since it was said
+    age = time.monotonic() - viewer.placed
     said: dict[str, Any] = {k: place[k] for k in ("view", "opened", "verbatim")} | {"age": round(age)}
     out["place"] = said
     if words := place.get("passage"):
@@ -1311,14 +1368,15 @@ def passage(session: Session, words: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def waits(session: Session) -> dict[str, Any]:
-    """`/api/waiting`: what waits on every document and in the library, what was decided lately (`waiting.listed`), and, for each document an item is on, its PDF's version and what that PDF prints (`printed`); and how many records stand on each document no compile here has placed (`unplaced`)."""
+    """`/api/waiting`: what waits on every document and in the library, what was decided lately (`waiting.listed`), and, for each document an item is on, its PDF's version and what that PDF prints (`printed`); and how many records stand on each document no compile here has placed (`unplaced`), and on each that is no document of the quilt now (`gone`)."""
     outs = {d: session.named(d).build.out for d in documents.listed(session.quilt)}
     items, decided = waiting.listed(session.quilt, outs)
     pdfs: dict[str, dict[str, Any]] = {}
     for name in {i["document"] for i in (*items, *decided)} - {""}:
         if (got := session.named(name).report()) is not None:
             pdfs[name] = {"v": got[1], "printed": got[0].get("printed", {})}
-    return {"pdfs": pdfs, "items": items, "decided": decided, "unplaced": waiting.unplaced(session.quilt, outs)}
+    fresh, gone = waiting.unplaced(session.quilt, outs)
+    return {"pdfs": pdfs, "items": items, "decided": decided, "unplaced": fresh, "gone": gone}
 
 
 def page(session: Session, rel: str, listed: dict[str, str | None], opened: Sequence[str]) -> dict[str, Any] | None:

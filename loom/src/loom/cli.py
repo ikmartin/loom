@@ -84,7 +84,7 @@ def main() -> None:
 def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None) -> None:
     r"""Show a quilt in loom's viewer: its files, and each LaTeX document you open as its PDF, compiled again on every save, with its comments and suggestions, until interrupted.
 
-    A document is any .tex file with \documentclass and \begin{document}. Each opens from the file tree in a tab of its own, compiled when you open it and after each save of a file it reads while its tab is open, one document at a time, the one on screen first; one you have not open costs nothing. The tabs are kept for the quilt, and a quilt with one document opens it the first time. A document compiles with latexmk, pdfLaTeX, XeLaTeX or LuaLaTeX as quilt.toml or its own % !TEX program line says, and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement.
+    A document is any .tex file that holds \begin{document}, with \documentclass in it or in a file it reads by \input or \include. Each opens from the file tree in a tab of its own, compiled when you open it and after each save of a file it reads while its tab is open, one document at a time, the one on screen first; one you have not open costs nothing. The tabs are kept for the quilt, and a quilt with one document opens it the first time. A document compiles with latexmk, pdfLaTeX, XeLaTeX or LuaLaTeX as quilt.toml or its own % !TEX program line says, and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement.
 
     Beside it are the quilt's files: a PDF opens in the same reader and a Markdown or Org file as its page, rendered again on every save, each in a tab of its own beside the documents', and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
@@ -197,7 +197,11 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         n = len(formal.declarations(named[0]))
         lean = [f"Lean, for the {n} declaration{'s' if n != 1 else ''} its \\lean names:", *(f"  {x}" for x in lean)]
     root = (quilt / document).parent
-    click.echo(resolving.describe(named[0], results, report, root, folder, status.said() if status else "", lean))
+    said = resolving.describe(named[0], results, report, root, folder, status.said() if status else "", lean)
+    if resolving.shown(named[0].file, folder) != document:  # a file several documents may read
+        head, *rest = said.split("\n")
+        said = "\n".join([f"{head}, in {document}", *rest])
+    click.echo(said)
     mine = notes.index(quilt, files.shown(quilt))
     linked = list(dict.fromkeys(n for key in named[0].labels for n in notes.linking(mine, label=key)))
     if linked:
@@ -609,10 +613,11 @@ def _unit(c: Compiled, key: str) -> Unit:
 
 
 def _head(u: Unit, document: str) -> str:
-    """A unit as the agent's commands name it, with its first line: `Lemma 2.8 (draft.tex:120)`, `the proof of Lemma 2.8 (draft.tex:124)`."""
+    """A unit as the agent's commands name it, with its first line: `Lemma 2.8 (draft.tex:120)`, `the proof of Lemma 2.8 (draft.tex:124)`; and the document it is of where its file is another, which several may read: `Lemma 2.8 (sections/cycles.tex:4) in draft.tex`."""
     from loom import resolve as resolving
 
-    return f"{resolving.named(u)} ({_where(u.file, u.begin, document)})"
+    where = _where(u.file, u.begin, document)
+    return f"{resolving.named(u)} ({where})" + ("" if where.rpartition(":")[0] == document else f" in {document}")
 
 
 def _where(file: str, line: int, document: str) -> str:
@@ -660,8 +665,16 @@ def _nowhere(quilt: Path, query: str, command: str) -> NoReturn:
     found = documents.listed(quilt)
     if not found:
         raise click.UsageError(f"no .tex file in {quilt} begins a document")
-    listed = ", ".join(found[:5]) + (f" or {len(found) - 5} more" if len(found) > 5 else "")
-    click.echo(resolve.refusal(query, [], listed, "", command), err=True)
+
+    def some(of: list[str], word: str) -> str:
+        return ", ".join(of[:5]) + (f" {word} {len(of) - 5} more" if len(of) > 5 else "")
+
+    done = documents.compiled(quilt)
+    if read := [d for d in found if d in done]:
+        click.echo(resolve.refusal(query, [], some(read, "or"), "", command), err=True)
+    if fresh := [d for d in found if d not in done]:
+        them = "they print are" if len(fresh) > 1 else "it prints are"
+        click.echo(f"{some(fresh, 'and')} {'have' if len(fresh) > 1 else 'has'} not compiled here, so the numbers {them} not known, and {query!r} may be among them. loom serve compiles a document when the person opens it in the viewer; until then, ask by a label or FILE:LINE.", err=True)  # fmt: skip
     sys.exit(2)
 
 

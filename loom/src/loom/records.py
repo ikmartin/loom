@@ -11,10 +11,11 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
 from typing import Any
 
-from loom import anchoring, door, person, quiltfile, texreport, texsource
+from loom import anchoring, door, person, quiltfile, resolve, texreport, texsource
 
 #: The log of comments, quilt-relative.
 COMMENTS = Path(".loom") / "comments.jsonl"
@@ -890,17 +891,27 @@ def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
         spot = spots.get(id, Spot("removed"))
         if spot.state != "stale":
             raise Refused("not-stale", "only a stale suggestion is redone; this one stands where it can be kept")
-        if now is not None and (u := now.unit(spot.statement)) is not None and s.made(u.text):
+        if now is not None and made(s, spot, now, cache(lambda: current(quilt, document, out, now))):
             raise Refused("made", "its new text already stands in the source, so nothing is left to redo")
-        made = door.draw("t", logs.tasks)
-        door.append(quilt / TASKS, {**_event(made, "asked", by), "document": document, "kind": "redo", "record": id})
-        return made
+        task = door.draw("t", logs.tasks)
+        door.append(quilt / TASKS, {**_event(task, "asked", by), "document": document, "kind": "redo", "record": id})
+        return task
 
 
 def _file(
     quilt: Path, log: Path, prefix: str, document: str, at: Compiled, unit: str, by: str, fields: dict[str, Any]
 ) -> str:
-    """Append a `filed` event under the lock, its id drawn from what the logs hold; `on` names the unit as `ON` says."""
+    """Append a `filed` event under the lock, its id drawn from what the logs hold; `on` names the unit as `ON` says (`names`)."""
+    on = names(at, unit)
+    with door.lock(quilt):
+        records = read(quilt)
+        rid = door.draw(prefix, {*records.comments, *records.suggestions})
+        door.append(quilt / log, {**_event(rid, "filed", by), "document": document, "on": on, **fields})
+    return rid
+
+
+def names(at: Compiled, unit: str) -> dict[str, Any]:
+    """What names the unit `unit` of `at` so that a later compile finds it again, as a record keeps it under `on` (`On`)."""
     u = _unit(at, unit)
     if u.result is not None:
         r, i = u.result, int(unit.partition("/")[0])
@@ -912,11 +923,41 @@ def _file(
         on = {"version": at.version, "statement": j, "env": "prose", "label": "", "fingerprint": g.fingerprint}
         on |= {"file": g.file, "section": [h.name, h.label, h.title] if h else ["", "", ""]}
         on["paragraph"] = sum(x.section == g.section for x in at.prose.paragraphs[:j])
-    with door.lock(quilt):
-        records = read(quilt)
-        rid = door.draw(prefix, {*records.comments, *records.suggestions})
-        door.append(quilt / log, {**_event(rid, "filed", by), "document": document, "on": on, **fields})
-    return rid
+    return on
+
+
+def chosen(at: Compiled, unit: str, span: tuple[int, int] | None) -> dict[str, Any]:
+    """What names words chosen in `at`, the span `span` of the unit `unit` or the whole of it for None, so that `again` finds them in a later compile."""
+    print = texsource.fingerprint(_unit(at, unit).text)
+    return {"on": names(at, unit), "print": print, "quote": _unit(at, unit).text[slice(*span or (0, 0))], "span": span}
+
+
+def again(at: Compiled, was: dict[str, Any]) -> tuple[str, tuple[int, int] | None]:
+    """The unit of `at` that words chosen in an earlier compile stand in (`chosen`), and their span in its text, None for the unit whole.
+
+    Raises
+    ------
+    Refused
+        Where that unit is gone or could be one of several, no longer holds the words once as they were, or, chosen whole, reads otherwise than it did.
+    """
+    section, quote = was["on"].get("section"), str(was["quote"])
+    u = at.unit(_found(On(**{**was["on"], "section": tuple(section) if section else None, "since": ()}), at))
+    if u is None:
+        raise Refused("moved", "a save since you chose these words changed or removed the passage they stood in")
+    same = texsource.fingerprint(u.text) == was["print"]
+    if same and (not quote or u.text[slice(*was["span"])] == quote):
+        return u.key, (int(was["span"][0]), int(was["span"][1])) if quote else None
+    if not quote or u.text.count(quote) != 1:
+        raise Refused("moved", f"a save since you chose these words changed them in {resolve.named(u)}")
+    return u.key, (u.text.index(quote), u.text.index(quote) + len(quote))
+
+
+def made(s: Suggestion, spot: Spot, now: Compiled, later: Callable[[], Compiled]) -> bool:
+    """Whether a suggestion still pending and stale at `spot` of the last good compile `now` has its new text standing in the source as it is now (`current`, which `later` gives), so nothing is left to redo (`Suggestion.made`)."""
+    if not s.pending or spot.state != "stale":
+        return False
+    u = later().unit(_carry([s], now, {s.id: spot}, later())[s.id].statement)
+    return u is not None and s.made(u.text)
 
 
 def _event(rid: str, event: str, by: str, act: str | None = None) -> dict[str, Any]:

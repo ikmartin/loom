@@ -12,12 +12,8 @@ from collections.abc import Collection, Sequence
 from pathlib import Path, PurePosixPath
 
 from loom import files, records, resolve, texreport
-from loom.tex import Build, begins
+from loom.tex import Build, begins, follow, scan
 
-#: A file TeX reads where this stands, in text without its comments.
-_READS = re.compile(r"\\(?:input|include|subfile)(?![A-Za-z@])\s*(?:\{([^{}]*)\}|([^\s{}\\%]+))")
-_LABEL = re.compile(r"\\label(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}")
-_COMMENT = re.compile(r"(?<!\\)%.*")
 #: A file and a line in it, as grep gives them.
 _PLACE = re.compile(r"(?P<file>.+):\d+")
 
@@ -37,7 +33,9 @@ def listed(quilt: Path, names: Collection[str] | None = None) -> list[str]:
     list of str
         Each `.tex` file the viewer lists (`files.shown`) that begins a document (`tex.begins`), quilt-relative and sorted.
     """
-    return [f for f in (files.shown(quilt) if names is None else names) if f.endswith(".tex") and begins(quilt / f)]
+    return [
+        f for f in (files.shown(quilt) if names is None else names) if f.endswith(".tex") and begins(quilt / f, quilt)
+    ]
 
 
 def compiled(quilt: Path) -> dict[str, Path]:
@@ -47,27 +45,20 @@ def compiled(quilt: Path) -> dict[str, Path]:
 
 
 def holds(quilt: Path, rel: str) -> bool:
-    """Whether the quilt-relative `rel` is one of the quilt's documents, read from that file alone: a path written as the quilt lists it, leading nowhere outside it."""
+    """Whether the quilt-relative `rel` is one of the quilt's documents, read from that file and those it reads: a path written as the quilt lists it, leading nowhere outside it."""
     plain = rel.endswith(".tex") and not os.path.isabs(rel) and os.path.normpath(rel) == rel and not files.hidden(rel)
-    return plain and (quilt / rel).resolve().is_relative_to(quilt.resolve()) and begins(quilt / rel)
+    return plain and (quilt / rel).resolve().is_relative_to(quilt.resolve()) and begins(quilt / rel, quilt)
 
 
 def reads(quilt: Path, document: str) -> set[str]:
     r"""The `.tex` files a document reads, itself among them: those its last good compile read, and those its source names by `\input`, `\include` and `\subfile` as it stands."""
-    known = {f for f in Build(quilt, document).inputs() if f.endswith(".tex")} | {document}
-    folder, waiting = PurePosixPath(document).parent, list(known)
-    while waiting:
-        for name in _source(quilt / waiting.pop())[0]:
-            rel = os.path.normpath(folder / (name if name.endswith(".tex") else f"{name}.tex"))
-            if rel not in known and not rel.startswith("..") and (quilt / rel).is_file():
-                known.add(rel)
-                waiting.append(rel)
-    return known
+    known = (f for f in Build(quilt, document).inputs() if f.endswith(".tex"))
+    return set(follow(quilt, document, known))
 
 
 def labels(quilt: Path, document: str) -> dict[str, str]:
     """Each label a document holds, in its source as it stands or its last good compile, with the head the result it names printed there, '' for none."""
-    found = {label: "" for f in reads(quilt, document) for label in _source(quilt / f)[1]}
+    found = {label: "" for f in reads(quilt, document) for label in scan(quilt / f).labels}
     return found | _heads(Build(quilt, document).report)
 
 
@@ -140,25 +131,6 @@ def _finds(quilt: Path, document: str, query: str) -> bool | None:
     now = records.current(quilt, document, build.out, at)
     folder = PurePosixPath(document).parent.as_posix().removeprefix(".")
     return bool(resolve.find(now.results, at.report, query, folder) or resolve.find_prose(now.prose, query, folder))
-
-
-def _source(path: Path) -> tuple[frozenset[str], frozenset[str]]:
-    """The files a `.tex` file names to be read where it stands, as it names them, and its labels; neither from a comment."""
-    try:
-        st = path.stat()
-    except OSError:
-        return frozenset(), frozenset()
-    return _scanned(path, st.st_mtime_ns, st.st_size)
-
-
-@functools.lru_cache(maxsize=512)
-def _scanned(path: Path, mtime: int, size: int) -> tuple[frozenset[str], frozenset[str]]:
-    try:
-        text = _COMMENT.sub("", path.read_text(encoding="utf-8", errors="replace"))
-    except OSError:
-        return frozenset(), frozenset()
-    named = ((m[1] if m[1] is not None else m[2]).strip() for m in _READS.finditer(text))
-    return frozenset(n for n in named if n), frozenset(m[1].strip() for m in _LABEL.finditer(text))
 
 
 def _heads(report: Path) -> dict[str, str]:
