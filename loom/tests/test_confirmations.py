@@ -349,22 +349,25 @@ def test_the_person_confirms_from_the_viewer_s_page_and_sees_it_go_stale_after_a
         assert listed()[lemma + 1]["state"] == "unconfirmed"
         q.edit("has n minus one edges.", "has n minus one edges.\\todo{}")
         q.compile()
+        (q.out / "main.pdf").write_bytes(b"%PDF again")
+        v = session.named("main.tex").version()  # the PDF that compile put in the last one's place
+        assert v != 1
         status, said = _post(
-            port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma + 1}).encode(), own
+            port, "/api/confirm", json.dumps({"document": "main.tex", "v": v, "result": lemma + 1}).encode(), own
         )
         assert status == 409 and json.loads(said)["message"].endswith("\\todo at main.tex line 21")
         assert listed()[lemma + 1]["todos"] == [{"file": "main.tex", "line": 21, "text": ""}]
         q.edit("A cubic graph has a cycle,", "A cubic graph has two cycles,")  # saved, not yet compiled
         status, said = _post(
-            port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma}).encode(), own
+            port, "/api/confirm", json.dumps({"document": "main.tex", "v": v, "result": lemma}).encode(), own
         )
         assert status == 409 and json.loads(said)["error"] == "changed"
         assert (
-            _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 2, "result": lemma}).encode(), own)[0]
+            _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma}).encode(), own)[0]
             == 409
         )
         assert (
-            _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": 99}).encode(), own)[0]
+            _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": v, "result": 99}).encode(), own)[0]
             == 404
         )
         withdrawn = _post(port, "/api/withdraw", json.dumps({"id": json.loads(made)["id"]}).encode(), own)

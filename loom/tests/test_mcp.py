@@ -13,7 +13,7 @@ from typing import Any
 from loom import mcp, records
 from loom.cli import AGENT_COMMANDS
 from loom.tex import Build
-from test_here import served  # noqa: F401
+from test_here import _place, served  # noqa: F401
 from test_pdfmap import out  # noqa: F401
 from test_records import SOURCE, Quilt
 
@@ -86,8 +86,6 @@ def test_what_the_person_has_open_comes_back_with_its_crop_as_an_image_and_leave
     served: tuple[Path, int], out: Path
 ) -> None:
     quilt, port = served
-    from test_serve import _post
-
     place = {
         "view": "docs",
         "opened": "main.tex",
@@ -96,7 +94,7 @@ def test_what_the_person_has_open_comes_back_with_its_crop_as_an_image_and_leave
         "bottom": {"page": 1, "y": 600},
         "selection": None,
     }
-    _post(port, "/api/here", json.dumps(place).encode(), f"http://127.0.0.1:{port}")
+    assert _place(port, place) == 204
     [got] = talk(quilt, calling(1, "loom_here"))
     text, image = got["result"]["content"]
     assert text["text"].splitlines()[1:] == ["In view: Lemma 1 (main.tex:5–7); Lemma 2 (main.tex:8–12).", "A crop of the region is attached."]  # fmt: skip
