@@ -1,6 +1,5 @@
 [project]
-# a name of its own, not `loomtex`, so that installing this tree as a tool refuses, unless forced, to overwrite the `loom` of the author's installed v0.1
-name = "loom-v02"
+name = "loomtex"
 dynamic = ["version"]
 description = "loom: a research workspace in which papers, notes, references, code and agents meet at the level of individual statements"
 requires-python = ">=3.11"

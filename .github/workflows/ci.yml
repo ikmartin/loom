@@ -1,10 +1,12 @@
-name: v0.2
+name: ci
 
-# loom v0.2's checks, on every push to the branch v0.2 and on no other branch, since v0.1's workflows keep to main: the package's tests, with Emacs for its Org exports, ruff and mypy over the Pythons it supports; the tests that compile TeX in a TeX Live container; the viewer's svelte-check, unit tests, build, and the built page in Chromium, served by vite preview and, for the tests of its headers, by loom serve itself; hardwrap.py over what the push added; and that every principle cited exists, the viewer keeps its words in its words files, and nothing names a machine's own paths.
+# loom's checks, on every push to main and every pull request into it: the package's tests, with Emacs for its Org exports, ruff and mypy over the Pythons it supports; the tests that compile TeX in a TeX Live container; the viewer's svelte-check, unit tests, build, and the built page in Chromium, served by vite preview and, for the tests of its headers, by loom serve itself; hardwrap.py over what the push added; and that every principle cited exists, the viewer keeps its words in its words files, and nothing names a machine's own paths.
 
 on:
   push:
-    branches: [v0.2]
+    branches: [main]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -89,13 +91,14 @@ jobs:
         with:
           fetch-depth: 0 # the base hardwrap.py diffs against
       - name: the base hardwrap.py judges from
-        # the commit the push moved v0.2 from; a first push (whose `before` is all zeros) or a force push that dropped `before` falls back to where v0.2 left main
+        # a pull request's base, else the commit the push moved main from; where neither is here, as after a force push, the commit before this one
         env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
         run: |
-          base="$BEFORE"
+          base="${PR_BASE:-$BEFORE}"
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            base="$(git merge-base HEAD origin/main)"
+            base="$(git rev-parse HEAD~1)"
           fi
           echo "HARDWRAP_BASE=$base" >> "$GITHUB_ENV"
       - run: python3 scripts/checks/hardwrap.py

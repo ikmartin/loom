@@ -80,7 +80,7 @@ Two habits make the passes cheap. **Verify, do not recall**: check a command's o
 
 ## This workspace
 
-**On the `v0.2` branch:** v0.1's code is not here (it is at the tag `v0.1`), and v0.2's design is `docs/plans/0.33-v0.2.md` and `docs/plans/v0.2-spine.md`, not `docs/design/`. `AGENTS.md` opens with the details.
+**This is v0.2:** v0.1's code is not here (its last commit is e95e0ad95), and the design is `docs/plans/0.33-v0.2.md` and `docs/plans/v0.2-spine.md`, not `docs/design/`. `AGENTS.md` opens with the details.
 
 This is one repository holding `loom` (the Python CLI, in `loom/`), its viewer (Svelte, in `viewer/`), and the documents that govern them: the design (`docs/design/`), the specifications (`docs/specs/`), the contributor guide, the work queue, the plans, and the committed example quilts under `demos/`. The old design book is deleted; its decision records are frozen in `docs/design/decision-records-frozen.md`. Each codebase keeps its own build and tests, and the viewer ships inside loom.
 

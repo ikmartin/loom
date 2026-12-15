@@ -4,29 +4,31 @@ Loom is a place to do mathematics with an AI agent beside you: to read papers, l
 
 ## Install
 
-On a Mac, paste this line into Terminal:
+Loom has no release yet, so it is installed from this repository, on a Mac or Linux. It needs [uv](https://docs.astral.sh/uv/), Node 22, and a TeX distribution with `latexmk`; Org notes are drawn by Emacs, where you have it.
 
 ```sh
-curl -LsSf https://github.com/ikmartin/loom/releases/latest/download/install.sh | sh
+git clone https://github.com/ikmartin/loom && cd loom
+(cd viewer && npm ci && npm run build)
+uv tool install --editable ./loom
 ```
 
-It needs no password and nothing installed first. It installs loom with its own TeX (about 400 MB), puts Loom in your Applications folder, and opens it. That is the only thing you type: from then on everything happens in Loom's window. To update, paste the same line again.
+To update, pull, build the viewer again and run the last line with `--force`.
 
 ## Quilts
 
-A quilt is a folder for one piece of research: the papers you write or read, and your notes on them. Loom opens on Your quilts, where New quilt makes one; open it and drop your paper's folder or a PDF on it. A quilt has four views:
+A quilt is a folder for one piece of research: the papers you write or read, and your notes on them. Any folder will do. Run `loom serve --open` in it, and loom opens in your browser with four views:
 
-- **Docs**: your documents, typeset, with comments on their words.
-- **Library**: the papers you rely on, to read, annotate and cite.
-- **Web**: every result and what it rests on.
+- **Docs**: your files. A LaTeX document shows as its PDF, compiled again on each save; Markdown and Org notes show typeset.
+- **Library**: the works you cite, and the results in them.
+- **Web**: how your results rest on each other, not built yet.
 - **Review**: what waits for your decision, such as edits proposed to your text.
 
 ## Your agent
 
-Connect Claude, or another agent, from the chip at the foot of a quilt's column. Its edits to your documents wait in Review, and a kept edit can be undone. An agent you connect works with your permissions on your Mac, so connect only one you trust.
+`loom add-modes` places loom's instructions and skills in the quilt for Claude Code. An agent comments on your words and proposes edits to them; each edit waits in Review until you keep or discard it, and a kept one can be undone. `[agents] deny` in `quilt.toml` names the places agents may not write.
 
 ## Alpha
 
 Loom is alpha: a quilt may break between versions, so keep your work backed up. To report a problem, open an issue on this repository.
 
-Working on loom itself: read `AGENTS.md`, then `docs/contributing.md`. Licences: `LICENSE` and `loom/NOTICE`.
+Working on loom itself: read `AGENTS.md`. Loom and its documents are under the GPL, version 3 or later (`LICENSE`); the viewer is under the AGPL, version 3 or later (`viewer/LICENSE`).

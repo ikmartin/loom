@@ -216,7 +216,7 @@ wheels = [
 ]
 
 [[package]]
-name = "loom-v02"
+name = "loomtex"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

@@ -1,5 +1,7 @@
 # Contributing
 
+**This describes v0.1.** v0.2, which is on `main` now, is set up as the README says and checked by the steps of `.github/workflows/ci.yml`; `scripts/verify`, `scripts/regen` and the release steps below are v0.1's and are gone.
+
 For anyone, person or agent, changing loom or its viewer. What loom is and why lives in `docs/design/`; the viewer interface lives in `docs/specs/`, which wins on shapes; what is not done is in `docs/work-queue/README.md`.
 
 ## The repository

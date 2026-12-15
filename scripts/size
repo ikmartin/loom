@@ -3,7 +3,7 @@
 
 Usage:
     scripts/size                  the working tree
-    scripts/size --since REF      and the change since REF, for a task's hand-over (`--since v0.2`)
+    scripts/size --since REF      and the change since REF, for a task's hand-over (`--since main`)
 
 A line is a non-blank line of a text file git would commit (tracked, or untracked and not ignored). A package's `src/` is source, except a `*.test.*`, `*.spec.*` or `*.e2e.*` file there, which is tests, as is all of its `tests/`; its configuration and lock files are counted by neither.
 """
