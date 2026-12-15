@@ -16,13 +16,16 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 import pytest
 
-from conftest import needs_tex
+from conftest import needs_tex, serving
 from loom import records, review
 from loom.review import _markable
-from loom.serve import Session, listen
+from loom.serve import listen
 from loom.tex import Build
 from test_serve import _get, _post, _until
 from test_texreport import paper
+
+#: A request for the review copy, naming its document.
+BODY = b'{"document": "main.tex"}'
 
 DOC = r"""\documentclass{amsart}
 \newtheorem{lemma}{Lemma}
@@ -206,7 +209,7 @@ def test_the_review_copy_is_asked_for_from_the_viewer_s_page_alone_and_outdated_
     tmp_path: Path,
 ) -> None:
     q, build = quilt_with(tmp_path)
-    session = Session(build, poll=0.05, look=0.05)
+    session = serving(build, poll=0.05, look=0.05)
     session.start()
     server = listen(session, tmp_path, 0)
     port = server.server_address[1]
@@ -216,8 +219,8 @@ def test_the_review_copy_is_asked_for_from_the_viewer_s_page_alone_and_outdated_
         s = suggest(q, build, 0, "ends here.", "ends right here.")
         state = _until(session, lambda x: x["review"] > state["review"])
         own = f"http://127.0.0.1:{port}"
-        assert _post(port, "/api/review", b"{}", "http://attacker.example")[0] == 403
-        assert _post(port, "/api/review", b"{}", own, site=None)[0] == 403
+        assert _post(port, "/api/review", BODY, "http://attacker.example")[0] == 403
+        assert _post(port, "/api/review", BODY, own, site=None)[0] == 403
         assert _get(port, "/api/review")[0] == 404
         status, headers, body = _post_with_headers(port, own)
         said = json.loads(headers["X-Loom-Review"])
@@ -245,7 +248,7 @@ def _post_with_headers(port: int, origin: str) -> tuple[int, dict[str, str], byt
 
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
     headers = {"Host": f"127.0.0.1:{port}", "Origin": origin, "Sec-Fetch-Site": "same-origin"}
-    conn.request("POST", "/api/review", body=b"{}", headers={**headers, "Content-Type": "application/json"})
+    conn.request("POST", "/api/review", body=BODY, headers={**headers, "Content-Type": "application/json"})
     res = conn.getresponse()
     out = res.status, dict(res.getheaders()), res.read()
     conn.close()

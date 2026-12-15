@@ -14,10 +14,10 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from conftest import needs_tex
+from conftest import needs_tex, serving
 from loom import person
 from loom.cli import main
-from loom.serve import Session, listen, outlines, unbuilt
+from loom.serve import Session, listen, outlines, placed, unbuilt
 from loom.tex import Build, Outcome
 
 #: One PDF point in TeX's scaled points, as the hooks write positions.
@@ -54,7 +54,7 @@ class FakeBuild:
     def __init__(self, tmp: Path, outcomes: list[Outcome]) -> None:
         self.quilt = tmp / "quilt"
         self.quilt.mkdir()
-        (self.quilt / "main.tex").write_text("\\documentclass{article}", encoding="utf-8")
+        (self.quilt / "main.tex").write_text("\\documentclass{article}\\begin{document}", encoding="utf-8")
         self.document = "main.tex"
         self.out = tmp
         self.pdf = tmp / "main.pdf"
@@ -95,13 +95,18 @@ BROKEN = Outcome(False, 0.1, "Undefined control sequence.\nl.3 \\foo", "main.tex
 
 
 def _until(session: Session, test: Callable[[dict[str, Any]], bool], timeout: float = 10.0) -> dict[str, Any]:
-    """The first state of `session` that passes `test`, following it as the viewer does."""
+    """The first state of `session` that passes `test`, following it as the viewer does, with how its one open document stands beside it."""
     end = time.monotonic() + timeout
-    state = session.state()
+
+    def now(since: int | None = None, wait: float = 0) -> dict[str, Any]:
+        state = session.state(since, wait)
+        return {**state, **(next(iter(state["docs"].values())) if len(state["docs"]) == 1 else {})}
+
+    state = now()
     while not test(state):
         left = end - time.monotonic()
         assert left > 0, state
-        state = session.state(state["version"], wait=left)
+        state = now(state["version"], left)
     return state
 
 
@@ -111,7 +116,7 @@ def started(tmp_path: Path) -> Iterator[Callable[[list[Outcome]], tuple[Session,
 
     def start(outcomes: list[Outcome]) -> tuple[Session, FakeBuild]:
         build = FakeBuild(tmp_path, outcomes)
-        session = Session(build, poll=0.02, look=0.05)  # type: ignore[arg-type]
+        session = serving(build, poll=0.02, look=0.05)
         session.start()
         sessions.append(session)
         return session, build
@@ -124,14 +129,18 @@ def started(tmp_path: Path) -> Iterator[Callable[[list[Outcome]], tuple[Session,
 def test_a_save_compiles_and_a_failed_save_keeps_the_last_good_pdf(started: Any) -> None:
     session, build = started([GOOD, BROKEN, GOOD])
     first = _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
-    assert first["last"]["ok"] and first["document"] == "main.tex" and session.pdf() == (b"%PDF 1", 1)
+    assert (
+        first["last"]["ok"]
+        and list(first["docs"]) == ["main.tex"]
+        and session.named("main.tex").pdf() == (b"%PDF 1", 1)
+    )
     build.saved()
     failed = _until(session, lambda s: s["last"] is not None and not s["last"]["ok"])
-    assert failed["pdf"] == 1 and session.pdf() == (b"%PDF 1", 1)
+    assert failed["pdf"] == 1 and session.named("main.tex").pdf() == (b"%PDF 1", 1)
     assert failed["last"] == {"ok": False, "seconds": 0.1, "message": BROKEN.message, "file": "main.tex", "line": 3}
     build.saved()
     mended = _until(session, lambda s: s["pdf"] == 2 and not s["compiling"])
-    assert mended["last"]["ok"] and session.pdf() == (b"%PDF 3", 2)
+    assert mended["last"]["ok"] and session.named("main.tex").pdf() == (b"%PDF 3", 2)
 
 
 def test_saves_during_a_compile_compile_once_more_after_it(started: Any) -> None:
@@ -161,7 +170,7 @@ def test_a_compile_that_changes_nothing_keeps_the_pdf_s_version(started: Any) ->
 def test_the_last_good_pdf_of_an_earlier_session_shows_at_once(tmp_path: Path, started: Any) -> None:
     (tmp_path / "main.pdf").write_bytes(b"%PDF earlier")
     session, build = started([BROKEN])
-    assert session.pdf() == (b"%PDF earlier", 1)
+    assert session.named("main.tex").pdf() == (b"%PDF earlier", 1)
     assert not _until(session, lambda s: s["last"] is not None)["last"]["ok"]
 
 
@@ -200,8 +209,8 @@ def test_the_http_api_serves_the_state_the_pdf_and_the_viewer(tmp_path: Path, st
     try:
         _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
         status, _, body = _get(port, "/api/state")
-        assert status == 200 and json.loads(body)["pdf"] == 1
-        status, headers, body = _get(port, "/api/pdf?v=1")
+        assert status == 200 and json.loads(body)["docs"]["main.tex"]["pdf"] == 1
+        status, headers, body = _get(port, "/api/pdf?document=main.tex&v=1")
         assert (status, headers["Content-Type"], headers["X-Loom-Pdf"], body) == (
             200,
             "application/pdf",
@@ -213,7 +222,7 @@ def test_the_http_api_serves_the_state_the_pdf_and_the_viewer(tmp_path: Path, st
         assert _get(port, "/../secret.txt")[2].endswith(b"<main></main>")
         assert _get(port, "/%2e%2e/secret.txt")[2].endswith(b"<main></main>")
         assert _get(port, "/api/nothing")[0] == 404
-        assert _get(port, "/api/pdf", host="attacker.example:80")[0] == 403
+        assert _get(port, "/api/pdf?document=main.tex", host="attacker.example:80")[0] == 403
         assert _get(port, "/api/state", host=f"localhost:{port}")[0] == 200
     finally:
         server.shutdown()
@@ -229,7 +238,7 @@ def test_every_file_of_the_viewer_is_served_with_the_content_policy_its_build_wr
     (viewer / "index.html").write_text(
         f'<head><meta http-equiv="content-security-policy" content="{policy}"></head>', encoding="utf-8"
     )
-    server = listen(Session(None, quilt=tmp_path), viewer, 0)
+    server = listen(Session(tmp_path), viewer, 0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -256,7 +265,7 @@ def test_the_viewer_s_page_is_served_in_the_person_s_theme_so_its_first_paint_is
         f'<!doctype html>\n<html lang="en">\n\t<head>\n<meta http-equiv="content-security-policy" content="{policy}"></head><body></body></html>',
         encoding="utf-8",
     )
-    server = listen(Session(None, quilt=tmp_path), viewer, 0)
+    server = listen(Session(tmp_path), viewer, 0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -285,15 +294,18 @@ def test_the_report_is_served_with_its_pdf_and_a_superseded_version_is_refused(t
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
-        status, headers, body = _get(port, "/api/report?v=1")
+        status, headers, body = _get(port, "/api/report?document=main.tex&v=1")
         assert (status, headers["Content-Type"]) == (200, "application/json")
         [lemma] = json.loads(body)["results"]
         assert (lemma["printed"], lemma["labels"], lemma["lines"]) == ("Lemma 1", ["one"], [4, 6])
         build.saved()
         _until(session, lambda s: s["pdf"] == 2 and not s["compiling"])
-        assert _get(port, "/api/report?v=1")[0] == 409 and _get(port, "/api/pdf?v=1")[0] == 409
-        assert json.loads(_get(port, "/api/report?v=2")[2])["results"][0]["printed"] == "Lemma 2"
-        assert _get(port, "/api/pdf?v=2")[2] == b"%PDF 2"
+        assert (
+            _get(port, "/api/report?document=main.tex&v=1")[0] == 409
+            and _get(port, "/api/pdf?document=main.tex&v=1")[0] == 409
+        )
+        assert json.loads(_get(port, "/api/report?document=main.tex&v=2")[2])["results"][0]["printed"] == "Lemma 2"
+        assert _get(port, "/api/pdf?document=main.tex&v=2")[2] == b"%PDF 2"
     finally:
         server.shutdown()
         server.server_close()
@@ -331,7 +343,7 @@ def test_the_quilt_s_files_are_listed_a_pdf_served_and_another_file_opened_in_it
     try:
         status, _, body = _get(port, "/api/files")
         listed = json.loads(body)
-        assert (status, listed["quilt"], listed["document"]) == (200, "quilt", "main.tex")
+        assert (status, listed["quilt"]) == (200, "quilt")
         opens = {f["path"]: f["opens"] for f in listed["files"]}
         assert opens["main.tex"] == "document" and opens["figures/plot.pdf"] == "pdf"
         assert opens["table.xlsx"] == "app" and ".secret.pdf" not in opens
@@ -423,8 +435,8 @@ def test_the_pdf_is_not_found_before_one_is_made(tmp_path: Path, started: Any) -
     server = listen(session, tmp_path, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        assert _get(server.server_address[1], "/api/pdf")[0] == 404
-        assert _get(server.server_address[1], "/api/report")[0] == 404
+        assert _get(server.server_address[1], "/api/pdf?document=main.tex")[0] == 404
+        assert _get(server.server_address[1], "/api/report?document=main.tex")[0] == 404
     finally:
         server.shutdown()
         server.server_close()
@@ -437,59 +449,30 @@ def test_a_quilt_s_saves_reach_the_served_pdf(tmp_path: Path) -> None:
     q.mkdir()
     doc = q / "main.tex"
     doc.write_text("\\documentclass{article}\n\\begin{document}\nOne.\n\\end{document}\n", encoding="utf-8")
-    session = Session(Build(q, "main.tex"), poll=0.05)
+    session = serving(Build(q, "main.tex"), poll=0.05)
     session.start()
     try:
         first = _until(session, lambda s: s["pdf"] == 1 and not s["compiling"], 120)
         assert first["last"]["ok"]
-        at = session.place({"file": "main.tex", "line": "3"})
+        at = placed(session.named("main.tex"), {"file": "main.tex", "line": "3"})
         assert at is not None and at["page"] == 1
-        assert session.place({"page": "1", "y": str(at["y"] + 2)}) == {"file": "main.tex", "line": 3}
-        good = session.pdf()
+        assert placed(session.named("main.tex"), {"page": "1", "y": str(at["y"] + 2)}) == {
+            "file": "main.tex",
+            "line": 3,
+        }
+        good = session.named("main.tex").pdf()
         assert good is not None and good[0].startswith(b"%PDF")
         doc.write_text(
             "\\documentclass{article}\n\\begin{document}\n\\nosuchmacro\n\\end{document}\n", encoding="utf-8"
         )
         failed = _until(session, lambda s: s["last"] is not None and not s["last"]["ok"], 60)
         assert failed["last"]["message"].startswith("Undefined control sequence.") and failed["last"]["line"] == 3
-        assert session.pdf() == good
+        assert session.named("main.tex").pdf() == good
         doc.write_text("\\documentclass{article}\n\\begin{document}\nTwo.\n\\end{document}\n", encoding="utf-8")
         mended = _until(session, lambda s: s["pdf"] == 2 and not s["compiling"], 60)
-        assert mended["last"]["ok"] and session.pdf() != good
+        assert mended["last"]["ok"] and session.named("main.tex").pdf() != good
     finally:
         session.stop()
-
-
-def test_serve_refuses_a_main_that_names_no_file(tmp_path: Path) -> None:
-    result = CliRunner().invoke(main, ["serve", str(tmp_path), "--main", "nothere.tex"])
-    assert result.exit_code == 2 and "nothere.tex is not a file in" in result.output, result.output
-
-
-def test_serve_shows_the_main_document_quilt_toml_names_and_with_none_named_of_two_shows_the_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Of two drafts, `loom serve` shows the one `quilt.toml` names, follows it there, and is held to `--main` for one run; with none named it starts with no document and says how to choose one."""
-    for name in ("a.tex", "b.tex"):
-        (tmp_path / name).write_text("\\documentclass{article}\\begin{document}\\end{document}", encoding="utf-8")
-    monkeypatch.setattr("loom.cli.shutil.which", lambda name: "/bin/latexmk")
-    started: list[Session] = []
-
-    def refuse(session: Session, *args: Any, **kwargs: Any) -> None:
-        started.append(session)
-        raise OSError("stop")
-
-    monkeypatch.setattr("loom.serve.listen", refuse)
-    result = CliRunner().invoke(main, ["serve", str(tmp_path)])
-    assert (
-        "2 files begin a document and quilt.toml names none: a.tex, b.tex; choose the main one in Settings"
-        in result.output
-    )
-    assert started[-1].build is None and not started[-1].pinned
-    (tmp_path / "quilt.toml").write_text('[tex]\nmain = "b.tex"\n', encoding="utf-8")
-    CliRunner().invoke(main, ["serve", str(tmp_path)])
-    assert started[-1].build is not None and started[-1].build.document == "b.tex" and not started[-1].pinned
-    CliRunner().invoke(main, ["serve", str(tmp_path), "--main", "a.tex"])
-    assert started[-1].build is not None and started[-1].build.document == "a.tex" and started[-1].pinned
 
 
 def test_serve_says_at_start_that_the_viewer_is_not_built_and_still_starts(
@@ -536,17 +519,17 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
     (q / "solution.tex").write_text("\\section{Not a document}\n", encoding="utf-8")
     (q / "run.py").write_text("print(1)\n", encoding="utf-8")
     (q / "macros.sty").write_text("\\newcommand{\\RR}{\\mathbb{R}}\n", encoding="utf-8")
-    session = Session(None, quilt=q, look=0.05)
+    session = Session(q, look=0.05)
     session.start()
     server = listen(session, tmp_path, 0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         state = json.loads(_get(port, "/api/state")[2])
-        assert (state["document"], state["pdf"], state["compiling"]) == (None, None, False)
+        assert state["docs"] == {}
         listed = json.loads(_get(port, "/api/files")[2])
         opens = {f["path"]: f["opens"] for f in listed["files"]}
-        assert listed["document"] is None and listed["folders"] == [{"path": "ideas", "empty": True}]
+        assert listed["folders"] == [{"path": "ideas", "empty": True}]
         assert (opens["lessons/one.md"], opens["solution.tex"], opens["lessons/plot.png"]) == (
             "markup",
             "source",
@@ -570,8 +553,8 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
             "/api/source?path=run.py",
             "/api/page?path=../notes/lessons/one.md",
             "/api/file?path=run.py",
-            "/api/pdf",
-            "/api/place?page=1&y=10",
+            "/api/pdf?document=solution.tex",
+            "/api/place?document=lessons/one.md&page=1&y=10",
         ):
             assert _get(port, refused)[0] == 404, refused
         (q / "lessons/one.md").write_text("# One, edited\n", encoding="utf-8")
@@ -606,36 +589,26 @@ def test_serve_serves_a_quilt_without_a_document_and_resolve_refuses_one(
 
     monkeypatch.setattr("loom.serve.listen", lambda *a, **k: Stopped())
     result = CliRunner().invoke(main, ["serve", str(tmp_path), "--viewer", str(viewer)])
-    assert result.exit_code == 0 and "(no document; Ctrl-C to stop)" in result.output, result.output
+    assert result.exit_code == 0 and "(no documents; Ctrl-C to stop)" in result.output, result.output
     result = CliRunner().invoke(main, ["resolve", "--quilt", str(tmp_path), "Lemma 1"])
     assert result.exit_code == 2 and "no .tex file in" in result.output
 
 
-@needs_tex
-def test_settings_choose_the_main_document_and_a_mark_in_the_tree_denies_a_folder_in_claude_code_s_file(
-    tmp_path: Path,
+def test_a_mark_in_the_tree_denies_a_folder_in_claude_code_s_file_and_compiles_nothing(
+    tmp_path: Path, started: Any
 ) -> None:
-    """Of two drafts and none named, the session shows the files alone; `/api/quilt` names the drafts, and a POST naming one shows and compiles it at once, a hand-written comment in `quilt.toml` kept. A POST to `/api/deny` keeps agents out of a folder, in `/api/files`' marks and in Claude Code's permission file, and a second lets them back, neither compiling the paper again."""
-    q = tmp_path / "q"
-    (q / "notes").mkdir(parents=True)
-    for name in ("a.tex", "b.tex"):
-        (q / name).write_text("\\documentclass{article}\\begin{document}" + name + "\\end{document}", encoding="utf-8")
+    """A POST to `/api/deny` keeps agents out of a folder, in `/api/files`' marks and in Claude Code's permission file, and a second lets them back, a hand-written comment in `quilt.toml` kept and no document compiled again."""
+    session, build = started([GOOD])
+    q = build.quilt
+    (q / "notes").mkdir()
     (q / "notes/x.md").write_text("x\n", encoding="utf-8")
     (q / "quilt.toml").write_text("# shared with my coauthors\n", encoding="utf-8")
-    compiled: list[Outcome] = []
-    session = Session(None, quilt=q, poll=0.05, look=0.05, told=compiled.append)
-    session.start()
     server = listen(session, tmp_path, 0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{port}"
+    _until(session, lambda s: s["pdf"] == 1 and not s["compiling"])
     try:
-        shown = json.loads(_get(port, "/api/quilt")[2])
-        assert shown["documents"] == ["a.tex", "b.tex"] and shown["document"] is None
-        status, body = _post(port, "/api/quilt", b'{"tex": {"main": "b.tex"}}', origin)
-        assert status == 200 and json.loads(body)["settings"]["tex"]["main"] == "b.tex"
-        _until(session, lambda s: s["document"] == "b.tex" and s["pdf"] is not None and not s["compiling"], 60)
-        assert (q / "quilt.toml").read_text(encoding="utf-8") == '# shared with my coauthors\n\n[tex]\nmain = "b.tex"\n'
         status, body = _post(port, "/api/deny", b'{"path": "notes", "folder": true}', origin)
         assert status == 200 and json.loads(body)["denied"]["notes"] == {"by": "/notes/", "always": False, "own": True}
         rules = json.loads((q / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
@@ -646,8 +619,8 @@ def test_settings_choose_the_main_document_and_a_mark_in_the_tree_denies_a_folde
         assert _post(port, "/api/deny", b'{"path": "elsewhere", "folder": true}', origin)[0] == 404
         assert _post(port, "/api/deny", b'{"path": "quilt.toml"}', origin)[0] == 409
         time.sleep(0.5)
-        assert len(compiled) == 1  # where agents may write is no source of the paper's
+        assert build.compiles == 1  # where agents may write is no source of the paper's
+        assert (q / "quilt.toml").read_text(encoding="utf-8").startswith("# shared with my coauthors\n")
     finally:
         server.shutdown()
         server.server_close()
-        session.stop()

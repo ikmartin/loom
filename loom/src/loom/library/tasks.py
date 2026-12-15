@@ -15,7 +15,7 @@ from loom.library import store
 KINDS = {"digest": "digest this work", "stubs": "read this work's stubs"}
 
 
-def ask(quilt: Path, kind: str, work: str, *, by: str, document: str = "") -> str:
+def ask(quilt: Path, kind: str, work: str, *, by: str) -> str:
     """Ask an agent to digest work `work` or read its stubs; the task's id.
 
     Raises
@@ -36,7 +36,7 @@ def ask(quilt: Path, kind: str, work: str, *, by: str, document: str = "") -> st
             raise records.Refused("no-stubs", f"{store.entry_key(ref.body)} holds no stub to read")
         made = door.draw("t", records.read(quilt).tasks)
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
-        entry = {"id": made, "event": "asked", "time": stamp, **records.signed(by), "document": document}
+        entry = {"id": made, "event": "asked", "time": stamp, **records.signed(by), "document": ""}
         door.append(quilt / records.TASKS, {**entry, "kind": kind, "record": work})
     return made
 

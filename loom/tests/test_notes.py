@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from conftest import serving
 from loom import allow, markup, notes, org, person, quiltfile, records
 from loom.cli import main
 from loom.notes import Refused
-from loom.serve import Session, listen
+from loom.serve import listen
 from loom.tex import Build
 from test_records import Quilt, Served
 from test_serve import _get, _post
@@ -133,8 +134,8 @@ def test_with_no_command_a_note_is_written_in_the_folder_as_its_notes_are_writte
 
 def test_the_notes_folder_is_a_folder_inside_the_quilt(tmp_path: Path) -> None:
     for bad in ("../elsewhere", "/abs", "~/notes", ".hidden", "", "a/../../b"):
-        assert quiltfile.why_not(tmp_path, "notes", "folder", bad), bad
-    assert quiltfile.why_not(tmp_path, "notes", "folder", "zettel/inbox/") is None
+        assert quiltfile.why_not("notes", "folder", bad), bad
+    assert quiltfile.why_not("notes", "folder", "zettel/inbox/") is None
     assert quiltfile.read(tmp_path).settings["notes"]["folder"] == "notes"
 
 
@@ -206,7 +207,7 @@ def test_a_label_is_suggested_after_a_result_s_note_else_before_its_first_words_
 def test_new_note_and_add_a_label_through_the_server(tmp_path: Path, asked: list[str]) -> None:
     """A note on the labelled lemma links back to it; the unlabelled one takes a label as the person's suggestion, which Keep alone writes."""
     q = Quilt(tmp_path)
-    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(q), poll=0.05, look=0.05)
     session.start()
     server = listen(session, q.root, 0)
     port = server.server_address[1]
@@ -219,37 +220,50 @@ def test_new_note_and_add_a_label_through_the_server(tmp_path: Path, asked: list
 
     try:
         first, second = (r.report.id for r in q.now().results[:2] if r.report is not None)
-        status, made = post("/api/note", {"v": 1, "result": first, "quote": "an even cycle"})
+        status, made = post("/api/note", {"document": "main.tex", "v": 1, "result": first, "quote": "an even cycle"})
         assert status == 200 and made["how"] == "wrote" and (made["link"], made["suggested"]) == ("loom:cycle", "")
         assert (q.root / made["path"]).read_text() == "# cycle\n\n> an even cycle\n\n<loom:cycle>\n"
         listed = json.loads(_get(port, "/api/notes")[2])
         assert listed["folder"] == "notes" and [(n["path"], n["labels"]) for n in listed["notes"]] == [(made["path"], ["cycle"])]  # fmt: skip
-        assert post("/api/note", {"v": 2, "result": first})[1]["error"] == "stale-pdf"
-        assert post("/api/note", {"v": 1, "result": first}, origin="http://attacker.example")[0] == 403
-        assert json.loads(_get(port, f"/api/label?v=1&result={second}")[2]) == {"label": "lem:every-planar-graph-has"}
-        assert json.loads(_get(port, f"/api/label?v=1&result={first}")[2]) == {"label": "cycle"}
-        assert _get(port, f"/api/label?v=2&result={first}")[0] == 409
+        assert post("/api/note", {"document": "main.tex", "v": 2, "result": first})[1]["error"] == "stale-pdf"
+        assert (
+            post("/api/note", {"document": "main.tex", "v": 1, "result": first}, origin="http://attacker.example")[0]
+            == 403
+        )
+        assert json.loads(_get(port, f"/api/label?document=main.tex&v=1&result={second}")[2]) == {
+            "label": "lem:every-planar-graph-has"
+        }
+        assert json.loads(_get(port, f"/api/label?document=main.tex&v=1&result={first}")[2]) == {"label": "cycle"}
+        assert _get(port, f"/api/label?document=main.tex&v=2&result={first}")[0] == 409
         before = q.main.read_text()
-        status, bare = post("/api/note", {"v": 1, "result": second, "title": "Planar"})
+        status, bare = post("/api/note", {"document": "main.tex", "v": 1, "result": second, "title": "Planar"})
         assert (bare["link"], bare["suggested"]) == ("loom:lem:every-planar-graph-has", "lem:every-planar-graph-has")
         assert q.main.read_text() == before and (q.root / bare["path"]).read_text().endswith(
             "<loom:lem:every-planar-graph-has>\n"
         )
-        status, again = post("/api/note", {"v": 1, "result": second})
+        status, again = post("/api/note", {"document": "main.tex", "v": 1, "result": second})
         assert again["suggested"] == "lem:every-planar-graph-has", (
             "the label waiting is linked to again, not proposed anew"
         )
         waiting = [x for x in records.read(q.root).suggestions.values() if "\\label{" in x.new]
         assert [x.new.split("}")[0] for x in waiting] == ["\\label{lem:every-planar-graph-has"]
-        assert json.loads(_get(port, f"/api/label?v=1&result={second}")[2]) == {"label": "lem:every-planar-graph-has"}
+        assert json.loads(_get(port, f"/api/label?document=main.tex&v=1&result={second}")[2]) == {
+            "label": "lem:every-planar-graph-has"
+        }
         assert post("/api/discard", {"id": waiting[0].id})[0] == 200
         written = sorted((q.root / "notes").iterdir())
-        assert post("/api/note", {"v": 1, "result": second, "label": "cycle"})[1]["error"] == "bad-label"
+        assert (
+            post("/api/note", {"document": "main.tex", "v": 1, "result": second, "label": "cycle"})[1]["error"]
+            == "bad-label"
+        )
         assert sorted((q.root / "notes").iterdir()) == written, "a label refused writes no note"
-        status, filed = post("/api/label", {"v": 1, "result": second, "label": "lem:planar"})
+        status, filed = post("/api/label", {"document": "main.tex", "v": 1, "result": second, "label": "lem:planar"})
         assert status == 201 and q.main.read_text() == before
-        assert post("/api/label", {"v": 1, "result": second, "label": "cycle"})[1]["error"] == "bad-label"
-        assert post("/api/keep", {"id": filed["id"]})[0] == 200
+        assert (
+            post("/api/label", {"document": "main.tex", "v": 1, "result": second, "label": "cycle"})[1]["error"]
+            == "bad-label"
+        )
+        assert post("/api/keep", {"document": "main.tex", "id": filed["id"]})[0] == 200
         assert "\\begin{lemma}\n\\label{lem:planar} Every planar graph" in q.main.read_text()
         status, said = post("/api/settings", {"notes": {"command": "ed {link}"}})
         assert status == 200 and asked == ["ed {link}"] and notes.command() == "ed {link}"
@@ -268,20 +282,22 @@ def test_an_agent_finds_a_note_by_its_title_id_or_path_and_a_result_lists_the_no
     (q.root / "notes/two.md").write_text("# Even cycles\n", encoding="utf-8")
     (q.root / "notes/other.md").write_text("# Other\n\n[x](even.org)\n", encoding="utf-8")
     run = CliRunner()
-    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "0E1F"])
-    assert got.exit_code == 0 and got.output.startswith("notes/even.org: Even cycles\n  id 0e1f\n  links to cycle")
+    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--document", "main.tex", "0E1F"])
+    assert got.exit_code == 0 and got.output.startswith(
+        "notes/even.org: Even cycles\n  id 0e1f\n  links to Lemma 1 (cycle)"
+    )
     assert "linked from notes/other.md: Other" in got.output
-    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "Even cycles"])
+    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--document", "main.tex", "Even cycles"])
     assert got.exit_code == 2 and "names 2 of the person's notes" in got.output
-    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "OTHER"])
+    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--document", "main.tex", "OTHER"])
     assert got.exit_code == 0 and "links to notes/even.org: Even cycles" in got.output
-    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "no such note"])
+    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--document", "main.tex", "no such note"])
     assert (
         got.exit_code == 2
         and "none of the person's notes" in got.output
         and "its exact title or its path" in got.output
     )
-    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "Lemma 1"])
+    got = run.invoke(main, ["resolve", "--quilt", str(q.root), "--document", "main.tex", "Lemma 1"])
     assert got.exit_code == 0 and got.output.endswith(
         "Linked from 1 of the person's notes:\n  notes/even.org  Even cycles\n"
     )

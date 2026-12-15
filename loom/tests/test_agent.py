@@ -14,9 +14,10 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from conftest import serving
 from loom import cli, confirmations, records, resolve
 from loom.cli import AGENT, AGENT_COMMANDS, main
-from loom.serve import Session, listen
+from loom.serve import listen
 from loom.tex import Build
 from test_formal import ran
 from test_lean import _project
@@ -196,7 +197,7 @@ def test_a_result_no_compile_has_read_and_a_quilt_never_compiled_are_refused(q: 
     assert (
         code == 1
         and err
-        == "Error: no compile of main.tex has reported its results yet: loom serve compiles it on each save, and the person runs it\n"
+        == "Error: no compile of main.tex has reported its results yet: loom serve compiles it while the person has it open in the viewer\n"
     )
 
 
@@ -260,7 +261,7 @@ def test_no_string_in_loom_turned_a_tex_command_into_a_control_character() -> No
 
 @pytest.fixture
 def served(q: Quilt) -> Iterator[tuple[Quilt, int]]:
-    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(q), poll=0.05, look=0.05)
     session.start()
     server = listen(session, q.root, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -309,7 +310,9 @@ def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
     before, log = q.main.read_bytes(), (q.root / records.SUGGESTIONS).read_bytes()
     tried("/api/keep")
     assert q.main.read_bytes() == before and (q.root / records.SUGGESTIONS).read_bytes() == log
-    assert _post(port, "/api/keep", json.dumps({"id": sid}).encode(), own)[0] == 200  # the person, from the page
+    assert (
+        _post(port, "/api/keep", json.dumps({"document": "main.tex", "id": sid}).encode(), own)[0] == 200
+    )  # the person, from the page
     kept, log = q.main.read_bytes(), (q.root / records.SUGGESTIONS).read_bytes()
     assert kept == before.replace(b"an even cycle", b"a cycle")
     tried("/api/undo")
@@ -330,6 +333,7 @@ def test_an_agent_cannot_confirm_a_result_s_lean_by_any_route_whatever_name_it_d
     own = f"http://127.0.0.1:{port}"
     q.edit(LEMMA, LEMMA + " \\lean{G.cycle}")
     q.compile()
+    q.out.joinpath("main.pdf").write_bytes(b"%PDF 2")
     _project(q.root / "lean", "g", "G", "theorem G.cycle : True := trivial\n")
     ran(q.root, [{"name": "G.cycle", "module": "G", "verdict": "accepted"}])
     monkeypatch.setenv("CLAUDECODE", "1")
@@ -343,11 +347,14 @@ def test_an_agent_cannot_confirm_a_result_s_lean_by_any_route_whatever_name_it_d
     for how in FORGED:
         for name in DECLARED:
             origin = own if how["origin"] == "own" else how["origin"]
-            body = json.dumps({"v": 1, "result": lemma, **name}).encode()
+            body = json.dumps({"document": "main.tex", "v": 1, "result": lemma, **name}).encode()
             assert _post(port, "/api/confirm", body, origin, site=how["site"])[0] == 403, (how, name)
     assert not (q.root / confirmations.CONFIRMATIONS).exists()
     assert run(q, "resolve", "Lemma 1")[1].split("\n")[4].startswith("  the person's confirmation: none")
-    assert _post(port, "/api/confirm", json.dumps({"v": 1, "result": lemma}).encode(), own)[0] == 201  # the person
+    assert (
+        _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma}).encode(), own)[0]
+        == 201
+    )  # the person
     (made,) = logged(q, confirmations.CONFIRMATIONS)
     said = run(q, "resolve", "Lemma 1")[1].split("\n")[4]
     assert made["by"] == "person" and said.startswith(f"  the person's confirmation of {confirmations.day(str(made['time']))}: current")  # fmt: skip

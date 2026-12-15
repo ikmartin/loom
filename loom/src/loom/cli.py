@@ -8,7 +8,7 @@ import signal
 import sys
 import webbrowser
 from pathlib import Path
-from typing import TYPE_CHECKING, NoReturn, overload
+from typing import TYPE_CHECKING, NoReturn
 
 import click
 
@@ -17,8 +17,8 @@ from loom import __version__
 if TYPE_CHECKING:
     from loom.records import Compiled, Unit
 
-#: What `--main` says, wherever a command takes it.
-MAIN = "The document, a .tex file in the quilt. Default: the main document quilt.toml names, else the one .tex file that begins a document, with \\documentclass and \\begin{document}."
+#: What `--document` says, wherever a command takes it.
+DOCUMENT = "The document meant, a .tex file of the quilt that begins one. Default: the one document it can be; where several fit, the one the person has open in loom's viewer, and where that does not settle it the command refuses and lists them."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
 AGENT_COMMANDS = ("resolve", "comment", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
@@ -69,12 +69,6 @@ def main() -> None:
 @main.command()
 @click.argument("quilt", default=".", type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option(
-    "--main",
-    "document",
-    metavar="FILE",
-    help=MAIN,
-)
-@click.option(
     "--port",
     type=click.IntRange(0, 65535),
     default=None,
@@ -87,35 +81,25 @@ def main() -> None:
     hidden=True,
     help="The built viewer to serve, for work on it.",
 )
-def serve(quilt: Path, document: str | None, port: int | None, open_browser: bool, viewer: Path | None) -> None:
-    r"""Show a quilt's main document as its PDF, compiled again on every save, with its comments and suggestions, until interrupted.
+def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None) -> None:
+    r"""Show a quilt in loom's viewer: its files, and each LaTeX document you open as its PDF, compiled again on every save, with its comments and suggestions, until interrupted.
 
-    The main document is the one quilt.toml names, chosen in the viewer's Settings and followed as it changes; --main shows another for this run alone, and a quilt with several documents and none named shows its files until one is chosen. It compiles with latexmk, pdfLaTeX, XeLaTeX or LuaLaTeX as quilt.toml or the document's own % !TEX program line says, and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement. A quilt with no document shows its files alone.
+    A document is any .tex file with \\documentclass and \\begin{document}. Each opens from the file tree in a tab of its own, compiled when you open it and after each save of a file it reads while its tab is open, one document at a time, the one on screen first; one you have not open costs nothing. The tabs are kept for the quilt, and a quilt with one document opens it the first time. A document compiles with latexmk, pdfLaTeX, XeLaTeX or LuaLaTeX as quilt.toml or its own % !TEX program line says, and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement.
 
-    Beside it are the quilt's files: a PDF opens in the same reader and a Markdown or Org file as its page, rendered again on every save, each in a tab of its own beside the document's, and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
+    Beside it are the quilt's files: a PDF opens in the same reader and a Markdown or Org file as its page, rendered again on every save, each in a tab of its own beside the documents', and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
     """
-    from loom import here, records
+    from loom import documents, here
     from loom.serve import DEFAULT_PORT, VIEWER, Session, listen, say, unbuilt
-    from loom.tex import Build
 
     quilt = quilt.resolve()
-    pinned = document is not None
-    try:
-        document = _document(quilt, document, needed=False)
-    except _Several as several:
-        document = None
-        click.echo(f"loom serve: {several}; choose the main one in Settings, under Quilt", err=True)
-    if document is not None and shutil.which("latexmk") is None:
-        raise click.ClickException("latexmk is not on PATH: install TeX Live, or put its programs on PATH")
+    found = len(documents.listed(quilt))
+    if found and shutil.which("latexmk") is None:
+        click.echo("loom serve: latexmk is not on PATH, so no document compiles: install TeX Live, or put its programs on PATH", err=True)  # fmt: skip
     viewer = viewer or VIEWER
     if line := unbuilt(viewer):
         click.echo(line, err=True)
     port = DEFAULT_PORT if port is None else port
-    build = None
-    if document is not None:
-        document = Path(document).as_posix()
-        build = Build(quilt, document, carry=records.carry(quilt, document))
-    session = Session(build, quilt=quilt, told=say, pinned=pinned)
+    session = Session(quilt, told=say)
     try:
         server = listen(session, viewer, port)
     except OSError as exc:
@@ -123,7 +107,7 @@ def serve(quilt: Path, document: str | None, port: int | None, open_browser: boo
             f"cannot listen on port {port}: {exc.strerror or exc}; pass --port N for another"
         ) from None
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    click.echo(f"loom serve: {url}  ({document or 'no document'}; Ctrl-C to stop)", err=True)
+    click.echo(f"loom serve: {url}  ({found or 'no'} document{'' if found == 1 else 's'}; Ctrl-C to stop)", err=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     session.start()
     announced = here.announce(quilt, server.server_address[1])
@@ -169,33 +153,31 @@ def here_(quilt: Path) -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="The quilt's folder. Default: the current one.",
 )
-@click.option("--main", "document", metavar="FILE", help=MAIN)
+@click.option("--document", metavar="FILE", help=DOCUMENT)
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
-    r"""Show the result of the main document that WHAT names, what it uses, what uses it and the person's notes that link to it; or the section or paragraph of prose it names; or one of the person's notes; or the library's node.
+    r"""Show the result of a document that WHAT names, what it uses, what uses it and the person's notes that link to it; or the section or paragraph of prose it names; or one of the person's notes; or the library's node.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer. Where WHAT names nothing in the document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer. Where several documents hold what WHAT names, as drafts of one paper do, the answer is the one's the person has open in loom's viewer, else a list of them, each to be named with --document. Where WHAT names nothing in any document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
     """
-    from loom import confirmations, files, formal, notes, texreport, texsource
+    from loom import confirmations, documents, files, formal, notes, texreport, texsource
     from loom import resolve as resolving
     from loom.tex import Build
 
     quilt = quilt.resolve()
     query = _query(quilt, what)
-    try:
-        document = _document(quilt, document)
-    except click.UsageError:
-        _in_notes(quilt, query, {})
-        raise
+    document = _document(quilt, document, query, "loom resolve")
+    if document is None:
+        _in_notes(quilt, query)
+        _in_library(quilt, query)
+        _nowhere(quilt, query, "loom resolve")
     build = Build(quilt, document)
     folder = Path(document).parent.as_posix().removeprefix(".")
     if not build.report.is_file() or not (build.sources / Path(document).name).is_file():
-        _in_notes(quilt, query, {})
-        _in_library(quilt, query)
-        raise click.ClickException(
-            f"no compile of {document} has reported its results yet: loom serve compiles it on each save, and the person runs it"
-        )
+        if query not in documents.labels(quilt, document):
+            _in_notes(quilt, query)
+            _in_library(quilt, query)
+        raise click.ClickException(_uncompiled(document))
     report = texreport.read(build.report)
-    heads = {key: r.printed for r in report.results for key in r.labels if r.printed}
     results = texsource.read(quilt / document, report, build.sources)
     named = resolving.find(results, report, query, folder)
     if not named:
@@ -203,7 +185,7 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         if len(found := resolving.find_prose(prose, query, folder)) == 1:
             return click.echo(resolving.describe_prose(found[0], prose, (quilt / document).parent, folder))
     if not named:
-        _in_notes(quilt, query, heads)
+        _in_notes(quilt, query)
         _in_library(quilt, query)
     if len(named) != 1:
         click.echo(resolving.refusal(query, named, document, folder), err=True)
@@ -247,11 +229,11 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="The quilt's folder. Default: the current one.",
 )
-@click.option("--main", "document", metavar="FILE", help=MAIN)
+@click.option("--document", metavar="FILE", help=DOCUMENT)
 def comment(
     what: tuple[str, ...], says: str, quote: str, variant: str, reply: str, quilt: Path, document: str | None
 ) -> None:
-    """File an agent's comment on words of the main document, or on a result, a proof or a paragraph whole; or, with --reply, reply in a comment's or a suggestion's thread.
+    """File an agent's comment on words of a document, or on a result, a proof or a paragraph whole; or, with --reply, reply in a comment's or a suggestion's thread.
 
     WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save. A reply goes in its record's flat thread, which the person reads on its card; the person's reply to an agent is a task for one, in .loom/tasks.jsonl.
     """
@@ -269,7 +251,7 @@ def comment(
         return click.echo(f"Replied in the thread of {reply}; the person reads it on its card in loom's viewer.")
     if not what:
         raise click.UsageError("Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply")
-    document = _document(quilt, document)
+    document = _aimed(quilt, document, what, "loom comment")
     kept = _variant(quilt, "comment", variant)
     at, u = _target(quilt, document, what, quote, "loom comment")
     try:
@@ -307,11 +289,11 @@ def comment(
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="The quilt's folder. Default: the current one.",
 )
-@click.option("--main", "document", metavar="FILE", help=MAIN)
+@click.option("--document", metavar="FILE", help=DOCUMENT)
 def suggest(
     what: tuple[str, ...], old: str, new: str, why: str, redoes: str, variant: str, quilt: Path, document: str | None
 ) -> None:
-    """File an agent's suggestion on words of the main document: its words OLD to become NEW.
+    """File an agent's suggestion on words of a document: its words OLD to become NEW.
 
     WHAT is what loom resolve takes, as loom comment takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the suggestion or leaves it in loom's viewer; keeping, undoing and discarding are theirs alone, and no command does any of them.
     """
@@ -319,7 +301,9 @@ def suggest(
 
     old, new, why = _stdin(old=old, new=new, why=why)
     quilt = quilt.resolve()
-    document = _document(quilt, document)
+    if document is None and (was := records.read(quilt).suggestions.get(redoes)) is not None:
+        document = was.document
+    document = _aimed(quilt, document, what, "loom suggest")
     words = old if new != old else ""  # an edit that says nothing goes on its unit whole, for the records to refuse
     kept = _variant(quilt, "suggestion", variant)
     at, u = _target(quilt, document, what, words, "loom suggest")
@@ -360,16 +344,18 @@ def add_modes(quilt: Path) -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="The quilt's folder. Default: the current one.",
 )
-@click.option("--main", "document", metavar="FILE", help=MAIN)
+@click.option("--document", metavar="FILE", help=DOCUMENT)
 def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
-    r"""Write the main document's leanblueprint blueprint, OUT/blueprint/src, from its results and loom's records.
+    r"""Write a document's leanblueprint blueprint, OUT/blueprint/src, from its results and loom's records.
 
-    content.tex holds each result as the paper writes it, under the paper's sections, with its label, its \lean, and as \uses the results its statement and its proof use (by \uses or a reference); macros/common.tex holds the paper's environments and its own macros. Both are written afresh on each run, from the paper as it stands against its last good compile; the paper is never touched. \leanok is set from loom's records alone, never from the paper: on a statement once the person has confirmed that its Lean statement says what the paper says, and on its proof once, besides, Lean accepted every declaration its \lean names on Lean's standard axioms alone, in a check of lean/ as it stands. Beside them, the files leanblueprint web and leanblueprint pdf read (web.tex, print.tex, plastex.cfg, latexmkrc, macros/) are written where they are not there, loading the packages the paper loads, and are yours to change after. OUT is the folder that holds blueprint/, as a Lean project's root holds it for leanblueprint; default a folder in loom's cache, which the answer names. A blueprint inside the quilt adds two .tex files that begin a document, so loom serve then needs --main.
+    content.tex holds each result as the paper writes it, under the paper's sections, with its label, its \lean, and as \uses the results its statement and its proof use (by \uses or a reference); macros/common.tex holds the paper's environments and its own macros. Both are written afresh on each run, from the paper as it stands against its last good compile; the paper is never touched. \leanok is set from loom's records alone, never from the paper: on a statement once the person has confirmed that its Lean statement says what the paper says, and on its proof once, besides, Lean accepted every declaration its \lean names on Lean's standard axioms alone, in a check of lean/ as it stands. Beside them, the files leanblueprint web and leanblueprint pdf read (web.tex, print.tex, plastex.cfg, latexmkrc, macros/) are written where they are not there, loading the packages the paper loads, and are yours to change after. OUT is the folder that holds blueprint/, as a Lean project's root holds it for leanblueprint; default a folder in loom's cache, which the answer names. A blueprint inside the quilt adds two documents to it that hold the paper's labels, so a command may then ask which document you mean.
     """
     from loom import formal
 
     quilt = quilt.resolve()
-    document = _document(quilt, document)
+    document = _document(quilt, document, None, "loom blueprint")
+    if document is None:
+        raise click.UsageError(f"no .tex file in {quilt} begins a document")
     try:
         done = formal.blueprint(quilt, document, out, agent=any(os.environ.get(m) for m in AGENT_MARKERS))
     except formal.Refused as no:
@@ -498,14 +484,15 @@ def lean_fetch(quilt: Path | None) -> None:
         click.echo(f"  {line}")
 
 
-def _in_notes(quilt: Path, query: str, heads: dict[str, str]) -> None:
+def _in_notes(quilt: Path, query: str) -> None:
     """Say the note a query names and exit, 0 for one and 2 for several; return where it names none."""
-    from loom import files, notes
+    from loom import documents, files, notes
 
-    found = notes.index(quilt, files.shown(quilt))
+    listed = files.shown(quilt)
+    found = notes.index(quilt, listed)
     named = notes.found(found, query)
     if len(named) == 1:
-        click.echo(notes.described(named[0], found, heads))
+        click.echo(notes.described(named[0], found, documents.held(quilt, documents.listed(quilt, listed))))
         sys.exit(0)
     if named:
         click.echo(f"{query!r} names {len(named)} of the person's notes; ask again with one's path:", err=True)
@@ -544,9 +531,7 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
     build = Build(quilt, document)
     at = records.compiled(build.out, document)
     if at is None:
-        raise click.ClickException(
-            f"no compile of {document} has reported its results yet: loom serve compiles it on each save, and the person runs it"
-        )
+        raise click.ClickException(_uncompiled(document))
     now = records.current(quilt, document, build.out, at)
     query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
     named = resolving.find(now.results, at.report, query, folder)
@@ -658,38 +643,53 @@ def _stdin(**texts: str) -> tuple[str, ...]:
     return tuple(texts.values())
 
 
-class _Several(click.UsageError):
-    """Several .tex files begin a document and `quilt.toml` names none of them."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(f"{message}; pass --main FILE, or the person chooses the main one in the viewer's Settings")
-        self.said = message
-
-    def __str__(self) -> str:
-        return self.said
+def _uncompiled(document: str) -> str:
+    return f"no compile of {document} has reported its results yet: loom serve compiles it while the person has it open in the viewer"
 
 
-@overload
-def _document(quilt: Path, document: str | None) -> str: ...
-@overload
-def _document(quilt: Path, document: str | None, needed: bool) -> str | None: ...
-def _document(quilt: Path, document: str | None, needed: bool = True) -> str | None:
-    """The quilt's main document, quilt-relative: `--main`'s, checked, else the one `quilt.toml` names, else the one .tex file that begins a document; refused where there are several, and where there is none unless the document is not `needed`."""
-    from loom.tex import NoMainDocument, main_document
+def _aimed(quilt: Path, document: str | None, what: tuple[str, ...], command: str) -> str:
+    """The document a command files on (`_document`), a document never compiled here counted among those WHAT may name; refused, exit 2, where none fits."""
+    query = _query(quilt, what)
+    return _document(quilt, document, query, command, sure=False) or _nowhere(quilt, query, command)
 
-    if document is None:
-        try:
-            return main_document(quilt)
-        except NoMainDocument as none:
-            if not none.found and not needed:
-                return None
-            if not none.found:
-                raise click.UsageError(f"no .tex file in {quilt} begins a document; pass --main FILE") from None
-            listed = ", ".join(none.found[:5]) + (f" and {len(none.found) - 5} more" if len(none.found) > 5 else "")
-            raise _Several(f"{len(none.found)} files begin a document and quilt.toml names none: {listed}") from None
-    if not (quilt / document).is_file() or not (quilt / document).resolve().is_relative_to(quilt):
-        raise click.BadParameter(f"{document} is not a file in {quilt}", param_hint="--main")
-    return document
+
+def _nowhere(quilt: Path, query: str, command: str) -> NoReturn:
+    """Say that a query names nothing in any document of the quilt, and exit 2."""
+    from loom import documents, resolve
+
+    found = documents.listed(quilt)
+    if not found:
+        raise click.UsageError(f"no .tex file in {quilt} begins a document")
+    listed = ", ".join(found[:5]) + (f" or {len(found) - 5} more" if len(found) > 5 else "")
+    click.echo(resolve.refusal(query, [], listed, "", command), err=True)
+    sys.exit(2)
+
+
+def _document(quilt: Path, document: str | None, query: str | None, command: str, *, sure: bool = True) -> str | None:
+    """The document a command means, quilt-relative: `--document`'s, checked; else the quilt's only one; else the one the `query` fits (`documents.fitting`), or any for None, the one the person has open settling several (`documents.settled`). Refused, exit 2, with each listed, where that settles none; None where none fits."""
+    from loom import documents, here
+
+    if document is not None:
+        path = Path(os.path.normpath(quilt / document))
+        rel = path.relative_to(quilt).as_posix() if path.is_relative_to(quilt) else document
+        if not documents.holds(quilt, rel):
+            raise click.BadParameter(f"{document} is no .tex file of {quilt} that begins a document", param_hint="--document")  # fmt: skip
+        return rel
+    every = documents.listed(quilt)
+    fit = every if query is None or len(every) < 2 else documents.fitting(quilt, every, query, sure=sure)
+    if len(fit) < 2:
+        return fit[0] if fit else None
+    opened, shown = here.has_open(quilt)
+    if meant := documents.settled(fit, opened, shown):
+        return meant
+    several = "has more than one of them open" if set(opened) & set(fit) else "has none of them open"
+    heads = documents.held(quilt, fit).get(query or "", {})
+    said = [(d, heads.get(d) or ("" if d in documents.compiled(quilt) else "not compiled here yet")) for d in fit]
+    wide = max(len(d) for d in fit)
+    which = f"{query!r} may be in any of {len(fit)} documents" if query else f"the quilt has {len(fit)} documents"
+    click.echo(f"Refused: {which}, and the person {several} in loom's viewer. Ask again with one named, as {command} --document {fit[0]}:", err=True)  # fmt: skip
+    click.echo("\n".join(f"  {d:<{wide}}  {head}".rstrip() for d, head in said), err=True)
+    sys.exit(2)
 
 
 def _add_library() -> None:

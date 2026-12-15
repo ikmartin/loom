@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import needs_tex
+from conftest import needs_tex, serving
 from loom import door, records
 from loom.records import Refused
-from loom.serve import Session, listen
+from loom.serve import listen
 from loom.tex import Build, Outcome
 from test_serve import _get, _post
 from test_texreport import paper
@@ -44,12 +44,12 @@ PROSE = (
 
 
 class Quilt:
-    """A quilt with one document and a build output written as a compile leaves it, the records carried on each compile; `out` where `tex.Build` keeps it, for a command to find."""
+    """A quilt with one document, or one more `document` of the quilt in `tmp`, and a build output written as a compile leaves it, the records carried on each compile; `out` where `tex.Build` keeps it, for a command to find."""
 
-    def __init__(self, tmp: Path, text: str = SOURCE, out: Path | None = None) -> None:
-        self.root, self.out = tmp / "quilt", out or tmp / "out"
-        self.root.mkdir()
-        self.main = self.root / "main.tex"
+    def __init__(self, tmp: Path, text: str = SOURCE, out: Path | None = None, document: str = "main.tex") -> None:
+        self.root, self.out, self.document = tmp / "quilt", out or tmp / "out", document
+        self.root.mkdir(exist_ok=True)
+        self.main = self.root / document
         self.main.write_text(text, encoding="utf-8")
         self.compile()
 
@@ -58,24 +58,31 @@ class Quilt:
         run = self.out.parent / "run"
         shutil.rmtree(run, ignore_errors=True)
         (run / ".sources").mkdir(parents=True)
-        shutil.copy(self.main, run / ".sources" / "main.tex")
+        shutil.copy(self.main, run / ".sources" / self.document)
         lines, out, n, s = self.main.read_text().splitlines(), ["loom|1", "env|lemma"], 0, 0
         for i, line in enumerate(lines, 1):
             if "\\section{" in line:
                 s += 1
-                out += [f"section|{s}|./main.tex|{i}|section", f"secnum|{s}|{s}"]
+                out += [f"section|{s}|./{self.document}|{i}|section", f"secnum|{s}|{s}"]
             if "\\begin{lemma}" in line:
                 n += 1
-                out += [f"begin|{n}|0|./main.tex|{i}|lemma", f"number|{n}|{n}", f"name|{n}|Lemma"]
+                out += [
+                    f"begin|{n}|0|./{self.document}|{i}|lemma",
+                    f"number|{n}|{n}",
+                    f"name|{n}|Lemma",
+                    f"head|{n}|1|{n}",
+                ]
+                if label := re.search(r"\\label\{([^{}]*)\}", line):
+                    out.append(f"label|{n}|./{self.document}|{i}|{label[1]}|{n}")
             elif "\\end{lemma}" in line:
                 out.append(f"end|{n}|{i}")
-        (run / "main.loom").write_text("\n".join(out) + "\n")
-        records.carry(self.root, "main.tex")(self.out if self.out.is_dir() else None, run)
+        (run / self.document).with_suffix(".loom").write_text("\n".join(out) + "\n")
+        records.carry(self.root, self.document)(self.out if self.out.is_dir() else None, run)
         shutil.rmtree(self.out, ignore_errors=True)
         run.rename(self.out)
 
     def now(self) -> records.Compiled:
-        got = records.compiled(self.out, "main.tex")
+        got = records.compiled(self.out, self.document)
         assert got is not None
         return got
 
@@ -85,15 +92,15 @@ class Quilt:
         self.main.write_text(text.replace(old, new))
 
     def spots(self) -> dict[str, records.Spot]:
-        return records.place(self.root, "main.tex", self.out)[1]
+        return records.place(self.root, self.document, self.out)[1]
 
     def comment(self, statement: int | str = 0, quote: str = "contains an even cycle", body: str = "Why?") -> str:
         return records.file_comment(
-            self.root, "main.tex", self.now(), str(statement), body, quote=quote, by="person"
+            self.root, self.document, self.now(), str(statement), body, quote=quote, by="person"
         ).id
 
     def suggest(self, statement: int | str = 0, old: str = "an even cycle", new: str = "a cycle of even length") -> str:
-        return records.file_suggestion(self.root, "main.tex", self.now(), str(statement), old, new, by="person").id
+        return records.file_suggestion(self.root, self.document, self.now(), str(statement), old, new, by="person").id
 
 
 @pytest.fixture
@@ -524,7 +531,7 @@ class Served:
 
 
 def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_own_page(q: Quilt) -> None:
-    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(q), poll=0.05, look=0.05)
     session.start()
     server = listen(session, q.root, 0)
     port = server.server_address[1]
@@ -539,15 +546,25 @@ def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_
         reported = q.now().results[0].report
         assert reported is not None
         lemma = reported.id  # its id in /api/report, which outlines only what TeX placed on a page
-        status, note = post("/api/comments", {"v": 1, "result": lemma, "quote": "an even cycle", "body": "Why?"})
+        status, note = post(
+            "/api/comments", {"document": "main.tex", "v": 1, "result": lemma, "quote": "an even cycle", "body": "Why?"}
+        )
         assert status == 201
-        status, made = post("/api/suggestions", {"v": 1, "result": lemma, "old": "an even cycle", "new": "a cycle"})
+        status, made = post(
+            "/api/suggestions",
+            {"document": "main.tex", "v": 1, "result": lemma, "old": "an even cycle", "new": "a cycle"},
+        )
         assert status == 201
-        assert post("/api/suggestions", {"v": 2, "result": lemma, "old": "an", "new": "a"})[1]["error"] == "stale-pdf"
-        assert post("/api/comments", {"v": 1, "result": 99, "body": "x"})[0] == 404
-        assert post("/api/keep", {"id": made["id"]}, origin="http://attacker.example")[0] == 403
+        assert (
+            post("/api/suggestions", {"document": "main.tex", "v": 2, "result": lemma, "old": "an", "new": "a"})[1][
+                "error"
+            ]
+            == "stale-pdf"
+        )
+        assert post("/api/comments", {"document": "main.tex", "v": 1, "result": 99, "body": "x"})[0] == 404
+        assert post("/api/keep", {"document": "main.tex", "id": made["id"]}, origin="http://attacker.example")[0] == 403
         assert q.main.read_text() == SOURCE
-        listed = json.loads(_get(port, "/api/records?v=1")[2])
+        listed = json.loads(_get(port, "/api/records?document=main.tex&v=1")[2])
         at = q.now().results[0].text.index("an even cycle")
         assert [(n["id"], n["state"], n["result"], n["span"]) for n in listed["comments"]] == [
             (note["id"], "placed", lemma, [at, at + 13])
@@ -555,10 +572,10 @@ def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_
         assert [(s["old"], s["new"], s["state"]) for s in listed["suggestions"]] == [
             ("an even cycle", "a cycle", "placed")
         ]
-        status, kept = post("/api/keep", {"id": made["id"]})
+        status, kept = post("/api/keep", {"document": "main.tex", "id": made["id"]})
         assert status == 200 and q.main.read_text() == SOURCE.replace("an even cycle", "a cycle")
-        assert post("/api/keep", {"id": made["id"]})[1]["error"] == "kept"
-        assert json.loads(_get(port, "/api/records")[2])["suggestions"][0]["state"] == "kept"
+        assert post("/api/keep", {"document": "main.tex", "id": made["id"]})[1]["error"] == "kept"
+        assert json.loads(_get(port, "/api/records?document=main.tex")[2])["suggestions"][0]["state"] == "kept"
         assert post("/api/undo", {"id": made["id"]})[0] == 200 and q.main.read_bytes() == SOURCE.encode()
         assert post("/api/undo", {"id": "s-aaaaaaaa"})[0] == 404 and post("/api/undo", {})[0] == 400
     finally:
@@ -568,7 +585,7 @@ def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_
 
 
 def test_what_the_person_files_or_acts_on_carries_their_name_beside_by_and_an_agent_s_does_not(q: Quilt) -> None:
-    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(q), poll=0.05, look=0.05)
     session.start()
     server = listen(session, q.root, 0)
     port = server.server_address[1]
@@ -583,9 +600,14 @@ def test_what_the_person_files_or_acts_on_carries_their_name_beside_by_and_an_ag
     try:
         reported = q.now().results[0].report
         assert reported is not None
-        unnamed = post("/api/comments", {"v": 1, "result": reported.id, "body": "Before my name."})["id"]
+        unnamed = post(
+            "/api/comments", {"document": "main.tex", "v": 1, "result": reported.id, "body": "Before my name."}
+        )["id"]
         post("/api/settings", {"author": {"name": "Ada Lovelace"}})
-        note = post("/api/comments", {"v": 1, "result": reported.id, "quote": "an even cycle", "body": "Why?"})["id"]
+        note = post(
+            "/api/comments",
+            {"document": "main.tex", "v": 1, "result": reported.id, "quote": "an even cycle", "body": "Why?"},
+        )["id"]
         post("/api/resolve", {"id": note})
         agent = records.file_comment(q.root, "main.tex", q.now(), "0", "An agent's.", by="agent").id
         lines = [json.loads(line) for line in (q.root / records.COMMENTS).read_text().splitlines()]
@@ -598,7 +620,10 @@ def test_what_the_person_files_or_acts_on_carries_their_name_beside_by_and_an_ag
         logs = records.read(q.root)
         assert logs.problems == [] and logs.comments[note].name == "Ada Lovelace" and logs.comments[agent].name == ""
         post("/api/reopen", {"id": note})
-        shown = {n["id"]: (n["by"], n["name"]) for n in json.loads(_get(port, "/api/records?v=1")[2])["comments"]}
+        shown = {
+            n["id"]: (n["by"], n["name"])
+            for n in json.loads(_get(port, "/api/records?document=main.tex&v=1")[2])["comments"]
+        }
         assert shown == {unnamed: ("person", ""), note: ("person", "Ada Lovelace"), agent: ("agent", "")}
     finally:
         server.shutdown()

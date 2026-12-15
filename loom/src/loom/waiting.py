@@ -1,4 +1,4 @@
-"""What waits for the person's decision, as Review lists it: one list, in the order the paper prints what each item stands on, items on nothing now last; and what the person decided lately, newest first, each to be taken back.
+"""What waits for the person's decision, as Review lists it: one list, each document's items together in the order it prints what they stand on, those on nothing now last; and what the person decided lately, newest first, each to be taken back.
 
 An item is a pending suggestion; an open comment an agent has spoken in, filing it or replying, unless an agent is left to answer the person's reply in it, since a comment only the person has written in never waits for them; a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the comment whose thread waits for an agent's answer, and beside a suggestion that waits for one, a library's task (`library.tasks`) last, on its work; or a PDF the scan of the person's folder proposes for a work (`pdf`, `library.pdfs`), just before the library's tasks. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
@@ -21,27 +21,45 @@ AGENTS = ("missing", "unread")
 _NOWHERE: dict[str, Any] = {"head": "", "text": "", "span": None, "file": "", "lines": None, "at": None}
 
 
-def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Everything that waits for the person on the document, in one list, and what they decided within `RECENT`.
+def listed(quilt: Path, documents: dict[str, Path]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Everything that waits for the person on the quilt's documents and in its library, in one list, and what they decided within `RECENT`.
 
     Parameters
     ----------
     quilt : Path
         The quilt's folder.
-    document : str
-        The main document, quilt-relative.
-    out : Path
-        The build's last good output (`tex.Build.out`).
+    documents : dict of str to Path
+        Each document, quilt-relative, with its build's last good output (`tex.Build.out`); one with none gives no items (`unplaced`).
 
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`, `pdf`), a record's `variant` by its id ('' for none) and its `thread` of replies, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`, and a proposed PDF its `work` so named, its hash (`pdf`), the file it was `found` at inside the folder, the file's own `heading`, `pages` and arXiv `version`, how it matched (`how`, `what`), the other works its file matches (`also`) and how many other files match its work (`rivals`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`, a PDF set `aside`) and `decided`, when, a confirmation named by its result's number now where it stands on one. Before the first good compile, only the library's items and PDFs set aside.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`, `pdf`), the `document` it stands on ('' for the library's), a record's `variant` by its id ('' for none) and its `thread` of replies, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its document, file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`, and a proposed PDF its `work` so named, its hash (`pdf`), the file it was `found` at inside the folder, the file's own `heading`, `pages` and arXiv `version`, how it matched (`how`, `what`), the other works its file matches (`also`) and how many other files match its work (`rivals`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`, a PDF set `aside`) and `decided`, when, a confirmation named by its result's number now where it stands on one.
     """
-    asked, since = _asked(quilt), (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
+    since = (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
+    items: list[dict[str, Any]] = []
+    decided: list[dict[str, Any]] = []
+    for document, out in documents.items():
+        for whole, part in zip((items, decided), _on(quilt, document, out, since), strict=True):
+            whole += ({**i, "document": document} for i in part)
+    library = [{**i, "document": ""} for i in _asked(quilt)]
+    aside = [{**i, "document": ""} for i in _aside(quilt, since)]
+    return items + library, sorted(decided + aside, key=lambda d: d["decided"], reverse=True)
+
+
+def unplaced(quilt: Path, documents: dict[str, Path]) -> dict[str, int]:
+    """How many comments and suggestions stand open on each document no compile on this machine has placed, so `listed` gives none of them."""
+    logs = records.read(quilt)
+    every: list[records.Comment | records.Suggestion] = [*logs.comments.values(), *logs.suggestions.values()]
+    filed = [r.document for r in every if records.standing(r)]
+    return {d: filed.count(d) for d, out in documents.items() if d in filed and records.compiled(out, d) is None}
+
+
+def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """What waits on one document, in the order it prints, and what was decided on it since `since`; nothing before its first good compile."""
     now, spots = records.place(quilt, document, out)
     if now is None:
-        return asked, _aside(quilt, since)
+        return [], []
     logs = records.read(quilt)
     folder = Path(document).parent.as_posix().removeprefix(".")
 
@@ -108,21 +126,19 @@ def listed(quilt: Path, document: str, out: Path) -> tuple[list[dict[str, Any]],
 
     for i, got in confirmations.todos(quilt, document, current, now.report).items():
         r = current[i]
-        items.append({**result(i, True), "kind": "todo", "id": f"{r.file}:{r.begin}", "state": "blocked", "todos": [vars(t) for t in got]})  # fmt: skip
+        items.append({**result(i, True), "kind": "todo", "id": f"{document}#{r.file}:{r.begin}", "state": "blocked", "todos": [vars(t) for t in got]})  # fmt: skip
     for i, said in confirmations.shown(quilt, document, current, now.report).items():
         # one never made that waits on an agent, its Lean unwritten or unread, is the card's to say, not the person's to act on
         if said["state"] == "stale" or (said["state"] == "unconfirmed" and said["waits"] not in AGENTS):
             r, made = current[i], {k: said[k] for k in ("state", "time", "changed", "lean", "unready", "uses", "parts", "proof")}  # fmt: skip
-            items.append({**result(i, False), **made, "kind": "confirmation", "id": said["id"] or f"lean:{r.file}:{r.begin}", "todos": []})  # fmt: skip
+            items.append({**result(i, False), **made, "kind": "confirmation", "id": said["id"] or f"lean:{document}#{r.file}:{r.begin}", "todos": []})  # fmt: skip
     found = confirmations.found(quilt, document, current, now.report)
     for c in confirmations.read(quilt)[0]:
         if c.document == document and c.by == "person" and c.time >= since:
             head = resolve.title(current[found[c.id]]) if c.id in found else c.texts.get("head", c.on.env)
             done = {"kind": "confirmation", "id": c.id, "state": "confirmed", "done": "confirmed", "decided": c.time}
             decided.append({**done, **_NOWHERE, "head": head, "text": c.texts.get("statement", ""), "place": -1})
-    return sorted(items, key=_order) + asked, sorted(
-        decided + _aside(quilt, since), key=lambda d: d["decided"], reverse=True
-    )
+    return sorted(items, key=_order), decided
 
 
 def _asked(quilt: Path) -> list[dict[str, Any]]:
@@ -151,7 +167,7 @@ def _work(lib: store.Library, work: str) -> dict[str, str]:
 
 
 def _order(item: dict[str, Any]) -> tuple[bool, int, float, int, int]:
-    """The paper's order: by page, then down it, then by line and along what an item stands on; one the PDF does not place after those it does, and one on nothing now last."""
+    """The document's order: by page, then down it, then by line and along what an item stands on; one the PDF does not place after those it does, and one on nothing now last."""
     at, lines = item["at"], item["lines"]
     page, down = (at["page"], -at["y"]) if at else (1 << 30, 0.0)
     return lines is None, page, down, lines[0] if lines else 0, item["place"]

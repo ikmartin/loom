@@ -9,7 +9,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -32,7 +32,7 @@ def served(tmp_path: Path) -> Iterator[tuple[int, Path, Session]]:
     (quilt / "paper.pdf").write_bytes(b"%PDF-1.5\nwidgets\n")
     store.write(quilt, [REF, DEF, STUB], how="extracted", by="loom")
     store.write(quilt, [LEMMA], how="transcribed", by="agent")
-    session = Session(None, quilt=quilt, poll=0.05, look=0.05)
+    session = Session(quilt, poll=0.05, look=0.05)
     session.start()
     server = listen(session, tmp_path, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -106,8 +106,13 @@ def test_the_works_the_document_cites_are_named_by_their_reference(
     served: tuple[int, Path, Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     port, quilt, _ = served
-    cites = [("main.tex", 3, LEMMA), ("main.tex", 9, REF), ("main.tex", 12, STUB), ("main.tex", 14, STUB)]
-    monkeypatch.setattr(api, "_rests", lambda session, lib: (None, cites))
+    cites = [
+        ("a.tex", "a.tex", 3, LEMMA),
+        ("a.tex", "a.tex", 9, REF),
+        ("a.tex", "a.tex", 12, STUB),
+        ("b.tex", "b.tex", 14, STUB),
+    ]
+    monkeypatch.setattr(api, "_rests", lambda quilt, lib: cites)
     store.write(quilt, [Node("q-0005-ref", "reference", "@online{Rom22,\n  date = {2022-07-04},\n}\n")], how="gathered", by="loom")  # fmt: skip
     store.write(quilt, [Node("q-0006-ref", "reference", "@misc{bf,\n  note = {K. Behrend, The cone.},\n}\n")], how="extracted", by="loom")  # fmt: skip
     got = _ask(port, "GET", "/api/library")[1]
@@ -123,13 +128,21 @@ def test_each_citation_names_the_result_or_proof_of_the_document_it_stands_in(mo
     head = SimpleNamespace(printed="Lemma 3.2", note="(Obstruction theory)")
     lemma = SimpleNamespace(file="main.tex", begin=10, end=14, proofs=[proof], report=head, env="lemma")
     monkeypatch.setattr(api.texsource, "read", lambda main, report, sources: [lemma])
-    session = SimpleNamespace(quilt=Path("q"), build=SimpleNamespace(document="main.tex", out=Path("out")))
+    monkeypatch.setattr(api.texreport, "read", lambda path: None)
     lib = store.Library({n.id: n for n in (REF, DEF, LEMMA, STUB)}, {}, [])
-    rests = [("main.tex", 12, LEMMA), ("./main.tex", 25, STUB), ("main.tex", 40, DEF)]
-    got = api._within(session, cast(Any, "report"), rests, lib)
+    rests = [
+        ("main.tex", "main.tex", 12, LEMMA),
+        ("main.tex", "./main.tex", 25, STUB),
+        ("main.tex", "main.tex", 40, DEF),
+    ]
+    got = api._within(Path("q"), rests, lib)
     # the head and its note apart, for the viewer to set the note as a title, its own parentheses kept once
     lemma32 = {"result": "Lemma 3.2", "note": "(Obstruction theory)"}
-    assert [x["within"] for x in got] == [{**lemma32, "proof": False}, {**lemma32, "proof": True}, None]
+    assert {x["document"] for x in got} == {"main.tex"} and [x["within"] for x in got] == [
+        {**lemma32, "proof": False},
+        {**lemma32, "proof": True},
+        None,
+    ]
 
 
 def test_a_pdf_dropped_on_a_work_is_kept_as_its_pdf_and_anything_else_is_refused(
@@ -171,7 +184,11 @@ def test_digesting_what_the_document_cites_reads_the_results_it_cites_and_has_no
     served: tuple[int, Path, Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     port, _, _ = served
-    monkeypatch.setattr(api, "_rests", lambda session, lib: (None, [("main.tex", 3, STUB), ("main.tex", 4, LEMMA)]))
+    monkeypatch.setattr(
+        api,
+        "_rests",
+        lambda quilt, lib: [("a.tex", "a.tex", 3, STUB), ("b.tex", "b.tex", 4, STUB), ("a.tex", "a.tex", 4, LEMMA)],
+    )
     seen: dict[str, Any] = {}
     monkeypatch.setattr(api.digest, "digest", lambda quilt, work, **kw: (seen.update(kw), api.digest.Digested(work))[1])
     assert _ask(port, "POST", "/api/library/digest", {"work": REF.id, "scope": "cited"})[0] == 200

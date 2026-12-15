@@ -265,7 +265,7 @@ def refusal(query: str, named: list[Result], document: str, folder: str = "", co
     named : list of Result
         What `find` gave for it: none, or more than one.
     document : str
-        The document's file in the quilt.
+        The document's file in the quilt, or the names of several, for a query that names nothing in any.
     folder : str, default ''
         The document's folder in the quilt.
     command : str, default 'loom resolve'

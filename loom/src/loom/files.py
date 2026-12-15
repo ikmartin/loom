@@ -1,6 +1,6 @@
 """A quilt's files as the viewer lists them, and opening one in its own application on the person's click.
 
-Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): the document, and a `.tex` file its last good compile read, as the document's PDF; any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
+Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): a document as its PDF; a `.tex` file documents read, in the one of them the person has open, at its place (`read_by`); any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
 """
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple, TypedDict
+from typing import NamedTuple, NotRequired, TypedDict
 
 from loom.markup import MARKUP
 
@@ -34,10 +34,11 @@ IN_APP = frozenset(
 
 
 class Listed(TypedDict):
-    """A listed file: its quilt-relative `path` and how the viewer `opens` it (`opens`)."""
+    """A listed file: its quilt-relative `path`, how the viewer `opens` it (`opens`), and, for a `.tex` file documents read, those documents (`read_by`)."""
 
     path: str
     opens: str | None
+    read_by: NotRequired[list[str]]
 
 
 class Bare(TypedDict):
@@ -154,13 +155,13 @@ def bare(found: Found, listed: Collection[str]) -> list[Bare]:
     return [Bare(path=d, empty=empty) for d, empty in sorted(found.folders.items()) if d not in holding]
 
 
-def opens(rel: str, document: str | None, read: Collection[str]) -> str | None:
-    """How the viewer opens the quilt's file `rel`, the quilt's document being `document` (None where it has none) and `read` the files its last good compile read: `document`, `source`, `markup`, `pdf`, `app` or None."""
+def opens(rel: str, documents: Mapping[str, Collection[str]]) -> str | None:
+    """How the viewer opens the quilt's file `rel`, the quilt's documents given each with the files it reads: `document`, `part` (a `.tex` file documents read), `source`, `markup`, `pdf`, `app` or None."""
     suffix = PurePosixPath(rel).suffix.lower()
-    if rel == document or (suffix == ".tex" and rel in read):
+    if rel in documents:
         return "document"
     if suffix == ".tex":
-        return "source"
+        return "part" if any(rel in read for read in documents.values()) else "source"
     if suffix in MARKUP:
         return "markup"
     if suffix == ".pdf":
@@ -169,30 +170,20 @@ def opens(rel: str, document: str | None, read: Collection[str]) -> str | None:
 
 
 def listing(
-    quilt: Path,
-    document: str | None,
-    read: Collection[str] = (),
-    *,
-    aux: bool = False,
-    agents: bool = True,
-    found: Found | None = None,
+    names: Collection[str], documents: Mapping[str, Collection[str]], *, aux: bool = False, agents: bool = True
 ) -> list[Listed]:
-    """Each listed file of `quilt`, by its quilt-relative `path`, with how the viewer `opens` it.
+    """Each listed file, by its quilt-relative `path`, with how the viewer `opens` it.
 
     Parameters
     ----------
-    quilt : Path
-        The quilt's folder.
-    document : str or None
-        The quilt's document, None where it has none.
-    read : collection of str, default ()
-        The files its last good compile read, which open as the document.
+    names : collection of str
+        The files the viewer lists (`shown`).
+    documents : mapping of str to collection of str
+        The quilt's documents, each with the files it reads (`documents.reads`).
     aux : bool, default False
         Whether LaTeX's files for its next run are listed (`LATEX_AUX`).
     agents : bool, default True
         Whether an agent's config files are listed (`AGENT_CONFIG`).
-    found : Found, optional
-        A look at the quilt just taken (`walk`); by default one is taken.
 
     Returns
     -------
@@ -203,7 +194,11 @@ def listing(
         name = rel.rpartition("/")[2]
         return (aux or not LATEX_AUX.search(name)) and (agents or name not in AGENT_CONFIG)
 
-    return [Listed(path=f, opens=opens(f, document, read)) for f in (found or walk(quilt)).files if kept(f)]
+    out = [Listed(path=f, opens=opens(f, documents)) for f in names if kept(f)]
+    for f in out:
+        if f["opens"] == "part":
+            f["read_by"] = [d for d, read in documents.items() if f["path"] in read]
+    return out
 
 
 def open_command(quilt: Path, rel: str, listed: Collection[str], platform: str = sys.platform) -> list[str]:

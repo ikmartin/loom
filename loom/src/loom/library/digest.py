@@ -137,12 +137,10 @@ def _built(tex_hash: str) -> Path:
 
 def _main(folder: Path) -> str:
     """The source's main file: the one `.tex` file that begins and opens a document, else the largest of several."""
-    try:
-        return tex.main_document(folder)
-    except tex.NoMainDocument as no:
-        if not no.found:
-            raise records.Refused("no-main", "the work's source holds no .tex file that begins a document") from None
-        return max(no.found, key=lambda f: (folder / f).stat().st_size)
+    found = tex.documents(folder)
+    if not found:
+        raise records.Refused("no-main", "the work's source holds no .tex file that begins a document")
+    return max(found, key=lambda f: (folder / f).stat().st_size)
 
 
 def taxon(name: str) -> str:

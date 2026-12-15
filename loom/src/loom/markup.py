@@ -48,7 +48,7 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
     listed : collection of str
         The quilt's files as the viewer lists them.
     heads : dict, optional
-        What the last good compile prints for each result's label; a link to any other is its words. Default none.
+        What its document prints for each result's label (`notes.links`); a link to any other is its words. Default none.
 
     Returns
     -------

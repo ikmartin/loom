@@ -138,7 +138,7 @@ def test_the_server_gives_the_variants_as_a_list_and_a_post_of_them_writes_quilt
 ) -> None:
     q = _quilt(tmp_path)
     modes.place(q)
-    server = listen(Session(None, quilt=q, poll=0.05, look=0.05), tmp_path, 0)
+    server = listen(Session(q, poll=0.05, look=0.05), tmp_path, 0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{port}"

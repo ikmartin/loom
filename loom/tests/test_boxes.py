@@ -204,7 +204,7 @@ def test_a_file_changed_since_it_was_drawn_is_refused_whole_and_a_line_with_no_b
 
 @pytest.fixture
 def port(quilt: Path) -> Iterator[int]:
-    server = listen(Session(None, quilt=quilt), quilt, 0)
+    server = listen(Session(quilt), quilt, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield server.server_address[1]

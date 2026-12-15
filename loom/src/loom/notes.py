@@ -1,6 +1,6 @@
 """The person's own notes: the quilt's Markdown and Org files, the results they link to, the notes they link to, and New note, which runs the person's command or writes a note in the quilt's notes folder.
 
-A note links to a result by its label, `loom:LABEL`, which Org carries as `[[loom:lem:main][Lemma 3.2]]` and Markdown as `[Lemma 3.2](loom:lem:main)`; a page resolves it from the last good compile's labels as `org.py` resolves an `id:` (`links`). A note links to another by an Org `id:` or a relative file link. Only the files the quilt lists are read, so a folder outside it, `~/notes` among them, never is.
+A note links to a result by its label, `loom:LABEL`, which Org carries as `[[loom:lem:main][Lemma 3.2]]` and Markdown as `[Lemma 3.2](loom:lem:main)`; a page resolves it from the labels of the quilt's documents, where one document is meant, as `org.py` resolves an `id:` (`links`). A note links to another by an Org `id:` or a relative file link. Only the files the quilt lists are read, so a folder outside it, `~/notes` among them, never is.
 
 The new-note command is the person's, `[notes] command` in their own settings (`person`), and is set only once they choose Set in a dialog loom opens outside the browser (`confirm`), which neither a page nor an agent can answer. It is split as a shell splits it and run with no shell, each `{link}`, `{quote}`, `{title}`, `{dir}`, `{quilt}` and `{request}` replaced inside its own argument; `{request}` is the path of a JSON file holding the other five, for an editor that evaluates what it is passed (`emacsclient -e`). With none set, loom writes the note in the folder, Org where the folder's notes are mostly Org, else Markdown.
 """
@@ -135,14 +135,14 @@ def linking(notes: list[Note], label: str = "", path: str = "") -> list[Note]:
 
 
 def links(html: str, heads: dict[str, str]) -> str:
-    """A rendered page's links to results, before the allowlist: one to a label of `heads` (label to printed head) keeps its words, a bare one or an autolink showing the head, and carries the head as its `title`, which the viewer shows in its hover card; one to no label is its words, `data-why` saying so."""
+    """A rendered page's links to results, before the allowlist: one to a label of `heads` (label to printed head, '' where none prints yet or several documents print it differently) keeps its words, a bare one or an autolink showing the head, else the label, and carries the head as its `title`, which the viewer shows in its hover card; one to no label is its words, `data-why` saying so."""
 
     def one(m: re.Match[str]) -> str:
         label, words = unescape(m[1]), m[2]
         bare = words in ("__LOOMDESC__", f"loom:{m[1]}")
         if label not in heads:
             return f'<span class="loomlink" data-why="no-label">{escape(label) if bare else words}</span>'
-        return f'<a href="loom:{m[1]}" title="{escape(heads[label], quote=True)}">{escape(heads[label]) if bare else words}</a>'
+        return f'<a href="loom:{m[1]}" title="{escape(heads[label], quote=True)}">{escape(heads[label] or label) if bare else words}</a>'
 
     return _ANCHOR.sub(one, html)
 
@@ -153,13 +153,18 @@ def found(notes: list[Note], query: str) -> list[Note]:
     return [n for n in notes if q.lower() in n.ids or q.casefold() == n.title.casefold() or q == n.path]
 
 
-def described(note: Note, notes: list[Note], heads: dict[str, str]) -> str:
-    """What `loom resolve` prints for a note: its path and title, its ids, what it links to and what links to it."""
+def described(note: Note, notes: list[Note], held: dict[str, dict[str, str]]) -> str:
+    """What `loom resolve` prints for a note: its path and title, its ids, what it links to, a label several documents hold (`documents.held`) with its head in each, and what links to it."""
     lines = [f"{note.path}: {note.title}", *(f"  id {i}" for i in note.ids)]
-    lines += [
-        f"  links to {heads[x]} ({x})" if x in heads else f"  links to {x}, a label no result of the document has"
-        for x in note.labels
-    ]
+    for x in note.labels:
+        by = held.get(x, {})
+        if len(by) > 1:
+            each = ", ".join(f"{d} ({head})" if head else d for d, head in by.items())
+            lines.append(f"  links to {x}, a label of {len(by)} documents: {each}")
+        elif by:
+            lines.append(f"  links to {head} ({x})" if (head := next(iter(by.values()))) else f"  links to {x}")
+        else:
+            lines.append(f"  links to {x}, a label no result here has")
     titles = {n.path: n.title for n in notes}
     lines += [f"  links to {p}: {titles[p]}" for p in note.links]
     lines += [f"  linked from {n.path}: {n.title}" for n in linking(notes, path=note.path)]

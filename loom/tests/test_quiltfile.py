@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from loom import person, quiltfile, tex, variants
+from loom import person, quiltfile, variants
 
 DOC = "\\documentclass{article}\\begin{document}x\\end{document}\n"
 
@@ -52,18 +52,8 @@ def test_with_no_file_the_defaults_hold_and_a_value_loom_cannot_use_is_its_defau
     read = quiltfile.read(q)
     assert read.settings == {**quiltfile.DEFAULTS, "variants": variants.DEFAULTS}
     assert [t for t, _ in read.problems] == ["tex", "tex", "agents"]
-    assert "gone.tex, which is no .tex file" in read.problems[0][1] and "lets agents back in" in read.problems[2][1]
-
-
-def test_the_main_document_is_the_one_quilt_toml_names_else_the_one_that_begins_a_document(tmp_path: Path) -> None:
-    q = _quilt(tmp_path)
-    assert tex.documents(q) == ["a.tex", "b/b.tex"]
-    with pytest.raises(tex.NoMainDocument):
-        tex.main_document(q)
-    quiltfile.save(q, {"tex": {"main": "b/b.tex"}})
-    assert tex.main_document(q) == "b/b.tex"
-    with pytest.raises(person.Refused, match="no .tex file in the quilt"):
-        quiltfile.save(q, {"tex": {"main": "../a.tex"}})
+    assert read.problems[0][1].startswith("tex.engine is one of") and "lets agents back in" in read.problems[2][1]
+    assert read.problems[1] == ("tex", "tex.main is no setting of the quilt's; ignored")
 
 
 def test_the_library_s_prefix_is_a_key_of_quilt_toml_read_here_and_one_it_cannot_use_is_a_problem(
@@ -92,11 +82,9 @@ def test_a_document_s_own_tex_program_line_overrides_the_quilt_s_engine(tmp_path
 def test_a_change_keeps_the_person_s_comments_and_order_and_a_deny_list_over_lines(tmp_path: Path) -> None:
     toml = '# my quilt\n[agents]\n# keep them out of my notes\ndeny = [\n  "/notes/",  # mine\n]\n\n[tex]\nengine = "pdflatex"  # fastest\n'
     q = _quilt(tmp_path, toml)
-    quiltfile.save(
-        q, {"tex": {"engine": "xelatex", "main": "a.tex"}, "agents": {"deny": ["/notes/", "*.bib", "*.bib"]}}
-    )
+    quiltfile.save(q, {"tex": {"engine": "xelatex"}, "agents": {"deny": ["/notes/", "*.bib", "*.bib"]}})
     assert (q / "quilt.toml").read_text(encoding="utf-8") == (
-        '# my quilt\n[agents]\n# keep them out of my notes\ndeny = [\n  "/notes/",  # mine\n  "*.bib",\n]\n\n[tex]\nengine = "xelatex"  # fastest\nmain = "a.tex"\n'
+        '# my quilt\n[agents]\n# keep them out of my notes\ndeny = [\n  "/notes/",  # mine\n  "*.bib",\n]\n\n[tex]\nengine = "xelatex"  # fastest\n'
     )
 
 

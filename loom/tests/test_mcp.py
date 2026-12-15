@@ -34,13 +34,15 @@ def test_the_tools_are_the_table_s_commands_with_their_options_as_arguments() ->
     tools = {t["name"]: t for t in mcp.listed()}
     assert set(tools) == {"loom_" + c.replace(" ", "_") for c in AGENT_COMMANDS if c != "mcp"}
     note = tools["loom_comment"]["inputSchema"]
-    assert set(note["properties"]) == {"what", "says", "quote", "variant", "reply", "main"} and note["required"] == []
+    assert (
+        set(note["properties"]) == {"what", "says", "quote", "variant", "reply", "document"} and note["required"] == []
+    )
     # WHAT is a name, one string, though --reply leaves it out
     assert note["properties"]["what"]["type"] == "string" and not note["additionalProperties"]
     assert tools["loom_resolve"]["inputSchema"]["required"] == ["what"]
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["names"]["type"] == "array"
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["record"]["type"] == "boolean"
-    assert tools["loom_resolve"]["description"].startswith("Show the result of the main document that WHAT names")
+    assert tools["loom_resolve"]["description"].startswith("Show the result of a document that WHAT names")
     assert mcp.argv("loom_comment", {"what": "Lemma 1", "says": "Why?"}, Path("/q")) == [
         "comment", "--quilt", "/q", "--says", "Why?", "--", "Lemma 1"
     ]  # fmt: skip
@@ -86,7 +88,14 @@ def test_what_the_person_has_open_comes_back_with_its_crop_as_an_image_and_leave
     quilt, port = served
     from test_serve import _post
 
-    place = {"view": "docs", "v": 1, "top": {"page": 1, "y": 710}, "bottom": {"page": 1, "y": 600}, "selection": None}
+    place = {
+        "view": "docs",
+        "opened": "main.tex",
+        "v": 1,
+        "top": {"page": 1, "y": 710},
+        "bottom": {"page": 1, "y": 600},
+        "selection": None,
+    }
     _post(port, "/api/here", json.dumps(place).encode(), f"http://127.0.0.1:{port}")
     [got] = talk(quilt, calling(1, "loom_here"))
     text, image = got["result"]["content"]

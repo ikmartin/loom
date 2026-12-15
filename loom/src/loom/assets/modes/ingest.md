@@ -9,11 +9,11 @@ When it fits: a paper's LaTeX source to take in, given inside `[ingest]` or name
 
 ## What it is for
 
-Apply this framework to the paper's source, focusing on verbal intuition in every section. Read the source itself; for a result of the quilt's own document, `loom resolve WHAT` gives its place, what it uses and what uses it.
+Apply this framework to the paper's source, focusing on verbal intuition in every section. Read the source itself; for a result of one of the quilt's own documents, `loom resolve WHAT` gives its place, what it uses and what uses it.
 
 ## Where findings go
 
-The four blocks are your reply. A fault you find in the quilt's own document is a comment on the result it is in; one in another paper goes in your reply.
+The four blocks are your reply. A fault you find in one of the quilt's own documents is a comment on the result it is in; one in another paper goes in your reply.
 
 ## Report
 

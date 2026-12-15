@@ -143,7 +143,7 @@ def confirm(
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     at : records.Compiled
         The last good compile, whose version the confirmation names.
     results : list of texsource.Result
@@ -199,7 +199,7 @@ def statuses(
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     results : list of texsource.Result
         The document's results as its source stands now (`texsource.read`).
     report : texreport.Report
@@ -223,7 +223,7 @@ def shown(
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     results : list of texsource.Result
         The document's results as its source stands now.
     report : texreport.Report
@@ -261,7 +261,7 @@ def todos(quilt: Path, document: str, results: list[texsource.Result], report: t
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     results : list of texsource.Result
         The document's results as its source stands now.
     report : texreport.Report
@@ -307,7 +307,7 @@ def found(quilt: Path, document: str, results: list[texsource.Result], report: t
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     results : list of texsource.Result
         The document's results as its source stands now.
     report : texreport.Report
@@ -340,7 +340,7 @@ def changes(
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     results : list of texsource.Result
         The document's results as its source stands now.
     report : texreport.Report

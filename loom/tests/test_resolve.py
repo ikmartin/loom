@@ -172,7 +172,7 @@ def test_loom_resolve_without_a_compile_says_to_serve_the_quilt_and_writes_nothi
     assert (
         code == 1
         and err
-        == "Error: no compile of amsart.tex has reported its results yet: loom serve compiles it on each save, and the person runs it\n"
+        == "Error: no compile of amsart.tex has reported its results yet: loom serve compiles it while the person has it open in the viewer\n"
     )
     assert not any(isolated_home.iterdir()) and sorted(p.name for p in q.iterdir()) == ["amsart.tex"]
 

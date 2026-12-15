@@ -11,6 +11,9 @@ import pytest
 from loom import files
 from loom.tex import Build
 
+#: The quilt's document, with the files it reads.
+DRAFT = {"draft.tex": {"draft.tex", "preamble.tex"}}
+
 
 def quilt(tmp_path: Path) -> Path:
     q = tmp_path / "q"
@@ -40,10 +43,10 @@ def test_the_listing_leaves_out_dot_names_tools_folders_and_latex_s_own_files(tm
     q = quilt(tmp_path)
     (tmp_path / "outside.pdf").write_text("x", encoding="utf-8")
     (q / "away.pdf").symlink_to(tmp_path / "outside.pdf")
-    listed = {f["path"]: f["opens"] for f in files.listing(q, "draft.tex", {"draft.tex", "preamble.tex"})}
+    listed = {f["path"]: f["opens"] for f in files.listing(files.shown(q), DRAFT)}
     assert listed == {
         "draft.tex": "document",
-        "preamble.tex": "document",
+        "preamble.tex": "part",
         "old/draft2.tex": "source",
         "refs.bib": None,
         "figures/plot.pdf": "pdf",
@@ -54,15 +57,19 @@ def test_the_listing_leaves_out_dot_names_tools_folders_and_latex_s_own_files(tm
         "page.html": None,
     }
     assert list(listed) == sorted(listed)
+    drafts = {**DRAFT, "old/draft2.tex": {"old/draft2.tex", "preamble.tex"}}
+    assert {f["path"]: f["read_by"] for f in files.listing(files.shown(q), drafts) if "read_by" in f} == {
+        "preamble.tex": ["draft.tex", "old/draft2.tex"]
+    }
 
 
 def test_latex_s_own_files_are_listed_and_agents_config_files_left_out_as_the_person_says(tmp_path: Path) -> None:
     q = quilt(tmp_path)
     for rel in ("AGENTS.md", "notes/CLAUDE.md", "notes/GEMINI.md"):
         (q / rel).write_text(rel, encoding="utf-8")
-    plain = {f["path"] for f in files.listing(q, "draft.tex")}
+    plain = {f["path"] for f in files.listing(files.shown(q), DRAFT)}
     assert {"AGENTS.md", "notes/CLAUDE.md", "notes/GEMINI.md"} <= plain and "draft.aux" not in plain
-    shown = {f["path"] for f in files.listing(q, "draft.tex", aux=True, agents=False)}
+    shown = {f["path"] for f in files.listing(files.shown(q), DRAFT, aux=True, agents=False)}
     assert shown == plain - {"AGENTS.md", "notes/CLAUDE.md", "notes/GEMINI.md"} | {"draft.aux", "draft.synctex.gz"}
 
 
@@ -70,7 +77,7 @@ def test_in_a_git_work_tree_what_git_ignores_is_not_listed(tmp_path: Path) -> No
     q = quilt(tmp_path)
     (q / ".gitignore").write_text("old/\n*.ipynb\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(q)], check=True)
-    paths = [f["path"] for f in files.listing(q, "draft.tex")]
+    paths = [f["path"] for f in files.listing(files.shown(q), DRAFT)]
     assert "old/draft2.tex" not in paths and "data/run.ipynb" not in paths
     assert "data/table.xlsx" in paths and "draft.tex" in paths
 
@@ -171,7 +178,7 @@ def test_a_folder_with_no_file_listed_is_named_and_empty_only_where_it_is(tmp_pa
         _git(q, "init", "-q")
     (q / "linked").symlink_to(tmp_path)
     found = files.walk(q)
-    paths = [f["path"] for f in files.listing(q, "draft.tex", found=found)]
+    paths = [f["path"] for f in files.listing(found.files, DRAFT)]
     assert paths == ["draft.tex", "seen/x.md"]
     assert {d["path"]: d["empty"] for d in files.bare(found, paths)} == {
         "aux": False,
@@ -262,7 +269,7 @@ def test_a_file_opens_in_its_application_only_when_listed_and_inert(tmp_path: Pa
     (tmp_path / "outside.xlsx").write_text("x", encoding="utf-8")
     (q / "data/macro.xlsx").write_text("x", encoding="utf-8")
     os.chmod(q / "data/macro.xlsx", 0o755)
-    listed = [f["path"] for f in files.listing(q, "draft.tex")] + ["data/gone.xlsx", "../outside.xlsx"]
+    listed = [f["path"] for f in files.listing(files.shown(q), DRAFT)] + ["data/gone.xlsx", "../outside.xlsx"]
     with pytest.raises(files.Refused) as refused:
         files.open_command(q, rel, listed, platform="darwin")
     assert refused.value.code == code
@@ -270,7 +277,7 @@ def test_a_file_opens_in_its_application_only_when_listed_and_inert(tmp_path: Pa
 
 def test_the_command_is_open_on_a_mac_xdg_open_on_linux_and_none_elsewhere(tmp_path: Path) -> None:
     q = quilt(tmp_path)
-    listed = [f["path"] for f in files.listing(q, "draft.tex")]
+    listed = [f["path"] for f in files.listing(files.shown(q), DRAFT)]
     where = str((q / "data/table.xlsx").resolve())
     assert files.open_command(q, "data/table.xlsx", listed, platform="darwin") == ["open", where]
     assert files.open_command(q, "data/table.xlsx", listed, platform="linux") == ["xdg-open", where]

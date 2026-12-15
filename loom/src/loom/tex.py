@@ -1,4 +1,4 @@
-"""Compile a quilt's main document with latexmk, fenced, in a staged copy of its folder, keeping the last good PDF.
+"""Compile a document of a quilt with latexmk, fenced, in a staged copy of its folder, keeping the last good PDF.
 
 Every derived file sits in the document's build folder under loom's cache (`fence.cache_dir`): the stage, a mirror of the document's folder that latexmk runs in, so nothing is written beside the person's files and no editor's leftovers enter a compile; `out`, the last compile that made a PDF, with the `.tex` files it read (`sources`); and the document's own TeX cache. A run works in a copy of `out` and replaces it only when it made a PDF, so a failed save leaves the last good PDF, and its aux, as they were.
 """
@@ -6,6 +6,7 @@ Every derived file sits in the document's build folder under loom's cache (`fenc
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import os
 import re
@@ -42,55 +43,28 @@ _CONTEXT = re.compile(
 )
 
 
-class NoMainDocument(Exception):
-    """The quilt holds no document to compile, or several; `found` lists the candidates, quilt-relative."""
-
-    def __init__(self, found: list[str]) -> None:
-        super().__init__(found)
-        self.found = found
-
-
-def main_document(quilt: Path) -> str:
-    """The quilt's main document, quilt-relative: the one `quilt.toml` names (`[tex] main`), else its one `.tex` file that begins a document (`documents`).
-
-    Raises `NoMainDocument` where `quilt.toml` names none and the quilt holds no such file, or several.
-    """
-    named = str(quiltfile.read(quilt).settings["tex"]["main"])
-    if named:
-        return named
-    found = documents(quilt)
-    if len(found) != 1:
-        raise NoMainDocument(found)
-    return found[0]
-
-
-def documents(quilt: Path) -> list[str]:
-    """The quilt's documents, which its main one is chosen from.
-
-    Parameters
-    ----------
-    quilt : Path
-        The quilt's folder; its hidden folders are not looked in.
-
-    Returns
-    -------
-    list of str
-        Each `.tex` file that begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments, quilt-relative and sorted.
-    """
+def documents(folder: Path) -> list[str]:
+    """Each `.tex` file under `folder` that begins a document (`begins`), hidden folders aside, relative to it and sorted."""
     found = []
-    for folder, dirs, files in os.walk(quilt):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        for name in sorted(files):
-            if name.endswith(".tex"):
-                text = _uncommented((Path(folder) / name).read_text(encoding="utf-8", errors="replace"))
-                if re.search(r"\\documentclass\b", text) and re.search(r"\\begin\s*\{document\}", text):
-                    found.append((Path(folder) / name).relative_to(quilt).as_posix())
-    return found
+    for at, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        found += [(Path(at) / n).relative_to(folder).as_posix() for n in names if n.endswith(".tex")]
+    return sorted(f for f in found if begins(folder / f))
 
 
-def _uncommented(text: str) -> str:
-    """`text` with each comment, from an unescaped `%` to the end of its line, removed."""
-    return re.sub(r"(?<!\\)%.*", "", text)
+def begins(path: Path) -> bool:
+    """Whether the `.tex` file at `path` begins and opens a document, `\\documentclass` and `\\begin{document}` outside comments; read again only when its time or size changes."""
+    try:
+        st = path.stat()
+        return _begins(path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return False
+
+
+@functools.lru_cache(maxsize=4096)
+def _begins(path: Path, mtime: int, size: int) -> bool:
+    text = re.sub(r"(?<!\\)%.*", "", path.read_text(encoding="utf-8", errors="replace"))
+    return bool(re.search(r"\\documentclass\b", text) and re.search(r"\\begin\s*\{document\}", text))
 
 
 @dataclass(frozen=True)
@@ -113,7 +87,7 @@ class Build:
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     carry : callable, optional
         Called with the last good output (None before one) and a run that made a PDF, before the run replaces it, so what is kept beside a compile's sources is of that compile (`records.carry`); an error in it leaves the PDF to replace the last.
     folder : Path, optional
@@ -153,19 +127,14 @@ class Build:
         return self.out / ".sources"
 
     def inputs(self) -> set[str]:
-        """The quilt's files the last good compile read, quilt-relative, from latexmk's record of it (its `.fls`); none before one."""
+        """The quilt's files the last good compile read, quilt-relative, from TeX's record of it (its `.fls`) and latexmk's (its `.fdb_latexmk`), which adds what BibTeX and biber read; none before one."""
+        stem = self.out / Path(self.document).stem
         try:
-            lines = (self.out / f"{Path(self.document).stem}.fls").read_text(encoding="utf-8", errors="replace")
+            st = stem.with_name(f"{stem.name}.fls").stat()
         except OSError:
             return set()
-        stage, base = Path(os.path.realpath(self.stage)), Path(self.document).parent
-        read = set()
-        for line in lines.splitlines():
-            if line.startswith("INPUT "):
-                real = Path(os.path.realpath(stage / line[6:]))
-                if real.is_relative_to(stage):
-                    read.add((base / real.relative_to(stage)).as_posix())
-        return read
+        base = Path(self.document).parent
+        return {(base / f).as_posix() for f in _inputs(stem, self.stage, st.st_mtime_ns, st.st_size)}
 
     def files(self) -> dict[str, tuple[int, int]]:
         """Each file of the document's folder the stage mirrors, by its path there: its modification time and size.
@@ -354,10 +323,20 @@ def first_error(log: str, said: str, stage: Path, document: str) -> Outcome:
     return Outcome(False, 0.0, last[-1].strip() if last else "latexmk failed and said nothing")
 
 
-def _read(path: Path) -> str | None:
+@functools.lru_cache(maxsize=32)
+def _inputs(stem: Path, stage: Path, mtime: int, size: int) -> frozenset[str]:
+    """The files of `stage` the compile whose output is `stem` read, relative to it."""
+    fls, fdb = (_read(stem.with_name(stem.name + s), "replace") or "" for s in (".fls", ".fdb_latexmk"))
+    named = {x[6:] for x in fls.splitlines() if x.startswith("INPUT ")} | set(re.findall(r'^  "([^"]+)" \d', fdb, re.M))
+    top = Path(os.path.realpath(stage))
+    real = (Path(os.path.realpath(top / n)) for n in named)
+    return frozenset(p.relative_to(top).as_posix() for p in real if p.is_relative_to(top) and p != top)
+
+
+def _read(path: Path, errors: str = "strict") -> str | None:
     """The text of `path`, or None where it cannot be read."""
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8", errors=errors)
     except OSError:
         return None
 

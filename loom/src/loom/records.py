@@ -385,7 +385,7 @@ def compiled(out: Path, document: str) -> Compiled | None:
     out : Path
         The folder holding the compile's report and the sources it read (`.sources`).
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
 
     Returns
     -------
@@ -413,7 +413,7 @@ def current(quilt: Path, document: str, out: Path, now: Compiled) -> Compiled:
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     out : Path
         The build's last good output (`tex.Build.out`).
     now : Compiled
@@ -447,7 +447,7 @@ def file_comment(
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     at : Compiled
         The last good compile.
     unit : str
@@ -515,7 +515,7 @@ def file_suggestion(
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     at : Compiled
         The last good compile.
     unit : str
@@ -543,7 +543,7 @@ def file_suggestion(
     Raises
     ------
     Refused
-        Where `old` is empty or `new` the same, the unit does not hold `old` exactly once, at `offset` where given, no open task asks to redo `redoes`, or the quilt has no such variant for suggestions.
+        Where `old` is empty or `new` the same, the unit does not hold `old` exactly once, at `offset` where given, no open task asks to redo `redoes` or it is on another document, or the quilt has no such variant for suggestions.
     """
     text = _unit(at, unit).text
     _variant(quilt, "suggestion", variant)
@@ -556,8 +556,11 @@ def file_suggestion(
     entry = {"old": old, "new": new, "at": text.index(old), "body": body, **({REDOES: redoes} if redoes else {})}
     entry |= {VARIANT: variant} if variant else {}
     with door.lock(quilt):
-        if redoes and read(quilt).asked(redoes) is None:
+        logs = read(quilt)
+        if redoes and logs.asked(redoes) is None:
             raise Refused("no-task", f"the person has not asked for {redoes} to be redone, or has dropped the task")
+        if redoes and (was := logs.suggestions[redoes].document) != document:
+            raise Refused("another-document", f"{redoes} is on {was}, not {document}")
         filed = _file(quilt, SUGGESTIONS, "s", document, at, unit, by, entry)
     return read(quilt).suggestions[filed]
 
@@ -570,7 +573,7 @@ def place(quilt: Path, document: str, out: Path) -> tuple[Compiled | None, dict[
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     out : Path
         The build's last good output (`tex.Build.out`).
 
@@ -594,7 +597,7 @@ def carry(quilt: Path, document: str) -> Callable[[Path | None, Path], None]:
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
 
     Returns
     -------
@@ -624,7 +627,7 @@ def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     out : Path
         The build's last good output (`tex.Build.out`).
     id : str
@@ -858,7 +861,7 @@ def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     out : Path
         The build's last good output (`tex.Build.out`).
     id : str

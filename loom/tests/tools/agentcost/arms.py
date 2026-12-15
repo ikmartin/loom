@@ -5,6 +5,7 @@ An arm is the folder a session starts in and what the Claude call adds to the co
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -13,13 +14,15 @@ import shutil
 import signal
 import stat
 import subprocess
+import threading
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from loom import modes, quiltfile, records
+from loom import documents, modes, records
 from loom.cli import AGENT_MARKERS
 
 #: This tree's loom, from the package's own environment (`uv sync` in loom/), never the `loom` on the person's PATH.
@@ -83,8 +86,16 @@ class Plain:
         """Stop whatever `setup` started."""
 
 
+def watch(port: int, found: list[str]) -> Any:
+    """`/api/state` as the viewer's page asks it, with the documents of `found` open and on screen."""
+    query = urllib.parse.urlencode({"viewer": "agentcost", "said": 1, "open": found, "shown": found}, doseq=True)
+    asked = urllib.request.Request(f"http://127.0.0.1:{port}/api/state?{query}", headers={"Sec-Fetch-Site": "same-origin"})  # fmt: skip
+    with urllib.request.urlopen(asked, timeout=5) as got:
+        return json.loads(got.read())
+
+
 class V02Arm(Plain):
-    """Plain, plus what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; loom's modes as skills and its orientation as a rule, as `loom add-modes` places them; the script's `main` chosen as the document to read where the folder holds several; `loom serve` running on the folder, as it does while the person reads, so a printed number resolves; and `loom mcp` attached with `--mcp-config`, its tools allowed."""
+    """Plain, plus what v0.2 offers an agent, set up as the person would have it: this tree's `loom` first on PATH, run with its HOME and XDG folders in the cell's scratch home, and allowed as a Bash command; loom's modes as skills and its orientation as a rule, as `loom add-modes` places them; `loom serve` running on the folder with a document open in a tab, the script's `main` where the folder holds several, as it is while the person reads, so a printed number resolves; and `loom mcp` attached with `--mcp-config`, its tools allowed."""
 
     def __init__(self, loom_bin: Path = LOOM_BIN) -> None:
         self.loom_bin = loom_bin
@@ -110,9 +121,6 @@ class V02Arm(Plain):
         )
         shim.chmod(shim.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         modes.place(cell.work)
-        # chosen in the pane, as a folder holding several documents asks of the person, which writes quilt.toml
-        if cell.main:
-            quiltfile.save(cell.work, {"tex": {"main": cell.main}})
         config = {
             "mcpServers": {"loom": {"command": str(shim), "args": ["mcp"]}}
         }  # as `claude mcp add loom -- loom mcp` has it
@@ -155,7 +163,7 @@ class V02Arm(Plain):
         }
 
     def serve(self, cell: Cell, shim: Path) -> subprocess.Popen[bytes] | None:
-        """`loom serve` on the folder, as the person runs it, with no agent marker, once its first compile has ended; None where it did not start (no TeX, no built viewer), its words in `serve.log`."""
+        """`loom serve` on the folder, as the person runs it, with no agent marker, and the document open as the viewer's page keeps it, once its first compile has ended; None where it did not start (no TeX, no built viewer), its words in `serve.log`."""
         env = {k: v for k, v in os.environ.items() if k not in AGENT_MARKERS}
         log = cell.rd / "serve.log"
         with open(log, "wb") as out:
@@ -163,15 +171,22 @@ class V02Arm(Plain):
         end = time.monotonic() + SERVE_WAIT
         while p.poll() is None and time.monotonic() < end:
             if port := re.search(r"http://127\.0\.0\.1:(\d+)/", log.read_text(errors="replace")):
-                try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{port[1]}/api/state", timeout=5) as got:
-                        if (state := json.loads(got.read())).get("last") is not None or state.get("document") is None:
-                            self.port = int(port[1])
-                            return p
-                except (OSError, ValueError):
-                    pass
+                found = [cell.main] if cell.main else documents.listed(cell.work)[:1]
+                with contextlib.suppress(OSError, ValueError):
+                    state = watch(int(port[1]), found)
+                    if all(d["last"] is not None for d in state["docs"].values()):
+                        self.port = int(port[1])
+                        threading.Thread(target=self.reading, args=(p, self.port, found), daemon=True).start()
+                        return p
             time.sleep(0.5)
         return p if p.poll() is None else None
+
+    def reading(self, p: subprocess.Popen[bytes], port: int, found: list[str]) -> None:
+        """Keep the document open while the server runs, as the viewer's page does by asking how it stands."""
+        while p.poll() is None:
+            with contextlib.suppress(OSError, ValueError):
+                watch(port, found)
+            time.sleep(10)
 
     def allowed(self, cell: Cell) -> list[str]:
         return ["Bash(loom)", "Bash(loom *)", "mcp__loom"]

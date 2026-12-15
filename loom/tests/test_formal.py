@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from conftest import needs_tex
+from conftest import drawn, needs_tex, serving
 from loom import confirmations, formal, lean, records, resolve, serve, texreport, texsource
 from loom.cli import main
 from loom.tex import Build
@@ -74,7 +74,7 @@ def test_a_result_s_lean_status_is_lean_s_latest_verdict_on_each_name_and_whethe
         "Lean's build of lean/ holds no declaration A.two (incremental check of 2026-12-02, not current: lean/ changed since)",
     ]
     assert not [w for w in said if "verif" in w.lower()]
-    shown = serve.shown(serve.Session(Served(q)))  # type: ignore[arg-type]
+    shown = drawn(serving(Served(q)))  # type: ignore[arg-type]
     (confirming,) = shown["confirmations"]
     assert confirming["result"] == results[0].report.id and [d["said"] for d in confirming["lean"]] == said  # type: ignore[union-attr]
     assert [d["text"] for d in confirming["lean"]] == ["theorem A.one : 1 = 1", "theorem A.two : 2 = 2"]
@@ -155,12 +155,12 @@ def test_loom_serve_files_the_offer_after_the_compile_that_supplied_them(tmp_pat
     quilt = tmp_path / "quilt"
     quilt.mkdir()
     (quilt / "paper.tex").write_text(PAPER % "", encoding="utf-8")
-    session = serve.Session(Build(quilt, "paper.tex", carry=records.carry(quilt, "paper.tex")), quilt=quilt)
+    session = serving(Build(quilt, "paper.tex", carry=records.carry(quilt, "paper.tex")))
     session.start()
     try:
-        done = session.state(-1)
-        while done["compiling"] or done["last"] is None:
-            done = session.state(done["version"])
+        state = session.state(-1)
+        while (done := state["docs"]["paper.tex"])["compiling"] or done["last"] is None:
+            state = session.state(state["version"])
     finally:
         session.stop()
     assert done["last"]["ok"]

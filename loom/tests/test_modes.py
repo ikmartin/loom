@@ -110,7 +110,7 @@ def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> 
 
 
 def test_the_viewer_places_the_modes_through_the_server_and_a_command_cannot(tmp_path: Path) -> None:
-    session = Session(None, quilt=tmp_path, look=0.05)
+    session = Session(tmp_path, look=0.05)
     session.start()
     server = listen(session, tmp_path, 0)
     port = server.server_address[1]

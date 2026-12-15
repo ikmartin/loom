@@ -238,15 +238,16 @@ def test_where_the_paper_s_folder_holds_several_documents_v02_reads_the_one_the_
     (m / "paper" / "refs" / "1112.1548" / "main.tex").write_text(PAPER)  # a cited work's source, a document too
     cell = arms.Cell("C", "v02", "1", tmp_path / "rd", m, "draft.tex")
     arms.V02Arm(loom_bin=Path("/usr/bin/env")).setup(cell)
-    assert tex.main_document(cell.work) == "draft.tex"
+    assert tex.documents(cell.work) == ["draft.tex", "refs/1112.1548/main.tex"]
     assert json.loads((TOOLS / "scenarios" / "C.json").read_text())["main"] == "draft.tex"  # its refs/ hold four more
 
 
 def test_v02_files_an_agent_s_comment_replies_to_it_as_the_person_through_the_server_and_counts_the_replies_answered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from conftest import serving
     from loom import records
-    from loom.serve import Session, listen
+    from loom.serve import listen
     from test_records import Quilt, Served
 
     arms = load("arms", monkeypatch)
@@ -262,7 +263,7 @@ def test_v02_files_an_agent_s_comment_replies_to_it_as_the_person_through_the_se
     assert arm.act(cell, {"name": "reply", "body": "Is it?"}) is None  # no server to reply through
     filed = records.file_comment(q.root, "main.tex", q.now(), "0", "Why even?", quote="an even cycle", by="agent")
     assert arm.replies(cell) == {"asked": 0, "answered": 0} and arms.Plain().replies(cell) is None
-    server = listen(Session(Served(q)), q.root, 0)  # type: ignore[arg-type]
+    server = listen(serving(Served(q)), q.root, 0)  # type: ignore[arg-type]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     arm.port = server.server_address[1]
     try:

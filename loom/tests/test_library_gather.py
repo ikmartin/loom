@@ -53,28 +53,28 @@ def test_a_locator_names_results_by_kind_and_number_and_nothing_else() -> None:
 def test_a_compile_makes_references_and_the_stubs_its_located_citations_name(tmp_path: Path) -> None:
     cites = ["Man12|Lemma~2.1", "man12|Prop. 3.11", "Man12|p.~4", "Man12,Ful98|Theorem 1", "Nobody|Lemma 1", "Man12|Lemma 2.1"]  # fmt: skip
     quilt, out = _compiled(tmp_path, cites)
-    made = gather.gather(quilt, "paper/main.tex", out)
+    made = gather.gather(quilt, {"paper/main.tex": out})
     lib = store.load(quilt)
     man, ful = lib.reference("Man12"), lib.reference("ful98")
     assert man is not None and ful is not None and man.body.startswith("@article{Man12,")
     stubs = sorted((n.taxon, n.number, n.source) for n in lib.nodes.values() if n.stub)
     assert stubs == [("lemma", "2.1", man.id), ("proposition", "3.11", man.id)]
-    assert len(made) == 4 and gather.gather(quilt, "paper/main.tex", out) == []
+    assert len(made) == 4 and gather.gather(quilt, {"paper/main.tex": out}) == []
 
 
 def test_a_changed_entry_rewrites_loom_s_reference_until_someone_else_writes_it(tmp_path: Path) -> None:
     quilt, out = _compiled(tmp_path, [])
-    gather.gather(quilt, "paper/main.tex", out)
+    gather.gather(quilt, {"paper/main.tex": out})
     ref = store.load(quilt).reference("Ful98")
     assert ref is not None
     (quilt / "paper" / "refs.bib").write_text(BIB.replace("year = {1998}", "year = {1999}"))
-    assert gather.gather(quilt, "paper/main.tex", out) == [ref.id]
+    assert gather.gather(quilt, {"paper/main.tex": out}) == [ref.id]
     store.write(quilt, [Node(ref.id, "reference", "@book{Ful98, title = {Mine}}\n")], how="edited", by="person")
     (quilt / "paper" / "refs.bib").write_text(BIB)
-    assert gather.gather(quilt, "paper/main.tex", out) == []
+    assert gather.gather(quilt, {"paper/main.tex": out}) == []
 
 
 def test_a_compile_that_calls_for_nothing_writes_nothing_into_the_quilt(tmp_path: Path) -> None:
     quilt, out = _compiled(tmp_path, ["Nobody|Lemma 1"])
     (out / "main.aux").write_text("\\relax\n")
-    assert gather.gather(quilt, "paper/main.tex", out) == [] and not (quilt / ".loom").exists()
+    assert gather.gather(quilt, {"paper/main.tex": out}) == [] and not (quilt / ".loom").exists()

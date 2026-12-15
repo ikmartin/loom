@@ -197,7 +197,7 @@ def test_no_folder_and_a_missing_one_are_refused_in_words(quilt: Path, tmp_path:
 
 @pytest.fixture
 def served(quilt: Path, folder: Path, tmp_path: Path) -> Iterator[tuple[int, Path]]:
-    session = Session(None, quilt=quilt, poll=0.05, look=0.05)
+    session = Session(quilt, poll=0.05, look=0.05)
     session.start()
     server = listen(session, tmp_path, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()

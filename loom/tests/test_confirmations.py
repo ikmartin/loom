@@ -13,10 +13,11 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from conftest import serving
 from loom import confirmations, formal, lean, person, records, texsource, waiting
 from loom.cli import main
 from loom.records import Refused
-from loom.serve import Session, listen
+from loom.serve import listen
 from loom.tex import Build
 from test_formal import ran
 from test_lean import _project, elan, needs_lean  # noqa: F401  (elan, a fixture)
@@ -170,7 +171,7 @@ def test_a_lean_lean_does_not_hold_waits_on_an_agent_saying_so_and_only_the_card
         confirm(q, DEFINED)
     assert no.value.code == "missing"
     # Review lists neither: only an agent's act moves them
-    assert [i["head"] for i in waiting.listed(q.root, "main.tex", q.out)[0] if i["kind"] == "confirmation"] == ["Lemma 4", "Lemma 5"]  # fmt: skip
+    assert [i["head"] for i in waiting.listed(q.root, {"main.tex": q.out})[0] if i["kind"] == "confirmation"] == ["Lemma 4", "Lemma 5"]  # fmt: skip
 
 
 def test_a_definition_s_lean_states_no_proof_and_the_blueprint_uses_what_only_lean_names(tmp_path: Path) -> None:
@@ -276,7 +277,7 @@ def test_loom_resolve_says_the_confirmation_and_lean_s_verdict(tmp_path: Path) -
     lean_ran(q)
 
     def said() -> list[str]:
-        got = CliRunner().invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "Lemma 4"])
+        got = CliRunner().invoke(main, ["resolve", "--quilt", str(q.root), "--document", "main.tex", "Lemma 4"])
         assert got.exit_code == 0, got.output
         return [x.strip() for x in got.stdout.split("\n\n")[0].splitlines() if "confirmation" in x or "Lean" in x]
 
@@ -284,7 +285,7 @@ def test_loom_resolve_says_the_confirmation_and_lean_s_verdict(tmp_path: Path) -
     confirm(q)
     assert said()[0].endswith(": current, and Lean accepted every declaration on its standard axioms in a check of lean/ as it stands")  # fmt: skip
     assert said()[1:] == ["Lean, for the 1 declaration its \\lean names:", "Lean accepted G.cubic, resting on no axiom (incremental check of 2026-12-02, current)"]  # fmt: skip
-    lemma = CliRunner().invoke(main, ["resolve", "--quilt", str(q.root), "--main", "main.tex", "Lemma 1"]).stdout
+    lemma = CliRunner().invoke(main, ["resolve", "--quilt", str(q.root), "--document", "main.tex", "Lemma 1"]).stdout
     assert "confirmation" not in lemma and "Lean" not in lemma
 
 
@@ -304,7 +305,7 @@ def test_the_lean_statement_is_read_as_lean_writes_it_inside_its_namespaces(tmp_
 
 
 def test_a_lean_check_raises_the_records_version_so_the_page_shows_its_verdict_at_once(q: Quilt) -> None:
-    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(q), poll=0.05, look=0.05)
     session.start()
     try:
         time.sleep(0.3)  # the watcher has taken its first look at the logs
@@ -319,7 +320,7 @@ def test_a_lean_check_raises_the_records_version_so_the_page_shows_its_verdict_a
 
 
 def test_the_person_confirms_from_the_viewer_s_page_and_sees_it_go_stale_after_an_edit(q: Quilt) -> None:
-    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(q), poll=0.05, look=0.05)
     session.start()
     server = listen(session, q.root, 0)
     port = server.server_address[1]
@@ -327,7 +328,7 @@ def test_the_person_confirms_from_the_viewer_s_page_and_sees_it_go_stale_after_a
     own = f"http://127.0.0.1:{port}"
 
     def listed() -> dict[int, dict[str, object]]:
-        return {c["result"]: c for c in json.loads(_get(port, "/api/records")[2])["confirmations"]}
+        return {c["result"]: c for c in json.loads(_get(port, "/api/records?document=main.tex")[2])["confirmations"]}
 
     try:
         lemma = q.now().results[MAIN].report.id  # type: ignore[union-attr]
@@ -336,7 +337,9 @@ def test_the_person_confirms_from_the_viewer_s_page_and_sees_it_go_stale_after_a
         assert got["statement"] == current(q)[MAIN].text
         assert got["lean"] == [{"name": "G.cubic", "said": "Lean accepted G.cubic, resting on no axiom (incremental check of 2026-12-02, current)", "text": "theorem cubic : Cubic 3", "uses": [{"name": "G.Cubic", "text": "def Cubic (n : Nat) : Prop := n = 3"}]}]  # fmt: skip
         assert [u["head"] for u in got["uses"]] == ["Lemma 2", "Lemma 6", "Lemma 1"] and got["parts"] == []  # type: ignore[index]
-        status, made = _post(port, "/api/confirm", json.dumps({"v": 1, "result": lemma}).encode(), own)
+        status, made = _post(
+            port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma}).encode(), own
+        )
         assert status == 201 and listed()[lemma]["id"] == json.loads(made)["id"]
         assert listed()[lemma]["state"] == "formalized"
         q.edit("Every finite graph of minimum degree three", "Every graph of minimum degree three")
@@ -346,14 +349,24 @@ def test_the_person_confirms_from_the_viewer_s_page_and_sees_it_go_stale_after_a
         assert listed()[lemma + 1]["state"] == "unconfirmed"
         q.edit("has n minus one edges.", "has n minus one edges.\\todo{}")
         q.compile()
-        status, said = _post(port, "/api/confirm", json.dumps({"v": 1, "result": lemma + 1}).encode(), own)
+        status, said = _post(
+            port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma + 1}).encode(), own
+        )
         assert status == 409 and json.loads(said)["message"].endswith("\\todo at main.tex line 21")
         assert listed()[lemma + 1]["todos"] == [{"file": "main.tex", "line": 21, "text": ""}]
         q.edit("A cubic graph has a cycle,", "A cubic graph has two cycles,")  # saved, not yet compiled
-        status, said = _post(port, "/api/confirm", json.dumps({"v": 1, "result": lemma}).encode(), own)
+        status, said = _post(
+            port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma}).encode(), own
+        )
         assert status == 409 and json.loads(said)["error"] == "changed"
-        assert _post(port, "/api/confirm", json.dumps({"v": 2, "result": lemma}).encode(), own)[0] == 409
-        assert _post(port, "/api/confirm", json.dumps({"v": 1, "result": 99}).encode(), own)[0] == 404
+        assert (
+            _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 2, "result": lemma}).encode(), own)[0]
+            == 409
+        )
+        assert (
+            _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": 99}).encode(), own)[0]
+            == 404
+        )
         withdrawn = _post(port, "/api/withdraw", json.dumps({"id": json.loads(made)["id"]}).encode(), own)
         assert withdrawn[0] == 200 and confirmations.read(q.root)[0] == []
     finally:

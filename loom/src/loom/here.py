@@ -30,7 +30,8 @@ SELECTED = 2000
 SCALE = 2.0
 
 
-def _key(quilt: Path) -> str:
+def key(quilt: Path) -> str:
+    """The quilt's name in loom's cache, made from its path."""
     return hashlib.sha256(str(quilt.resolve()).encode()).hexdigest()[:12]
 
 
@@ -49,7 +50,7 @@ def announce(quilt: Path, port: int) -> Path:
     Path
         The file that says so, which `withdraw` removes.
     """
-    path = fence.cache_dir() / "serving" / f"{_key(quilt)}.json"
+    path = fence.cache_dir() / "serving" / f"{key(quilt)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"quilt": str(quilt.resolve()), "port": port, "pid": os.getpid()}), encoding="utf-8")
     return path
@@ -78,7 +79,7 @@ def ask(quilt: Path, crop: bool = False) -> dict[str, Any] | None:
         The server's answer; None where nothing serves the quilt, or what answers on its port serves another.
     """
     try:
-        said = json.loads((fence.cache_dir() / "serving" / f"{_key(quilt)}.json").read_text(encoding="utf-8"))
+        said = json.loads((fence.cache_dir() / "serving" / f"{key(quilt)}.json").read_text(encoding="utf-8"))
         port = int(said["port"])
         with socket.create_connection(("127.0.0.1", port), timeout=1):
             pass
@@ -90,10 +91,16 @@ def ask(quilt: Path, crop: bool = False) -> dict[str, Any] | None:
     return got if isinstance(got, dict) and got.get("quilt") == str(quilt.resolve()) else None
 
 
+def has_open(quilt: Path) -> tuple[list[str], str | None]:
+    """The documents the person has open in tabs, and the one on screen, None for none; nothing open where nothing serves the quilt."""
+    got = ask(quilt) or {}
+    return got.get("open", []), got.get("document") if (got.get("place") or {}).get("view") == "docs" else None
+
+
 def place(asked: dict[str, Any]) -> dict[str, Any]:
     """The place a viewer posted, keeping only what loom reads, each of its kind.
 
-    `view` is the view on screen, `opened` the file of Docs' tab shown (None for the main document), `verbatim` whether its source shows, `empty` whether Docs has no tab open, `v` the version of the PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top), and `passage` words selected on a file's page or source, with the file and its first and last lines (the last None for the file's end). Raises ValueError or TypeError on a field of the wrong kind.
+    `view` is the view on screen, `opened` the file of Docs' tab shown, a document or another (None for no tab open), `verbatim` whether its source shows, `v` the version of the document's PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top), and `passage` words selected on a file's page or source, with the file and its first and last lines (the last None for the file's end). Raises ValueError or TypeError on a field of the wrong kind.
     """
 
     def point(p: Any) -> dict[str, Any] | None:
@@ -104,7 +111,6 @@ def place(asked: dict[str, Any]) -> dict[str, Any]:
         "view": str(asked.get("view", "docs")),
         "opened": None if asked.get("opened") is None else str(asked["opened"]),
         "verbatim": bool(asked.get("verbatim")),
-        "empty": bool(asked.get("empty")),
         "v": None if asked.get("v") is None else int(asked["v"]),
         "top": point(asked.get("top")),
         "bottom": point(asked.get("bottom")),
@@ -172,21 +178,24 @@ def crop(pdf: bytes, page: int, box: tuple[float, float, float, float]) -> bytes
 def said(got: dict[str, Any], quilt: Path) -> list[str]:
     """`loom here`'s lines for the server's answer (`ask`), its crop handed over (`hand`)."""
     p, doc = got.get("place"), got.get("document")
+    others = [d for d in got.get("open", []) if d != doc]
+    also = [f"Also open in {'a tab' if len(others) == 1 else 'tabs'}: {', '.join(others)}."] if others else []
     if p is None:
         return ["loom serve is running, but no viewer has said where the person is reading: its page is not open."]
     ago = f" (as the viewer said {p['age']} s ago)" if p["age"] >= 10 else ""
     if p["view"] != "docs":
-        return [f"The person is in loom's {p['view'].capitalize()} view, reading no document{ago}."]
-    if p.get("empty"):
+        return [f"The person is in loom's {p['view'].capitalize()} view, reading no document{ago}.", *also]
+    if p["opened"] is None:
         return [f"The person is in loom's Docs view with no file open{ago}."]
-    if p["opened"] or doc is None or "page" not in p:
-        what = p["opened"] or doc or "a quilt with no document"
-        lines = [f"The person has {what} open in loom's viewer{', as its source' if p['verbatim'] else ''}{ago}."]
+    if "page" not in p:
+        lines = [
+            f"The person has {p['opened']} open in loom's viewer{', as its source' if p['verbatim'] else ''}{ago}."
+        ]
         if words := p.get("passage"):
             first, last = words["lines"]
             at = f"{words['file']}:{first}" + (f"–{last}" if last != first else "")
             lines += [f'Selected: "{words["text"]}", on {at}, whose source is:', words["quote"]]
-        return lines
+        return lines + also
     seen = "; ".join(f"{s['head']} ({s['file']}:{s['lines'][0]}–{s['lines'][1]})" for s in p["seen"])
     lines = [
         f"The person is reading {doc} in loom's viewer, page {p['page']}{ago}.",
@@ -198,7 +207,7 @@ def said(got: dict[str, Any], quilt: Path) -> list[str]:
     if got.get("crop"):
         path = hand(base64.b64decode(got["crop"]), quilt)
         lines.append("A crop of the region is " + ("attached." if os.environ.get(HANDOVER) else f"at {path}."))
-    return lines
+    return lines + also
 
 
 def hand(png: bytes, quilt: Path) -> Path:
@@ -220,6 +229,6 @@ def hand(png: bytes, quilt: Path) -> Path:
     if folder.resolve().is_relative_to(quilt.resolve()):  # a cache set inside the quilt
         folder = Path(tempfile.gettempdir()) / "loom-here"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{_key(quilt)}.png"
+    path = folder / f"{key(quilt)}.png"
     path.write_bytes(png)
     return path

@@ -16,9 +16,10 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from conftest import serving
 from loom import here
 from loom.cli import main
-from loom.serve import Session, listen
+from loom.serve import listen
 from test_pdfmap import Served, out, selected  # noqa: F401 -- out is a fixture
 from test_serve import _post
 
@@ -35,7 +36,7 @@ def _get(port: int, path: str, headers: dict[str, str] | None = None) -> tuple[i
 @pytest.fixture
 def served(out: Path) -> Iterator[tuple[Path, int]]:
     """The quilt of `out` served on a free port, announced as `loom serve` announces it."""
-    session = Session(Served(out), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(out), poll=0.05, look=0.05)
     session.start()
     server = listen(session, out, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -72,7 +73,14 @@ def test_the_viewer_s_place_is_read_back_by_name_with_its_selection_s_source_and
     assert said(quilt)[:2] == (0, ["loom serve is running, but no viewer has said where the person is reading: its page is not open."])  # fmt: skip
     x, y, text = selected(out, "an even", "cycle", "contains")
     sel = {"page": 1, "x": x, "y": y, "text": text, "box": [72, 684, 140, 696]}
-    place = {"view": "docs", "v": 1, "top": {"page": 1, "y": 710}, "bottom": {"page": 1, "y": 670}, "selection": sel}
+    place = {
+        "view": "docs",
+        "opened": "main.tex",
+        "v": 1,
+        "top": {"page": 1, "y": 710},
+        "bottom": {"page": 1, "y": 670},
+        "selection": sel,
+    }
     assert _post(port, "/api/here", json.dumps(place).encode(), own)[0] == 204
     code, lines, _ = said(quilt)
     assert code == 0 and lines[:3] == [
@@ -91,7 +99,14 @@ def test_the_viewer_s_place_is_read_back_by_name_with_its_selection_s_source_and
     code, lines, _ = said(quilt, **{here.HANDOVER: str(handover)})  # as loom mcp runs it
     assert lines[3] == "A crop of the region is attached." and [p.suffix for p in handover.iterdir()] == [".png"]
 
-    lower = {"view": "docs", "v": 1, "top": {"page": 1, "y": 690}, "bottom": {"page": 2, "y": 700}, "selection": None}
+    lower = {
+        "view": "docs",
+        "opened": "main.tex",
+        "v": 1,
+        "top": {"page": 1, "y": 690},
+        "bottom": {"page": 2, "y": 700},
+        "selection": None,
+    }
     assert _post(port, "/api/here", json.dumps(lower).encode(), own)[0] == 204
     code, lines, _ = said(quilt)
     assert lines[1] == "In view: Lemma 1 (main.tex:5–7); Lemma 2 (main.tex:8–12)." and len(lines) == 3
@@ -99,10 +114,11 @@ def test_the_viewer_s_place_is_read_back_by_name_with_its_selection_s_source_and
     for view, words in (
         ({"view": "review"}, "The person is in loom's Review view, reading no document."),
         ({"view": "docs", "opened": "notes/a.md"}, "The person has notes/a.md open in loom's viewer."),
-        ({"view": "docs", "empty": True}, "The person is in loom's Docs view with no file open."),
+        ({"view": "docs"}, "The person is in loom's Docs view with no file open."),
     ):
         assert _post(port, "/api/here", json.dumps(view).encode(), own)[0] == 204
-        assert said(quilt)[1] == [words]
+        also = ["Also open in a tab: main.tex."] if "file open" not in words else []  # a tab nobody looks at
+        assert said(quilt)[1] == [words, *also]
     assert not any(b"an even cycle" in p.read_bytes() for p in isolated_home.rglob("*") if p.is_file())
 
 
@@ -127,20 +143,32 @@ def test_words_selected_on_a_note_s_page_or_source_are_said_with_its_file_and_th
             'Selected: "Let x2=y hold, for", on notes/a.md:3–4, whose source is:',
             "Let $x^2 = y$ hold,",
             "for every $y$.",
+            "Also open in a tab: main.tex.",
         ],
     )
     verbatim = {**place, "verbatim": True, "passage": {"file": "notes/a.md", "text": "Next.", "lines": [7, None]}}
     assert _post(port, "/api/here", json.dumps(verbatim).encode(), own)[0] == 204
-    assert said(quilt)[1][1:] == ['Selected: "Next.", on notes/a.md:7, whose source is:', "Next."]
+    assert said(quilt)[1][1:] == [
+        'Selected: "Next.", on notes/a.md:7, whose source is:',
+        "Next.",
+        "Also open in a tab: main.tex.",
+    ]
     unlisted = {**place, "passage": {"file": "secret.txt", "text": "not", "lines": [1, 1]}}
     assert _post(port, "/api/here", json.dumps(unlisted).encode(), own)[0] == 204
-    assert said(quilt)[1] == ["The person has notes/a.md open in loom's viewer."]
+    assert said(quilt)[1] == ["The person has notes/a.md open in loom's viewer.", "Also open in a tab: main.tex."]
 
 
 def test_another_site_s_page_and_a_rebound_name_neither_read_nor_set_the_place(served: tuple[Path, int]) -> None:
     quilt, port = served
     own = f"http://127.0.0.1:{port}"
-    place = {"view": "docs", "v": 1, "top": {"page": 1, "y": 710}, "bottom": None, "selection": None}
+    place = {
+        "view": "docs",
+        "opened": "main.tex",
+        "v": 1,
+        "top": {"page": 1, "y": 710},
+        "bottom": None,
+        "selection": None,
+    }
     assert _post(port, "/api/here", json.dumps(place).encode(), own)[0] == 204
     assert json.loads(_get(port, "/api/here")[1])["place"]["page"] == 1  # a command, which sends neither header
     assert _get(port, "/api/here", {"Sec-Fetch-Site": "same-origin", "Origin": own})[0] == 200  # the viewer's own page

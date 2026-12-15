@@ -5,10 +5,12 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from loom.cli import AGENT_MARKERS
+from loom.serve import Session, shown
 
 #: For a test that runs latexmk: skipped where the machine has none, as on CI.
 needs_tex = pytest.mark.skipif(shutil.which("latexmk") is None, reason="no latexmk on PATH")
@@ -29,3 +31,16 @@ def isolated_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.
         if name.endswith("INPUTS") or name in AGENT_MARKERS:
             monkeypatch.delenv(name)
     return home
+
+
+def serving(build: Any, *documents: str, **how: Any) -> Session:
+    """A session whose every document is built by `build`, a stand-in's, with `documents`, by default its own, open in one viewer and the last of them on screen."""
+    session = Session(build.quilt, make=lambda document: build, **how)
+    opened = documents or (build.document,)
+    session.attend("viewer", opened, opened[-1:], 1)
+    return session
+
+
+def drawn(session: Session, document: str = "main.tex") -> dict[str, Any]:
+    """A document's records as the viewer draws them (`serve.shown`)."""
+    return shown(session, session.named(document))

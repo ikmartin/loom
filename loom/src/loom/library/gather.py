@@ -1,11 +1,12 @@
-"""What a draft's compile makes in the library, by loom's own hand: a reference for each entry of the bibliographies it read, and a stub for each result it cites by kind and number (`docs/specs/nodes.md` §6, §7).
+"""What the documents' compiles make in the library, by loom's own hand: a reference for each entry of the bibliographies they read, and a stub for each result they cite by kind and number (`docs/specs/nodes.md` §6, §7).
 
-The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from the document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
+The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from each document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 from loom import door, texreport
@@ -62,29 +63,31 @@ def bibliographies(quilt: Path, document: str, out: Path) -> list[Path]:
     return found
 
 
-def gather(quilt: Path, document: str, out: Path) -> list[str]:
-    """Make the references and stubs the document's last good compile calls for, as the module says.
+def gather(quilt: Path, documents: Mapping[str, Path]) -> list[str]:
+    """Make the references and stubs the documents' last good compiles call for, as the module says.
+
+    Two documents' bibliographies may hold one key with different entries, as two drafts' do: the entry of the document whose bibliography was saved last is the reference's, whichever compiled last.
 
     Parameters
     ----------
     quilt : Path
         The quilt's folder.
-    document : str
-        The main document, quilt-relative.
-    out : Path
-        Its last good compile's folder (`tex.Build.out`).
+    documents : mapping of str to Path
+        Each document, quilt-relative, with its last good compile's folder (`tex.Build.out`).
 
     Returns
     -------
     list of str
         The ids written, references first; none where nothing was due, and then nothing is written.
     """
+    bibs = [bibliographies(quilt, document, out) for document, out in documents.items()]
+    bibs.sort(key=lambda found: max((p.stat().st_mtime_ns for p in found), default=0), reverse=True)
     entries: dict[str, bib.Entry] = {}
-    for path in bibliographies(quilt, document, out):
+    for path in (p for found in bibs for p in found):
         for e in bib.read(path.read_text(encoding="utf-8", errors="replace")):
             entries.setdefault(e.key.casefold(), e)
-    report = out / f"{Path(document).stem}.loom"
-    cited = texreport.read(report).references if report.is_file() else []
+    reports = [out / f"{Path(document).stem}.loom" for document, out in documents.items()]
+    cited = [c for r in reports if r.is_file() for c in texreport.read(r).references]
     lib = store.load(quilt)
     if not _references(quilt, lib, entries) and not _stubs(quilt, lib, cited):
         return []  # nothing due: no lock taken, nothing written

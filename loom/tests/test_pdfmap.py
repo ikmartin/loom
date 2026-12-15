@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import needs_tex
+from conftest import drawn, needs_tex, serving
 from loom import markup, pdfmap, records, serve, texreport
-from loom.serve import Session, listen
+from loom.serve import listen
 from loom.tex import Build, Outcome
 from test_serve import PT, _get, _post
 from test_texreport import paper
@@ -259,7 +259,7 @@ class Served:
 
 
 def test_the_server_maps_a_selection_and_draws_each_record_on_its_words(out: Path) -> None:
-    session = Session(Served(out), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(out), poll=0.05, look=0.05)
     session.start()
     server = listen(session, out, 0)
     port = server.server_address[1]
@@ -271,25 +271,59 @@ def test_the_server_maps_a_selection_and_draws_each_record_on_its_words(out: Pat
 
     try:
         x, y, text = selected(out, "an even", "cycle", "contains")
-        status, got = post("/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text})
+        status, got = post("/api/selection", {"document": "main.tex", "v": 1, "page": 1, "x": x, "y": y, "text": text})
         assert status == 200 and (got["result"], got["quote"], got["display"]) == (1, "an even cycle", False)
-        assert post("/api/selection", {"v": 2, "page": 1, "x": x, "y": y, "text": text})[1]["error"] == "stale-pdf"
+        assert (
+            post("/api/selection", {"document": "main.tex", "v": 2, "page": 1, "x": x, "y": y, "text": text})[1][
+                "error"
+            ]
+            == "stale-pdf"
+        )
         # part of a word ending two words of one line of source, told apart by where each prints
         tx, ty, tion = selected(out, "tion", "tion", "an ac")
-        assert post("/api/selection", {"v": 1, "page": 1, "x": tx, "y": ty, "text": tion})[1]["quote"] == "action"
-        assert post("/api/selection", {"v": 1, "page": 1})[0] == 400
         assert (
-            post("/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text}, "http://elsewhere.test")[0] == 403
+            post("/api/selection", {"document": "main.tex", "v": 1, "page": 1, "x": tx, "y": ty, "text": tion})[1][
+                "quote"
+            ]
+            == "action"
         )
-        assert post("/api/selection", {"v": 1, "page": 1, "x": 300, "y": 400, "text": "x"})[1]["result"] is None
+        assert post("/api/selection", {"document": "main.tex", "v": 1, "page": 1})[0] == 400
         assert (
-            post("/api/comments", {"v": 1, "result": 1, "quote": got["quote"], "span": got["span"], "body": "Why?"})[0]
+            post(
+                "/api/selection",
+                {"document": "main.tex", "v": 1, "page": 1, "x": x, "y": y, "text": text},
+                "http://elsewhere.test",
+            )[0]
+            == 403
+        )
+        assert (
+            post("/api/selection", {"document": "main.tex", "v": 1, "page": 1, "x": 300, "y": 400, "text": "x"})[1][
+                "result"
+            ]
+            is None
+        )
+        assert (
+            post(
+                "/api/comments",
+                {
+                    "document": "main.tex",
+                    "v": 1,
+                    "result": 1,
+                    "quote": got["quote"],
+                    "span": got["span"],
+                    "body": "Why?",
+                },
+            )[0]
             == 201
         )
-        assert post("/api/comments", {"v": 1, "result": 2, "body": "The whole lemma."})[0] == 201
-        status, made = post("/api/suggestions", {"v": 1, "result": 2, "old": "unit section", "new": "identity"})
+        assert (
+            post("/api/comments", {"document": "main.tex", "v": 1, "result": 2, "body": "The whole lemma."})[0] == 201
+        )
+        status, made = post(
+            "/api/suggestions", {"document": "main.tex", "v": 1, "result": 2, "old": "unit section", "new": "identity"}
+        )
         assert status == 201, made
-        listed = json.loads(_get(port, "/api/records?v=1")[2])
+        listed = json.loads(_get(port, "/api/records?document=main.tex&v=1")[2])
         quoted, whole = sorted(listed["comments"], key=lambda n: n["result"])
         assert quoted["now"] == "an even cycle" and len(quoted["boxes"]) == 1
         page, left, bottom, right, top = quoted["boxes"][0]
@@ -333,7 +367,7 @@ def test_a_selection_in_a_proof_or_in_prose_maps_to_its_words_and_a_comment_ther
     assert build.compile().ok
     served = Served(build.out)
     served.quilt = quilt  # the stand-in serves the compile just made, and compiles nothing more
-    session = Session(served)  # type: ignore[arg-type]
+    session = serving(served)
     session.start()
     try:
         page = score.read_pages(build.pdf)[0]
@@ -344,12 +378,16 @@ def test_a_selection_in_a_proof_or_in_prose_maps_to_its_words_and_a_comment_ther
         ):
             a = page.text.find(start)
             text, x, y = score.drag(page, a, page.text.find(end, a) + len(end))
-            status, got = serve.selection(session, "/api/selection", {"v": 1, "page": 1, "x": x, "y": y, "text": text})
+            status, got = serve.selection(
+                session, "/api/selection", {"document": "main.tex", "v": 1, "page": 1, "x": x, "y": y, "text": text}
+            )
             assert status == 200 and (got["head"], got["paragraph"], got["quote"]) == (head, paragraph, quote)
             asked = {k: got[k] for k in ("result", "proof", "paragraph", "quote", "span")}
-            status, made = serve.record(session, "/api/comments", {"v": 1, **asked, "body": f"On {head}."})
+            status, made = serve.record(
+                session, "/api/comments", {"document": "main.tex", "v": 1, **asked, "body": f"On {head}."}
+            )
             assert status == 201, made
-            [note] = [n for n in serve.shown(session)["comments"] if n["id"] == made["id"]]
+            [note] = [n for n in drawn(session)["comments"] if n["id"] == made["id"]]
             assert (note["state"], note["now"]) == ("placed", quote) and note["at"]["page"] == 1
             assert any(b[1] - 1 <= x <= b[3] + 1 and b[2] - 1 <= y <= b[4] + 1 for b in note["boxes"]), note["boxes"]
     finally:

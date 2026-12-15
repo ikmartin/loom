@@ -200,7 +200,7 @@ def confirmed(quilt: Path, document: str, results: list[Result], report: texrepo
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     results : list of texsource.Result
         The document's results as its source stands now.
     report : texreport.Report
@@ -223,7 +223,7 @@ def marks(quilt: Path, document: str, results: list[Result], report: texreport.R
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     results : list of texsource.Result
         The document's results as its source stands now.
     report : texreport.Report
@@ -248,7 +248,7 @@ def offer(quilt: Path, document: str, out: Path) -> records.Suggestion | None:
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     out : Path
         The build's last good output (`tex.Build.out`).
 
@@ -300,7 +300,7 @@ def blueprint(quilt: Path, document: str, to: Path | None = None, *, agent: bool
     quilt : Path
         The quilt's folder.
     document : str
-        The main document, quilt-relative.
+        The document, quilt-relative.
     to : Path, optional
         The folder to hold `blueprint/`, as a Lean project's root holds it for leanblueprint; default the document's folder in loom's cache.
     agent : bool, default False

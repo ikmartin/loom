@@ -11,7 +11,7 @@ import pytest
 
 from conftest import needs_tex
 from loom import fence, tex, texreport
-from loom.tex import Build, NoMainDocument, first_error, main_document
+from loom.tex import Build, documents, first_error
 
 DOC = "\\documentclass{article}\n\\begin{document}\n%s\n\\end{document}\n"
 
@@ -23,8 +23,8 @@ def _write(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def test_the_main_document_is_the_one_tex_file_that_begins_a_document(tmp_path: Path) -> None:
-    """A preamble with `\\documentclass` and no `\\begin{document}`, a commented-out class and a hidden folder's document are not candidates."""
+def test_a_document_is_a_tex_file_that_begins_and_opens_one(tmp_path: Path) -> None:
+    """A preamble with `\\documentclass` and no `\\begin{document}`, a commented-out class and a hidden folder's document are none."""
     q = _write(
         tmp_path,
         {
@@ -34,14 +34,7 @@ def test_the_main_document_is_the_one_tex_file_that_begins_a_document(tmp_path: 
             ".old/main.tex": DOC % "x",
         },
     )
-    assert main_document(q) == "paper/draft.tex"
-
-
-@pytest.mark.parametrize("files", [{}, {"a.tex": DOC % "a", "b/c.tex": DOC % "c"}], ids=["none", "two"])
-def test_no_main_document_or_two_is_refused_with_the_candidates(tmp_path: Path, files: dict[str, str]) -> None:
-    with pytest.raises(NoMainDocument) as caught:
-        main_document(_write(tmp_path, files))
-    assert caught.value.found == sorted(files)
+    assert documents(q) == ["paper/draft.tex"]
 
 
 def test_the_stage_mirrors_the_document_s_folder_and_nothing_else(tmp_path: Path) -> None:

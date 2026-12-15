@@ -1,6 +1,6 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the main document, the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
-#: Every setting, by its table and key, with its default: no main document named, pdfLaTeX, new notes in `notes/`, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`.
+#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`.
 DEFAULTS: dict[str, dict[str, Any]] = {
-    "tex": {"main": "", "engine": "pdflatex"},
+    "tex": {"engine": "pdflatex"},
     "notes": {"folder": "notes"},
     "library": {"prefix": ""},
     "agents": {"deny": []},
@@ -85,7 +85,7 @@ def read(quilt: Path) -> person.Read:
     Returns
     -------
     person.Read
-        Every setting, a default where the file holds none or one loom cannot use, which `problems` names, and the variants by id under `variants` (`variants.read`); a file that does not read gives the defaults and says so.
+        Every setting, a default where the file holds none or one loom cannot use; `problems` names each of those and each the quilt has not, and the variants by id under `variants` (`variants.read`); a file that does not read gives the defaults and says so.
     """
     settings, problems = copy.deepcopy(DEFAULTS), []
     try:
@@ -98,8 +98,8 @@ def read(quilt: Path) -> person.Read:
         if not isinstance(held, dict):
             problems.append((table, f"{table} is not a table; ignored"))
             continue
-        for key in (k for k in keys if k in held):
-            why = why_not(quilt, table, key, held[key])
+        for key in [*(k for k in keys if k in held), *(k for k in held if k not in keys)]:
+            why = why_not(table, key, held[key])
             if why:
                 problems.append((table, f"{table}.{key} {why}; ignored"))
             else:
@@ -108,8 +108,8 @@ def read(quilt: Path) -> person.Read:
     return person.Read(settings, problems + passed)
 
 
-def why_not(quilt: Path, table: str, key: str, value: Any) -> str | None:
-    """Why `value` cannot be `table.key` of the quilt at `quilt`, said after its name; None where it can."""
+def why_not(table: str, key: str, value: Any) -> str | None:
+    """Why `value` cannot be `table.key` of a quilt, said after its name; None where it can."""
     if key not in DEFAULTS.get(table, {}):
         return "is no setting of the quilt's"
     if (table, key) == ("agents", "deny"):
@@ -129,11 +129,6 @@ def why_not(quilt: Path, table: str, key: str, value: Any) -> str | None:
             return "names a folder inside the quilt, such as notes"
     if key == "engine" and value not in ENGINES:
         return f"is one of {', '.join(json.dumps(e) for e in ENGINES)}"
-    if key == "main" and value:
-        rel = PurePosixPath(value)
-        inside = not rel.is_absolute() and ".." not in rel.parts and (quilt / rel).is_file()
-        if not inside or rel.suffix != ".tex":
-            return f"names {value}, which is no .tex file in the quilt"
     return None
 
 
@@ -168,7 +163,7 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
             changes = dict(changes)
             variants.save(path(quilt), changes.pop("variants"), FILE)
         if changes:
-            person.write(path(quilt), changes, lambda t, k, v: why_not(quilt, t, k, v), FILE)
+            person.write(path(quilt), changes, why_not, FILE)
         return read(quilt), claude(quilt, create=True)
 
 

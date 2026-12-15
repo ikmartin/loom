@@ -13,12 +13,13 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import confirmations, records, serve, texsource, waiting
+from conftest import drawn, serving
+from loom import confirmations, records, texsource, waiting
 from loom.cli import main
 from loom.library import store, tasks
 from loom.library.node import Node
 from loom.records import Refused
-from loom.serve import Session, listen
+from loom.serve import listen
 from loom.tex import Build
 from test_confirmations import LEAN, MAIN, PLAIN, SOURCE, lean_ran
 from test_lean import _project
@@ -34,10 +35,10 @@ class Review(Quilt):
         return confirmations.confirm(self.root, "main.tex", self.now(), now, i, by="person")
 
     def listed(self) -> list[dict[str, object]]:
-        return waiting.listed(self.root, "main.tex", self.out)[0]
+        return waiting.listed(self.root, {"main.tex": self.out})[0]
 
     def decided(self) -> list[tuple[object, ...]]:
-        return [(d["kind"], d["id"], d["done"]) for d in waiting.listed(self.root, "main.tex", self.out)[1]]
+        return [(d["kind"], d["id"], d["done"]) for d in waiting.listed(self.root, {"main.tex": self.out})[1]]
 
     def kinds(self) -> list[tuple[object, ...]]:
         return [(i["kind"], i["head"], i["state"]) for i in self.listed()]
@@ -97,7 +98,7 @@ def test_review_lists_what_waits_in_the_paper_s_order_and_items_on_nothing_now_l
     assert (edit["old"], edit["new"], edit["record"]) == ("has a cycle", "has an even cycle", edit["id"])
     assert check["changed"] == ["Lemma 2, which it uses, changed", "Lemma 1, which Lemma 2 uses, changed"] and check["proofs"] == []  # fmt: skip
     assert check["lean"][0]["text"] == "theorem cubic : Cubic 3" and check["unready"] == ""  # type: ignore[index]
-    assert gap["todos"] == [{"file": "main.tex", "line": 21, "text": "base"}] and gap["id"] == "main.tex:17"
+    assert gap["todos"] == [{"file": "main.tex", "line": 21, "text": "base"}] and gap["id"] == "main.tex#main.tex:17"
     assert plain["changed"] == ["its statement changed"] and plain["id"] != gap["id"]
     assert gone["gone"] == {"env": "lemma", "label": "other"} and gone["quote"] == "at most five"
     # a stale confirmation says what changed, each part as confirmed and as it stands
@@ -127,7 +128,7 @@ def test_a_stale_edit_whose_new_text_was_made_by_hand_is_said_so_and_left_to_no_
     with pytest.raises(Refused) as no:
         records.ask(q.root, "main.tex", q.out, edit, by="person")
     assert no.value.code == "made"
-    (shown,) = [s for s in serve.shown(Session(Served(q)))["suggestions"] if s["id"] == edit]  # type: ignore[arg-type]
+    (shown,) = [s for s in drawn(serving(Served(q)))["suggestions"] if s["id"] == edit]  # type: ignore[arg-type]
     assert shown["made"] is True
 
 
@@ -144,7 +145,7 @@ def test_each_act_is_an_event_appended_to_its_log_and_a_closed_record_is_listed_
     read = records.read(q.root)
     assert read.comments[ids["agent"]].resolved and read.suggestions[ids["edit"]].discarded and read.problems == []
     assert [i["id"] for i in q.listed() if i["head"] == "Lemma 2"] == []
-    shown = serve.shown(Session(Served(q)))  # type: ignore[arg-type]
+    shown = drawn(serving(Served(q)))  # type: ignore[arg-type]
     assert ids["agent"] not in {n["id"] for n in shown["comments"]} and ids["edit"] not in {
         s["id"] for s in shown["suggestions"]
     }
@@ -180,7 +181,7 @@ def test_the_person_s_own_comment_never_waits_and_a_deleted_one_is_shown_only_am
     ids, before = q.ids, q.main.read_bytes()  # type: ignore[attr-defined]
 
     def shown() -> set[str]:
-        return {str(n["id"]) for n in serve.shown(Session(Served(q)))["comments"]}  # type: ignore[arg-type]
+        return {str(n["id"]) for n in drawn(serving(Served(q)))["comments"]}  # type: ignore[arg-type]
 
     assert ids["mine"] not in {i["id"] for i in q.listed()} and {ids["mine"], ids["agent"]} <= shown()
     records.act(q.root, ids["agent"], "deleted", by="person")
@@ -301,7 +302,7 @@ def test_a_confirmation_made_by_mistake_is_withdrawn_the_one_before_standing_aga
     q: Review,
 ) -> None:
     stale = next(i for i in q.listed() if i["kind"] == "confirmation")
-    decided = next(d for d in waiting.listed(q.root, "main.tex", q.out)[1] if d["id"] == stale["id"])
+    decided = next(d for d in waiting.listed(q.root, {"main.tex": q.out})[1] if d["id"] == stale["id"])
     was = next(c for c in confirmations.read(q.root)[0] if c.id == stale["id"]).texts["head"]
     assert decided["head"] == stale["head"] == "Lemma 3" != was
     again = q.confirm(MAIN - 1)
@@ -317,7 +318,7 @@ def test_a_confirmation_made_by_mistake_is_withdrawn_the_one_before_standing_aga
 
 def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_version_rises(q: Review) -> None:
     ids, before = q.ids, q.main.read_bytes()  # type: ignore[attr-defined]
-    session = Session(Served(q), poll=0.05, look=0.05)  # type: ignore[arg-type]
+    session = serving(Served(q), poll=0.05, look=0.05)
     session.start()
     server = listen(session, q.root, 0)
     port = server.server_address[1]
@@ -325,12 +326,14 @@ def test_the_person_acts_through_the_server_from_its_own_page_and_the_records_ve
     own = f"http://127.0.0.1:{port}"
 
     def post(path: str, rid: str) -> tuple[int, dict[str, str]]:
-        status, answer = _post(port, path, json.dumps({"id": rid}).encode(), own)
+        status, answer = _post(port, path, json.dumps({"document": "main.tex", "id": rid}).encode(), own)
         return status, json.loads(answer)
 
     try:
         listed = json.loads(_get(port, "/api/waiting")[2])
-        assert listed["pdf"] == 1 and [i["kind"] for i in listed["items"]] == [k for k, *_ in q.kinds()]
+        assert listed["pdfs"]["main.tex"]["v"] == 1 and [i["kind"] for i in listed["items"]] == [
+            k for k, *_ in q.kinds()
+        ]
         version = session.state()["records"]
         assert post("/api/resolve", ids["agent"]) == (200, {})
         assert post("/api/discard", ids["edit"]) == (200, {})
@@ -396,7 +399,7 @@ def test_the_person_takes_a_reply_back_which_leaves_the_thread_and_drops_the_tas
 
 def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and_the_task_it_asked(q: Review) -> None:
     ids = q.ids  # type: ignore[attr-defined]
-    session = Session(Served(q))  # type: ignore[arg-type]
+    session = serving(Served(q))
     server = listen(session, q.root, 0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -422,7 +425,7 @@ def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and
             port, "/api/unreply", json.dumps({"id": ids["mine"], "reply": 0}).encode(), f"http://127.0.0.1:{port}"
         )
         assert back[0] == 200 and records.read(q.root).comments[ids["mine"]].thread == ()
-        shown = {n["id"]: n for n in json.loads(_get(port, "/api/records")[2])["comments"]}
+        shown = {n["id"]: n for n in json.loads(_get(port, "/api/records?document=main.tex")[2])["comments"]}
         said = shown[ids["agent"]]["thread"]
         assert [(r["by"], r["body"]) for r in said] == [("person", "Why three?")] and set(said[0]) == {"by", "time", "body", "name", "n"}  # fmt: skip
         assert shown[ids["agent"]]["answering"] == made["task"] and shown[ids["mine"]]["answering"] is None
@@ -434,7 +437,7 @@ def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and
 def test_a_library_task_waits_for_an_agent_last_naming_its_work_until_dropped(q: Review) -> None:
     ref = Node("q-0001-ref", "reference", "@article{Smi24,\n  author = {Smith, Jane},\n  title = {Widgets},\n  date = {2024-03-01},\n}\n")  # fmt: skip
     store.write(q.root, [ref, Node("q-0002", "lemma", number="2.1", source=ref.id)], how="stub", by="loom")
-    asked = tasks.ask(q.root, "stubs", ref.id, by="person", document="main.tex")
+    asked = tasks.ask(q.root, "stubs", ref.id, by="person")
     last = q.listed()[-1]
     assert (last["kind"], last["id"], last["asks"], last["state"], last["at"]) == ("task", asked, "stubs", "open", None)
     assert last["work"] == {"id": ref.id, "key": "Smi24", "title": "Widgets", "author": "Smith, Jane", "year": "2024"}

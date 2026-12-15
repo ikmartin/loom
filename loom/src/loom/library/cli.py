@@ -1,4 +1,4 @@
-"""`loom library`: the library's works, a search of its results, what the main document rests on, digesting a work, and the person's scan of their folder of PDFs; and how `loom resolve` describes a node."""
+"""`loom library`: the library's works, a search of its results, what the documents rest on, digesting a work, and the person's scan of their folder of PDFs; and how `loom resolve` describes a node."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import click
 
-from loom import records
-from loom.cli import AGENT, MAIN, _document, _Group, _say
+from loom import documents, records
+from loom.cli import AGENT, _document, _Group, _say
 from loom.library import confirm, find, node, store, tasks
 from loom.library.node import Node
 
@@ -86,7 +86,7 @@ def library(ctx: click.Context, quilt: Path) -> None:
         return
     lib = store.load(quilt.resolve())
     if not lib.works():
-        return click.echo("The library holds no work yet: loom serve makes one for each entry of the bibliographies the main document reads.")  # fmt: skip
+        return click.echo("The library holds no work yet: loom serve makes one for each entry of the bibliographies the documents read.")  # fmt: skip
     click.echo(f"The library holds {len(lib.works())} works:")
     for w in lib.works():
         results = [x for x in lib.of(w.id) if x.kind == node.STATEMENT]
@@ -116,46 +116,52 @@ def search(words: tuple[str, ...], work: str, taxon: str, proofs: bool, quilt: P
 
 @library.command("rests")
 @_QUILT
-@click.option("--main", "document", metavar="FILE", help=MAIN)
+@click.option("--document", metavar="FILE", help="One document, a .tex file of the quilt that begins one. Default: every document.")  # fmt: skip
 def rests(quilt: Path, document: str | None) -> None:
-    """What the main document rests on in the library, as its last good compile cites it: each work it cites and each result a citation locates (\\cite[Lemma 2.1]{key}), with where, and which are stubs, whose text has not been read."""
+    """What the quilt's documents rest on in the library, as the last good compile of each cites it: each work cited and each result a citation locates (\\cite[Lemma 2.1]{key}), with where, and which are stubs, whose text has not been read."""
     from loom import texreport
     from loom.tex import Build
 
     quilt = quilt.resolve()
-    document = _document(quilt, document)
-    build = Build(quilt, document)
-    if not build.report.is_file():
-        raise click.ClickException(f"no compile of {document} has reported its citations yet: loom serve compiles it on each save")  # fmt: skip
+    named = [_document(quilt, document, None, "loom library rests")] if document else documents.listed(quilt)
+    asked = [d for d in named if d is not None]
+    if not asked:
+        raise click.UsageError(f"no .tex file in {quilt} begins a document")
     lib = store.load(quilt)
-    got = find.rests(quilt, texreport.read(build.report), lib)
-    if not got:
-        return click.echo(f"{document} cites no work the library holds.")
-    seen: dict[str, dict[str, None]] = {}
-    for file, line, n in got:
-        seen.setdefault(n.id, {})[f"{file}:{line}"] = None  # a line citing it twice is named once
-    for nid, at in seen.items():
-        n = lib.nodes[nid]
-        click.echo(f"{find.head(n, lib)} ({nid}){', a stub' if n.stub else ''}: cited at {', '.join(at)}")
+    for d in asked:
+        build = Build(quilt, d)
+        if not build.report.is_file():
+            click.echo(f"No compile of {d} has reported its citations yet: loom serve compiles it while the person has it open.", err=True)  # fmt: skip
+            continue
+        got = find.rests(quilt, texreport.read(build.report), lib)
+        if not got:
+            click.echo(f"{d} cites no work the library holds.")
+            continue
+        if len(asked) > 1:
+            click.echo(f"{d} cites:")
+        seen: dict[str, dict[str, None]] = {}
+        for file, line, n in got:
+            seen.setdefault(n.id, {})[f"{file}:{line}"] = None  # a line citing it twice is named once
+        for nid, at in seen.items():
+            n = lib.nodes[nid]
+            click.echo(f"{find.head(n, lib)} ({nid}){', a stub' if n.stub else ''}: cited at {', '.join(at)}")
+    if not any(Build(quilt, d).report.is_file() for d in asked):
+        raise click.exceptions.Exit(1)
 
 
 @library.command("digest")
 @click.argument("work")
 @click.option("--all", "whole", is_flag=True, help="Every result of the work. Default: the results the library's stubs name, and what their statements point at.")  # fmt: skip
 @_QUILT
-@click.option("--main", "document", metavar="FILE", help=MAIN)
-def digest_(work: str, whole: bool, quilt: Path, document: str | None) -> None:
+def digest_(work: str, whole: bool, quilt: Path) -> None:
     """Digest WORK, a citekey or a work's id, from its TeX source: compiled with loom's hooks inside the sandbox, so each result's node is exact, its kind, number, label and page as TeX printed them.
 
-    A work with no source has it fetched from arXiv first, where its entry states an arXiv number and the person's settings allow fetching; from a PDF alone nothing is digested. The answer says what was written and each result that waits, with why. The main document's last good compile is read first for the stubs it calls for.
+    A work with no source has it fetched from arXiv first, where its entry states an arXiv number and the person's settings allow fetching; from a PDF alone nothing is digested. The answer says what was written and each result that waits, with why. The last good compile of each of the quilt's documents is read first for the stubs it calls for.
     """
     from loom.library import digest, gather
-    from loom.tex import Build
 
     quilt = quilt.resolve()
-    document = _document(quilt, document, needed=False)
-    if document is not None and Build(quilt, document).report.is_file():
-        gather.gather(quilt, document, Build(quilt, document).out)
+    gather.gather(quilt, documents.compiled(quilt))
     lib = store.load(quilt)
     ref = lib.reference(work) or lib.nodes.get(work)
     if ref is None or ref.kind != node.REFERENCE:
