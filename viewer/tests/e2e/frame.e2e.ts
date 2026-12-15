@@ -199,7 +199,8 @@ test('the file tree lists the quilt, opens a PDF in the reader and a spreadsheet
 
 	await tree.getByRole('button', { name: '▸ data' }).click();
 	expect(opened).toEqual([]);
-	await expect(tree.getByRole('button', { name: 'table.xlsx' })).toHaveAttribute('title', 'Opens in its own application');
+	await tree.getByRole('button', { name: 'table.xlsx' }).hover();
+	await expect(page.getByRole('tooltip')).toHaveText('table.xlsx opens in its own application');
 	await tree.getByRole('button', { name: 'table.xlsx' }).click();
 	await expect.poll(() => opened).toEqual(['data/table.xlsx']);
 	await expect(page.locator('.reader.pages')).toBeVisible();
@@ -216,4 +217,40 @@ test('the file tree lists the quilt, opens a PDF in the reader and a spreadsheet
 	await expect(tree.getByRole('button', { name: '▾ figures' })).toBeVisible();
 	await expect(tree.getByRole('button', { name: '▸ notes' })).toBeVisible();
 	expect(opened).toEqual(['data/table.xlsx', 'data/run.ipynb']);
+});
+
+test('every row of the file tree is one line of 20 pixels, a name too long for the column cut and given whole by its hover card, its AI mark as tall as the row', async ({ page }) => {
+	const long = '02-generating-functions-and-what-they-count.md';
+	const files = [
+		{ path: `lessons/a-folder-whose-name-is-longer-than-the-column/${long}`, opens: 'markup' },
+		{ path: 'lessons/01-trees.md', opens: 'markup' },
+		{ path: `lessons/${long}`, opens: 'markup' },
+		{ path: 'lessons/a-long-name-that-opens-nowhere-in-the-viewer-yet.txt', opens: null },
+		{ path: 'lessons/the-numbers-behind-the-second-lesson-table.xlsx', opens: 'app' }
+	];
+	await serve(page, { 1: pages }, {}, new Set(), { ...quilt(), files: [...quilt().files, ...files] });
+	await page.goto('/');
+	const tree = page.getByRole('region', { name: 'Files' });
+	await tree.getByRole('button', { name: '▸ lessons' }).click();
+	await tree.getByRole('button', { name: '▸ a-folder' }).click();
+	const rows = await tree.locator('.row').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+	expect(rows.length).toBeGreaterThan(8);
+	expect(rows.map((r) => r.height)).toEqual(rows.map(() => 20));
+	// each row stands right under the one before
+	expect(rows.slice(1).map((r, i) => r.top - rows[i].bottom)).toEqual(rows.slice(1).map(() => 0));
+	expect(await tree.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+
+	for (const name of [long, 'a-long-name-that-opens-nowhere-in-the-viewer-yet.txt']) {
+		await tree.locator('.file', { hasText: name }).last().hover();
+		await expect(page.getByRole('tooltip')).toHaveText(name);
+	}
+	await tree.getByRole('button', { name: '▾ a-folder' }).hover();
+	await expect(page.getByRole('tooltip')).toHaveText('a-folder-whose-name-is-longer-than-the-column');
+	// a name that fits shows none
+	await tree.getByRole('button', { name: '01-trees.md' }).hover();
+	await expect(page.getByRole('tooltip')).toHaveCount(0);
+	const mark = tree.locator('.ai[data-path="lessons/01-trees.md"]');
+	expect(await mark.boundingBox()).toMatchObject({ width: 28, height: 20 });
+	await mark.hover();
+	await expect(page.getByRole('tooltip')).toContainText('Agents may write 01-trees.md.');
 });

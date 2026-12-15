@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which.
+	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left. The document, and a `.tex` file it reads, show the document, the latter where the PDF sets it; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader in its place; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding the document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
 	import { openInApp, type Listing, type Mark } from './api';
 	import { tick } from 'svelte';
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
@@ -35,6 +35,12 @@
 		} catch {
 			keep(KEY, JSON.stringify({ [listing.quilt]: toggled }));
 		}
+	}
+
+	/** Whether a row's name is cut short, so its hover card gives it whole. */
+	function cut(row: HTMLElement): boolean {
+		const name = row.querySelector('.name') ?? row;
+		return name.scrollWidth > name.clientWidth;
 	}
 
 	/** What a row's mark says under the pointer. */
@@ -86,7 +92,7 @@
 	{#each f.folders as sub (sub.path)}
 		<li>
 			<div class="row">
-				<button class="fold" aria-expanded={open(sub.path)} onclick={() => toggle(sub.path)}>{open(sub.path) ? '▾' : '▸'} {sub.name}</button>
+				<button class="fold" aria-expanded={open(sub.path)} use:hovercard={{ text: sub.name, place: 'beside', delay: QUICK, when: cut }} onclick={() => toggle(sub.path)}>{open(sub.path) ? '▾' : '▸'} {sub.name}</button>
 				{@render agents(sub.path, sub.name, true)}
 			</div>
 			{#if open(sub.path)}<ul class="level">{@render level(sub)}</ul>{/if}
@@ -101,11 +107,11 @@
 					class:here={row.path === current}
 					aria-current={row.path === current ? 'page' : undefined}
 					data-opens={row.opens}
-					title={row.opens === 'app' ? words.tree.inApp : undefined}
-					onclick={() => choose(row)}>{row.name}{#if row.opens === 'app'}<span class="away" aria-hidden="true">↗</span>{/if}</button
+					use:hovercard={{ text: row.opens === 'app' ? words.tree.inApp(row.name) : row.name, place: 'beside', delay: QUICK, when: (el) => row.opens === 'app' || cut(el) }}
+					onclick={() => choose(row)}><span class="name">{row.name}</span>{#if row.opens === 'app'}<span class="away" aria-hidden="true">↗</span>{/if}</button
 				>
 			{:else}
-				<span class="file inert">{row.name}</span>
+				<span class="file inert" use:hovercard={{ text: row.name, place: 'beside', delay: QUICK, when: cut }}><span class="name">{row.name}</span></span>
 			{/if}
 			{@render agents(row.path, row.name, false)}
 		</li>
@@ -147,13 +153,12 @@
 	}
 	li {
 		font-size: 12px;
-		line-height: 1.4;
+		line-height: 20px;
 	}
-	/* a row: its name, then the mark's target at its end, 28 px wide and as tall as the row */
+	/* a row, 20 px: its name on one line, then the mark's target at its end, 28 px wide and as tall as the row */
 	.row {
 		display: flex;
-		align-items: center;
-		min-height: 24px;
+		height: 20px;
 	}
 	.row > .fold,
 	.row > .file {
@@ -164,8 +169,6 @@
 		all: unset;
 		box-sizing: border-box;
 		display: block;
-		max-width: 100%;
-		overflow-wrap: anywhere;
 		cursor: pointer;
 	}
 	button:focus-visible {
@@ -176,6 +179,15 @@
 	.fold,
 	.file {
 		color: var(--ink-soft);
+	}
+	.fold,
+	.name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.file {
+		display: flex;
 	}
 	.fold:hover,
 	.file:hover {
@@ -189,12 +201,11 @@
 		font-weight: 600;
 	}
 	.file.inert {
-		display: block;
 		color: var(--ink-faint);
 		cursor: default;
-		overflow-wrap: anywhere;
 	}
 	.away {
+		flex: none;
 		margin-left: 4px;
 		color: var(--ink-faint);
 		opacity: 0;
@@ -209,7 +220,7 @@
 		display: grid;
 		place-items: center;
 		width: 28px;
-		height: 24px;
+		height: 20px;
 		border-radius: 6px;
 		opacity: 0;
 	}

@@ -11,8 +11,8 @@ export const docs = {
 	tree: {
 		/** The head above the quilt's files in Docs' column, and the tree's accessible name. */
 		head: 'Files',
-		/** Hover text of a row that opens in its own application. */
-		inApp: 'Opens in its own application',
+		/** The hover card of a row that opens in its own application. */
+		inApp: (name: string) => `${name} opens in its own application`,
 		/** A row's mark: its accessible name, a toggle pressed where agents may not write the row, and its hover card, which names the row, by what keeps them out. */
 		mark: 'Keep agents out',
 		/** The mark's glyph, v0.1's, struck through where agents may not write. */
