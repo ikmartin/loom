@@ -443,7 +443,7 @@ for (const width of [1440, 720]) {
 test('a work’s tab closed, not the one shown, leaves the Library’s strip where a wheel left it', async ({ page }) => {
 	await open(page, 1440);
 	const strip = library(page).getByRole('tablist');
-	await page.addStyleTag({ content: '.library .tabs { width: 260px }' });
+	await page.addStyleTag({ content: '.library .tabs { width: 200px }' });
 	for (const i of [0, 1, 2]) {
 		await strip.getByRole('tab').first().click();
 		await library(page).getByRole('button', { name: /^Open .* in a tab of its own$/ }).nth(i).click();

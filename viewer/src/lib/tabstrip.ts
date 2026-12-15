@@ -1,4 +1,4 @@
-// A strip of tabs, Docs' and the Library's: `strip` keeps the tab shown in view and scrolls the strip by any wheel, since it shows no scrollbar; `reorder` drags a tab to another place in it, `theme.css` drawing the bar where it will land. Neither knows what the tabs hold.
+// A strip of tabs, Docs' and the Library's: `strip` keeps the tab shown in view, holds the tabs' widths while the pointer closes several, and scrolls the strip by any wheel, since it shows no scrollbar; `reorder` drags a tab to another place in it, `theme.css` drawing the bar where it will land. Neither knows what the tabs hold.
 import { hovercards } from './hovercards.svelte';
 
 /** Pixels of the next tab left showing beside the one brought into view, which say there are more. */
@@ -8,6 +8,8 @@ const SLOP = 5;
 const EDGE = 32;
 /** How fast it scrolls there, in pixels a second. */
 const RATE = 1600;
+/** Milliseconds the tabs take to their new width once the pointer leaves a strip it closed tabs in. */
+const SETTLE = 140;
 
 /** The gap among tabs at `spans`, left to right, that a tab dropped at `x` lands in, from 0 before the first to their number after the last. */
 export function landing(spans: { left: number; width: number }[], x: number): number {
@@ -20,8 +22,11 @@ export function moved<T>(list: T[], from: number, gap: number): T[] {
 	return [...rest.slice(0, gap > from ? gap - 1 : gap), list[from], ...rest.slice(gap > from ? gap - 1 : gap)];
 }
 
-/** `use:strip={key}`: the tab shown brought into view whenever `key` or the strip's width changes. The key names the tab shown and not the others, or closing one would scroll the strip from under the pointer. */
+const tabsIn = (node: HTMLElement) => [...node.querySelectorAll<HTMLElement>(':scope > .tab')];
+
+/** `use:strip={key}`: the tab shown brought into view whenever `key` or the strip's width changes. The key names the tab shown and not the others, or closing one would scroll the strip from under the pointer. A tab closed by the pointer holds the others' widths and the strip's scroll until the pointer leaves, so the next one's × comes under it; the last one closed, those left widen or scroll to bring theirs there, as far as the standard width lets them. */
 export function strip(node: HTMLElement, _key: unknown) {
+	let [held, closing, owed] = [false, false, false];
 	const reveal = () => {
 		const tab = node.querySelector('.tab.on, .tab[aria-selected="true"]')?.getBoundingClientRect();
 		if (!tab) return;
@@ -29,21 +34,59 @@ export function strip(node: HTMLElement, _key: unknown) {
 		const [before, after] = [tab.left - PEEK - own.left, tab.right + PEEK - own.right];
 		if (before < 0 || after > 0) node.scrollLeft += before < 0 ? before : Math.min(after, before);
 	};
+	const hold = (e: MouseEvent) => {
+		const tab = (e.target as Element).closest('.icon-button')?.closest<HTMLElement>('.tab');
+		// a click by the keyboard or a finger has no pointer left over the strip to leave it
+		if (!tab || !e.detail || (e as PointerEvent).pointerType === 'touch') return;
+		const [all, at, own] = [tabsIn(node), tab.getBoundingClientRect(), node.getBoundingClientRect()];
+		const last = tab === all.at(-1);
+		const start = own.left + all[0].offsetLeft;
+		node.style.setProperty('--held', `${last ? (at.right - start) / Math.max(1, all.length - 1) : at.width}px`);
+		node.style.setProperty('--reach', `${node.scrollLeft + node.clientWidth}px`);
+		node.toggleAttribute('data-held', (held = closing = true));
+		requestAnimationFrame(() => {
+			closing = false;
+			const end = last && tabsIn(node).at(-1)?.getBoundingClientRect().right;
+			if (end) node.scrollLeft += end - at.right;
+		});
+	};
+	const settle = () => {
+		if (!held) return;
+		const width = () => tabsIn(node)[0]?.getBoundingClientRect().width;
+		const [was, left] = [width(), node.scrollLeft];
+		node.toggleAttribute('data-held', (held = false));
+		node.style.removeProperty('--held');
+		if (owed) reveal();
+		owed = false;
+		const [now, shift] = [width(), node.scrollLeft - left];
+		if ((now === was && !shift) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		for (const t of tabsIn(node)) t.animate([{ maxWidth: `${was}px`, translate: `${shift}px` }, { maxWidth: `${now}px`, translate: '0px' }], { duration: SETTLE, easing: 'ease-out' });
+	};
 	const wheel = (e: WheelEvent) => {
 		if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || node.scrollWidth <= node.clientWidth) return;
 		e.preventDefault();
 		node.scrollLeft += e.deltaY * (e.deltaMode ? 16 : 1);
 	};
 	node.addEventListener('wheel', wheel, { passive: false });
-	const sized = new ResizeObserver(reveal);
+	node.addEventListener('click', hold);
+	node.addEventListener('pointerleave', settle);
+	const sized = new ResizeObserver(() => (settle(), reveal()));
 	sized.observe(node);
-	return { update: () => requestAnimationFrame(reveal), destroy: () => (sized.disconnect(), node.removeEventListener('wheel', wheel)) };
+	return {
+		update: () => void (closing ? (owed = true) : requestAnimationFrame(reveal)),
+		destroy() {
+			sized.disconnect();
+			node.removeEventListener('wheel', wheel);
+			node.removeEventListener('click', hold);
+			node.removeEventListener('pointerleave', settle);
+		}
+	};
 }
 
 /** `use:reorder={move}`: a tab dragged along the strip, by anything but its ×, lands where the bar stands, told to `move` by its place and its gap (`moved`); Escape drops the drag. A press that moves less than `SLOP` stays a click, and a drag let go in its own place is one. */
 export function reorder(node: HTMLElement, move: (from: number, gap: number) => void) {
 	let drag: { from: number; pointer: number; start: number; x: number; gap: number; on: 'pressed' | 'dragging' | 'dropped' } | null = null;
-	const tabs = () => [...node.querySelectorAll<HTMLElement>(':scope > .tab')];
+	const tabs = () => tabsIn(node);
 
 	function draw(): void {
 		if (drag?.on !== 'dragging') return;

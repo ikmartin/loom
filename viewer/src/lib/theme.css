@@ -156,7 +156,7 @@ kbd {
 	background: var(--neutral-wash);
 }
 
-/* a view's tabs, the Library's and Docs', in a strip over the view: each a name and its × (a lone button where it has none), the one shown on the view's paper, joined to it: the strip's line is its own shadow, which that tab covers, so nothing overflows; a strip wider than the view scrolls with no scrollbar (`tabstrip.ts`) */
+/* a view's tabs, the Library's and Docs', in a strip over the view: each a name and its × (a lone button where it has none), the one shown on the view's paper, joined to it: the strip's line is its own shadow, which that tab covers, so nothing overflows; every tab has one width, the standard while they fit, then all narrower together down to the least, past which the strip scrolls with no scrollbar (`tabstrip.ts`) */
 .tabs {
 	display: flex;
 	align-items: flex-end;
@@ -188,13 +188,25 @@ kbd {
 	border-radius: 2px;
 	background: var(--link);
 }
+/* tabs closed by the pointer, which is still over the strip: the others keep their width (`--held`), and the strip its scroll, by reaching as far as it did */
+.tabs[data-held]::before {
+	content: '';
+	position: absolute;
+	left: calc(var(--reach) - 1px);
+	width: 1px;
+	height: 1px;
+}
+/* the same padding on each, or they would not narrow evenly */
 .tab {
 	display: inline-flex;
 	align-items: center;
-	flex: none;
-	max-width: 220px;
+	flex: 0 1 180px;
+	min-width: 72px;
+	max-width: min(var(--held, 180px), 180px);
+	position: relative;
+	container-type: inline-size;
 	height: 32px;
-	padding: 0 4px 0 12px;
+	padding: 0 4px 0 10px;
 	user-select: none;
 	font: inherit;
 	font-size: 12.5px;
@@ -205,26 +217,56 @@ kbd {
 	border-radius: 6px 6px 0 0;
 	cursor: pointer;
 }
-button.tab {
-	padding-right: 12px;
-}
 .tab[aria-selected='true'],
 .tab.on {
 	color: var(--ink);
 	background: var(--paper);
 	border-color: var(--rule);
 }
+/* the name fills its tab, so a click anywhere on it selects; one too long fades out over the padding at its end, which one that fits never reaches */
 .tab button[role='tab'] {
+	--covered: 0px;
+	flex: 1;
+	align-self: stretch;
 	min-width: 0;
+	margin-left: -10px;
+	padding: 0 10px;
 	overflow: hidden;
-	text-overflow: ellipsis;
 	white-space: nowrap;
-	padding: 0;
+	text-align: left;
+	mask-image: linear-gradient(to left, transparent var(--covered), #000 calc(var(--covered) + 10px));
 	font: inherit;
 	color: inherit;
 	background: none;
 	border: 0;
+	outline: none;
 	cursor: pointer;
+}
+/* the ring stands on the tab, since the name's fade would cut its own */
+.tab:has([role='tab']:focus-visible),
+button.tab:focus-visible {
+	outline: 2px solid var(--link);
+	outline-offset: -2px;
+}
+.tab .icon-button {
+	width: 24px;
+	height: 24px;
+}
+/* a narrow tab that is not the one shown gives its name the whole width, its × over the name's end under the pointer or the keyboard's focus */
+@media (hover: hover) {
+	@container (width < 104px) {
+		.tab:not(.on) .icon-button {
+			position: absolute;
+			right: 4px;
+			opacity: 0;
+		}
+		.tab:is(:hover, :has(:focus-visible)) .icon-button {
+			opacity: 1;
+		}
+		.tab:not(.on):is(:hover, :has(:focus-visible)) [role='tab'] {
+			--covered: 24px;
+		}
+	}
 }
 
 /* how a library result stands, one vocabulary wherever it shows (`library.markOf`): filled where it matches the paper, a ring where an agent's copy waits to be compared, a dashed ring where it is cited and not read, ↻ where it changed since it was confirmed */

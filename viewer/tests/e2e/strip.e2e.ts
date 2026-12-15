@@ -2,15 +2,15 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The strip of Docs' tabs against a stand-in for `loom serve` (`stand-in.ts`), in a browser set to show scrollbars always: none stands in it with two tabs or twenty, a wheel scrolls it and the tab shown is brought into view; and a tab is dragged, or moved by the leader's < and >, to another place, kept over a reload.
+// The strip of Docs' tabs against a stand-in for `loom serve` (`stand-in.ts`), in a browser set to show scrollbars always: none stands in it with two tabs or twenty, a wheel scrolls it and the tab shown is brought into view; and a tab is dragged, or moved by the leader's < and >, to another place, kept over a reload. Every tab has one width, narrower as more open, held while the pointer closes several in a row.
 
 // Playwright hides a headless Chromium's scrollbars unless told not to
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-const names = Array.from({ length: 20 }, (_, i) => `note-${String(i + 1).padStart(2, '0')}.md`);
-const listing = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, ...names.map((path) => ({ path, opens: 'markup' }))] };
+const numbered = Array.from({ length: 20 }, (_, i) => `note-${String(i + 1).padStart(2, '0')}.md`);
 
-async function stand(page: Page, open: number) {
+async function stand(page: Page, open: number, names = numbered) {
+	const listing = { quilt: 'paper', document: 'draft.tex', files: [{ path: 'draft.tex', opens: 'document' }, ...names.map((path) => ({ path, opens: 'markup' }))] };
 	await page.route('**/api/page?*', (route) => route.fulfill({ json: { html: `<p data-line="1">${new URL(route.request().url()).searchParams.get('path')}</p>`, why: null, message: '', refused: [] } }));
 	await page.route('**/api/macros', (route) => route.fulfill({ json: {} }));
 	await serve(page, { 1: pdf(['one']) }, {}, new Set(), listing);
@@ -55,7 +55,7 @@ test('no scrollbar stands in the strip with two tabs or with twenty, which a whe
 	// the tab shown covers the strip's line, down to its foot
 	expect(await strip(page).evaluate((el) => el.getBoundingClientRect().bottom - el.querySelector('.tab.on')!.getBoundingClientRect().bottom)).toBe(0);
 
-	for (const name of names.slice(1)) await page.getByRole('region', { name: 'Files' }).getByRole('button', { name }).click();
+	for (const name of numbered.slice(1)) await page.getByRole('region', { name: 'Files' }).getByRole('button', { name }).click();
 	await expect(tabs(page)).toHaveCount(21);
 	expect(await bars(page)).toEqual([0, 0, 0]);
 	await expect(tab(page, 'note-20.md')).toBeInViewport({ ratio: 1 });
@@ -151,4 +151,140 @@ test('a drag held at the end of a full strip scrolls it, and the leader’s < an
 	await page.keyboard.press('Escape');
 	await page.reload();
 	await expect(tabs(page).first()).toHaveText('note-20.md');
+});
+
+/** Names of every length, from one letter to far more than a tab holds. */
+const uneven = Array.from({ length: 39 }, (_, i) => `${'a long name for a note '.repeat(4).slice(0, (i * 7) % 60)}${i + 10}.md`);
+/** Each tab's left and right in the window, to a hundredth of a pixel. */
+const spans = (page: Page) => strip(page).locator('.tab').evaluateAll((els) => els.map((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right].map((x) => Math.round(x * 100) / 100)));
+/** The one width the tabs have. */
+async function width(page: Page): Promise<number> {
+	const widths = (await spans(page)).map(([left, right]) => right - left);
+	expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(0.05);
+	return widths[0];
+}
+/** The name of the tab whose × is under the point `x`, `y`, or null. */
+const under = (page: Page, x: number, y: number) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.tabs .icon-button')?.getAttribute('aria-label') ?? null, [x, y]);
+
+test('tabs have one width whatever their names: the standard for two, narrower for twelve, the least for forty, with no scrollbar', async ({ page }) => {
+	await stand(page, 1, uneven);
+	expect(await width(page)).toBe(180);
+	const open = async (from: number, to: number) => {
+		for (const name of uneven.slice(from, to)) await page.getByRole('region', { name: 'Files' }).getByRole('button', { name, exact: true }).click();
+		await expect(tabs(page)).toHaveCount(to + 1);
+	};
+	await open(1, 11);
+	const twelve = await width(page);
+	expect(twelve).toBeGreaterThan(72);
+	expect(twelve).toBeLessThan(120);
+	// they fill the strip, which does not scroll
+	expect(await strip(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+	expect(await bars(page)).toEqual([0, 0, 0]);
+	// a wider window fits them again, and a narrower one
+	await page.setViewportSize({ width: 1600, height: 800 });
+	await expect.poll(() => width(page)).toBeGreaterThan(twelve + 20);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await expect.poll(() => width(page)).toBeCloseTo(twelve, 1);
+	await open(11, 39);
+	expect(await width(page)).toBe(72);
+	expect(await bars(page)).toEqual([0, 0, 0]);
+	await expect(tabs(page).last()).toBeInViewport({ ratio: 1 });
+});
+
+test('a narrow tab shows its × where it is the one shown, under the pointer or with the keyboard on it, its name staying where it was', async ({ page }) => {
+	await stand(page, 15);
+	const cross = (name: string) => strip(page).getByRole('button', { name: `Close ${name}` });
+	await page.mouse.move(600, 500);
+	await expect(cross('note-15.md')).toHaveCSS('opacity', '1');
+	await expect(cross('note-05.md')).toHaveCSS('opacity', '0');
+	const was = await tab(page, 'note-05.md').boundingBox();
+	await tab(page, 'note-05.md').hover();
+	await expect(cross('note-05.md')).toHaveCSS('opacity', '1');
+	expect(await tab(page, 'note-05.md').boundingBox()).toEqual(was);
+	await expect(page.getByRole('tooltip')).toHaveText('note-05.md');
+	await page.mouse.move(600, 500);
+	await expect(cross('note-05.md')).toHaveCSS('opacity', '0');
+	await tab(page, 'note-05.md').focus();
+	await page.keyboard.press('Tab');
+	await expect(cross('note-05.md')).toBeFocused();
+	await expect(cross('note-05.md')).toHaveCSS('opacity', '1');
+});
+
+for (const [still, motion] of [[false, 'no-preference'], [true, 'reduce']] as const)
+	test(`tabs close in a row under a pointer that stays still, and take their new width once it leaves${still ? ', at once under reduced motion' : ''}`, async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: motion });
+		// every tab's move to its new width, counted
+		await page.addInitScript(() => {
+			const { animate } = Element.prototype;
+			Element.prototype.animate = function (...a) {
+				document.documentElement.dataset.moves = `${Number(document.documentElement.dataset.moves ?? 0) + 1}`;
+				return animate.apply(this, a);
+			};
+		});
+		await stand(page, 13);
+		const narrow = await width(page);
+		const [, right] = (await spans(page))[4];
+		const y = (await strip(page).boundingBox())!.y + 20;
+		await page.mouse.move(right - 16, y);
+		for (const [i, name] of ['note-04.md', 'note-05.md', 'note-06.md', 'note-07.md'].entries()) {
+			await expect.poll(() => under(page, right - 16, y)).toBe(`Close ${name}`);
+			await page.mouse.down();
+			await page.mouse.up();
+			await expect(tabs(page)).toHaveCount(13 - i);
+			expect(await width(page)).toBeCloseTo(narrow, 1);
+		}
+		await page.waitForTimeout(300);
+		expect(await width(page)).toBeCloseTo(narrow, 1);
+		await page.mouse.move(600, 500);
+		await expect.poll(() => width(page)).toBeGreaterThan(narrow + 20);
+		expect(await page.evaluate(() => document.documentElement.dataset.moves ?? null)).toBe(still ? null : '10');
+		await expect.poll(() => strip(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+		expect(await strip(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+	});
+
+test('the last tab closed again and again keeps an × under the pointer, until the tabs reach the standard width', async ({ page }) => {
+	await stand(page, 20);
+	await expect(tab(page, 'note-20.md')).toBeInViewport({ ratio: 1 });
+	const [, right] = (await spans(page)).at(-1)!;
+	const y = (await strip(page).boundingBox())!.y + 20;
+	await page.mouse.move(right - 16, y);
+	// the strip is scrolled on the frame after a close, so each × is waited for; 21 tabs in a strip that scrolls, to six that fill it
+	for (let left = 20; left >= 6; left--) {
+		await expect.poll(() => under(page, right - 16, y)).toBe(`Close note-${String(left).padStart(2, '0')}.md`);
+		await page.mouse.down();
+		await page.mouse.up();
+		await expect(tabs(page)).toHaveCount(left);
+	}
+	expect(await width(page)).toBeLessThanOrEqual(180);
+});
+
+test('in a strip scrolled to its end, tabs closed in a row leave the next × under the pointer, the strip fitting once it leaves', async ({ page }) => {
+	await stand(page, 16);
+	await expect(tab(page, 'note-16.md')).toBeInViewport({ ratio: 1 });
+	expect(await strip(page).evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+	const [, right] = (await spans(page))[9];
+	const y = (await strip(page).boundingBox())!.y + 20;
+	await page.mouse.move(right - 16, y);
+	for (const [i, name] of ['note-09.md', 'note-10.md', 'note-11.md', 'note-12.md', 'note-13.md'].entries()) {
+		await expect.poll(() => under(page, right - 16, y)).toBe(`Close ${name}`);
+		await page.mouse.down();
+		await page.mouse.up();
+		await expect(tabs(page)).toHaveCount(16 - i);
+	}
+	await page.mouse.move(600, 500);
+	await expect.poll(() => strip(page).evaluate((el) => [el.scrollLeft, el.scrollWidth - el.clientWidth])).toEqual([0, 0]);
+	await expect.poll(() => width(page)).toBeGreaterThan(80);
+});
+
+test('a narrow tab is dragged to where its bar stands', async ({ page }) => {
+	await stand(page, 18);
+	await expect(tab(page, 'note-18.md')).toBeInViewport({ ratio: 1 });
+	expect(await width(page)).toBe(72);
+	await grab(page, 'note-16.md', (await apart(page, 'note-16.md', 'note-12.md')) - 20);
+	await expect(strip(page)).toHaveAttribute('data-landing', '');
+	const bar = await strip(page).evaluate((el: HTMLElement) => el.getBoundingClientRect().left - el.scrollLeft + parseFloat(el.style.getPropertyValue('--landing')));
+	expect(Math.abs(bar - (await strip(page).locator('.tab').nth(12).boundingBox())!.x)).toBeLessThan(1);
+	await page.mouse.up();
+	await expect(tabs(page)).toHaveText(['draft.tex', ...numbered.slice(0, 11), 'note-16.md', ...numbered.slice(11, 15), 'note-17.md', 'note-18.md']);
+	expect(await width(page)).toBe(72);
 });
