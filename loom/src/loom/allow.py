@@ -1,6 +1,6 @@
 """A rendered page rebuilt from an allowlist before it reaches the viewer (P11): Markdown passes raw HTML through, so does Org's `#+begin_export html`, and the viewer's own page holds what a script could misuse.
 
-`clean` parses the page and writes out only the tags and attributes listed here, every value and run of text escaped, so the browser reads what was checked whatever it would have made of the input. A refused tag goes out as its own text. A class is kept under the prefix `m-`, so a page cannot dress as the viewer; an `id` becomes `data-anchor`, so it cannot shadow a name the viewer's scripts use. A link inside the quilt becomes `data-path` (with `data-fragment`), which the viewer opens in Docs; one to a result, `loom:LABEL`, `data-label`, which shows it; one to the web opens in a new tab; an image in the quilt is served by `loom serve`. Anything else (`javascript:`, `file:`, a path out of the quilt, a file it does not hold, an image on the web) keeps its words as a span saying why in `data-why`.
+`clean` parses the page and writes out only the tags and attributes listed here, every value and run of text escaped, so the browser reads what was checked whatever it would have made of the input. A refused tag goes out as its own text. A class is kept under the prefix `m-`, so a page cannot dress as the viewer; an `id` becomes `data-anchor`, so it cannot shadow a name the viewer's scripts use. A link inside the quilt becomes `data-path` (with `data-fragment`), which the viewer opens in Docs; one to a result, `loom:LABEL`, `data-label`, which shows it; one to the web opens in a new tab; an image in the quilt is served by `loom serve`. Anything else (`javascript:`, `file:`, a path out of the quilt, a file it does not hold, an image on the web) keeps its words as a span saying why in `data-why`. Where words stand in the file (`data-at`, `loom.places`) is kept only as the renderer said it, by the page's own key.
 """
 
 from __future__ import annotations
@@ -11,6 +11,8 @@ from collections.abc import Collection
 from html import escape
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote
+
+from loom.places import trace
 
 #: What a page may use: the elements GitHub keeps in a README, less those that play or frame something; none of the viewer's own landmarks.
 TAGS = frozenset(
@@ -53,12 +55,15 @@ def file_url(path: str) -> str:
 
 
 class _Cleaner(HTMLParser):
-    def __init__(self, page: str, listed: Collection[str]) -> None:
+    def __init__(self, page: str, listed: Collection[str], key: str, source: str) -> None:
         super().__init__(convert_charrefs=True)
         self.folder = posixpath.dirname(page)
         self.listed = listed
         self.out: list[str] = []
         self.links: list[bool] = []  # for each <a> open, whether it went out as a span
+        self.place = re.compile(re.escape(key) + r"(?:(\d+)-(\d+)|~)") if key else None
+        self.source = source
+        self.run: tuple[int, int] | None = None  # where the run of words open was made from
 
     def _target(self, value: str) -> tuple[str, str] | str:
         """A relative URL as the quilt's file and fragment it names, or why not; one that starts with `/` is read from the quilt's root, as GitHub reads a repository's."""
@@ -135,16 +140,33 @@ class _Cleaner(HTMLParser):
             kept["data-fragment"] = fragment
         return None
 
+    def _place(self, attrs: list[tuple[str, str | None]], name: str) -> str:
+        """Where `name` (`data-at`, `data-run`) says words stand, `s-e`, or `away`; '' where the renderer did not say it."""
+        said = self.place.fullmatch(dict(attrs).get(name) or "") if self.place else None
+        if said is None or (said[1] and not int(said[1]) < int(said[2]) <= len(self.source)):
+            return ""
+        return f"{said[1]}-{said[2]}" if said[1] else "away"
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if (run := self._place(attrs, "data-run")) and run != "away":
+            a, b = run.split("-")
+            self.run = int(a), int(b)
+            return
         if tag not in TAGS:
             self.out.append(escape(self.get_starttag_text() or "", quote=False))
             return
         kept, why = self._attributes(tag, attrs)
+        at = self._place(attrs, "data-at") or run
+        if at:
+            kept["data-at"] = at
         if tag == "a":
             self.links.append(why is not None)
         if why is not None and tag in ("a", "img"):
             words = escape(dict(attrs).get("alt") or "", quote=False) if tag == "img" else ""
-            self.out.append(f'<span class="m-refused" data-why="{why}">{words}' + ("</span>" if tag == "img" else ""))
+            said = f' data-at="{at}"' if at else ""
+            self.out.append(
+                f'<span class="m-refused" data-why="{why}"{said}>{words}' + ("</span>" if tag == "img" else "")
+            )
             return
         if tag == "img" and "src" not in kept:
             return
@@ -157,6 +179,9 @@ class _Cleaner(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
+        if self.run:
+            self.run = None
+            return
         if tag not in TAGS:
             self.out.append(escape(f"</{tag}>", quote=False))
         elif tag == "a":
@@ -166,10 +191,15 @@ class _Cleaner(HTMLParser):
             self.out.append(f"</{tag}>")
 
     def handle_data(self, data: str) -> None:
-        self.out.append(escape(data, quote=False))
+        if self.run is None:
+            self.out.append(escape(data, quote=False))
+            return
+        for words, a, b in trace(data, self.source, *self.run) or [(data, *self.run)]:
+            said = escape(words, quote=False)
+            self.out.append(said if a is None else f'<span data-at="{a}{"" if b is None else f"-{b}"}">{said}</span>')
 
 
-def clean(html: str, page: str, listed: Collection[str]) -> str:
+def clean(html: str, page: str, listed: Collection[str], key: str = "", source: str = "") -> str:
     """A rendered page as the viewer may draw it: allowlisted tags and attributes, everything escaped.
 
     Parameters
@@ -180,13 +210,17 @@ def clean(html: str, page: str, listed: Collection[str]) -> str:
         The page's file, quilt-relative, against whose folder its relative links and images resolve.
     listed : collection of str
         The quilt's files, quilt-relative; a link or an image to any other is refused.
+    key : str, default ''
+        What begins the renderer's own word of where things stand (`places`); '' keeps none.
+    source : str, default ''
+        The file's text as it stands, which those places count in.
 
     Returns
     -------
     str
         HTML to set as the page's body; comments and declarations are dropped.
     """
-    cleaner = _Cleaner(page, listed)
+    cleaner = _Cleaner(page, listed, key, source)
     cleaner.feed(html)
     cleaner.close()
     return "".join(cleaner.out)

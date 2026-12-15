@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import unplaced
 from loom import fence, files, markup, org
 
 needs_emacs = pytest.mark.skipif(org.emacs() is None, reason="no Emacs on this machine")
@@ -85,7 +86,7 @@ def render(q: Path, rel: str = "notes/a.org") -> markup.Page:
 def test_a_note_renders_with_its_blocks_links_citations_and_transclusions_resolved_from_the_quilt(quilt: Path) -> None:
     page = render(quilt)
     assert page.why is None and page.html is not None, page.message
-    html = page.html
+    html = unplaced(page.html)
     assert '<div class="m-env m-env-theorem">\n<p class="m-env-label">Theorem</p>' in html
     assert "Every \\(a_{i}\\) is fine." in html and "\\(x^2\\)" in html
     assert '<a class="m-idlink" href="notes/b.org" data-path="notes/b.org">the other note</a>' in html
@@ -106,7 +107,9 @@ def test_a_note_renders_with_its_blocks_links_citations_and_transclusions_resolv
 def test_a_note_with_a_title_alone_shows_its_title(quilt: Path) -> None:
     (quilt / "notes/t.org").write_text(":PROPERTIES:\n:ID: T-1\n:END:\n#+title: Only a title\n", encoding="utf-8")
     page = render(quilt, "notes/t.org")
-    assert page.html is not None and page.html.strip() == '<h1 class="m-title" data-line="4">Only a title</h1>'
+    assert (
+        page.html is not None and unplaced(page.html).strip() == '<h1 class="m-title" data-line="4">Only a title</h1>'
+    )
     (quilt / "notes/u.org").write_text("#+title: Hidden\n#+OPTIONS: title:nil\n\nBody.\n", encoding="utf-8")
     page = render(quilt, "notes/u.org")
     assert page.html is not None and "Hidden" not in page.html and "Body." in page.html
@@ -125,7 +128,7 @@ def test_a_note_runs_no_code_and_reads_nothing_outside_the_quilt(quilt: Path) ->
         str((quilt.parent / "outside/setup.org").resolve()),
     }
     assert "&lt;script&gt;alert(1)&lt;/script&gt;<p>raw</p>" in page.html
-    assert '<span class="m-refused" data-why="outside">outside</span>' in page.html
+    assert '<span class="m-refused" data-why="outside">outside</span>' in unplaced(page.html)
     assert "table-of-contents" not in page.html and "<img" not in page.html
 
 
@@ -286,7 +289,9 @@ def test_an_ordinary_export_succeeds_fenced_and_is_kept_under_the_key_an_unfence
     """A note exports fenced; unfenced the same export is found in the cache, since the fence is not among what keys it, and made afresh it is the same HTML."""
     started = _ran(monkeypatch)
     fenced = render(quilt)
-    assert started == [fence.SANDBOX] and fenced.html is not None and "Every \\(a_{i}\\) is fine." in fenced.html
+    assert (
+        started == [fence.SANDBOX] and fenced.html is not None and "Every \\(a_{i}\\) is fine." in unplaced(fenced.html)
+    )
     monkeypatch.setenv(fence.OFF, "off")
     known = org.notes(quilt, files.walk(quilt, set()).files)
     text, _ = org.splice(quilt, "notes/a.org", (quilt / "notes/a.org").read_text(encoding="utf-8"), known)

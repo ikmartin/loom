@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -52,3 +53,17 @@ def serving(build: Any, *documents: str, **how: Any) -> Session:
 def drawn(session: Session, document: str = "main.tex") -> dict[str, Any]:
     """A document's records as the viewer draws them (`serve.shown`)."""
     return shown(session, session.named(document))
+
+
+def unplaced(html: str | None) -> str:
+    """A rendered page without where its words stand in the file (`loom.places`): no `data-at`, and no span that is there to carry one."""
+    out: list[str] = []
+    spans: list[bool] = []
+    for part in re.split(r"(<[^>]*>)", html or ""):
+        if part.startswith("<span"):
+            spans.append(bool(re.fullmatch(r'<span data-at="[^"]*">', part)))
+            part = "" if spans[-1] else part
+        elif part == "</span>" and spans.pop():
+            part = ""
+        out.append(re.sub(r' data-at="[^"]*"', "", part))
+    return "".join(out)

@@ -1,6 +1,6 @@
 """Where each comment and suggestion on a document stands once the document has changed: comments forgiving, edits exact.
 
-Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A comment stays on its statement, found again by its label or by the most similar text near its old place, or, rewritten past likeness, by its quote standing whole in the one new statement left at its old place; its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggestion holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken. A document's results, their proofs and its prose are followed together (`place`), a proof only among its result's and a paragraph only within its section.
+Plain data in and out, no TeX: the statements of two versions of a document, as TeX's report and the source reader give them, and the records filed on the earlier one. A comment stays on its statement, found again by its label or by the most similar text near its old place, or, rewritten past likeness, by its quote standing whole in the one new statement left at its old place; its quote is drawn on the best-matching run of the statement's words, or on the whole statement when no run matches. A suggestion holds only where its old text stands exactly once in its statement, at its own place; otherwise it is stale. Where two statements are equally likely, neither is taken. A document's results, their proofs and its prose are followed together (`place`), a proof only among its result's and a paragraph only within its section. A Markdown or Org note is prose alone, its headings (`HEADING`) and the blocks under them (`BLOCK`), whose writer renames and reorders them freely: a heading is also known by its `:ID:`, or, renamed, by standing alone where it stood, and a block by its very words wherever it was moved.
 """
 
 from __future__ import annotations
@@ -17,6 +17,9 @@ THRESHOLD = 0.5
 
 #: Fewer tokens than this, and a statement is followed only to a place beside one of its old neighbours.
 SHORT = 8
+
+#: The kind (`Statement.env`) of a note's heading, and of a block under one.
+HEADING, BLOCK = "heading", "block"
 
 _TOKEN = re.compile(r"(%[^\n]*|\\label\s*\{[^{}]*\})|(\\[A-Za-z@]+|\\.|[^\W\d_]+|\d+|[^\s{}$])", re.S)
 
@@ -370,6 +373,7 @@ class _Matcher:
         self.threshold, self.far = threshold, (1 + threshold) / 2
         self.found: dict[str, Statement | str] = {}
         self.likes: dict[tuple[str, str], float] = {}
+        self.homes: dict[str, str | None] = {}
         ops = SequenceMatcher(
             None, [*self.old.words.values()], [*self.new.words.values()], autojunk=False
         ).get_opcodes()
@@ -429,7 +433,7 @@ class _Matcher:
 
     def _rank(self, s: Statement, c: Statement) -> _Claim | None:
         """How well `c` of the later version stands for `s` of the earlier; None when it cannot."""
-        if s.env != c.env or c.section != self._section(s):
+        if s.env != c.env or (c.section != self._section(s) and not self._moved(s, c)):
             return None
         label = bool(s.label) and s.label == c.label and self.old.labels[s.label] == self.new.labels[s.label] == 1
         a, b = self.old.words[s.key], self.new.words[c.key]
@@ -457,8 +461,38 @@ class _Matcher:
         """The key in the later version of the section `s` sits in, '' for none; None when that section was not found."""
         if not s.section:
             return ""
-        found = self.find(s.section)
-        return found.key if isinstance(found, Statement) else None
+        if s.section not in self.homes:
+            self.homes[s.section] = self._home(self.old.at[s.section])
+        return self.homes[s.section]
+
+    def _home(self, h: Statement) -> str | None:
+        """The key in the later version of the section `h`; a note's heading by its `:ID:` first, and last, renamed past likeness, as the one new heading where it alone is missing between the headings found either side."""
+        if h.env == HEADING and h.label:
+            same = [c.key for c in self.new.by_env.get(HEADING, ()) if c.label == h.label]
+            if len(same) == 1 and self.old.labels[h.label] == 1:
+                return same[0]
+        found = self.find(h.key)
+        if isinstance(found, Statement) or h.env != HEADING:
+            return found.key if isinstance(found, Statement) else None
+        old, new = self.old.by_env[HEADING], self.new.by_env.get(HEADING, [])
+        at = [f.key if isinstance(f := self.find(o.key), Statement) else None for o in old]
+        places = {c.key: j for j, c in enumerate(new)}
+        i = old.index(h)
+        if (i > 0 and at[i - 1] is None) or (i + 1 < len(old) and at[i + 1] is None):
+            return None
+        lo = places[str(at[i - 1])] + 1 if i else 0
+        hi = places[str(at[i + 1])] if i + 1 < len(old) else len(new)
+        return new[lo].key if hi - lo == 1 and new[lo].key not in at else None
+
+    def _moved(self, s: Statement, c: Statement) -> bool:
+        """Whether `c` is a note's block `s` moved under another heading: the same words, long enough and standing once in each version."""
+        a = self.old.words[s.key]
+        return (
+            s.env == BLOCK
+            and a == self.new.words[c.key]
+            and len(a) >= SHORT
+            and self.old.texts[a] == self.new.texts[a] == 1
+        )
 
     def _alike(self, p: str | None, q: str | None) -> bool:
         """Whether an old neighbour and a new one are the same: both the document's edge, the same text, or, when the old text stands nowhere now, texts sharing the threshold."""

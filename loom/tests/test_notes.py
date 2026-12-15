@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from conftest import serving
+from conftest import serving, unplaced
 from loom import allow, markup, notes, org, person, quiltfile, records
 from loom.cli import main
 from loom.notes import Refused
@@ -179,8 +179,8 @@ def test_an_org_note_s_link_to_a_result_resolves_by_its_label(tmp_path: Path) ->
     )
     page = markup.render(tmp_path, "n.org", ["n.org"], {"lem:a": "Lemma 2"})
     assert page.html is not None
-    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">the lemma</a>' in page.html
-    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">Lemma 2</a>' in page.html
+    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">the lemma</a>' in unplaced(page.html)
+    assert '<a href="loom:lem:a" data-label="lem:a" title="Lemma 2">Lemma 2</a>' in unplaced(page.html)
 
 
 def test_a_result_s_own_name_reads_as_the_pdf_prints_it() -> None:

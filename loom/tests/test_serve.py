@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from conftest import needs_tex, serving
+from conftest import needs_tex, serving, unplaced
 from loom import person
 from loom.cli import main
 from loom.serve import Session, listen, outlines, placed, unbuilt
@@ -551,8 +551,8 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
         status, _, body = _get(port, "/api/page?path=lessons/one.md")
         page = json.loads(body)
         assert status == 200 and page["why"] is None and page["refused"] == []
-        assert '<img src="/api/file?path=lessons%2Fplot.png" alt="a plot">' in page["html"]
-        assert '<span class="m-math">\\(x^2\\)</span>' in page["html"]
+        assert '<img src="/api/file?path=lessons%2Fplot.png" alt="a plot">' in unplaced(page["html"])
+        assert '<span class="m-math">\\(x^2\\)</span>' in unplaced(page["html"])
         status, headers, body = _get(port, "/api/source?path=lessons/one.md")
         assert (status, headers["Content-Type"]) == (200, "text/plain; charset=utf-8")
         assert body == b"# One\n\n![a plot](plot.png) and $x^2$\n"

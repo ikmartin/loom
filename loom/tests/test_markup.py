@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from conftest import unplaced
 from loom import allow, markup
 
 LISTED = {"notes/a.md", "notes/b.org", "notes/fig.png", "notes/data.csv", "paper/macros.sty", "top.md"}
@@ -116,10 +117,10 @@ def test_a_markdown_file_renders_rebuilt_from_the_allowlist(tmp_path: Path) -> N
     )
     page = markup.render(tmp_path, "notes/a.md", LISTED)
     assert page.why is None and page.html is not None
-    assert '<h1 data-anchor="a" data-line="1">A</h1>' in page.html
-    assert '<a href="notes/b.org" data-path="notes/b.org">b</a>' in page.html
-    assert '<span class="m-refused" data-why="outside">away</span>' in page.html
-    assert "<div>raw <b>bold</b></div>" in page.html
+    assert '<h1 data-anchor="a" data-line="1">A</h1>' in unplaced(page.html)
+    assert '<a href="notes/b.org" data-path="notes/b.org">b</a>' in unplaced(page.html)
+    assert '<span class="m-refused" data-why="outside">away</span>' in unplaced(page.html)
+    assert "<div>raw <b>bold</b></div>" in unplaced(page.html)
 
 
 def test_the_quilt_s_macros_come_from_its_style_files_for_mathjax(tmp_path: Path) -> None:

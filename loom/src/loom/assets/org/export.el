@@ -6,6 +6,7 @@
 ;; Nothing outside ROOT is read: an #+INCLUDE or #+SETUPFILE outside it, or of a URL, is skipped and said on stderr as "loom-refused: WHAT", and any other read outside it fails, save `load' reading one of Emacs's own libraries; each file read inside it is said as "loom-read: PATH", so loom can key its cache by them.
 ;; Cross-note matters are loom's: an id: link becomes an inert marker (__IDREF__), a citation another (__CITEREF__), a loom: link to a result a link loom resolves by its label, and loom resolves them from the quilt after export.
 ;; Each block's line in INPUT is written on it as data-line, so the page and its source can be scrolled to one place.
+;; Words, formulas and what is marked up say where in INPUT they stand too, in characters, after BOX (data-run, data-at), for loom to check and to say where in the note that is.
 ;; A list item's checkbox becomes a marker too, BOX, its state and its line, which loom draws as a checkbox.
 ;; After the export.el of the site generator this is ported from: the theorem blocks, the anchors and the markers are its.
 
@@ -163,23 +164,27 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
            (format "<a href=\"loom:%s\">%s</a>" (loom--attr (string-trim path)) (or desc "__LOOMDESC__"))))
 
 (defun loom--cite (citation _style _backend _info)
-  (mapconcat
+  (loom--spanned
+   (loom--range (org-element-property :begin citation) (- (org-element-property :end citation) (or (org-element-property :post-blank citation) 0)))
+   (mapconcat
    (lambda (ref)
      (format "<span class=\"citeref\" data-key=\"%s\" data-suffix=\"%s\">__CITEREF__</span>"
              (loom--attr (org-element-property :key ref))
              (loom--attr (string-trim (replace-regexp-in-string
                                        "\\`[,;]" "" (string-trim (or (org-element-interpret-data (org-element-property :suffix ref)) "")))))))
-   (org-cite-get-references citation) ""))
+   (org-cite-get-references citation) "")))
 (org-cite-register-processor 'loom-marker :export-citation #'loom--cite :export-bibliography (lambda (&rest _) ""))
 
 ;; --- checkboxes --------------------------------------------------------------
 
 (defvar loom-box nil "What begins a checkbox's marker, a word loom made that no note holds.")
 (defvar loom--item-line nil "The line in INPUT of the item being written.")
+(defvar loom--quiet nil "Non-nil where words are written into an attribute, as a bulleted item's term is, and cannot say where they stand.")
 
 (defun loom--item (orig item contents info)
   "ITEM without the class Org gives it by its box, so a page checked and unchecked differs in its boxes alone."
-  (let ((loom--item-line (get-text-property (org-element-property :begin item) 'loom-line)))
+  (let ((loom--item-line (get-text-property (org-element-property :begin item) 'loom-line))
+        (loom--quiet (not (eq (org-element-property :type (org-export-get-parent item)) 'descriptive))))
     (replace-regexp-in-string "\\`\\(<\\(?:li\\|dt\\)\\) class=\"\\(?:on\\|off\\|trans\\)\"" "\\1" (funcall orig item contents info))))
 (advice-add 'org-html-item :around #'loom--item)
 
@@ -195,7 +200,10 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
         (line (get-text-property (or (org-element-property :post-affiliated element) (org-element-property :begin element) 1) 'loom-line)))
     (cond ((or (not line) (not (stringp out)) (string-empty-p out)) out)
           ((memq (org-element-type element) '(latex-environment export-block))
-           (format "<div data-line=\"%d\">%s</div>" line out))
+           (let ((range (and (eq (org-element-type element) 'latex-environment)
+                             (loom--range (org-element-property :post-affiliated element)
+                                          (save-excursion (goto-char (org-element-property :end element)) (skip-chars-backward " \t\n") (point))))))
+             (format "<div data-line=\"%d\"%s>%s</div>" line (if range (format " data-at=\"%s\"" range) "") out)))
           ((string-match "\\`\\([ \t\n]*<[a-z][a-z0-9]*\\)" out)
            (replace-match (format "\\1 data-line=\"%d\"" line) t nil out))
           (t out))))
@@ -205,14 +213,102 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
               org-html-export-block))
   (advice-add fn :around #'loom--line))
 
+;; --- where words stand -------------------------------------------------------
+
+(defvar loom--title nil "The note's title, as parsed, while it is written.")
+(defvar loom--shift 0 "What to add to a position of `loom--title', parsed by itself, for its place in the buffer.")
+
+(defconst loom-objects
+  '(bold italic underline strike-through code verbatim link latex-fragment entity footnote-reference subscript superscript
+    timestamp radio-target inline-src-block statistics-cookie citation)
+  "The objects said to stand somewhere; not raw HTML, which may open what it does not close.")
+
+(defun loom--range (a b)
+  "Where A to B of the buffer stands in INPUT, as BOXs-e; BOX~ for words of an included file; nil where a macro wrote any of it."
+  (let ((from (get-text-property a 'loom-at)) (to (get-text-property (1- b) 'loom-at)))
+    (cond ((and from to (= (- to from) (- b a 1))) (format "%s%d-%d" loom-box from (1+ to)))
+          ((not (get-text-property (save-excursion (goto-char a) (line-beginning-position)) 'loom-line)) (concat loom-box "~")))))
+
+(defun loom--bounds (text)
+  "Where the plain TEXT of a parsed note begins and ends in the buffer, by what stands before it, after it or around it, the indentation Org takes off a list item's lines put back; nil where that is not it."
+  (let* ((parent (org-element-property :parent text))
+         (held (memq text (org-element-contents parent)))
+         (all (cond (held (org-element-contents parent))
+                    ((memq text loom--title))
+                    ((memq text (ensure-list (org-element-property :title parent))) (org-element-property :title parent))
+                    ((memq text (ensure-list (org-element-property :tag parent))) (org-element-property :tag parent))))
+         (all (if (memq text loom--title) loom--title all))
+         (i (seq-position all text #'eq))
+         (before (and i (> i 0) (nth (1- i) all)))
+         (after (and i (nth (1+ i) all)))
+         (at (cond ((null i) nil)
+                   ((and (eq all loom--title) (null before)) 1)
+                   ((stringp before) (let ((b (loom--bounds before))) (and b (- (cdr b) loom--shift))))
+                   (before (org-element-property :end before))
+                   (held (org-element-property :contents-begin parent))
+                   ((and after (not (stringp after))) (- (org-element-property :begin after) (length text)))
+                   (t (save-excursion
+                        (goto-char (org-element-property :begin parent))
+                        (and (looking-at (if (eq (org-element-type parent) 'headline) org-complex-heading-regexp org-list-full-item-re))
+                             (match-beginning 4))))))
+         (at (and at (+ at loom--shift))))
+    (and at (<= (point-min) at (point-max))
+         (save-excursion
+           (goto-char at)
+           (and (let (case-fold-search) (looking-at (mapconcat #'regexp-quote (split-string text "\n") "\n[ \t]*")))
+                (cons at (match-end 0)))))))
+
+(defun loom--spanned (range html)
+  (if range (format "<span data-at=\"%s\">%s</span>" range html) html))
+
+(defun loom--run (range html)
+  (if range (format "<span data-%s=\"%s\">%s</span>" (if (string-suffix-p "~" range) "at" "run") range html) html))
+
+(defun loom--place (orig data info)
+  "DATA's output, a run of words or an object, in a span saying where it stands."
+  (let ((out (funcall orig data info)) (type (org-element-type data)))
+    (cond ((or loom--quiet (not (stringp out)) (string-blank-p out)) out)
+          ((eq type 'plain-text)
+           (let ((at (loom--bounds data)))
+             (if at (loom--run (loom--range (car at) (cdr at)) out) out)))
+          ((and (memq type loom-objects) (not (string-match-p "<img" out)))
+           (let* ((begin (+ loom--shift (org-element-property :begin data)))
+                  (end (- (+ loom--shift (org-element-property :end data)) (or (org-element-property :post-blank data) 0)))
+                  (range (and (<= (point-min) begin) (< begin end) (<= end (point-max)) (loom--range begin end)))
+                  (words (string-trim-right out)))
+             (when (and range (memq type '(code verbatim)))
+               (setq words (replace-regexp-in-string
+                            "\\`\\(<code>\\)\\([^<]+\\)" (lambda (m) (concat "<code>" (loom--run (loom--range (1+ begin) (1- end)) (substring m 6)))) words t t)))
+             (concat (loom--spanned range words) (substring out (length (string-trim-right out))))))
+          (t out))))
+(advice-add 'org-export-data :around #'loom--place)
+
+(defun loom--code (orig block &rest args)
+  "A block of code said to stand on the lines between its first and its last, or on all of them where each opens with a colon."
+  (let* ((out (apply orig block args))
+         (begin (org-element-property :post-affiliated block))
+         (end (- (org-element-property :end block) (or (org-element-property :post-blank block) 0)))
+         (plain (eq (org-element-type block) 'fixed-width))
+         (a (save-excursion (goto-char begin) (line-beginning-position (if plain 1 2))))
+         (b (save-excursion (goto-char end) (unless plain (forward-line (if (bolp) -1 0))) (point)))
+         (range (and (stringp out) (< a b) (loom--range a b))))
+    (if (and range (string-match "<pre[^>]*>\\([^<]+\\)</pre>" out))
+        (replace-match (loom--run range (match-string 1 out)) t t out 1)
+      out)))
+(advice-add 'org-html-src-block :around #'loom--code)
+(advice-add 'org-html-example-block :around #'loom--code)
+(advice-add 'org-html-fixed-width :around #'loom--code)
+
 (defun loom--title (orig contents info)
   "The body with the note's title above it as an h1, where it has one and #+OPTIONS does not turn it off: a page's only heading may be its title."
-  (let ((title (and (plist-get info :with-title) (plist-get info :title)))
-        (line (save-excursion
-                (goto-char (point-min))
-                (and (re-search-forward "^[ \t]*#\\+title:" nil t) (get-text-property (line-beginning-position) 'loom-line)))))
-    (concat (if (org-string-nw-p (org-export-data title info))
-                (format "<h1 class=\"title\"%s>%s</h1>\n" (if line (format " data-line=\"%d\"" line) "") (org-export-data title info))
+  (let* ((title (and (plist-get info :with-title) (plist-get info :title)))
+         (at (save-excursion
+               (goto-char (point-min))
+               (and (re-search-forward "^[ \t]*#\\+title:[ \t]*" nil t) (point))))
+         (line (and at (save-excursion (goto-char at) (get-text-property (line-beginning-position) 'loom-line))))
+         (words (let ((loom--title title) (loom--shift (if at (1- at) 0))) (org-export-data title info))))
+    (concat (if (org-string-nw-p words)
+                (format "<h1 class=\"title\"%s>%s</h1>\n" (if line (format " data-line=\"%d\"" line) "") words)
               "")
             (funcall orig contents info))))
 (advice-add 'org-html-inner-template :around #'loom--title)
@@ -233,6 +329,7 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
         (put-text-property (line-beginning-position) (min (point-max) (1+ (line-end-position))) 'loom-line n)
         (setq n (1+ n))
         (forward-line 1)))
+    (dotimes (i (buffer-size)) (put-text-property (1+ i) (+ 2 i) 'loom-at i))
     (setq default-directory srcdir
           loom-root root
           loom-box (nth 4 args)

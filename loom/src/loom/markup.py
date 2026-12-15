@@ -1,6 +1,6 @@
 """A quilt's Markdown and Org files as the viewer shows them Rendered: a page of HTML rebuilt from an allowlist (`loom.allow`), its mathematics left for MathJax; Verbatim is the file itself.
 
-Markdown renders with markdown-it-py, Org through Emacs's own exporter (`loom.org`). Each block carries `data-line`, the line of the file it begins on, by which the viewer keeps its place between the two. A list item that begins with a checkbox is drawn with one, which a click checks in the file (`tick`). `macros` reads the quilt's `.sty` files for MathJax.
+Markdown renders with markdown-it-py, Org through Emacs's own exporter (`loom.org`). Each block carries `data-line`, the line of the file it begins on, by which the viewer keeps its place between the two. Words and formulas carry `data-at`, where in the file they stand (`loom.places`), by which the viewer files a comment on the source and draws its mark. A list item that begins with a checkbox is drawn with one, which a click checks in the file (`tick`). `macros` reads the quilt's `.sty` files for MathJax.
 """
 
 from __future__ import annotations
@@ -14,10 +14,10 @@ from html import escape
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from loom import allow, door
-
-#: The files that render to a page.
-MARKUP = frozenset({".md", ".markdown", ".org"})
+from loom import allow, door, places
+from loom.blocks import MARKUP as MARKUP
+from loom.blocks import lines as _lines
+from loom.blocks import starts
 
 #: A checkbox at the start of a Markdown list item's words, as GitHub reads one.
 _TASK = re.compile(r"\[([ xX])\](?=\s|$)")
@@ -61,17 +61,17 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
         return org.render(quilt, rel, listed, heads or {})
     from loom.notes import links
 
-    text, digest = read(quilt / rel)
+    text, digest, raw = read(quilt / rel)
     key = box_key(digest)
-    html = allow.clean(links(markdown(text, key), heads or {}), rel, listed)
+    html = allow.clean(links(markdown(text, key, starts(raw, rel)), heads or {}), rel, listed, key, raw)
     return Page(boxes(html, key, text, rel), digest=digest)
 
 
-def read(path: Path) -> tuple[str, str]:
-    """A markup file's text, as Python reads text and without a byte-order mark, and its digest, both of the same bytes."""
+def read(path: Path) -> tuple[str, str, str]:
+    """A markup file's text, as Python reads text and without a byte-order mark, its digest, and its text as it stands, which `data-at` counts in; all of the same bytes."""
     data = path.read_bytes()
-    text = data.decode("utf-8", errors="replace").removeprefix("\ufeff")
-    return io.StringIO(text, newline=None).read(), door.digest(data)
+    raw = data.decode("utf-8", errors="replace")
+    return io.StringIO(raw.removeprefix("\ufeff"), newline=None).read(), door.digest(data), raw
 
 
 def box_key(made_from: str) -> str:
@@ -140,60 +140,99 @@ def tick(quilt: Path, rel: str, listed: Collection[str], digest: str, line: int,
     return door.mark(quilt, rel, digest, at, mark)
 
 
-def _lines(text: str, rel: str) -> list[str]:
-    """`text`'s lines with their ends, counted as `data-line` counts them: Org's as `str.splitlines`, Markdown's at line breaks alone."""
-    return text.splitlines(keepends=True) if rel.lower().endswith(".org") else list(io.StringIO(text, newline=""))
-
-
-def markdown(text: str, key: str = "") -> str:
-    """Markdown as HTML: CommonMark with tables, a YAML front matter left out, `$…$`, `$$…$$`, `\\(…\\)`, `\\[…\\]` and a top-level `\\begin{align}` kept as mathematics, headings given anchors, each block its `data-line`.
-
-    A `$$…$$` inside a paragraph or a list item is a display all the same, set in a span so the paragraph holds it. Given `key`, a list item's `[ ]` or `[x]`, where it begins the item, is the marker `boxes` draws as a checkbox; else it is words.
-    """
+def parser() -> Any:
+    """The Markdown loom reads: CommonMark with tables and raw HTML, a YAML front matter left out, and `$…$`, `$$…$$`, `\\(…\\)`, `\\[…\\]` and a top-level `\\begin{align}` as mathematics."""
     from markdown_it import MarkdownIt
     from mdit_py_plugins.amsmath import amsmath_plugin
-    from mdit_py_plugins.anchors import anchors_plugin
     from mdit_py_plugins.dollarmath import dollarmath_plugin
     from mdit_py_plugins.front_matter import front_matter_plugin
     from mdit_py_plugins.texmath import texmath_plugin
 
     md = MarkdownIt("commonmark", {"html": True}).enable("table")
     md.use(front_matter_plugin).use(dollarmath_plugin, allow_space=False, allow_digits=False, double_inline=True)
-    md.use(texmath_plugin, delimiters="brackets").use(amsmath_plugin).use(anchors_plugin, max_level=6)
+    md.use(texmath_plugin, delimiters="brackets").use(amsmath_plugin)
+    return md
+
+
+def markdown(text: str, key: str = "", at: Sequence[int] = ()) -> str:
+    """Markdown as HTML, as `parser` reads it, headings given anchors, each block its `data-line`.
+
+    A `$$…$$` inside a paragraph or a list item is a display all the same, set in a span so the paragraph holds it. Given `key`, a list item's `[ ]` or `[x]`, where it begins the item, is the marker `boxes` draws as a checkbox; else it is words. Given `at` too, where each line begins in the file, words, formulas and what is marked up say where they stand there (`places`).
+    """
+    from mdit_py_plugins.anchors import anchors_plugin
+
+    md = parser().use(anchors_plugin, max_level=6)
+    lines = text.split("\n")
+
+    def run(words: str, a: int, b: int) -> str:
+        said = escape(words, quote=False)
+        return f'<span data-run="{key}{a}-{b}">{said}</span>' if words and b else said
 
     def inline(_: Any, tokens: Sequence[Any], i: int, *__: Any) -> str:
-        if tokens[i].type == "math_inline_double":
-            return f'<span class="math display">\\[{escape(tokens[i].content)}\\]</span>'
-        return f'<span class="math">\\({escape(tokens[i].content)}\\)</span>'
+        t = tokens[i]
+        if t.type == "math_inline_double":
+            return f'<span class="math display"{md.renderer.renderAttrs(t)}>\\[{escape(t.content)}\\]</span>'
+        return f'<span class="math"{md.renderer.renderAttrs(t)}>\\({escape(t.content)}\\)</span>'
 
     def display(_: Any, tokens: Sequence[Any], i: int, *__: Any) -> str:
         t = tokens[i]
         body = t.content if t.type == "amsmath" else f"\\[{t.content}\\]"
-        return f'<div class="math"{_line(t)}>{escape(body)}</div>\n'
+        begins = re.search(r"\$\$|\\\[|\\begin", lines[t.map[0]]) if at and t.map else None
+        if begins:
+            ends = t.map[0] + t.content.count("\n") + 1 if t.type == "amsmath" else t.map[1]
+            last = max(n for n in range(t.map[0], ends) if n == t.map[0] or lines[n].strip())
+            t.attrSet("data-at", f"{key}{at[t.map[0]] + begins.start()}-{at[last] + len(lines[last].rstrip())}")
+        return f'<div class="math"{md.renderer.renderAttrs(t)}>{escape(body)}</div>\n'
 
     for name in ("math_inline", "math_inline_double"):
         md.add_render_rule(name, inline)
     for name in ("math_block", "math_block_label", "math_block_eqno", "amsmath"):
         md.add_render_rule(name, display)
 
+    def words(_: Any, tokens: Sequence[Any], i: int, *__: Any) -> str:
+        box = tokens[i].meta.get("box", "")
+        return str(box) + run(tokens[i].content[len(box) :], *tokens[i].meta.get("at", (0, 0)))
+
+    def code(_: Any, tokens: Sequence[Any], i: int, *__: Any) -> str:
+        t, marks = tokens[i], len(tokens[i].markup)
+        a, b = t.meta.get("at", (0, 0))
+        return f"<code{md.renderer.renderAttrs(t)}>{run(t.content, a + marks, b - marks if b else 0)}</code>"
+
+    def block(plain: Any, opens: int) -> Any:
+        """Code drawn as `plain` draws it, each line in a run of its own; its first is `opens` lines below the block's."""
+
+        def draw(_: Any, tokens: Sequence[Any], i: int, options: Any, env: Any) -> str:
+            t = tokens[i]
+            content, t.content = t.content, key
+            rows = content.splitlines(keepends=True)
+            spots = [places.tail(r, lines[n] + "\n", at[n]) for n, r in enumerate(rows, start=t.map[0] + opens)]
+            drawn = [run(r, max(s[0][0], 0), s[-1][1] if s[0][0] >= 0 else 0) for r, s in zip(rows, spots, strict=True)]
+            html = str(plain(tokens, i, options, env)).replace(key, "".join(drawn))
+            t.content = content
+            return html
+
+        return draw
+
     def checkboxes(state: Any) -> None:
-        for item, block, words in zip(state.tokens, state.tokens[1:], state.tokens[2:], strict=False):
-            begins = item.type == "list_item_open" and block.type == "paragraph_open"
-            if begins and (m := _TASK.match(words.content)):
-                mark = "o" if m[1] == " " else "x"
-                words.content = f"{key}{mark}{words.map[0] + 1}e{words.content[3:]}"
+        for item, opened, said in zip(state.tokens, state.tokens[1:], state.tokens[2:], strict=False):
+            begins = item.type == "list_item_open" and opened.type == "paragraph_open"
+            if begins and (m := _TASK.match(said.content)):
+                said.meta["box"] = f"{key}{'o' if m[1] == ' ' else 'x'}{said.map[0] + 1}e"
+                said.content = said.meta["box"] + said.content[3:]
 
     if key:
         md.core.ruler.before("inline", "checkboxes", checkboxes)
+    if at:
+        places.follow(md, lines, at, key)
+        md.add_render_rule("text", words)
+        md.add_render_rule("code_inline", code)
+        md.add_render_rule("fence", block(md.renderer.fence, 1))
+        md.add_render_rule("code_block", block(md.renderer.code_block, 0))
     tokens = md.parse(text)
     for t in tokens:
         if t.map and t.nesting >= 0 and t.type not in ("inline", "front_matter"):
             t.attrSet("data-line", str(t.map[0] + 1))
     return str(md.renderer.render(tokens, md.options, {}))
-
-
-def _line(token: Any) -> str:
-    return f' data-line="{token.map[0] + 1}"' if token.map else ""
 
 
 #: The definitions `macros` reads, one to a line, as the site generator's `macros.py` reads them.

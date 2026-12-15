@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date
 from html import escape, unescape
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote as urlquote
 
 from loom import person, quiltfile
 from loom.markup import MARKUP
@@ -46,7 +47,7 @@ _HEADING = {True: re.compile(r"^\*+\s+(.+?)\s*$", re.M), False: re.compile(r"^#{
 _ID_LINK = re.compile(r"\[\[id:([^\]]+)\]")
 _FILE_LINK = re.compile(r"\[\[file:([^\]:]+?)(?:::[^\]]*)?\]|\]\(<?([^)\s>#:]+?)(?:#[^)>]*)?>?\)")
 #: A link to a result as Markdown and `export.el` write it, before the allowlist; the text a bare link or an autolink carries is its head once resolved.
-_ANCHOR = re.compile(r'<a href="loom:([^"]*)">(.*?)</a>', re.S)
+_ANCHOR = re.compile(r'<a href="loom:([^"]*)"( data-at="[^"]*")?>(.*?)</a>', re.S)
 #: A result's label prefix, by its environment, as authors commonly write them.
 PREFIXES = {"theorem": "thm", "lemma": "lem", "proposition": "prop", "corollary": "cor", "definition": "def", "remark": "rem", "example": "ex", "conjecture": "conj"}  # fmt: skip
 #: Words a proposed label leaves out, beside those of two letters or fewer.
@@ -138,11 +139,11 @@ def links(html: str, heads: dict[str, str]) -> str:
     """A rendered page's links to results, before the allowlist: one to a label of `heads` (label to printed head, '' where none prints yet or several documents print it differently) keeps its words, a bare one or an autolink showing the head, else the label, and carries the head as its `title`, which the viewer shows in its hover card; one to no label is its words, `data-why` saying so."""
 
     def one(m: re.Match[str]) -> str:
-        label, words = unescape(m[1]), m[2]
-        bare = words in ("__LOOMDESC__", f"loom:{m[1]}")
+        label, at, words = unescape(m[1]), m[2] or "", m[3]
+        bare = re.sub(r"<[^>]*>", "", words) in ("__LOOMDESC__", f"loom:{m[1]}")
         if label not in heads:
-            return f'<span class="loomlink" data-why="no-label">{escape(label) if bare else words}</span>'
-        return f'<a href="loom:{m[1]}" title="{escape(heads[label], quote=True)}">{escape(heads[label] or label) if bare else words}</a>'
+            return f'<span class="loomlink" data-why="no-label"{at}>{escape(label) if bare else words}</span>'
+        return f'<a href="loom:{m[1]}" title="{escape(heads[label], quote=True)}"{at}>{escape(heads[label] or label) if bare else words}</a>'
 
     return _ANCHOR.sub(one, html)
 
@@ -255,7 +256,7 @@ def set_command(value: str) -> person.Read:
 
 @dataclass(frozen=True)
 class Request:
-    """What a new note is given: the link back (`loom:LABEL`, '' where there is no label), the quoted source, its title, and the notes folder and the quilt, both absolute."""
+    """What a new note is given: the link back (`loom:LABEL`, `file:PATH` from the notes folder for words of a Markdown or Org file, '' where there is no label), the quoted source, its title, and the notes folder and the quilt, both absolute."""
 
     link: str
     quote: str
@@ -267,14 +268,14 @@ class Request:
         return {k: getattr(self, k) for k in REQUEST_KEYS}
 
 
-def request(quilt: Path, label: str, quote: str = "", title: str = "") -> Request:
-    """The request for a new note linking to the result `label` ('' for none), checked: a label as `LABEL` takes it, words and title of bounded length and no NUL."""
+def request(quilt: Path, label: str, quote: str = "", title: str = "", file: str = "") -> Request:
+    """The request for a new note linking to the result `label`, or to the quilt's `file` ('' for none), checked: a label as `LABEL` takes it, words and title of bounded length and no NUL."""
     if label and not LABEL.fullmatch(label):
         raise Refused("bad-field", f"{label!r} cannot stand in a link; give the result a label of letters, digits and :.-_")  # fmt: skip
     if len(quote) > MAX_QUOTE or len(title) > MAX_TITLE or "\x00" in quote + title:
         raise Refused("bad-field", "the words or the title are too long for a note, or hold a NUL")
     return Request(
-        f"loom:{label}" if label else "",
+        f"loom:{label}" if label else f"file:{posixpath.relpath(file, folder(quilt))}" if file else "",
         quote,
         " ".join(title.split()),
         str((quilt / folder(quilt)).resolve()),
@@ -351,15 +352,16 @@ def _request_file(req: Request) -> Path:
 
 
 def text(req: Request, org: bool) -> str:
-    """The note loom writes with no command set: an Org note with an `:ID:`, as org-roam writes one, or a Markdown one; its title, the quoted source and the link back, bare (`[[loom:LABEL]]`, `<loom:LABEL>`), so its page shows the result's head as it prints now, never a number the paper may change."""
+    """The note loom writes with no command set: an Org note with an `:ID:`, as org-roam writes one, or a Markdown one; its title, the quoted source and the link back, bare (`[[loom:LABEL]]`, `<loom:LABEL>`), so its page shows the result's head as it prints now, never a number the paper may change; a file's shows its name."""
+    to = PurePosixPath(req.link.removeprefix("file:")) if req.link.startswith("file:") else None
     head = req.title or "A note"
     if org:
         lines = [f" {x}" if x.startswith(("*", "#")) else x for x in req.quote.strip().splitlines()]
         quoted = "#+begin_quote\n" + "\n".join(lines) + "\n#+end_quote\n\n" if req.quote.strip() else ""
-        back = f"[[{req.link}]]\n" if req.link else ""
+        back = f"[[{req.link}][{to.name}]]\n" if to else f"[[{req.link}]]\n" if req.link else ""
         return f":PROPERTIES:\n:ID:       {uuid.uuid4()}\n:END:\n#+title: {head}\n\n{quoted}{back}"
     quoted = "".join(f"> {x}\n" for x in req.quote.strip().splitlines()) + "\n" if req.quote.strip() else ""
-    back = f"<{req.link}>\n" if req.link else ""
+    back = f"[{to.name}]({urlquote(str(to))})\n" if to else f"<{req.link}>\n" if req.link else ""
     return f"# {head}\n\n{quoted}{back}"
 
 

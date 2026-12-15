@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import unplaced
 from loom import door, files, markup, org
 from loom.serve import Session, listen
 from test_serve import _post
@@ -128,11 +129,11 @@ def test_a_markdown_item_that_begins_with_a_box_is_drawn_with_one_and_code_headi
     boxes = {"open": "", "done": " checked", "nested": "", "nested, done": " checked", "numbered": ""}
     boxes |= {"a list in a list": " checked", "quoted": "", "a loose one": ""}
     assert drawn(page) == [f'data-box="{line(MARKDOWN, "] " + w)}"{on}' for w, on in boxes.items()]
-    html = page.html or ""
+    html = unplaced(page.html)
     for words in ("- [ ] fenced", "- [ ] indented", "<code>[ ]</code>", "not [ ] first", "[ ] a heading", "<p data-line=\"26\">[ ] a paragraph"):  # fmt: skip
         assert words in html, words
     assert '&lt;input type="checkbox" data-box="6"&gt;' in html and "loombox" not in html
-    assert render(quilt, "notes/crlf.md").html == html
+    assert unplaced(render(quilt, "notes/crlf.md").html) == html
 
 
 @pytest.mark.parametrize("rel", ["notes/a.md", "notes/crlf.md"])
@@ -161,7 +162,7 @@ def test_an_org_item_s_box_is_drawn_and_written_its_half_done_one_drawn_alone_an
         "data-away",
         "data-away checked",
     ]
-    html = page.html or ""
+    html = unplaced(page.html)
     assert "- [ ] an example" in html and "<code>- [ ] verbatim</code>" in html and "loombox0o8e" in html
     assert not re.search(r'class="m-(?:on|off|trans)"', html)
     other = (quilt / "notes/b.org").read_bytes()

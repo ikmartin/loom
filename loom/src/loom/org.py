@@ -14,12 +14,16 @@ import re
 import shutil
 import subprocess
 import tempfile
+from bisect import bisect_right
+from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass
 from html import escape
+from itertools import accumulate
 from pathlib import Path, PurePosixPath
 
 from loom import allow, fence
+from loom.blocks import starts
 from loom.markup import Page, box_key, boxes, read
 
 #: The exporter loom runs.
@@ -312,6 +316,24 @@ def resolve(html: str, rel: str, known: Notes, lines: list[int], box: str = "") 
     return _DATA_LINE.sub(lambda m: f'data-line="{line(m[1])}"', html)
 
 
+def placed(html: str, key: str, text: str, lines: list[int], at: list[int]) -> str:
+    """Each place an export says words stand at (`places`), in characters of the spliced `text`, as characters of the note itself, whose lines begin `at`; words of a transcluded note as another file's."""
+    begins = [0, *accumulate(len(line) + 1 for line in text.split("\n"))]
+    stands = Counter(lines)
+
+    def spot(n: int) -> tuple[int, int, int]:
+        """The spliced line of character `n`, the note's line it is, 0 for another file's, and where in the note the character stands."""
+        line = bisect_right(begins, n) - 1
+        own = lines[line] if line < len(lines) and stands[lines[line]] == 1 else 0
+        return line, own, at[own - 1] + n - begins[line] if own else 0
+
+    def one(m: re.Match[str]) -> str:
+        (first, own, a), (last, ends, b) = spot(int(m[1])), spot(int(m[2]) - 1)
+        return f"{key}{a}-{b + 1}" if own and ends and ends - own == last - first else f"{key}~"
+
+    return re.sub(re.escape(key) + r"(\d+)-(\d+)", one, html)
+
+
 def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]) -> Page:
     """The Org note `rel` as a page: spliced, exported, resolved (its links to results against `heads`, `notes.links`) and cleaned; Verbatim where Emacs is absent or failed."""
     from loom.notes import links
@@ -320,10 +342,11 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
     if program is None:
         return Page(None, "no-emacs")
     known = notes(quilt, listed)
-    written, digest = read(quilt / rel)
+    written, digest, raw = read(quilt / rel)
     text, lines = splice(quilt, rel, written, known)
     done = export(quilt.resolve(), rel, text, program)
     if done.html is None:
         return Page(None, "failed", done.message, done.refused or [])
-    html = allow.clean(links(resolve(done.html, rel, known, lines, done.box), heads), rel, listed)
+    html = placed(resolve(done.html, rel, known, lines, done.box), done.box, text, lines, starts(raw, rel))
+    html = allow.clean(links(html, heads), rel, listed, done.box, raw)
     return Page(boxes(html, done.box, written, rel), refused=done.refused or [], digest=digest)
