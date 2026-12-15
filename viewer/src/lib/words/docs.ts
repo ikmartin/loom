@@ -143,7 +143,7 @@ export const docs = {
 		/** Above a page whose render left something out. */
 		refused: (paths: string[]) => `loom reads nothing outside the quilt, so this page leaves out ${paths.join(', ')}.`,
 		/** A checkbox no click checks, its hover card: Org's half-done one, and one whose words another file holds. */
-		half: 'Half done: some of the boxes under it are checked. loom leaves this mark to Org.',
+		half: 'Org’s half-done mark. loom leaves it as it is; Org updates it in Emacs.',
 		away: 'This box is written in another file, which this note shows here. Open that file to check it.',
 		/** Over the page when a box was not checked: the file changed, loom serve said why not, or it did not answer. */
 		boxChanged: (path: string) => `${path} changed since this page was drawn, so your click wrote nothing. This is the file as it stands now.`,

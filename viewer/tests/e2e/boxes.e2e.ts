@@ -100,7 +100,7 @@ test('a half-done box and another file’s are drawn, no click checks them, and 
 	await expect(box(page, 'elsewhere')).toBeChecked();
 	await page.mouse.move(5, 5);
 	await half.hover();
-	await expect(page.getByRole('tooltip')).toContainText('loom leaves this mark to Org');
+	await expect(page.getByRole('tooltip')).toContainText('Org’s half-done mark. loom leaves it as it is; Org updates it in Emacs.');
 	await box(page, 'elsewhere').hover();
 	await expect(page.getByRole('tooltip')).toContainText('Open that file to check it.');
 	expect(sent).toEqual([]);
