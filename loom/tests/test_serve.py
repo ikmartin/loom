@@ -82,8 +82,10 @@ class FakeBuild:
         self.compiles += 1
         outcome = self.outcomes.pop(0)
         if outcome.ok and outcome.new_pdf:
-            self.pdf.write_bytes(f"%PDF {self.compiles}".encode())
             self.report.write_text(loom_file(self.compiles), encoding="utf-8")
+            made = self.pdf.with_suffix(".made")
+            made.write_bytes(f"%PDF {self.compiles}".encode())
+            made.replace(self.pdf)  # whole at once, as a compile's folder replaces the last
         return outcome
 
     def stop(self) -> None:

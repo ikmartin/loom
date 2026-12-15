@@ -272,8 +272,10 @@ test('the tabs are the quilt’s: another served on the same address brings its 
 	let other: unknown = null;
 	await page.route('**/api/tabs', async (route: Route) => {
 		if (route.request().method() === 'GET') return route.fulfill({ json: other });
-		other = (route.request().postDataJSON() as { quilt: string; tabs: unknown }).tabs;
-		expect((route.request().postDataJSON() as { quilt: string }).quilt).toBe('another');
+		const said = route.request().postDataJSON() as { quilt: string; tabs: unknown };
+		// what the page still had to keep for the first quilt, which the server of another refuses
+		if (said.quilt !== 'another') return route.fulfill({ status: 409 });
+		other = said.tabs;
 		return route.fulfill({ status: 204 });
 	});
 	await page.route('**/api/files', (route: Route) => route.fulfill({ json: { quilt: 'one paper', files: [{ path: 'v1.tex', opens: 'document' }, { path: 'notes/a.md', opens: 'markup' }] } }));
