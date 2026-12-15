@@ -142,6 +142,14 @@ export const docs = {
 		failed: (message: string) => `Emacs could not render this file, so it is shown as its source: ${message}`,
 		/** Above a page whose render left something out. */
 		refused: (paths: string[]) => `loom reads nothing outside the quilt, so this page leaves out ${paths.join(', ')}.`,
+		/** A checkbox no click checks, its hover card: Org's half-done one, and one whose words another file holds. */
+		half: 'Half done: some of the boxes under it are checked. loom leaves this mark to Org.',
+		away: 'This box is written in another file, which this note shows here. Open that file to check it.',
+		/** Over the page when a box was not checked: the file changed, loom serve said why not, or it did not answer. */
+		boxChanged: (path: string) => `${path} changed since this page was drawn, so your click wrote nothing. This is the file as it stands now.`,
+		boxRefused: (why: string) => `Nothing was written: ${why}.`,
+		boxUnanswered: 'Nothing was written: loom serve did not answer.',
+		dismiss: 'Dismiss',
 		/** Hover text of a link or an image the page could not resolve, by why. */
 		why: {
 			outside: 'Outside the quilt: loom opens nothing there.',

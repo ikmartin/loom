@@ -1,10 +1,12 @@
 """A quilt's Markdown and Org files as the viewer shows them Rendered: a page of HTML rebuilt from an allowlist (`loom.allow`), its mathematics left for MathJax; Verbatim is the file itself.
 
-Markdown renders with markdown-it-py, Org through Emacs's own exporter (`loom.org`). Each block carries `data-line`, the line of the file it begins on, by which the viewer keeps its place between the two. `macros` reads the quilt's `.sty` files for MathJax.
+Markdown renders with markdown-it-py, Org through Emacs's own exporter (`loom.org`). Each block carries `data-line`, the line of the file it begins on, by which the viewer keeps its place between the two. A list item that begins with a checkbox is drawn with one, which a click checks in the file (`tick`). `macros` reads the quilt's `.sty` files for MathJax.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
@@ -12,20 +14,26 @@ from html import escape
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from loom import allow
+from loom import allow, door
 
 #: The files that render to a page.
 MARKUP = frozenset({".md", ".markdown", ".org"})
 
+#: A checkbox at the start of a Markdown list item's words, as GitHub reads one.
+_TASK = re.compile(r"\[([ xX])\](?=\s|$)")
+#: A line whose words begin with a checkbox, after its quote marks, its bullets or numbers and Org's `[@3]`; the group is the box's mark.
+_BOX = re.compile(r"(?:[\s>]|[-+*]|\d{1,9}[.)]|[A-Za-z][.)]|\[@(?:\d+|[A-Za-z])\])*\[([ xX-])\](?=\s|$)")
+
 
 @dataclass
 class Page:
-    """A rendered file: its `html`, or None with `why` it is shown Verbatim instead (`no-emacs`, `failed`) and Emacs's `message`; `refused` names what the render would have read outside the quilt."""
+    """A rendered file: its `html`, or None with `why` it is shown Verbatim instead (`no-emacs`, `failed`) and Emacs's `message`; `refused` names what the render would have read outside the quilt; `digest` is the file's (`door.digest`), by which `tick` knows it unchanged."""
 
     html: str | None
     why: str | None = None
     message: str = ""
     refused: list[str] = field(default_factory=list)
+    digest: str = ""
 
 
 def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str] | None = None) -> Page:
@@ -53,14 +61,93 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
         return org.render(quilt, rel, listed, heads or {})
     from loom.notes import links
 
-    text = (quilt / rel).read_text(encoding="utf-8", errors="replace")
-    return Page(allow.clean(links(markdown(text), heads or {}), rel, listed))
+    text, digest = read(quilt / rel)
+    key = box_key(digest)
+    html = allow.clean(links(markdown(text, key), heads or {}), rel, listed)
+    return Page(boxes(html, key, text, rel), digest=digest)
 
 
-def markdown(text: str) -> str:
+def read(path: Path) -> tuple[str, str]:
+    """A markup file's text, as Python reads text, and its digest, both of the same bytes."""
+    data = path.read_bytes()
+    return io.StringIO(data.decode("utf-8", errors="replace"), newline=None).read(), door.digest(data)
+
+
+def box_key(made_from: str) -> str:
+    """What begins a checkbox's marker in a page rendered from text `made_from` digests: a word that text cannot itself hold, so no page forges a box."""
+    return "loombox" + hashlib.sha256(made_from.encode()).hexdigest()
+
+
+def boxes(html: str, key: str, text: str, rel: str) -> str:
+    """The checkbox markers of a cleaned page of `rel`, `KEYsLINEe` with `s` its state (`o` open, `x` checked, `h` half), as checkboxes.
+
+    One a click checks carries its line as `data-box`; Org's half-done one is `data-half`, and one that stands on no such line of `text`, its words another file's, `data-away`.
+    """
+    lines = _lines(text, rel)
+
+    def box(m: re.Match[str]) -> str:
+        n = int(m[2] or 0)
+        if not 0 < n <= len(lines) or not _BOX.match(lines[n - 1]):
+            how = "data-away"
+        else:
+            how = "data-half" if m[1] == "h" else f'data-box="{n}"'
+        return f'<input type="checkbox" {how}{" checked" if m[1] == "x" else ""}>'
+
+    return re.sub(key + r"([oxh])(\d*)e", box, html)
+
+
+def tick(quilt: Path, rel: str, listed: Collection[str], digest: str, line: int, checked: bool) -> str:
+    """Check or uncheck the box on line `line` of the quilt's markup file `rel`, as the person's act: its mark alone changes, through the one door (`door.mark`).
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    rel : str
+        A Markdown or Org file of the quilt, quilt-relative.
+    listed : collection of str
+        The quilt's files as the viewer lists them.
+    digest : str
+        The digest of the file the box was drawn from (`Page.digest`).
+    line : int
+        The box's line, as the page gives it (`data-box`).
+    checked : bool
+        Whether to check it.
+
+    Returns
+    -------
+    str
+        The file's digest now.
+
+    Raises
+    ------
+    door.Changed
+        Where the file is no longer the one drawn, or holds no box there.
+    door.Refused
+        Where the door refuses the write.
+    """
+    page = render(quilt, rel, listed)
+    data = (quilt / rel).read_bytes()
+    drawn = f'<input type="checkbox" data-box="{line}"' in (page.html or "")
+    if not drawn or not page.digest == digest == door.digest(data):
+        raise door.Changed(f"{rel} changed since this page was drawn")
+    lines = _lines(data.decode("utf-8", errors="replace"), rel)
+    found = _BOX.match(lines[line - 1])
+    assert found is not None  # or `boxes` had drawn it as another file's
+    at = sum(map(len, lines[: line - 1])) + found.start(1)
+    mark = " " if not checked else "X" if rel.lower().endswith(".org") else "x"
+    return door.mark(quilt, rel, digest, at, mark)
+
+
+def _lines(text: str, rel: str) -> list[str]:
+    """`text`'s lines with their ends, counted as `data-line` counts them: Org's as `str.splitlines`, Markdown's at line breaks alone."""
+    return text.splitlines(keepends=True) if rel.lower().endswith(".org") else list(io.StringIO(text, newline=""))
+
+
+def markdown(text: str, key: str = "") -> str:
     """Markdown as HTML: CommonMark with tables, a YAML front matter left out, `$…$`, `$$…$$`, `\\(…\\)`, `\\[…\\]` and a top-level `\\begin{align}` kept as mathematics, headings given anchors, each block its `data-line`.
 
-    A `$$…$$` inside a paragraph or a list item is a display all the same, set in a span so the paragraph holds it.
+    A `$$…$$` inside a paragraph or a list item is a display all the same, set in a span so the paragraph holds it. Given `key`, a list item's `[ ]` or `[x]`, where it begins the item, is the marker `boxes` draws as a checkbox; else it is words.
     """
     from markdown_it import MarkdownIt
     from mdit_py_plugins.amsmath import amsmath_plugin
@@ -87,6 +174,16 @@ def markdown(text: str) -> str:
         md.add_render_rule(name, inline)
     for name in ("math_block", "math_block_label", "math_block_eqno", "amsmath"):
         md.add_render_rule(name, display)
+
+    def checkboxes(state: Any) -> None:
+        for item, block, words in zip(state.tokens, state.tokens[1:], state.tokens[2:], strict=False):
+            begins = item.type == "list_item_open" and block.type == "paragraph_open"
+            if begins and (m := _TASK.match(words.content)):
+                mark = "o" if m[1] == " " else "x"
+                words.content = f"{key}{mark}{words.map[0] + 1}e{words.content[3:]}"
+
+    if key:
+        md.core.ruler.before("inline", "checkboxes", checkboxes)
     tokens = md.parse(text)
     for t in tokens:
         if t.map and t.nesting >= 0 and t.type not in ("inline", "front_matter"):

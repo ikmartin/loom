@@ -1,8 +1,9 @@
 <script lang="ts">
-	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), its hover card naming the head the paper prints now, one within the page scrolls to its anchor, one to the web opens in a new tab. Words selected on it are said with the lines of the file they stand on (`onselect`). Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. Read again whenever the quilt's markup is saved (`version`) or a new PDF is made (`printed`), keeping the line at the view's place. A file that does not render says why (`onread`), and Docs shows its source.
+	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in the paper (`onresult`), its hover card naming the head the paper prints now, one within the page scrolls to its anchor, one to the web opens in a new tab. Words selected on it are said with the lines of the file they stand on (`onselect`). Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. A checkbox of the file is checked and unchecked by a click, which loom writes into the file at once, one click after another; one it does not write, the file having changed, says so over the page, which shows the file as it stands. Read again whenever the quilt's markup is saved (`version`) or a new PDF is made (`printed`), keeping the line at the view's place, or, where only its boxes changed, moving nothing. A file that does not render says why (`onread`), and Docs shows its source.
 	import { tick } from 'svelte';
-	import { page, type Note, type Page } from './api';
+	import { page, send, type Note, type Page } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
+	import Icon from './Icon.svelte';
 	import { lineOf, MARGIN, scrollToLine, watchSelected, type Passage } from './lines';
 	import { typeset } from './mathjax';
 	import { docs as words } from './words/docs';
@@ -35,7 +36,16 @@
 	let drawn = false;
 	let wanted: number | null = null;
 	let refused = $state<string[]>([]);
-	/** The hover cards of the page's links to results, made again with each render. */
+	/** The page drawn, its boxes' checks apart (`unchecked`), and the digest of the file it was drawn from. */
+	let shown = '';
+	let digest = '';
+	/** The clicks on boxes being written, each after the one before, whose answer names the file it is written on; how many there have been; and why the last wrote nothing. */
+	let writing: Promise<void> = Promise.resolve();
+	let clicks = 0;
+	let unwritten = $state('');
+	/** Raised to read the page again. */
+	let again = $state(0);
+	/** The hover cards of the page's links to results and of the boxes no click checks, made again with each render. */
 	const cards: { destroy(): void }[] = [];
 	$effect(() => () => {
 		for (const card of cards.splice(0)) card.destroy();
@@ -44,14 +54,17 @@
 
 	$effect(() => {
 		const file = path;
-		void [version, printed];
+		void [version, printed, again];
 		let gone = false;
-		page(file)
+		read(file)
 			.then(async (got) => {
 				if (gone) return;
 				onread(got);
 				refused = got.refused;
+				digest = got.digest ?? '';
 				if (got.html === null) return;
+				if (drawn && unchecked(got.html) === shown) return check(got.html);
+				shown = unchecked(got.html);
 				// a line asked for and not yet scrolled to, as when a save read the page again while it was first typeset, wins over the view's place
 				const at = wanted ?? (drawn ? lineOf(scroller) : null);
 				for (const card of cards.splice(0)) card.destroy();
@@ -62,6 +75,13 @@
 					const head = el.getAttribute('title') || el.textContent || '';
 					el.removeAttribute('title');
 					cards.push(hovercard(el, { text: words.notes.toResult(head), delay: QUICK }));
+				}
+				for (const box of boxes()) {
+					box.setAttribute('aria-label', labelOf(box));
+					box.indeterminate = 'half' in box.dataset;
+					if (box.dataset.box) continue;
+					box.setAttribute('aria-disabled', 'true');
+					cards.push(hovercard(box, { text: box.indeterminate ? words.page.half : words.page.away, delay: QUICK }));
 				}
 				drawn = true;
 				await tick();
@@ -80,12 +100,58 @@
 		return () => (gone = true);
 	});
 
+	const boxes = () => [...body.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+	const unchecked = (html: string) => html.replace(/(<input type="checkbox" [^>]*?) checked>/g, '$1>');
+
+	/** The file's page, as it stands once every click made so far is written. */
+	async function read(file: string): Promise<Page> {
+		for (;;) {
+			const before = clicks;
+			await writing;
+			const got = await page(file);
+			if (clicks === before) return got;
+		}
+	}
+
+	/** Check the boxes on screen as `html`, the same page but for them, has them. */
+	function check(html: string): void {
+		const now = new DOMParser().parseFromString(html, 'text/html').querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+		boxes().forEach((box, i) => (box.checked = now[i].checked));
+	}
+
+	/** What `box` stands beside, up to the list under it, which names it. */
+	function labelOf(box: HTMLInputElement): string {
+		let said = '';
+		for (let n = box.nextSibling; n && !/^[UO]L$/.test(n.nodeName); n = n.nextSibling) said += n.textContent;
+		return said.trim().replace(/\s+/g, ' ');
+	}
+
+	/** Write a click on `box` into the file, once those before it are. */
+	function write(box: HTMLInputElement): void {
+		const [file, line, checked] = [path, Number(box.dataset.box), box.checked];
+		clicks++;
+		writing = writing.then(async () => {
+			const got = await send('/api/box', { path: file, digest, line, checked });
+			if (got.ok) digest = String(got.body.digest);
+			else {
+				box.checked = !checked;
+				unwritten = !got.status ? words.page.boxUnanswered : got.body.error === 'changed' ? words.page.boxChanged(file) : words.page.boxRefused(got.body.message ?? '');
+				again++;
+			}
+		});
+	}
+
 	function reveal(name: string): void {
 		const el = [...body.querySelectorAll<HTMLElement>('[data-anchor]')].find((e) => e.dataset.anchor === name);
 		if (el) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - MARGIN / 2;
 	}
 
 	function click(e: MouseEvent): void {
+		if (e.target instanceof HTMLInputElement) {
+			if (!e.target.dataset.box) return e.preventDefault();
+			unwritten = '';
+			return write(e.target);
+		}
 		const a = (e.target as Element).closest('a');
 		if (!a || a.target === '_blank') return;
 		e.preventDefault();
@@ -121,6 +187,9 @@
 	{/if}
 	<div class="room"></div>
 </div>
+{#if unwritten}
+	<p class="unwritten" role="alert"><span>{unwritten}</span><button class="icon-button" aria-label={words.page.dismiss} onclick={() => (unwritten = '')}><Icon name="close" /></button></p>
+{/if}
 
 <style>
 	.rendered {
@@ -136,6 +205,25 @@
 		font-size: 12.5px;
 		color: var(--state-stale);
 		border-left: 2px solid var(--state-stale);
+	}
+	/* over the page's top, wherever it is scrolled to */
+	.unwritten {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		z-index: 5;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--gap);
+		margin: 0;
+		padding: 4px var(--gap) 4px var(--gap-wide);
+		font-size: 12.5px;
+		color: var(--state-stale);
+		background: var(--paper);
+		border-bottom: 1px solid var(--rule);
+		box-shadow: var(--float-shadow);
 	}
 	/* the notes that link here, under the page's words; then room to scroll the last line up */
 	.linked {
@@ -206,6 +294,26 @@
 	}
 	.body :global(a:hover) {
 		text-decoration: underline;
+	}
+	/* a checkbox hangs where its item's bullet would stand; beside a number it stands after it */
+	.body :global(input[type='checkbox']) {
+		width: 0.9em;
+		height: 0.9em;
+		margin: 0 0.35em 0 0;
+		vertical-align: -0.08em;
+		accent-color: var(--link);
+		cursor: pointer;
+	}
+	.body :global(input[aria-disabled]) {
+		opacity: 0.6;
+		cursor: help;
+	}
+	.body :global(ul > li:has(> input:first-child, > p:first-child > input:first-child)) {
+		list-style: none;
+	}
+	.body :global(ul > li > input:first-child),
+	.body :global(ul > li > p:first-child > input:first-child) {
+		margin-left: -1.25em;
 	}
 	.body :global(pre),
 	.body :global(code) {

@@ -1,11 +1,12 @@
 ;;; export.el --- one Org note as the body of a page, for loom  -*- lexical-binding: t; -*-
 
-;; loom runs this as `emacs -Q --batch -l export.el ROOT INPUT SRCDIR OUTPUT', with HOME and the XDG folders in its own cache, so neither the person's configuration nor an org-id or org-roam database enters a render.
+;; loom runs this as `emacs -Q --batch -l export.el ROOT INPUT SRCDIR OUTPUT BOX', with HOME and the XDG folders in its own cache, so neither the person's configuration nor an org-id or org-roam database enters a render.
 ;; INPUT is the note as loom hands it over, its transclusions spliced in; SRCDIR is the note's own folder, where its links and #+INCLUDE resolve; the body HTML goes to OUTPUT.
 ;; No code the note carries runs: Babel is off, a macro that evaluates Lisp is refused, file-local variables and #+BIND are never read, and LaTeX is left to MathJax.
 ;; Nothing outside ROOT is read: an #+INCLUDE or #+SETUPFILE outside it, or of a URL, is skipped and said on stderr as "loom-refused: WHAT", and any other read outside it fails, save `load' reading one of Emacs's own libraries; each file read inside it is said as "loom-read: PATH", so loom can key its cache by them.
 ;; Cross-note matters are loom's: an id: link becomes an inert marker (__IDREF__), a citation another (__CITEREF__), a loom: link to a result a link loom resolves by its label, and loom resolves them from the quilt after export.
 ;; Each block's line in INPUT is written on it as data-line, so the page and its source can be scrolled to one place.
+;; A list item's checkbox becomes a marker too, BOX, its state and its line, which loom draws as a checkbox.
 ;; After the export.el of the site generator this is ported from: the theorem blocks, the anchors and the markers are its.
 
 (setq enable-local-variables nil
@@ -171,6 +172,21 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
    (org-cite-get-references citation) ""))
 (org-cite-register-processor 'loom-marker :export-citation #'loom--cite :export-bibliography (lambda (&rest _) ""))
 
+;; --- checkboxes --------------------------------------------------------------
+
+(defvar loom-box nil "What begins a checkbox's marker, a word loom made that no note holds.")
+(defvar loom--item-line nil "The line in INPUT of the item being written.")
+
+(defun loom--item (orig item contents info)
+  "ITEM without the class Org gives it by its box, so a page checked and unchecked differs in its boxes alone."
+  (let ((loom--item-line (get-text-property (org-element-property :begin item) 'loom-line)))
+    (replace-regexp-in-string "\\`\\(<\\(?:li\\|dt\\)\\) class=\"\\(?:on\\|off\\|trans\\)\"" "\\1" (funcall orig item contents info))))
+(advice-add 'org-html-item :around #'loom--item)
+
+(advice-add 'org-html-checkbox :override
+            (lambda (box _info)
+              (and box (format "%s%s%se" loom-box (pcase box ('on "x") ('off "o") (_ "h")) (or loom--item-line "")))))
+
 ;; --- each block's line -------------------------------------------------------
 
 (defun loom--line (orig element &rest args)
@@ -219,6 +235,7 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
         (forward-line 1)))
     (setq default-directory srcdir
           loom-root root
+          loom-box (nth 4 args)
           loom-lisp (mapcar (lambda (dir) (file-name-as-directory (file-truename dir))) (seq-filter #'stringp load-path))
           loom-guard t
           loom--anchors nil

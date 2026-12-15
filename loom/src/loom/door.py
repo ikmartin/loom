@@ -1,4 +1,4 @@
-"""The one door into a person's file: Keep writes a suggestion's new text in place of its old, and an undo takes one Keep back out.
+"""The one door into a person's file: Keep writes a suggestion's new text in place of its old, an undo takes one Keep back out, and a click on a checkbox changes its mark.
 
 Every act holds the one lock all loom processes take (`LOCK`), settles any act cut short before it, and journals itself, the bytes it replaces among it, before it writes (`JOURNAL`, this machine's alone and never committed). It writes the file whole: a temporary file beside it, the file read once more and the act refused if it changed meanwhile, a rename. Loom keeps no versions, git does; the journal undoes each Keep once, where the text it wrote and the `CONTEXT` lines either side still stand in the file once, as that Keep left them.
 """
@@ -38,9 +38,13 @@ class Refused(Exception):
     """An act loom will not do, and why, in the person's words; nothing was written."""
 
 
+class Changed(Refused):
+    """The file is no longer the one the act was asked on."""
+
+
 @dataclass(frozen=True)
 class Act:
-    """One act in the journal: a `keep` of `record`, or an `undo` of the Keep `undoes`.
+    """One act in the journal: a `keep` of `record`, an `undo` of the Keep `undoes`, or the `mark` of a checkbox, of no record.
 
     `old` stood at offset `at` of `file`'s text, characters of the text `before` digests, and `new` stands there in the text `after` digests; `start` and `context` are where a Keep's context begins in that text and the context itself. `state` is `begun` until the file is written (`done`) or not (`abandoned`); `undone` names the undo that took a Keep out.
     """
@@ -177,6 +181,49 @@ def undo(quilt: Path, act: str) -> str:
         return _act(quilt, path, data, after, made)
 
 
+def mark(quilt: Path, rel: str, was: str, at: int, new: str) -> str:
+    """Write the one character `new` at character `at` of the quilt's file `rel`, a checkbox's mark, journalled first; every other byte stays.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    rel : str
+        The file, quilt-relative.
+    was : str
+        The digest of the file the act was asked on (`digest`).
+    at : int
+        Where the mark stands in the file's text, in characters.
+    new : str
+        The mark to write.
+
+    Returns
+    -------
+    str
+        The file's digest now.
+
+    Raises
+    ------
+    Changed
+        Where the file is no longer the one `was` digests.
+    Refused
+        Where the file lies outside the quilt, is not UTF-8 or is read-only, or it changed while loom wrote it.
+    """
+    with lock(quilt):
+        _settle(quilt)
+        path = _inside(quilt, rel)
+        data = path.read_bytes()
+        if digest(data) != was:
+            raise Changed(f"{rel} changed since this page was drawn")
+        text = _text(data, rel)
+        if not os.access(path, os.W_OK):
+            raise Refused(f"{rel} is read-only")
+        after = text[:at] + new + text[at + 1 :]
+        if after != text:
+            _act(quilt, path, data, after, Act(draw("m", _acts(quilt)), "mark", "", rel, at, text[at], new, "", ""))
+        return digest(after.encode("utf-8"))
+
+
 def acts(quilt: Path) -> list[Act]:
     """The journal's acts in the order they began, each in the state its last step left it.
 
@@ -234,7 +281,7 @@ def stands(text: str, ctx: str) -> list[int]:
 
 def _act(quilt: Path, path: Path, data: bytes, after: str, act: Act) -> str:
     """Journal `act` with the digests either side, write the file, and journal how it ended."""
-    act = replace(act, before=_digest(data), after=_digest(after.encode("utf-8")))
+    act = replace(act, before=digest(data), after=digest(after.encode("utf-8")))
     entry = {"step": "begin", **{k: v for k, v in vars(act).items() if k not in ("state", "undone")}}
     append(quilt / JOURNAL, entry)
     try:
@@ -255,7 +302,7 @@ def _settle(quilt: Path) -> list[Act]:
         path = _inside(quilt, act.file)
         for stray in path.parent.glob(f".{path.name}.*{TEMP}"):
             stray.unlink(missing_ok=True)
-        done = path.is_file() and _digest(path.read_bytes()) == act.after
+        done = path.is_file() and digest(path.read_bytes()) == act.after
         append(quilt / JOURNAL, {"act": act.act, "step": "done" if done else "abandoned"})
         out.append(replace(act, state="done" if done else "abandoned"))
     return out
@@ -334,5 +381,6 @@ def _text(data: bytes, rel: str) -> str:
         raise Refused(f"{rel} is not UTF-8 text; loom changes only UTF-8 files") from None
 
 
-def _digest(data: bytes) -> str:
+def digest(data: bytes) -> str:
+    """A file's digest, as the journal and a rendered page name it."""
     return "sha256:" + hashlib.sha256(data).hexdigest()

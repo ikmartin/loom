@@ -83,8 +83,8 @@ export type Mark = { by: string; always: boolean; own: boolean; partial?: string
 /** `/api/files`: the quilt's name, its document, each file it lists with how it opens, and each file and folder agents may not write. */
 export type Listing = { quilt: string; document: string | null; files: { path: string; opens: Opens }[]; denied?: Record<string, Mark> };
 
-/** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); and what the render would have read outside the quilt. */
-export type Page = { html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[] };
+/** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); what the render would have read outside the quilt; and the file's digest, by which a click on one of its checkboxes is known to be on the file as it stands. */
+export type Page = { html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[]; digest?: string };
 
 /** The rendered page of the quilt's markup file `path`. */
 export async function page(path: string, get: typeof fetch = fetch): Promise<Page> {

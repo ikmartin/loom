@@ -20,7 +20,7 @@ from html import escape
 from pathlib import Path, PurePosixPath
 
 from loom import allow, fence
-from loom.markup import Page
+from loom.markup import Page, box_key, boxes, read
 
 #: The exporter loom runs.
 SCRIPT = Path(__file__).parent / "assets" / "org" / "export.el"
@@ -190,13 +190,14 @@ def _rebase(text: str, source: str, host: str) -> str:
 
 @dataclass
 class Exported:
-    """What Emacs made of a note: its body `html`, or None with Emacs's `message`; the files it `read` and those it `refused`; and whether it came from the cache."""
+    """What Emacs made of a note: its body `html`, or None with Emacs's `message`; the files it `read` and those it `refused`; whether it came from the cache; and what begins its checkboxes' markers (`box`, `markup.boxes`)."""
 
     html: str | None
     message: str = ""
     read: list[str] | None = None
     refused: list[str] | None = None
     cached: bool = False
+    box: str = ""
 
 
 def export(quilt: Path, rel: str, text: str, program: str) -> Exported:
@@ -208,11 +209,11 @@ def export(quilt: Path, rel: str, text: str, program: str) -> Exported:
             [SCRIPT.read_bytes(), f"{program}|{stat.st_mtime_ns}|{stat.st_size}|{quilt}|{rel}".encode(), text.encode()]
         )
     ).hexdigest()
-    entry = folder / f"{key}.json"
+    entry, box = folder / f"{key}.json", box_key(key)
     with contextlib.suppress(OSError, ValueError, KeyError):
         kept = json.loads(entry.read_text(encoding="utf-8"))
         if all(_digest(Path(p)) == d for p, d in kept["read"].items()):
-            return Exported(kept["html"], read=list(kept["read"]), refused=kept["refused"], cached=True)
+            return Exported(kept["html"], read=list(kept["read"]), refused=kept["refused"], cached=True, box=box)
     home = fence.cache_dir() / "emacs-home"
     home.mkdir(parents=True, exist_ok=True)
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "LANG": "en_US.UTF-8"}
@@ -231,6 +232,7 @@ def export(quilt: Path, rel: str, text: str, program: str) -> Exported:
             str(given),
             str((quilt / rel).parent),
             str(made),
+            box,
         ]
         argv = fence.emacs(argv, quilt=quilt, script=SCRIPT, home=home, run=Path(tmp))
         try:
@@ -254,7 +256,7 @@ def export(quilt: Path, rel: str, text: str, program: str) -> Exported:
             encoding="utf-8",
         )
         part.replace(entry)
-    return Exported(html, read=read, refused=refused)
+    return Exported(html, read=read, refused=refused, box=box)
 
 
 def _digest(path: Path) -> str | None:
@@ -274,8 +276,8 @@ def _shown(quilt: Path, path: str) -> str:
     return path
 
 
-def resolve(html: str, rel: str, known: Notes, lines: list[int]) -> str:
-    """The markers of an export of `rel` as links into the quilt, and each `data-line` as the line of the note itself.
+def resolve(html: str, rel: str, known: Notes, lines: list[int], box: str = "") -> str:
+    """The markers of an export of `rel` as links into the quilt, and each `data-line`, with each checkbox's line after `box`, as the line of the note itself.
 
     An id the quilt holds links to its note, or its heading, by a path from `rel`'s folder, a bare link showing the note's title; a citekey a note declares links to it as `[label, locator]`. What the quilt does not hold is kept as words, its `data-why` saying so.
     """
@@ -299,12 +301,15 @@ def resolve(html: str, rel: str, known: Notes, lines: list[int]) -> str:
             return f'<span class="citeref" data-why="no-cite">{words}</span>'
         return f'<a class="citeref" href="{to(note)}">{words}</a>'
 
+    def line(n: str) -> str:
+        return str(lines[int(n) - 1]) if 0 < int(n) <= len(lines) else n
+
     html = _IDREF.sub(idlink, html)
     html = _CITEREF.sub(cite, html)
     html = html.replace('<span class="loom-macro"></span>', '<span class="loom-macro" data-why="macro">…</span>')
-    return _DATA_LINE.sub(
-        lambda m: f'data-line="{lines[int(m[1]) - 1] if 0 < int(m[1]) <= len(lines) else m[1]}"', html
-    )
+    if box:
+        html = re.sub(box + r"([oxh])(\d+)e", lambda m: f"{box}{m[1]}{line(m[2])}e", html)
+    return _DATA_LINE.sub(lambda m: f'data-line="{line(m[1])}"', html)
 
 
 def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]) -> Page:
@@ -315,10 +320,10 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
     if program is None:
         return Page(None, "no-emacs")
     known = notes(quilt, listed)
-    text, lines = splice(quilt, rel, (quilt / rel).read_text(encoding="utf-8", errors="replace"), known)
+    written, digest = read(quilt / rel)
+    text, lines = splice(quilt, rel, written, known)
     done = export(quilt.resolve(), rel, text, program)
     if done.html is None:
         return Page(None, "failed", done.message, done.refused or [])
-    return Page(
-        allow.clean(links(resolve(done.html, rel, known, lines), heads), rel, listed), refused=done.refused or []
-    )
+    html = allow.clean(links(resolve(done.html, rel, known, lines, done.box), heads), rel, listed)
+    return Page(boxes(html, done.box, written, rel), refused=done.refused or [], digest=digest)
