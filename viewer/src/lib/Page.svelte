@@ -65,8 +65,9 @@
 				if (got.html === null) return;
 				if (drawn && unchecked(got.html) === shown) return check(got.html);
 				shown = unchecked(got.html);
-				// a line asked for and not yet scrolled to, as when a save read the page again while it was first typeset, wins over the view's place
-				const at = wanted ?? (drawn ? lineOf(scroller) : null);
+				// a line asked for and not yet scrolled to, as when a save read the page again while it was first typeset, wins over the view's place; a page at its top stays there
+				const first = !drawn;
+				const at = wanted ?? (drawn && scroller.scrollTop ? lineOf(scroller) : null);
 				for (const card of cards.splice(0)) card.destroy();
 				body.innerHTML = got.html;
 				for (const el of body.querySelectorAll<HTMLElement>('[data-why]')) el.title = words.page.why[el.dataset.why ?? ''] ?? '';
@@ -91,7 +92,7 @@
 				if (gone) return;
 				if (scroller.scrollTop !== still) wanted = null;
 				else if (at !== null) scrollToLine(scroller, at);
-				else if (anchor) reveal(anchor);
+				else if (anchor && first) reveal(anchor);
 				wanted = null;
 			})
 			.catch(() => {
@@ -297,9 +298,10 @@
 	}
 	/* a checkbox hangs where its item's bullet would stand; beside a number it stands after it */
 	.body :global(input[type='checkbox']) {
-		width: 0.9em;
-		height: 0.9em;
-		margin: 0 0.35em 0 0;
+		width: 0.85em;
+		height: 0.85em;
+		margin: 0 0.2em 0 0;
+		font: inherit;
 		vertical-align: -0.08em;
 		accent-color: var(--link);
 		cursor: pointer;
@@ -313,7 +315,7 @@
 	}
 	.body :global(ul > li > input:first-child),
 	.body :global(ul > li > p:first-child > input:first-child) {
-		margin-left: -1.25em;
+		margin-left: -1.3em;
 	}
 	.body :global(pre),
 	.body :global(code) {

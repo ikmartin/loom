@@ -71,6 +71,7 @@ test('a click on a file changed since the page was drawn writes nothing, says so
 	const said = page.getByRole('alert');
 	await expect(said).toContainText(/^boxes\/boxes-\S+ changed since this page was drawn, so your click wrote nothing\. This is the file as it stands now\.$/);
 	await expect(box(page, 'a third')).toBeVisible();
+	expect(await top(page)).toBe(0);
 	await expect(box(page, 'second')).toBeChecked();
 	await expect(box(page, 'first, with')).not.toBeChecked();
 	expect(readFileSync(path, 'utf8')).toBe(edited);
