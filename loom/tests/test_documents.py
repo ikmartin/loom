@@ -285,7 +285,7 @@ def test_a_label_both_drafts_hold_is_refused_with_both_listed_where_neither_is_o
     assert run(root, "resolve", "new").output.startswith("Lemma 1, draft2.tex")  # one draft alone holds it
     named = run(root, "resolve", "--document", "draft2.tex", "cycle")
     assert named.exit_code == 0 and named.output.startswith("Lemma 2, draft2.tex")
-    for bad in ("notes/a.md", "none.tex", "../draft1.tex"):
+    for bad in ("none.tex", "../draft1.tex"):
         got = run(root, "resolve", "--document", bad, "cycle")
         assert got.exit_code == 2 and "that begins a document" in got.stderr.replace("\n", " "), got.stderr
 
@@ -401,6 +401,17 @@ ASKING = [
     ("POST", "/api/review", {}),
 ]
 
+#: Those that take a Markdown or Org file too (`test_blocks_served.py`).
+ON_NOTES = {
+    "/api/records",
+    "/api/note",
+    "/api/selection",
+    "/api/comments",
+    "/api/suggestions",
+    "/api/keep",
+    "/api/redo",
+}
+
 
 def test_every_route_about_a_document_refuses_a_request_naming_none_or_what_is_no_document_of_the_quilt(
     drafts: list[Quilt], viewing: Callable[..., Viewer]
@@ -419,7 +430,9 @@ def test_every_route_about_a_document_refuses_a_request_naming_none_or_what_is_n
     for method, path, said in ASKING:
         status, answer = ask(method, path, said)
         assert (status, answer["error"]) == (400, "no-document"), path
-        for no in ("part.tex", "notes/a.md", "gone.tex", "../outside.tex", "../quilt/draft1.tex", str(root / "draft1.tex")):  # fmt: skip
+        # a Markdown or Org file takes records, and is asked about as one; nothing else of a document's
+        notes = () if path in ON_NOTES else ("notes/a.md",)
+        for no in (*notes, "part.tex", "gone.tex", "../outside.tex", "../quilt/draft1.tex", str(root / "draft1.tex")):  # fmt: skip
             status, answer = ask(method, path, {**said, "document": no})
             assert (status, answer["error"]) == (404, "not-a-document"), (path, no)
     assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before

@@ -12,7 +12,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from loom import confirmations, pdfmap, records, resolve, texsource
+from loom import blocks, confirmations, pdfmap, records, resolve, texsource
 from loom.library import bib, pdfs, store, tasks
 
 #: How far back the person's decisions are listed to be taken back.
@@ -31,7 +31,7 @@ def listed(quilt: Path, documents: dict[str, Path]) -> tuple[list[dict[str, Any]
     quilt : Path
         The quilt's folder.
     documents : dict of str to Path
-        Each document, quilt-relative, with its build's last good output (`tex.Build.out`); one with none gives no items (`unplaced`).
+        Each document, quilt-relative, with its build's last good output (`tex.Build.out`), and each Markdown or Org file with records (`records.filed_on_notes`); one with none gives no items (`unplaced`).
 
     Returns
     -------
@@ -112,6 +112,8 @@ def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[st
             )
         elif s.document == document and (s.kept or s.discarded) and s.decided >= since:
             decided.append({**on(s), "done": "kept" if s.kept else "discarded", "decided": s.decided})
+    if blocks.holds(document):
+        return sorted(items, key=_order), decided
     current = texsource.read(quilt / document, now.report, out / ".sources")
 
     def result(i: int, proofs: bool) -> dict[str, Any]:

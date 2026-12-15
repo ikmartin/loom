@@ -20,11 +20,14 @@ from loom import __version__
 if TYPE_CHECKING:
     from loom.records import Compiled, Unit
     from loom.tex import Build
+    from loom.texsource import Heading, Paragraph
 
 #: What `--quilt` says, wherever a command takes it.
 QUILT = "The quilt's folder. Default: the one the current folder stands in, the nearest from it upward that holds quilt.toml or .loom/; where none does, the current folder."
 #: What `--document` says, wherever a command takes it.
 DOCUMENT = "The document meant, a .tex file of the quilt that begins one. Default: the one document it can be; where several fit, the one the person has open in loom's viewer, and where that does not settle it the command refuses and lists them."
+#: The same where the command takes a Markdown or Org file too.
+ON_NOTES = DOCUMENT + " A Markdown or Org file of the quilt is named here too, or by WHAT as FILE:LINE."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
 AGENT_COMMANDS = ("resolve", "comment", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
@@ -175,11 +178,13 @@ def here_(quilt: Path) -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help=QUILT,
 )
-@click.option("--document", metavar="FILE", help=DOCUMENT)
+@click.option("--document", metavar="FILE", help=ON_NOTES)
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     r"""Show the result of a document that WHAT names, what it uses, what uses it and the person's notes that link to it; or the section or paragraph of prose it names; or one of the person's notes; or the library's node.
 
     WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile: a document that has none here, or whose files changed since, is compiled first, and where it does not compile loom gives TeX's error and answers from the compile before. Only the person confirms a result's Lean, in loom's viewer. Where several documents hold what WHAT names, as drafts of one paper do, the answer is the one's the person has open in loom's viewer, else a list of them, each to be named with --document. Where WHAT names nothing in any document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
+
+    With --document naming a Markdown or Org file, WHAT is one of its headings by its title or its Org :ID:, or words of it copied exactly from its source, and the answer gives where they stand; FILE:LINE names a paragraph of such a file by itself.
     """
     from loom import confirmations, documents, files, formal, notes, texreport, texsource
     from loom import resolve as resolving
@@ -187,6 +192,10 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
 
     quilt = quilt.resolve()
     query = _query(quilt, what)
+    if (note := _noted(quilt, document, query)) is not None:
+        now, held = _blocks(quilt, note, query, "loom resolve")
+        folder = Path(note).parent.as_posix().removeprefix(".")
+        return click.echo("\n\n".join(resolving.describe_prose(f, now.prose, (quilt / note).parent, folder) for f in held))  # fmt: skip
     document = _document(quilt, document, query, "loom resolve")
     if document is None:
         _in_notes(quilt, query)
@@ -254,13 +263,15 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help=QUILT,
 )
-@click.option("--document", metavar="FILE", help=DOCUMENT)
+@click.option("--document", metavar="FILE", help=ON_NOTES)
 def comment(
     what: tuple[str, ...], says: str, quote: str, variant: str, reply: str, quilt: Path, document: str | None
 ) -> None:
     """File an agent's comment on words of a document, or on a result, a proof or a paragraph whole; or, with --reply, reply in a comment's or a suggestion's thread.
 
     WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile: a document that has none here, or whose files changed since, is compiled first, and nothing is filed on one that does not compile. A reply goes in its record's flat thread, which the person reads on its card; the person's reply to an agent is a task for one, in .loom/tasks.jsonl.
+
+    On a Markdown or Org file, named by --document, WHAT is one of its headings, by its title or its Org :ID:, or FILE:LINE, or is left out where the quote stands once in the file; the quote is the file's own source, copied exactly, and needs no compile.
     """
     from loom import records
 
@@ -274,7 +285,7 @@ def comment(
         except records.Refused as no:
             _refused(no)
         return click.echo(f"Replied in the thread of {reply}; the person reads it on its card in loom's viewer.")
-    if not what:
+    if not what and not (quote and _noted(quilt, document, "")):
         raise click.UsageError("Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply")
     document = _aimed(quilt, document, what, "loom comment")
     kept = _variant(quilt, "comment", variant)
@@ -292,7 +303,7 @@ def comment(
 
 
 @main.command()
-@click.argument("what", nargs=-1, required=True)
+@click.argument("what", nargs=-1)
 @click.option(
     "--old",
     required=True,
@@ -314,13 +325,15 @@ def comment(
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help=QUILT,
 )
-@click.option("--document", metavar="FILE", help=DOCUMENT)
+@click.option("--document", metavar="FILE", help=ON_NOTES)
 def suggest(
     what: tuple[str, ...], old: str, new: str, why: str, redoes: str, variant: str, quilt: Path, document: str | None
 ) -> None:
     """File an agent's suggestion on words of a document: its words OLD to become NEW.
 
     WHAT is what loom resolve takes, as loom comment takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the suggestion or leaves it in loom's viewer; keeping, undoing and discarding are theirs alone, and no command does any of them. The document is compiled first as for loom comment, and nothing is filed on one that does not compile.
+
+    On a Markdown or Org file, named by --document, WHAT is one of its headings, by its title or its Org :ID:, or FILE:LINE, or is left out where OLD stands once in the file; OLD and NEW are the file's own source, and need no compile.
     """
     from loom import records
 
@@ -328,6 +341,8 @@ def suggest(
     quilt = quilt.resolve()
     if document is None and (was := records.read(quilt).suggestions.get(redoes)) is not None:
         document = str(quilt / was.document)
+    if not what and not _noted(quilt, document, ""):
+        raise click.UsageError("Missing argument 'WHAT...': what the suggestion is on")
     document = _aimed(quilt, document, what, "loom suggest")
     words = old if new != old else ""  # an edit that says nothing goes on its unit whole, for the records to refuse
     kept = _variant(quilt, "suggestion", variant)
@@ -545,16 +560,75 @@ def _from_quilt(quilt: Path, file: str) -> str:
     return at.relative_to(quilt).as_posix() if at.is_relative_to(quilt) else file
 
 
+def _noted(quilt: Path, document: str | None, query: str) -> str | None:
+    """The Markdown or Org file a command is about, quilt-relative: the one `document` names, else the one of a FILE:LINE; None where it is about neither, and refused where the quilt lists no such file."""
+    from loom import blocks, files
+
+    named = document if document is not None else query.rpartition(":")[0] if query.rpartition(":")[2].isdigit() else ""
+    if not blocks.holds(named):
+        return None
+    path = Path(os.path.normpath(quilt / _from_quilt(quilt, named)))
+    rel = path.relative_to(quilt).as_posix() if path.is_relative_to(quilt) else named
+    if rel not in files.shown(quilt) or not path.resolve().is_relative_to(quilt):
+        raise click.BadParameter(f"{named} is no file of {quilt} that loom lists", param_hint="--document" if document else "WHAT")  # fmt: skip
+    return rel
+
+
+def _blocks(quilt: Path, note: str, query: str, command: str) -> tuple[Compiled, list[Heading | Paragraph]]:
+    """A Markdown or Org file as it stands, and what `query` names in it: the paragraph at a FILE:LINE, the heading of a title or an `:ID:`, or, for `loom resolve`, each paragraph holding words of it; everything for ''. Refused, exit 2, where it names nothing, or several headings."""
+    from loom import records
+    from loom import resolve as resolving
+
+    now = records.compiled(records.seen(quilt, note), note)
+    assert now is not None, note
+    if not query:
+        return now, [*now.prose.paragraphs]
+    folder = Path(note).parent.as_posix().removeprefix(".")
+    found = resolving.find_prose(now.prose, query, folder) or resolving.find_prose(now.prose, query.lower(), folder)
+    if query.rpartition(":")[2].isdigit() and found:
+        found = found[-1:]  # a heading's own line is a paragraph too
+    if not found and command == "loom resolve":
+        found = [g for g in now.prose.paragraphs if query in g.text]
+    if len(found) > 1 and command != "loom resolve":
+        _say(f"{query!r} names {len(found)} headings of {note}", "Ask with FILE:LINE")
+    if not found:
+        _say(f"{query!r} names nothing in {note}", "Ask with a heading's title or :ID:, words copied exactly from the file, or FILE:LINE")  # fmt: skip
+    return now, found
+
+
+def _in_note(quilt: Path, note: str, query: str, words: str, command: str) -> tuple[Compiled, Unit]:
+    """The paragraph of a Markdown or Org file that WHAT and `words` name, as `_target` finds one of a document."""
+    from loom.texsource import Heading
+
+    now, found = _blocks(quilt, note, query, command)
+    held: list[int] = []
+    for f in found:
+        at = now.prose.headings.index(f) if isinstance(f, Heading) else -1
+        held += [j for j, g in enumerate(now.prose.paragraphs) if g is f or (at >= 0 and g.section == at)]
+    if not words and (len(held) != 1 or isinstance(found[0], Heading)):
+        _say("a comment on a heading's prose quotes its words", "Give --quote, or name one paragraph by FILE:LINE")
+    mine = [j for j in held if words in now.prose.paragraphs[j].text]
+    count = sum(now.prose.paragraphs[j].text.count(words) for j in mine) if words else 1
+    if count == 1:
+        return now, _unit(now, f"p{mine[0]}")
+    where = f"{query!r} of {note}" if query else note
+    if not count:
+        _say(f"no paragraph of {where} holds those words", "Copy them exactly from its source, from within one paragraph")  # fmt: skip
+    _say(f"those words stand {count} times in {where}", "Give more of them, so that they stand once, or name FILE:LINE")
+
+
 def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, command: str) -> tuple[Compiled, Unit]:
     """The last good compile and the unit of it that WHAT and `words` name: the one of WHAT's units holding the words once, or, with no words, the result, proof or paragraph WHAT names whole.
 
     WHAT's units are a result and its proofs, the proof a FILE:LINE stands in, the paragraph one stands in, or the paragraphs of a section and of the sections inside it, a paragraph found in that compile by its text. Refused, exit 2, where WHAT names nothing or several, where the words stand in none of its units or more than once, and for words written since that compile.
     """
-    from loom import records
+    from loom import blocks, records
     from loom import resolve as resolving
     from loom.tex import Build
     from loom.texsource import Heading
 
+    if blocks.holds(document):
+        return _in_note(quilt, document, _query(quilt, what), words, command)
     if why := _compiled(quilt, document):
         raise click.ClickException(f"{why}\nNothing was filed; a compile that makes its PDF comes first")
     build = Build(quilt, document)
@@ -733,6 +807,8 @@ def _readied(quilt: Path, document: str) -> None:
 def _aimed(quilt: Path, document: str | None, what: tuple[str, ...], command: str) -> str:
     """The document a command files on (`_document`), a document never compiled here counted among those WHAT may name; refused, exit 2, where none fits."""
     query = _query(quilt, what)
+    if (note := _noted(quilt, document, query)) is not None:
+        return note
     return _document(quilt, document, query, command, sure=False) or _nowhere(quilt, query, command)
 
 

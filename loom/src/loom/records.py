@@ -1,6 +1,8 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
 Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its place among the record's replies (`withdraw`). A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`).
+
+A Markdown or Org note is a document too, with no compile: it is prose alone, headings and the blocks under them (`loom.blocks`), and each text it is found with stands for a compile (`seen`), so its records are filed, carried, kept and found again as a paper's are.
 """
 
 from __future__ import annotations
@@ -8,6 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -15,7 +19,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from loom import anchoring, door, person, quiltfile, resolve, texreport, texsource
+from loom import anchoring, blocks, door, fence, person, quiltfile, resolve, texreport, texsource
 
 #: The log of comments, quilt-relative.
 COMMENTS = Path(".loom") / "comments.jsonl"
@@ -25,6 +29,8 @@ SUGGESTIONS = Path(".loom") / "suggestions.jsonl"
 TASKS = Path(".loom") / "tasks.jsonl"
 #: Where each record stands in a compile, kept beside the sources that compile read.
 PLACED = "placed.json"
+#: How long a note's text stands, in seconds, before its records are carried on from it: an editor may be part-way through writing the file.
+SETTLED = 1.0
 #: How long the person's decisions are listed to be taken back, and a deleted comment can be.
 RECENT = timedelta(days=7)
 #: The fields of an event that changes a record and says nothing more.
@@ -379,7 +385,7 @@ def read(quilt: Path) -> Records:
 
 
 def compiled(out: Path, document: str) -> Compiled | None:
-    """The compile kept in `out` (`tex.Build.out`, or a run about to replace it), or None where it holds no PDF's sources and report.
+    """The compile kept in `out` (`tex.Build.out`, or a run about to replace it), or None where it holds no PDF's sources and report; a note's text kept there (`seen`), whose report is empty.
 
     Parameters
     ----------
@@ -394,16 +400,112 @@ def compiled(out: Path, document: str) -> Compiled | None:
     """
     sources, report = out / ".sources", out / f"{Path(document).stem}.loom"
     try:
-        rep = texreport.read(report)
+        rep = _NONE if blocks.holds(document) else texreport.read(report)
         digest = hashlib.sha256()
         for f in sorted(p for p in sources.rglob("*") if p.is_file()):
             digest.update(f.relative_to(sources).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
         main = sources / Path(document).name
+        if blocks.holds(document):
+            return Compiled([], rep, digest.hexdigest()[:16], blocks.prose(_text(main), main.name))
         results = texsource.read(main, rep, sources)
         prose = texsource.prose(main, rep, results)
     except (OSError, ValueError):
         return None
     return Compiled(results, rep, digest.hexdigest()[:16], prose)
+
+
+#: What a note has for TeX's report.
+_NONE = texreport.Report([], [], [], {})
+
+
+def _text(path: Path) -> str:
+    """A note as it stands, its line ends and byte-order mark kept, as `door` reads it."""
+    return path.read_bytes().decode("utf-8", errors="replace")
+
+
+def seen(quilt: Path, document: str) -> Path:
+    """The folder that stands for a note's last good compile, as `tex.Build.out` does for a paper's: its text as it is now, and where each of its records stands in it, carried there from the text loom read before.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        A Markdown or Org file of the quilt, quilt-relative.
+
+    Returns
+    -------
+    Path
+        A folder of loom's cache, for `place`, `keep` and the rest; a later text has another, so this one stays as it is while it is read. Records are carried on from a text only once it has stood for `SETTLED`, or one was filed on it: half a file, or an empty one, as an editor may leave for a moment, loses none.
+
+    Raises
+    ------
+    OSError
+        Where there is no such file.
+    """
+    path = quilt / document
+    data, saved = path.read_bytes(), path.stat().st_mtime
+    key = hashlib.sha256(str(quilt.resolve() / document).encode()).hexdigest()[:12]
+    root, print = fence.cache_dir() / "notes" / f"{path.stem}-{key}", hashlib.sha256(data).hexdigest()[:16]
+    with door.lock(quilt):
+        (root / "texts").mkdir(parents=True, exist_ok=True)
+        kept = sorted((root / "texts").iterdir(), key=lambda f: int(f.name.partition("-")[0]))
+        base = next((f for f in kept if f.name == _read(root / "base")), None)
+        last = kept[-1] if kept else None
+        if last is not None and last != base and not last.name.endswith(print):
+            stood = saved - float(_read(last / "saved") or 0) >= SETTLED and _worded(last, document)
+            base = _base(root, last) if stood or _filed(quilt, document, last) else base
+        out = next((f for f in kept if f.name.endswith(print) and (f == base or _read(f / "from") == (base or root).name)), None)  # fmt: skip
+        if out is None:
+            out = root / "texts" / f"{time.time_ns()}-{print}"
+            part = root / "part"
+            shutil.rmtree(part, ignore_errors=True)
+            (part / ".sources").mkdir(parents=True)
+            (part / ".sources" / path.name).write_bytes(data)
+            (part / "from").write_text((base or root).name, encoding="utf-8")
+            (part / "saved").write_text(str(saved), encoding="utf-8")
+            carry(quilt, document)(base, part)
+            part.rename(out)
+            for f in kept[:-3]:
+                if f != base:
+                    shutil.rmtree(f, ignore_errors=True)
+        settled = time.time() - saved >= SETTLED and _worded(out, document)
+        if out != base and (settled or _filed(quilt, document, out)):
+            _base(root, out)
+    return out
+
+
+def filed_on_notes(quilt: Path) -> dict[str, Path]:
+    """Each Markdown or Org file of the quilt that a record was filed on and that is still there, with the folder that stands for it (`seen`)."""
+    logs = read(quilt)
+    every: list[Comment | Suggestion] = [*logs.comments.values(), *logs.suggestions.values()]
+    named = {r.document for r in every if blocks.holds(r.document)}
+    here = [d for d in sorted(named) if (quilt / d).is_file() and (quilt / d).resolve().is_relative_to(quilt.resolve())]
+    return {d: seen(quilt, d) for d in here}
+
+
+def _base(root: Path, out: Path) -> Path:
+    """Have a note's records carried on from `out`, which it returns."""
+    (root / "base.part").write_text(out.name, encoding="utf-8")
+    (root / "base.part").replace(root / "base")
+    return out
+
+
+def _read(path: Path) -> str:
+    """A small file of loom's cache, '' where there is none."""
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def _worded(out: Path, document: str) -> bool:
+    """Whether `out` holds a note with words in it, which an editor part-way through a save may not leave."""
+    now = compiled(out, document)
+    return now is not None and bool(now.prose.paragraphs)
+
+
+def _filed(quilt: Path, document: str, out: Path) -> bool:
+    """Whether a record was filed on the very text `out` holds."""
+    now = compiled(out, document)
+    return now is not None and any(r.on.version == now.version for r in _open(read(quilt), document))
 
 
 def current(quilt: Path, document: str, out: Path, now: Compiled) -> Compiled:
@@ -425,6 +527,8 @@ def current(quilt: Path, document: str, out: Path, now: Compiled) -> Compiled:
     Compiled
     """
     main, sources = quilt / document, out / ".sources"
+    if blocks.holds(document):
+        return Compiled([], now.report, "", blocks.prose(_text(main), main.name))
     results = texsource.read(main, now.report, sources)
     return Compiled(results, now.report, "", texsource.prose(main, now.report, results, sources))
 
@@ -610,9 +714,9 @@ def carry(quilt: Path, document: str) -> Callable[[Path | None, Path], None]:
         after = compiled(new, document)
         if after is None or not any((quilt / log).is_file() for log in EVENTS):
             return
-        before = compiled(old, document) if old is not None else None
         with door.lock(quilt):
             records = _open(read(quilt), document)
+        before = compiled(old, document) if old is not None and records else None
         moved = _carry(records, before, _load(old / PLACED, before.version) if old and before else {}, after)
         spots = {k: {"state": s.state, "statement": s.statement, "span": s.span} for k, s in moved.items()}
         (new / PLACED).write_text(json.dumps({"version": after.version, "records": spots}), encoding="utf-8")
@@ -1042,6 +1146,7 @@ def _carry(
 def _layers(c: Compiled) -> anchoring.Version:
     """A compile as `anchoring.place` follows it, keyed as `Compiled.unit` names its units, in one reading order: its results, each one's proofs, and its prose, a section `s<k>` by its title alone, so that no edit of its paragraphs loses it."""
     segments, heads, paragraphs = c.prose.segments, c.prose.headings, c.prose.paragraphs
+    block = anchoring.BLOCK if any(blocks.holds(g.file) for g in paragraphs[:1]) else "prose"
 
     def where(file: str, at: int) -> tuple[int, int]:
         return next((k for k, (f, a, b) in enumerate(segments) if f == file and a <= at <= b), len(segments)), at
@@ -1056,7 +1161,7 @@ def _layers(c: Compiled) -> anchoring.Version:
             ),
             *((where(h.file, h.span[0]), f"s{k}", h.name, h.title, h.label, "") for k, h in enumerate(heads)),
             *(
-                (where(g.file, g.span[0]), f"p{j}", "prose", g.text, "", f"s{g.section}" if g.section >= 0 else "")
+                (where(g.file, g.span[0]), f"p{j}", block, g.text, "", f"s{g.section}" if g.section >= 0 else "")
                 for j, g in enumerate(paragraphs)
             ),
         ]
@@ -1108,8 +1213,16 @@ def _own(r: Comment | Suggestion, now: Compiled) -> Spot:
 
 
 def _found(on: On, now: Compiled) -> str:
-    """The key in `now` of the unit `on` names, `removed` or `ambiguous`: by its place where it was filed on `now`; a result by the one bearing its label, else the one of its environment with its fingerprint or one a Keep gave it since, and a proof as that result's at its index; a paragraph by its section, found by its label, else its name and title, then the one paragraph there with such a fingerprint, its place there choosing between several."""
+    """The key in `now` of the unit `on` names, `removed` or `ambiguous`: by its place where it was filed on `now`; a result by the one bearing its label, else the one of its environment with its fingerprint or one a Keep gave it since, and a proof as that result's at its index; a paragraph by its section, found by its label, else its name and title, then the one paragraph there with such a fingerprint, its place there choosing between several; a note's block that is not there, by its fingerprint alone, long enough and once in the note."""
     paragraphs = now.prose.paragraphs
+    moved = [
+        j
+        for j, g in enumerate(paragraphs)
+        if blocks.holds(g.file)
+        and g.fingerprint in (on.fingerprint, *on.since)
+        and len(g.text.split()) >= anchoring.SHORT
+    ]
+    elsewhere = f"p{moved[0]}" if len(moved) == 1 else "removed"
     if on.section is not None:
         if on.version == now.version:
             return f"p{on.statement}"
@@ -1121,11 +1234,11 @@ def _found(on: On, now: Compiled) -> str:
             else [k for k, h in heads if (h.label == label if label else (h.name, h.title) == (name, title))]
         )
         if len(found) != 1:
-            return "ambiguous" if found else "removed"
+            return "ambiguous" if found else elsewhere
         there = [j for j, g in enumerate(paragraphs) if g.section == found[0]]
         same = [j for j in there if paragraphs[j].fingerprint in (on.fingerprint, *on.since)]
         same = [j for j in same if there.index(j) == on.paragraph] if len(same) > 1 else same
-        return f"p{same[0]}" if len(same) == 1 else "ambiguous" if same else "removed"
+        return f"p{same[0]}" if len(same) == 1 else "ambiguous" if same else elsewhere
     results = now.results
     if on.version == now.version:
         i = on.statement

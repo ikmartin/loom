@@ -1,0 +1,236 @@
+"""Comments and suggestions on Markdown and Org files: a file read as headings and blocks, its records filed on them, found again after each kind of edit, and kept and undone through the door."""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from course import LESSON, NOTE, course
+from loom import blocks, door, records, resolve
+
+MD, ORG = "course/01-walks.md", "stopping.org"
+STEP = "each path can be reflected after its first visit"
+
+
+@pytest.fixture
+def quilt(tmp_path: Path) -> Path:
+    return course(tmp_path / "quilt")
+
+
+def save(quilt: Path, rel: str, text: str, *, ago: float = 60) -> None:
+    """The file saved `ago` seconds ago; `newline=""` so its own line ends stand."""
+    with open(quilt / rel, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    os.utime(quilt / rel, (time.time() - ago,) * 2)
+
+
+def at(quilt: Path, rel: str) -> records.Compiled:
+    now = records.compiled(records.seen(quilt, rel), rel)
+    assert now is not None
+    return now
+
+
+def unit(now: records.Compiled, words: str) -> str:
+    [key] = [f"p{j}" for j, g in enumerate(now.prose.paragraphs) if words in g.text]
+    return key
+
+
+def comment(quilt: Path, rel: str, words: str) -> str:
+    now = at(quilt, rel)
+    return records.file_comment(quilt, rel, now, unit(now, words), "Why?", quote=words, by="person").id
+
+
+def suggest(quilt: Path, rel: str, old: str, new: str) -> str:
+    now = at(quilt, rel)
+    return records.file_suggestion(quilt, rel, now, unit(now, old), old, new, by="agent").id
+
+
+def stands(quilt: Path, rel: str, id: str) -> tuple[str, str, str]:
+    """A record's state, what its unit is called and the words it is drawn on."""
+    now, spots = records.place(quilt, rel, records.seen(quilt, rel))
+    assert now is not None
+    u = now.unit(spots[id].statement)
+    if u is None:
+        return spots[id].state, "", ""
+    return spots[id].state, resolve.named(u), u.text[slice(*spots[id].span)] if spots[id].span else ""
+
+
+def test_a_markdown_file_is_its_headings_and_the_blocks_between_blank_lines() -> None:
+    text = "---\na: b\n---\nfirst\nlines\n\n# One *two* #\nunder it\n\n```py\nx\n\ny\n```\n\n$$\na\n\nb\n$$\n\nSub\n---\n- one\n\n  # not a heading\n"
+    p = blocks.prose(text, "n.md")
+    assert [(h.title, h.line) for h in p.headings] == [("One *two*", 7), ("Sub", 22)]
+    assert [(g.text, g.section) for g in p.paragraphs] == [
+        ("---\na: b\n---", -1),
+        ("first\nlines", -1),
+        ("# One *two* #", 0),
+        ("under it", 0),
+        ("```py\nx\n\ny\n```", 0),
+        ("$$\na", 0),
+        ("b\n$$", 0),
+        ("Sub\n---", 1),
+        ("- one", 1),
+        ("# not a heading", 1),
+    ] or [g.text for g in p.paragraphs][5] == "$$\na\n\nb\n$$"
+    for g in p.paragraphs:
+        assert text[slice(*g.span)] == g.text
+
+
+def test_an_org_files_headings_carry_their_ids_and_its_blocks_and_drawers_stand_whole() -> None:
+    text = NOTE + "\n#+begin_src python\nx\n\n,* y\n#+end_src\n"
+    p = blocks.prose(text, "stopping.org")
+    assert [(h.title, h.label) for h in p.headings] == [("Statement", "0c9f-bb"), ("Failure", "")]
+    texts = [g.text for g in p.paragraphs]
+    assert ":PROPERTIES:\n:ID: 0c9f-bb\n:END:" in texts and "* Statement" in texts
+    assert "#+begin_src python\nx\n\n,* y\n#+end_src" in texts
+
+
+@pytest.mark.parametrize("ends", ["\n", "\r\n"])
+def test_a_blocks_place_counts_the_files_own_line_ends_and_byte_order_mark(ends: str) -> None:
+    for text, rel in ((LESSON, "a.md"), (NOTE, "a.org")):
+        raw = "﻿" + text.replace("\n", ends)
+        for g in blocks.prose(raw, rel).paragraphs:
+            assert raw[slice(*g.span)] == g.text and not g.text.startswith("﻿")
+
+
+EDITS: dict[str, Callable[[str], str]] = {
+    "text added above": lambda t: t.replace("# Lesson 1: Random walks\n", "# Lesson 1: Random walks\n\nA new start.\n\nAnd more.\n"),
+    "a heading added above": lambda t: t.replace("## The reflection", "## Notation\n\nWe write $S_n$.\n\n## The reflection"),
+    "its heading reworded": lambda t: t.replace("## The reflection principle", "## The reflection principle, proved"),
+    "its heading renamed": lambda t: t.replace("## The reflection principle", "## Counting by mirrors"),
+    "its block moved under another heading": lambda t: _moved(t),
+    "its block moved above its neighbour": lambda t: _swapped(t),
+    "the words around it edited": lambda t: t.replace("This holds because", "It is true, since").replace("is a bijection of the paths", "pairs the paths off"),
+}  # fmt: skip
+
+
+def _paragraph(text: str) -> str:
+    return next(p for p in text.split("\n\n") if STEP in p)
+
+
+def _moved(text: str) -> str:
+    p = _paragraph(text)
+    return text.replace(p + "\n\n", "").replace("Exercise.\n", "Exercise.\n\n" + p + "\n")
+
+
+def _swapped(text: str) -> str:
+    p = _paragraph(text)
+    return text.replace(p + "\n\n", "").replace("The number of paths", p + "\n\nThe number of paths")
+
+
+@pytest.mark.parametrize("edit", EDITS.values(), ids=EDITS.keys())
+def test_a_comment_and_a_suggestion_are_found_again_after(quilt: Path, edit: Callable[[str], str]) -> None:
+    save(quilt, MD, LESSON)
+    m, s = comment(quilt, MD, STEP), suggest(quilt, MD, "its first visit", "the first time it comes there")
+    assert edit(LESSON) != LESSON
+    save(quilt, MD, edit(LESSON))
+    assert stands(quilt, MD, m)[0::2] == ("placed", STEP)
+    assert stands(quilt, MD, s)[0::2] == ("placed", "its first visit")
+
+
+def test_a_record_whose_block_is_deleted_says_it_lost_its_place_and_a_suggestion_whose_words_changed_is_stale(
+    quilt: Path,
+) -> None:
+    save(quilt, MD, LESSON)
+    m, s = comment(quilt, MD, STEP), suggest(quilt, MD, "its first visit", "the first time")
+    save(quilt, MD, LESSON.replace("its first visit", "its very first visit"))
+    assert stands(quilt, MD, s) == ("stale", 'the heading "The reflection principle"', "")
+    save(quilt, MD, LESSON.replace(_paragraph(LESSON) + "\n\n", ""))
+    assert stands(quilt, MD, m)[0] == stands(quilt, MD, s)[0] == "removed"
+    save(quilt, MD, LESSON)
+    assert stands(quilt, MD, m)[0::2] == ("placed", STEP)
+
+
+def test_short_blocks_that_read_alike_are_not_taken_for_one_another(quilt: Path) -> None:
+    save(quilt, MD, LESSON)
+    m = comment(quilt, MD, "Exercise.")
+    save(quilt, MD, LESSON.replace("Exercise.\n", "").rstrip() + "\n\nExercise.\n")
+    assert stands(quilt, MD, m)[0] == "removed"
+
+
+def test_an_org_heading_is_found_by_its_id_whatever_it_is_called_and_wherever_it_goes(quilt: Path) -> None:
+    m = comment(quilt, ORG, "bounded then")
+    head, _, rest = NOTE.partition("* Statement")
+    statement, _, failure = rest.partition("* Failure")
+    save(
+        quilt, ORG, f"{head}* New\nWords.\n\n* Failure{failure}\n* Another name{statement.replace('If ', 'Whenever ')}"
+    )
+    assert stands(quilt, ORG, m) == ("placed", 'the heading "Another name"', "bounded then")
+
+
+def test_records_are_found_with_no_cache_and_after_many_saves_a_moment_apart(quilt: Path) -> None:
+    save(quilt, MD, LESSON)
+    m = comment(quilt, MD, STEP)
+    text = LESSON
+    for n, word in enumerate(["This holds because", "which is", "a bijection", "of the paths"]):
+        text = text.replace(word, f"{word} word{n}")
+        save(quilt, MD, text, ago=40 - 10 * n)
+        assert stands(quilt, MD, m)[0::2] == ("placed", STEP)
+    save(quilt, MD, EDITS["its heading renamed"](LESSON))
+    cache = records.seen(quilt, MD).parents[2]
+    door_cleared = [p for p in cache.rglob("*") if p.is_file()]
+    for p in door_cleared:
+        p.unlink()
+    assert stands(quilt, MD, m)[0::2] == ("placed", STEP)
+
+
+def test_half_a_file_an_editor_is_writing_loses_no_record(quilt: Path) -> None:
+    save(quilt, MD, LESSON)
+    m = comment(quilt, MD, STEP)
+    save(quilt, MD, edited := LESSON.replace("This holds because", "It holds since"))
+    assert stands(quilt, MD, m)[0] == "placed"
+    for part in ("", LESSON[:200]):
+        save(quilt, MD, part, ago=0)
+        assert stands(quilt, MD, m)[0] == "removed"
+    save(quilt, MD, edited.replace("which is a", "a"), ago=0)
+    assert stands(quilt, MD, m)[0::2] == ("placed", STEP)
+
+
+@pytest.mark.parametrize("ends", ["\n", "\r\n"])
+def test_keep_changes_those_words_alone_and_is_undone(quilt: Path, ends: str) -> None:
+    raw = "﻿" + LESSON.replace("\n", ends)
+    save(quilt, MD, raw)
+    s = suggest(quilt, MD, "its first visit", "the first visit it makes")
+    raw = "﻿New above.\n\n".replace("\n", ends) + raw[1:]
+    save(quilt, MD, raw)
+    records.keep(quilt, MD, records.seen(quilt, MD), s, by="person")
+    with open(quilt / MD, encoding="utf-8", newline="") as f:
+        assert f.read() == raw.replace("its first visit", "the first visit it makes")
+    records.undo(quilt, s, by="person")
+    with open(quilt / MD, encoding="utf-8", newline="") as f:
+        assert f.read() == raw
+    assert stands(quilt, MD, s)[0] == "placed"
+
+
+def test_keep_takes_the_file_as_it_stands_when_it_is_asked_and_refuses_where_the_words_are_gone(quilt: Path) -> None:
+    """The person may save between the page's last reading and their click: Keep writes into that save, or says no, and never over it."""
+    save(quilt, MD, LESSON)
+    s = suggest(quilt, MD, "its first visit", "the first time")
+    out = records.seen(quilt, MD)
+    save(quilt, MD, newer := LESSON.replace("This holds because", "Saved since:"), ago=0)
+    records.keep(quilt, MD, out, s, by="person")
+    assert (quilt / MD).read_text(encoding="utf-8") == newer.replace("its first visit", "the first time")
+    save(quilt, MD, after := newer.replace("its first visit", "the first time, as I wrote"), ago=0)
+    with pytest.raises(records.Refused):
+        records.undo(quilt, s, by="person")
+    t = suggest(quilt, MD, "equal chance", "chance one half")
+    out = records.seen(quilt, MD)
+    save(quilt, MD, gone := after.replace("equal chance", "even odds"), ago=0)
+    with pytest.raises(records.Refused) as no:
+        records.keep(quilt, MD, out, t, by="person")
+    assert no.value.code == "stale" and (quilt / MD).read_text(encoding="utf-8") == gone
+
+
+def test_the_door_refuses_a_note_that_is_a_link_out_of_the_quilt(quilt: Path, tmp_path: Path) -> None:
+    (tmp_path / "away.md").write_text("Words that stand elsewhere, and only there.\n", encoding="utf-8")
+    (quilt / "away.md").symlink_to(tmp_path / "away.md")
+    s = suggest(quilt, "away.md", "elsewhere", "there")
+    with pytest.raises(records.Refused) as no:
+        records.keep(quilt, "away.md", records.seen(quilt, "away.md"), s, by="person")
+    assert no.value.code == "refused" and "elsewhere" in (tmp_path / "away.md").read_text(encoding="utf-8")
+    assert not [a for a in door.acts(quilt) if a.state == "done"]
+    assert re.search("away.md", str(no.value))

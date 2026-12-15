@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from loom import texreport, texsource
+from loom import blocks, texreport, texsource
 from loom.texsource import Heading, Mention, Paragraph, Prose, Result
 
 if TYPE_CHECKING:
@@ -143,14 +143,17 @@ def describe_prose(found: Heading | Paragraph, prose: Prose, root: Path, folder:
         held = [prose.paragraphs[j] for j in within(prose, k)]
         lines = [f"{section(found)}, {shown(found.file, folder)} line {found.line}"]
         lines += [f"  label {found.label}"] if found.label else []
-        lines += [f"  prose: {len(held)} paragraph{'s' if len(held) != 1 else ''} outside its results and proofs"]
+        note = blocks.holds(found.file)
+        lines += [f"  {'' if note else 'prose: '}{len(held)} paragraph{'s' if len(held) != 1 else ''}{'' if note else ' outside its results and proofs'}"]  # fmt: skip
         lines += [f"    {shown(g.file, folder)} lines {g.begin}–{g.end}" for g in held]
+        if note:
+            return "\n".join([*lines, say.format(f"it by its title or id with --document {shown(found.file, folder)}, or by a FILE:LINE")])  # fmt: skip
         return "\n".join([*lines, say.format("the section by its label, number or title, or a FILE:LINE in its prose")])
     h = prose.headings[found.section] if found.section >= 0 else None
     head = (
         "The preamble"
         if texsource.preamble(found.text)
-        else f"A paragraph of {section(h) if h else 'the front matter'}"
+        else f"A paragraph of {section(h) if h else f'the top of {found.file}' if blocks.holds(found.file) else 'the front matter'}"
     )
     text = (root / found.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines = [
@@ -317,13 +320,15 @@ def named(u: Unit) -> str:
     Returns
     -------
     str
-        `Lemma 3.2`, `the proof of Lemma 3.2` (`proof 2 of Lemma 3.2` where it has several), `Subsection 3.1 (Euler classes)`, `the section "Notation"` for one unnumbered, `the front matter` for prose before the first heading, or `the preamble`.
+        `Lemma 3.2`, `the proof of Lemma 3.2` (`proof 2 of Lemma 3.2` where it has several), `Subsection 3.1 (Euler classes)`, `the section "Notation"` for one unnumbered, `the front matter` for prose before the first heading, `the top of notes.md` in a Markdown or Org note, or `the preamble`.
     """
     r = u.result
     if r is not None and u.proof is not None:
         return f"the proof of {title(r)}" if len(r.proofs) == 1 else f"proof {u.proof + 1} of {title(r)}"
     if r is not None:
         return title(r)
+    if u.heading is None and blocks.holds(u.file):
+        return f"the top of {Path(u.file).name}"
     if u.heading is None:
         return "the preamble" if texsource.preamble(u.text) else "the front matter"
     return section(u.heading)
