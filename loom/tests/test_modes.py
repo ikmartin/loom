@@ -53,7 +53,7 @@ def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_on
     assert named == set(AGENT_COMMANDS) - {"mcp"} and len(text.splitlines()) <= 22 and len(text.split()) <= 660
     # when an agent may resolve a comment filed for agents, as the modes say it too
     for told in (text, modes.skill("review")):
-        assert all(x in told.lower() for x in ("--for agents", "in doubt it is theirs", "only once its finding no longer holds", "once the person keeps it" if told is text else "has that suggestion kept"))  # fmt: skip
+        assert all(x in told.lower() for x in ("--for agents", "in doubt it is theirs", "only once its finding no longer holds", "once the person keeps it" if told is text else "has that suggestion kept", "if they discard it" if told is text else "if it was discarded, pass"))  # fmt: skip
     assert (
         "keep" in text.lower() and "no command does them" in text
     )  # a person's act appears only as one the agent cannot do
