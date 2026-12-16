@@ -8,7 +8,9 @@ from __future__ import annotations
 import hashlib
 import io
 import re
-from collections.abc import Collection, Sequence
+import sys
+import traceback
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path, PurePosixPath
@@ -63,8 +65,22 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
 
     text, digest, raw = read(quilt / rel)
     key = box_key(digest)
-    html = allow.clean(links(markdown(text, key, starts(raw, rel)), heads or {}), rel, listed, key, raw)
+
+    def draw(placed: bool) -> str:
+        at = starts(raw, rel) if placed else ()
+        return allow.clean(links(markdown(text, key, at), heads or {}), rel, listed, key, raw)
+
+    html = drawn(draw, rel)
     return Page(boxes(html, key, text, rel), digest=digest)
+
+
+def drawn(draw: Callable[[bool], str], rel: str) -> str:
+    """The page of `rel` as `draw` makes it, saying where its words stand, or, where that fails, saying nowhere: a fault there costs the filing on them and never the page."""
+    try:
+        return draw(True)
+    except Exception:
+        print(f"loom could not say where the words of {rel} stand:\n{traceback.format_exc()}", file=sys.stderr)
+        return draw(False)
 
 
 def read(path: Path) -> tuple[str, str, str]:

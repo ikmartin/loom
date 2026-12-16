@@ -163,9 +163,13 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
  :export (lambda (path desc _backend _info)
            (format "<a href=\"loom:%s\">%s</a>" (loom--attr (string-trim path)) (or desc "__LOOMDESC__"))))
 
+(defmacro loom--try (said or)
+  "SAID, what says where words stand, or OR where working that out fails: it never costs the page."
+  `(condition-case nil ,said (error ,or)))
+
 (defun loom--cite (citation _style _backend _info)
   (loom--spanned
-   (loom--range (org-element-property :begin citation) (- (org-element-property :end citation) (or (org-element-property :post-blank citation) 0)))
+   (loom--try (loom--range (org-element-property :begin citation) (- (org-element-property :end citation) (or (org-element-property :post-blank citation) 0))) nil)
    (mapconcat
    (lambda (ref)
      (format "<span class=\"citeref\" data-key=\"%s\" data-suffix=\"%s\">__CITEREF__</span>"
@@ -201,8 +205,9 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
     (cond ((or (not line) (not (stringp out)) (string-empty-p out)) out)
           ((memq (org-element-type element) '(latex-environment export-block))
            (let ((range (and (eq (org-element-type element) 'latex-environment)
-                             (loom--range (org-element-property :post-affiliated element)
-                                          (save-excursion (goto-char (org-element-property :end element)) (skip-chars-backward " \t\n") (point))))))
+                             (loom--try (loom--range (org-element-property :post-affiliated element)
+                                                     (save-excursion (goto-char (org-element-property :end element)) (skip-chars-backward " \t\n") (point)))
+                                        nil))))
              (format "<div data-line=\"%d\"%s>%s</div>" line (if range (format " data-at=\"%s\"" range) "") out)))
           ((string-match "\\`\\([ \t\n]*<[a-z][a-z0-9]*\\)" out)
            (replace-match (format "\\1 data-line=\"%d\"" line) t nil out))
@@ -246,7 +251,8 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
                    ((stringp before) (let ((b (loom--bounds before))) (and b (- (cdr b) loom--shift))))
                    (before (org-element-property :end before))
                    (held (org-element-property :contents-begin parent))
-                   ((and after (not (stringp after))) (- (org-element-property :begin after) (length text)))
+                   ;; a citation in a title says nowhere that it begins
+                   ((and after (not (stringp after)) (org-element-property :begin after)) (- (org-element-property :begin after) (length text)))
                    (t (save-excursion
                         (goto-char (org-element-property :begin parent))
                         (and (looking-at (if (eq (org-element-type parent) 'headline) org-complex-heading-regexp org-list-full-item-re))
@@ -266,7 +272,11 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
 
 (defun loom--place (orig data info)
   "DATA's output, a run of words or an object, in a span saying where it stands."
-  (let ((out (funcall orig data info)) (type (org-element-type data)))
+  (let ((out (funcall orig data info)))
+    (loom--try (loom--spot data out) out)))
+
+(defun loom--spot (data out)
+  (let ((type (org-element-type data)))
     (cond ((or loom--quiet (not (stringp out)) (string-blank-p out)) out)
           ((eq type 'plain-text)
            (let ((at (loom--bounds data)))
@@ -285,8 +295,11 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
 
 (defun loom--code (orig block &rest args)
   "A block of code said to stand on the lines between its first and its last, or on all of them where each opens with a colon."
-  (let* ((out (apply orig block args))
-         (begin (org-element-property :post-affiliated block))
+  (let ((out (apply orig block args)))
+    (loom--try (loom--lines block out) out)))
+
+(defun loom--lines (block out)
+  (let* ((begin (org-element-property :post-affiliated block))
          (end (- (org-element-property :end block) (or (org-element-property :post-blank block) 0)))
          (plain (eq (org-element-type block) 'fixed-width))
          (a (save-excursion (goto-char begin) (line-beginning-position (if plain 1 2))))

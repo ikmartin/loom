@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 
 from loom import allow, fence
 from loom.blocks import starts
-from loom.markup import Page, box_key, boxes, read
+from loom.markup import Page, box_key, boxes, drawn, read
 
 #: The exporter loom runs.
 SCRIPT = Path(__file__).parent / "assets" / "org" / "export.el"
@@ -347,6 +347,10 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
     done = export(quilt.resolve(), rel, text, program)
     if done.html is None:
         return Page(None, "failed", done.message, done.refused or [])
-    html = placed(resolve(done.html, rel, known, lines, done.box), done.box, text, lines, starts(raw, rel))
-    html = allow.clean(links(html, heads), rel, listed, done.box, raw)
-    return Page(boxes(html, done.box, written, rel), refused=done.refused or [], digest=digest)
+    html = resolve(done.html, rel, known, lines, done.box)
+
+    def draw(said: bool) -> str:
+        at = placed(html, done.box, text, lines, starts(raw, rel)) if said else html
+        return allow.clean(links(at, heads), rel, listed, done.box, raw if said else "")
+
+    return Page(boxes(drawn(draw, rel), done.box, written, rel), refused=done.refused or [], digest=digest)

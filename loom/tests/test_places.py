@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -290,3 +291,61 @@ def test_words_are_traced_to_their_source_or_not_at_all(
 ) -> None:
     assert places.trace(shown, source, 0, len(source)) == pieces
     assert unescape(shown) == shown
+
+
+TITLED = """#+title: On [cite:@k] walks
+
+** a [cite:@k] b
+Under it [cite:@k].
+
+* [cite:@k] first
+* C $x$ [[file:b.org][d]] <2026-01-01 Thu> x_1 [fn:1] [1/2] *e* [cite:@k]
+- t [cite:@k] u :: d [cite:@k]
+
+[fn:1] A note.
+"""
+
+
+@needs_emacs
+def test_a_citation_in_a_title_or_a_heading_costs_the_page_nothing(tmp_path: Path) -> None:
+    (tmp_path / "a.org").write_text(TITLED, encoding="utf-8")
+    (tmp_path / "b.org").write_text("B\n", encoding="utf-8")
+    page = markup.render(tmp_path, "a.org", {"a.org", "b.org"})
+    assert page.html is not None, page.message
+    said = leaves(page.html, TITLED)
+    assert (said["a"], said["Under it"], said["d"]) == ("a", "Under it", "d")
+
+
+@needs_emacs
+@pytest.mark.parametrize("fails", ["loom--bounds", "loom--range"])
+def test_an_export_that_cannot_say_where_words_stand_still_makes_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    script = tmp_path / "export.el"
+    head, _, rest = org.SCRIPT.read_text(encoding="utf-8").partition(f"(defun {fails} ")
+    args, _, body = rest.partition("\n")
+    script.write_text(f'{head}(defun {fails} {args} (error "Nowhere"))\n(defun unused {args}\n{body}', encoding="utf-8")
+    quilt = course(tmp_path / "quilt")
+    whole = markup.render(quilt, "stopping.org", {"stopping.org", "course/01-walks.md"})
+    monkeypatch.setattr(org, "SCRIPT", script)
+    page = markup.render(quilt, "stopping.org", {"stopping.org", "course/01-walks.md"})
+    assert page.html is not None and whole.html is not None, page.message
+    assert re.sub("<[^>]*>", "", page.html) == re.sub("<[^>]*>", "", whole.html)
+    assert page.html.count("data-at") < whole.html.count("data-at")
+
+
+@pytest.mark.parametrize("rel", ["course/01-walks.md", pytest.param("stopping.org", marks=needs_emacs)])
+def test_a_fault_in_placing_the_words_of_a_page_costs_only_their_places(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], rel: str
+) -> None:
+    quilt = course(tmp_path / "quilt")
+    whole = markup.render(quilt, rel, {"stopping.org", "course/01-walks.md"}).html
+
+    def fault(*_: object) -> None:
+        raise IndexError("a fault")
+
+    monkeypatch.setattr("loom.allow.trace", fault)
+    html = markup.render(quilt, rel, {"stopping.org", "course/01-walks.md"}).html
+    assert html is not None and whole is not None and "data-at" in whole and "data-at" not in html
+    assert re.sub("<[^>]*>", "", html) == re.sub("<[^>]*>", "", whole)
+    assert f"where the words of {rel} stand" in capsys.readouterr().err
