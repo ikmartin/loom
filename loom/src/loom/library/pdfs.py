@@ -43,6 +43,8 @@ _AMENDS = re.compile(r"\b(?:errat(?:um|a)|corrigend(?:um|a)|addend(?:um|a))\b", 
 #: A PDF's title field that names a file or a program, not a paper; and a word that says a line is an affiliation, not names.
 _JUNK = re.compile(r"\.(?:dvi|docx?|pdf|tex|ps|indd)\b|^(?:microsoft word|untitled)\b", re.I)
 _PLACE = re.compile(r"\b(?:universi\w+|department|dept|institut\w*|school|college|laborator\w+|faculty|cent(?:re|er)|academy|abstract|e-?mail)\b|@", re.I)  # fmt: skip
+#: The volume, year and pages of a journal's running head, where the lines before them break its name.
+_VOLUME = re.compile(r"\s*\d+\s*\(\d{4}\)\s*\d+\s*[-–—]\s*\d+")
 #: The small words a surname may begin with.
 PARTICLES = frozenset("van von der den de da di du del della la le dos das ter zu y".split())
 _ENTRY = re.compile(r"\s*\[\d+\]|.*(?:\.\s*){3,}\d+\s*$")
@@ -283,6 +285,9 @@ def said(source: Path | bytes) -> dict[str, Any]:
     lines = [x.strip() for x in text.splitlines() if x.strip()]
     stamp = next((m for x in lines if (m := _STAMP.search(x))), None)
     top = [] if _listing(lines) else [x for x in _top(lines) if not _STAMP.search(x)]
+    if head := next((i for i, x in enumerate(top[:5]) if _VOLUME.match(x)), 0):
+        if all(len(x.split()) <= 3 for x in top[:head]):  # a journal's running head broken over lines, no title
+            top = top[head + 1 :]
     if any(_AMENDS.search(x) for x in top):  # an erratum or addendum names the paper it amends, not itself
         top = []
     own = "\n".join([*(meta.get(k, "") for k in ("Title", "Subject", "Keywords")), *(x for x in top if _OWN.match(x))])

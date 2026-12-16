@@ -298,3 +298,13 @@ def test_a_file_s_heading_passes_over_a_journal_s_running_head_and_carries_a_bro
         == "EQUIVARIANT CHOW GROUPS FOR TORUS ACTIONS"
     )
     assert pdfs._heading(["Cycle groups for Artin stacks", "Andrew Kresch"]) == "Cycle groups for Artin stacks"
+
+
+def test_a_journal_s_running_head_broken_over_lines_gives_no_title_and_a_title_above_a_citation_stays() -> None:
+    head = ["Journal", "of Widget", "Economics", "14 (1985) 71-100."]
+    alone = pdfs.said(pdf(head))
+    assert (alone["top"], pdfs.printed(alone)) == ([], ("", ""))
+    under = pdfs.said(pdf([*head, "GADGET PRICES IN A MARKET", "Ngozi Okafor"]))
+    assert pdfs.printed(under) == ("GADGET PRICES IN A MARKET", "Ngozi Okafor")
+    above = pdfs.said(pdf(["Widgets bounding many gadgets", "Jane Smith", "14 (1985) 71-100"]))
+    assert pdfs.printed(above) == ("Widgets bounding many gadgets", "Jane Smith")
