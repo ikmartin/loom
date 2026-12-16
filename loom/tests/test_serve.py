@@ -637,6 +637,30 @@ def test_the_list_of_files_says_what_the_quilt_opens_on_and_each_run_of_the_serv
         server.server_close()
 
 
+def test_run_in_a_folder_of_the_quilt_serve_reads_the_file_it_opens_on_from_the_quilt_s_top(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "quilt.toml").write_text('[viewer]\nopen_on = "pages/home.html"\n', encoding="utf-8")
+    for rel in ("pages/home.html", "pages/pages/home.html"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("<h1>Home</h1>", encoding="utf-8")
+    said: list[Any] = []
+
+    def asked(session: Session, *rest: Any) -> Any:
+        server = listen(session, tmp_path, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        said.append(json.loads(_get(server.server_address[1], "/api/files")[2]))
+        server.shutdown()
+        server.server_close()
+        raise OSError("asked")
+
+    monkeypatch.setattr("loom.serve.listen", asked)
+    monkeypatch.chdir(tmp_path / "pages")
+    CliRunner().invoke(main, ["serve", "--viewer", str(tmp_path)])
+    assert said[0]["open_on"] == {"path": "pages/home.html", "why": None}
+    assert said[0]["open_on"]["path"] in [f["path"] for f in said[0]["files"]]
+
+
 def test_a_mark_in_the_tree_denies_a_folder_in_claude_code_s_file_and_compiles_nothing(
     tmp_path: Path, started: Any
 ) -> None:

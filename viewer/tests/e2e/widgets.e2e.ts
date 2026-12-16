@@ -378,6 +378,32 @@ test('a widget whose script ran without end opens stopped, the viewer answering,
 	await expect(bar(again)).toHaveText('');
 });
 
+test('a quilt that opens on an HTML page whose script ran without end opens on it stopped, its tabs kept and the viewer working, and a reload stays put', async ({ page, context, loom }) => {
+	const home = (script: string) => writeFileSync(join(loom.quilt, 'home.html'), `<h1>Home</h1><script>${script}</script>`);
+	home('');
+	writeFileSync(join(loom.quilt, 'quilt.toml'), '[viewer]\nopen_on = "home.html"\n');
+	await page.goto(loom.url);
+	await expect(page.frameLocator('iframe[title="home.html"]').locator('h1')).toHaveText('Home');
+	await open(page, 'notes/a.md');
+	await page.getByRole('tab', { name: 'home.html' }).click();
+	await page.waitForTimeout(1500);
+	home('for (;;);');
+	await page.waitForTimeout(2500);
+	await Promise.race([page.close().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]); // hung or not, it is left as a person leaves it
+	const again = await context.newPage();
+	await again.goto(loom.url);
+	const front = again.getByRole('tab', { selected: true });
+	await expect(front).toHaveText('home.html');
+	await expect(bar(again)).toContainText('never finished loading');
+	await expect(again.locator('iframe')).toHaveCount(0);
+	await again.getByRole('tab', { name: 'a.md' }).click();
+	await expect(again.locator('.rendered h1')).toHaveText('A note');
+	await again.reload();
+	await expect(again.locator('.rendered h1')).toHaveText('A note');
+	await again.waitForTimeout(1000); // the files are listed by then
+	await expect(front).toHaveText('a.md');
+});
+
 test('Open in the browser runs the widget in a tab of its own, framed, so it still cannot leave or reach another site', async ({ page, context, loom }) => {
 	await page.goto(loom.url);
 	await open(page, 'w/chart.html');
