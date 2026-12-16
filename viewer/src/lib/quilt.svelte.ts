@@ -9,8 +9,8 @@ export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; agents: { deny: string[]; orientation: Oriented }; variants: Variant[] };
 /** Who starts with loom's orientation, as `loom.quiltfile.ORIENTED` names each choice. */
 export type Oriented = 'every' | 'except' | 'request';
-/** A role of the quilt, a file of `.claude/agents/` (`loom.roles.listed`): whether it starts with the orientation, the line of its file that says so, '' for none, what a click makes that line, and one loom wrote for another choice and could not take back; or only `why` loom leaves the file alone. */
-export type Role = { path: string; name: string; why: string; digest?: string; on?: boolean; line?: string; click?: string; stale?: string };
+/** A role of the quilt, a file of `.claude/agents/` (`loom.roles.listed`): whether it starts with the orientation, the line of its file that says so, '' for none, what a click makes that line, one loom wrote for another choice that still stands (`stale`), and whether its tools leave out `Skill` (`mute`); or `why` loom leaves the file alone, with the line of loom's it holds and whether it may opt out (`out`). */
+export type Role = { path: string; name: string; why: string; digest?: string; on?: boolean; line?: string; click?: string; stale?: string; mute?: boolean; out?: boolean };
 type Table = Exclude<keyof QuiltSettings, 'variants'>;
 /** A line of the file loom passed over: the table it concerns, '' for the file whole, and what it says. */
 export type Problem = { table: Table | 'variants' | ''; said: string };

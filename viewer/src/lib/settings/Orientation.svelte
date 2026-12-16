@@ -8,11 +8,15 @@
 
 	const words = settings.orientation;
 	const choice = $derived(shared.settings.agents.orientation);
-	/** What stands under the choice: each file it does not reach, each role that opts out where every agent has it, each line loom could not take back. */
+	const MODE = /^\.claude\/skills\/(loom-\w+)\//;
+	const modes = $derived(shared.unreached.flatMap((path) => MODE.exec(path)?.[1] ?? []));
+	const file = (role: Role) => role.path.replace('.claude/agents/', '');
+	/** What stands under the choice: each file it does not reach, each role that opts out, or may, where every agent has it, each line of loom's from another choice. */
 	const notes = $derived([
-		...shared.unreached.map((path) => ({ said: words.unreached(path), warn: true })),
-		...shared.roles.filter((r) => r.stale).map((r) => ({ said: words.stale(r.path, r.stale ?? ''), warn: true })),
-		...shared.roles.filter((r) => choice === 'every' && r.on === false && !r.stale).map((r) => ({ said: words.out(r.name, r.line ?? ''), warn: false }))
+		...shared.unreached.filter((path) => !MODE.test(path)).map(words.kept),
+		...(modes.length ? [words.modes(modes)] : []),
+		...shared.roles.filter((r) => r.stale).map((r) => words.stale(file(r), r.stale ?? '')),
+		...(choice === 'every' ? shared.roles : []).filter((r) => (r.why ? r.out : !r.on && !r.stale)).map((r) => (r.why ? words.may(file(r), r.why, r.line ?? '') : words.out(r.name, r.line ?? '')))
 	]);
 	/** What the last switch of each role did here, or why it did nothing (`refused`), by its file. */
 	let last = $state<Record<string, { said: string; refused: boolean }>>({});
@@ -24,8 +28,11 @@
 
 	async function change(role: Role): Promise<void> {
 		const why = await shared.role(role);
-		last = { ...last, [role.path]: { said: why || words.changed(role.path, role.line ?? '', role.click ?? ''), refused: !!why } };
+		last = { ...last, [role.path]: { said: why || words.changed(file(role), role.line ?? '', role.click ?? ''), refused: !!why } };
 	}
+
+	/** What stands under a role's name: what its switch did here, else its line, and whether nothing of loom's reaches it. */
+	const under = (role: Role) => [last[role.path]?.said ?? (role.line && words.role(file(role), role.line)), choice === 'request' && role.mute && !role.on && words.mute].filter(Boolean).join(' ');
 </script>
 
 <div class="card">
@@ -33,16 +40,16 @@
 		<div class="choices"><Seg label={words.name} options={words.choices} current={choice} pick={choose} /></div>
 	</Row>
 	<Row what={shared.placed ? words.does[choice] : words.absent} warn={!shared.placed} />
-	{#each shared.placed ? notes : [] as { said, warn } (said)}<Row what={said} {warn} />{/each}
+	{#each shared.placed ? notes : [] as said (said)}<Row what={said} />{/each}
 </div>
 {#if shared.placed && choice !== 'every'}
 	<div class="card">
 		<Row name={words.roles} what={shared.roles.length ? words.rolesWhat : words.rolesNone} />
 		{#each shared.roles as role (role.path)}
 			{#if role.why}
-				<Row name={role.name} what={words.unread(role.path, role.why)} />
+				<Row name={role.name} what={words.unread(file(role), role.why, role.line ?? '')} />
 			{:else}
-				<Row name={role.name} what={last[role.path]?.said ?? words.role(role.path, role.line ?? '')} warn={last[role.path]?.refused}>
+				<Row name={role.name} what={under(role)} warn={last[role.path]?.refused}>
 					{#key last[role.path]?.refused ? last[role.path] : null}<Toggle label={words.toggle(role.name)} hint={words.toggleHint(!!role.on, role.line ?? '', role.click ?? '')} checked={!!role.on} set={() => void change(role)} />{/key}
 				</Row>
 			{/if}

@@ -6,7 +6,7 @@ import { pdf, QUILT, serve } from './stand-in';
 
 const reader = { path: '.claude/agents/reader.md', name: 'reader', why: '', digest: 'sha256:1', on: true, line: '', click: 'omitClaudeMd: true', stale: '' };
 const left = { ...reader, digest: 'sha256:2', on: false, line: 'omitClaudeMd: true', click: '' };
-const odd = { path: '.claude/agents/odd.md', name: 'odd', why: 'it sets model twice' };
+const odd = { path: '.claude/agents/odd.md', name: 'odd', why: 'it sets model twice', line: '', out: false };
 
 /** Settings › Agents on a quilt whose settings answer as `held` says after `QUILT`; each choice sent is in `chosen`, each switch in `ticked`, answered by `tick`. */
 async function stand(page: Page, held: Partial<typeof QUILT>, tick: () => { status?: number; json: object } = () => ({ json: {} })) {
@@ -34,25 +34,25 @@ async function stand(page: Page, held: Partial<typeof QUILT>, tick: () => { stat
 }
 
 test('each of three choices says what it does to an agent, and under two of them each role has a switch that changes one line of its file, shown before and after', async ({ page }) => {
-	const { window, chosen, ticked, pick } = await stand(page, { roles: [odd, reader] }, () => ({ json: { roles: [odd, left] } }));
+	const { window, chosen, ticked, pick } = await stand(page, { roles: [odd, { ...reader, mute: true }] }, () => ({ json: { roles: [odd, left] } }));
 	await expect(window.getByRole('radio', { name: 'Every agent', exact: true })).toHaveAttribute('aria-checked', 'true');
 	await expect(window.getByRole('switch')).toHaveCount(0);
 	await pick('Only on request');
-	await expect(window).toContainText('reads the page when its work needs it or when you type /loom');
-	await expect(window).toContainText('when you run it as the main session, not as a helper of another, it starts with that line');
+	await expect(window).toContainText('An agent starts with one line about the page, and reads it when its work needs it or you type /loom.');
+	await expect(window).toContainText('run as the main session, not as a helper of another, it starts with the line too');
 	await pick('Every agent except those I choose');
 	expect(chosen).toEqual([{ agents: { orientation: 'request' } }, { agents: { orientation: 'except' } }]);
-	await expect(window).toContainText('A role switched off also starts without your own instructions');
-	await expect(window).toContainText('When you run a role as the main session, not as a helper of another, it gets them all the same.');
-	await expect(window).toContainText('Loom leaves .claude/agents/odd.md alone: it sets model twice.');
+	await expect(window).toContainText('A role switched off also starts without your CLAUDE.md instructions');
+	await expect(window).toContainText('Run as the main session, not as a helper of another, it gets them all the same.');
+	await expect(window).toContainText('Loom leaves odd.md alone: it sets model twice.');
 	const toggle = window.getByRole('switch');
 	await expect(toggle).toHaveCount(1); // none for the file loom cannot read
 	await expect(toggle).toBeChecked();
-	await expect(window).toContainText('.claude/agents/reader.md has no line about it.');
+	await expect(window.locator('.set', { has: page.getByRole('switch') })).toHaveText('reader'); // no line, so nothing under its name
 	await toggle.hover();
 	await expect(page.getByRole('tooltip')).toContainText('loom adds the line omitClaudeMd: true.');
 	await toggle.click();
-	await expect(window).toContainText('.claude/agents/reader.md: had no line about it, now omitClaudeMd: true.');
+	await expect(window).toContainText('reader.md: had no line about it, now omitClaudeMd: true.');
 	await expect(toggle).not.toBeChecked();
 	expect(ticked).toEqual([{ path: reader.path, digest: reader.digest, on: false }]);
 });
@@ -79,10 +79,31 @@ test('a quilt without roles says where they come from, and one without the orien
 	await expect(none.window.getByRole('switch')).toHaveCount(0);
 });
 
-test('what the choice does not reach is said under it: a file the person edited, a role that opts out, a line loom could not take back', async ({ page }) => {
-	const { window } = await stand(page, { unreached: ['.claude/skills/loom/SKILL.md', '.claude/skills/loom-flow/SKILL.md'], roles: [left, { ...reader, path: '.claude/agents/b.md', stale: 'skills: [loom]' }] });
-	await expect(window).toContainText('You edited .claude/skills/loom/SKILL.md, so loom keeps it as it is and this choice does not reach it: agents can still read it on request, until you delete it.');
-	await expect(window).toContainText('You edited .claude/skills/loom-flow/SKILL.md, so loom keeps it as it is and this choice does not reach it: that mode says what it said before');
+test('what the choice does not reach is said under it: the files the person edited, a role that opts out or may, a line of loom’s from another choice', async ({ page }) => {
+	const held = { ...odd, why: 'a comment follows its line', line: 'omitClaudeMd: true', out: true };
+	const { window, pick } = await stand(page, {
+		unreached: ['.claude/skills/loom/SKILL.md', '.claude/skills/loom-flow/SKILL.md', '.claude/skills/loom-quick/SKILL.md'],
+		roles: [held, { ...odd, path: '.claude/agents/plain.md' }, left, { ...reader, path: '.claude/agents/b.md', stale: 'skills: [loom]' }]
+	});
+	await expect(window).toContainText('You edited .claude/skills/loom/SKILL.md, so loom keeps it and this choice does not reach it: agents can still read it on request, until you delete it.');
+	await expect(window).toContainText('You edited loom-flow, loom-quick in .claude/skills/, so loom keeps them and this choice does not reach them.');
 	await expect(window).toContainText('reader starts without it all the same, as its own file says omitClaudeMd: true.');
-	await expect(window).toContainText('Loom could not take back the line skills: [loom] it wrote in .claude/agents/b.md for another choice.');
+	await expect(window).toContainText('odd.md may start without it: a comment follows its line. Loom wrote its line omitClaudeMd: true; take it out there.');
+	await expect(window).not.toContainText('plain.md'); // nothing in it opts out
+	await expect(window).toContainText('b.md still holds skills: [loom], which loom wrote for another choice. Choose again here to have it taken out.');
+	await expect(window).toContainText('except its own helpers Explore and Plan');
+	await pick('Every agent except those I choose');
+	await expect(window).toContainText('Loom leaves odd.md alone: a comment follows its line. Loom wrote its line omitClaudeMd: true.');
+});
+
+test('on request, a role whose tools leave out Skill says on its own row that it gets nothing of loom’s, until it is switched on', async ({ page }) => {
+	const mute = { ...reader, on: false, click: 'skills: [loom]', mute: true };
+	const on = { ...mute, on: true, line: 'skills: [loom]', click: '' };
+	const { window, pick } = await stand(page, { roles: [mute, { ...left, path: '.claude/agents/c.md', name: 'other' }] }, () => ({ json: { roles: [on] } }));
+	await pick('Only on request');
+	const said = window.getByText('Its tools leave out Skill, so it gets nothing of loom’s unless you switch it on.');
+	await expect(said).toHaveCount(1);
+	await window.getByRole('switch', { name: /^reader/ }).click();
+	await expect(window).toContainText('reader.md: had no line about it, now skills: [loom].');
+	await expect(said).toHaveCount(0);
 });

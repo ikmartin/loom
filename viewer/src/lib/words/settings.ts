@@ -130,30 +130,34 @@ export const settings = {
 	/** Who starts with loom's orientation: the three choices, what each does, the files it does not reach, and the quilt's roles, each with the line of its file that says so. */
 	orientation: {
 		name: 'Loom’s orientation',
-		what: 'A page that tells an agent how to work in this quilt: loom’s commands, where its findings and its edits go, and what only you do. You choose who is told; where agents may write stays as set below.',
+		what: 'A page that tells an agent how to work in this quilt: loom’s commands, where its findings and its edits go, and what only you do. Where agents may write stays as set below.',
 		choices: {
 			every: ['Every agent', 'Every agent starts with the page.'],
 			except: ['Every agent except those I choose', 'Every agent starts with the page, but for the roles you switch off.'],
 			request: ['Only on request', 'An agent starts with one line about the page, and reads it when it needs it.']
 		},
 		does: {
-			every: 'Claude Code gives the page to every agent as it starts.',
-			except: 'Claude Code gives the page to every agent as it starts, but for the roles you switch off below. A role switched off also starts without your own instructions, those of every `CLAUDE.md`: Claude Code leaves out both or neither. When you run a role as the main session, not as a helper of another, it gets them all the same.',
-			request: 'An agent starts with one line saying what the page is for, and reads the page when its work needs it or when you type `/loom`. Each of loom’s modes reads it first. A role you switch on below starts with the whole page; when you run it as the main session, not as a helper of another, it starts with that line, like any agent, and reads the rest when it needs it.'
+			every: 'Claude Code gives the page to every agent as it starts, except its own helpers Explore and Plan. This suits most quilts; the others are for roles that should start with less.',
+			except: 'Claude Code gives the page to every agent but its own helpers Explore and Plan and the roles you switch off below. A role switched off also starts without your `CLAUDE.md` instructions: Claude Code leaves out both or neither. Run as the main session, not as a helper of another, it gets them all the same.',
+			request: 'An agent starts with one line about the page, and reads it when its work needs it or you type `/loom`. A role you switch on starts with the whole page; run as the main session, not as a helper of another, it starts with the line too and reads the rest when it needs it.'
 		},
 		absent: 'This quilt does not hold the page yet, so no agent gets it. `loom add-modes`, run in the quilt’s folder, puts it there as chosen here.',
-		/** A file of loom's the person edited, which loom keeps, so the choice does not reach it. */
-		unreached: (path: string) => `You edited \`${path}\`, so loom keeps it as it is and this choice does not reach it: ${path.startsWith('.claude/rules/') ? 'every agent still starts with it, until you delete it' : path === '.claude/skills/loom/SKILL.md' ? 'agents can still read it on request, until you delete it' : 'that mode says what it said before about reading the page first. To have loom’s own again, delete it and run \`loom add-modes\` in the quilt’s folder'}.`,
-		/** A role whose own file opts it out where every agent is to have the page; a line loom could not take back. */
+		/** The files of loom's the person edited, which loom keeps, so the choice does not reach them: the page itself, and the modes. */
+		kept: (path: string) => `You edited \`${path}\`, so loom keeps it and this choice does not reach it: ${path.startsWith('.claude/rules/') ? 'every agent still starts with it' : 'agents can still read it on request'}, until you delete it.`,
+		modes: (names: string[]) => `You edited ${names.map((n) => `\`${n}\``).join(', ')} in \`.claude/skills/\`, so loom keeps ${names.length > 1 ? 'them' : 'it'} and this choice does not reach ${names.length > 1 ? 'them' : 'it'}. To have loom’s own again, delete ${names.length > 1 ? 'them' : 'it'} and run \`loom add-modes\` in the quilt’s folder.`,
+		/** Where every agent is to have the page: a role whose own file opts it out, and one whose file may. */
 		out: (role: string, line: string) => `${role} starts without it all the same, as its own file says \`${line}\`.`,
-		stale: (path: string, line: string) => `Loom could not take back the line \`${line}\` it wrote in \`${path}\` for another choice. Choose again here to have it try once more.`,
+		may: (file: string, why: string, line: string) => `\`${file}\` may start without it: ${why}.${line ? ` Loom wrote its line \`${line}\`; take it out there.` : ''}`,
+		stale: (file: string, line: string) => `\`${file}\` still holds \`${line}\`, which loom wrote for another choice. Choose again here to have it taken out.`,
 		roles: 'This quilt’s roles',
-		rolesWhat: 'A role is an agent with a name and a task of its own, a file in `.claude/agents/`. A switch changes one line in that file, among the settings at its top, and nothing else. Another choice above takes back the lines loom wrote, so the switches start afresh if you return.',
-		rolesNone: 'This quilt has none. A role is an agent with a name and a task of its own, which you or Claude Code write as a file in `.claude/agents/`; each one there is listed here. Roles you keep in your home folder serve every project, and loom leaves them alone.',
-		role: (path: string, line: string) => `\`${path}\` ${line ? `says \`${line}\`` : 'has no line about it'}.`,
+		rolesWhat: 'A role is an agent with a name and a task of its own, a file in `.claude/agents/`. A switch changes one line among the settings at the top of that file. Another choice above takes back the lines loom wrote, and the switches start afresh.',
+		rolesNone: 'This quilt has none. A role is an agent with a name and a task of its own, which you or Claude Code write as a file in `.claude/agents/`; each one there is listed here.',
+		role: (file: string, line: string) => `\`${file}\` says \`${line}\`.`,
 		/** A role's line once switched here: what it was and what it is. */
-		changed: (path: string, was: string, now: string) => `\`${path}\`: ${was ? `was \`${was}\`` : 'had no line about it'}, ${now ? `now \`${now}\`` : 'now has none'}.`,
-		unread: (path: string, why: string) => `Loom leaves \`${path}\` alone: ${why}.`,
+		changed: (file: string, was: string, now: string) => `\`${file}\`: ${was ? `was \`${was}\`` : 'had no line about it'}, ${now ? `now \`${now}\`` : 'now has none'}.`,
+		unread: (file: string, why: string, line: string) => `Loom leaves \`${file}\` alone: ${why}.${line ? ` Loom wrote its line \`${line}\`.` : ''}`,
+		/** A role Claude Code shows no skill, loom's among them, where the page is one. */
+		mute: 'Its tools leave out Skill, so it gets nothing of loom’s unless you switch it on.',
 		toggle: (role: string) => `${role} starts with loom’s orientation`,
 		toggleHint: (on: boolean, was: string, now: string) => `This role starts ${on ? 'with the page' : 'without the page'}. Click to change that: loom ${!was ? `adds the line ${now}` : !now ? `takes out the line ${was}` : `changes the line ${was} to ${now}`}.`
 	},

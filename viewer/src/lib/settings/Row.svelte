@@ -9,7 +9,7 @@
 <div class="set" class:stack>
 	<div class="about">
 		{#if name}<div class="name">{name}</div>{/if}
-		<div class="what" class:warn>{#each parts as part, i (i)}{#if i % 2}<code class:long={part.length > 40}>{part}</code>{:else}{part}{/if}{/each}</div>
+		{#if what}<div class="what" class:warn>{#each parts as part, i (i)}{#if i % 2}<code class:long={part.length > 40}>{part}</code>{:else}{part}{/if}{/each}</div>{/if}
 		{#if stack}{@render children?.()}{/if}
 	</div>
 	{#if !stack}<div class="control">{@render children?.()}</div>{/if}
