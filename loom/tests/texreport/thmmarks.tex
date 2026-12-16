@@ -1,0 +1,17 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb}
+\usepackage[thmmarks,amsmath]{ntheorem}
+% ntheorem's marks: its end reads the glue a statement ends in and sets the mark there where it finds some, else at the statement's last display, by the .aux of the run before.
+\theoremsymbol{\ensuremath{\square}}
+\newtheorem{lemma}{Lemma}
+\theoremsymbol{$\square$}% an error inside a display
+\newtheorem{claim}{Claim}
+\newcommand{\closed}[1]{\begin{lemma}A display,\[ x^{2} \]and words after it that end in#1\end{lemma}}
+\begin{document}
+\closed{ }\closed{}\closed{~}\closed{\ }\closed{\hskip 3pt plus 2pt minus 1pt }\closed{\quad}\closed{\\}\closed{ \nopagebreak}
+\closed{\[ x^{2} \]}\closed{\[ x^{2} \]\ }\closed{\[ x^{2} \]~}\closed{\begin{align} x &= y \end{align}}
+\closed{ words.\par}\closed{\begin{itemize}\item one\end{itemize}}
+\begin{claim}
+A display, \[ x^{2} \] and words after it, then a new line.
+\end{claim}
+\end{document}

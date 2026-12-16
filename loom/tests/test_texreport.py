@@ -136,7 +136,7 @@ def unchanged(source: Path, folder: Path, stem: str, runs: int) -> list[int]:
     return [i + 1 for i, (a, b) in enumerate(zip(with_hooks, without, strict=True)) if a != b]
 
 
-SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged", "sections", "lyx"]
+SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged", "sections", "lyx", "thmmarks"]
 
 
 @pytest.mark.parametrize("stem", SYNTHETIC)
@@ -150,6 +150,12 @@ def test_every_result_the_pdf_prints_is_reported_with_its_name_number_and_page(
 @pytest.mark.parametrize("stem", SYNTHETIC)
 def test_the_hooks_change_nothing_on_the_page(built: Callable[[str], Path], stem: str) -> None:
     assert unchanged(DOCS / f"{stem}.tex", built(stem), stem, runs=2) == []
+
+
+def test_a_paper_with_ntheorem_s_marks_compiles_without_an_error(built: Callable[[str], Path]) -> None:
+    """Where the glue a statement ends in is lost, ntheorem's mark goes into the statement's display on the second run, an error that stops loom's compile."""
+    log = (built("thmmarks") / "thmmarks.log").read_text(errors="replace")
+    assert [line for line in log.splitlines() if line.startswith("!")] == []
 
 
 def test_a_starred_result_whose_name_writes_out_its_number_is_read_with_it(built: Callable[[str], Path]) -> None:

@@ -72,7 +72,12 @@
 \def\loom@end{%
   \loom@w{end|\loom@cur|\the\inputlineno}%
   \if@inlabel\leavevmode\fi % an empty statement: set its head first, as \endtrivlist would
-  \ifhmode\unskip\ifnum\lastnodetype=\m@ne\par\loom@vmark\else\loom@hmark{}\fi\else\loom@vmark\fi}
+  \ifhmode\edef\loom@next{\ifnum\lastnodetype=11 \hskip\the\lastskip\relax\fi}\unskip
+    \ifnum\lastnodetype=\m@ne\ifx\loom@next\@empty\par\loom@vmark\else\loom@next\loom@after\fi
+    \else\expandafter\loom@hmark\expandafter{\loom@next}\fi
+  \else\loom@vmark\fi}
+% A paragraph of glue alone, as a space after a display opens, prints no line unless something joins it, so it is left as it is, for ntheorem's end to read its glue, and the mark goes after the environment.
+\def\loom@after{\edef\loom@tmp{\noexpand\AddToHookNext{env/\@currenvir/after}{{\def\noexpand\loom@cur{\loom@cur}\noexpand\loom@vmark}}}\loom@tmp}
 % In a paragraph the end mark goes before the glue, kerns and penalties that end it (\\'s \nobreak\hfil\break), put back as they were, so no line is added after a forced break.
 \def\loom@hmark#1{%
   \ifcase\numexpr\lastnodetype-10\relax\def\loom@next{\loom@mark{e}#1}%
