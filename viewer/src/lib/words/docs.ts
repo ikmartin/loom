@@ -258,7 +258,7 @@ export const docs = {
 			({
 				'stale-pdf': 'A newer PDF replaced this one; select again.',
 				moved: 'A save since you selected these words changed them, so loom files nothing. Copy what you wrote, then select them again.',
-				'not-there': 'These words stand more than once in the statement; select more of them.',
+				'not-there': 'These words stand more than once in the same passage. Select the words beside them too.',
 				'says-nothing': 'Write a comment, or change the text.'
 			})[code ?? ''] ??
 			message ??

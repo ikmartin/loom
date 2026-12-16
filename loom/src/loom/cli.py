@@ -285,8 +285,10 @@ def comment(
         except records.Refused as no:
             _refused(no)
         return click.echo(f"Replied in the thread of {reply}; the person reads it on its card in loom's viewer.")
-    if not what and not (quote and _noted(quilt, document, "")):
-        raise click.UsageError("Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply")
+    note = _noted(quilt, document, "")
+    if not what and not (quote and note):
+        alone = f"; or --quote, words that stand once in {note}" if note else ""
+        raise click.UsageError(f"Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply{alone}")
     document = _aimed(quilt, document, what, "loom comment")
     kept = _variant(quilt, "comment", variant)
     at, u = _target(quilt, document, what, quote, "loom comment")
@@ -341,12 +343,13 @@ def suggest(
     quilt = quilt.resolve()
     if document is None and (was := records.read(quilt).suggestions.get(redoes)) is not None:
         document = str(quilt / was.document)
-    if not what and not _noted(quilt, document, ""):
+    if not old or old == new:
+        _say("a suggestion whose old text is empty or whose new text is the same says nothing", "Give --old the words to replace and --new what they become; to add words, include those beside them in both")  # fmt: skip
+    if not _noted(quilt, document, "") and not what:
         raise click.UsageError("Missing argument 'WHAT...': what the suggestion is on")
     document = _aimed(quilt, document, what, "loom suggest")
-    words = old if new != old else ""  # an edit that says nothing goes on its unit whole, for the records to refuse
     kept = _variant(quilt, "suggestion", variant)
-    at, u = _target(quilt, document, what, words, "loom suggest")
+    at, u = _target(quilt, document, what, old, "loom suggest")
     try:
         records.file_suggestion(quilt, document, at, u.key, old, new, body=why, redoes=redoes, variant=kept, by=AGENT)
     except records.Refused as no:
@@ -561,10 +564,12 @@ def _from_quilt(quilt: Path, file: str) -> str:
 
 
 def _noted(quilt: Path, document: str | None, query: str) -> str | None:
-    """The Markdown or Org file a command is about, quilt-relative: the one `document` names, else the one of a FILE:LINE; None where it is about neither, and refused where the quilt lists no such file."""
+    """The Markdown or Org file a command is about, quilt-relative: the one `document` names, else the one of a FILE:LINE; None where it is about neither, and refused where the quilt lists no such file, or `document` is of a kind no comment stands on."""
     from loom import blocks, files
 
     named = document if document is not None else query.rpartition(":")[0] if query.rpartition(":")[2].isdigit() else ""
+    if document is not None and Path(named).suffix not in ("", ".tex") and not blocks.holds(named):
+        raise click.BadParameter(f"{named} is no .tex, Markdown or Org file: no other takes comments and suggestions", param_hint="--document")  # fmt: skip
     if not blocks.holds(named):
         return None
     path = Path(os.path.normpath(quilt / _from_quilt(quilt, named)))
@@ -805,10 +810,15 @@ def _readied(quilt: Path, document: str) -> None:
 
 
 def _aimed(quilt: Path, document: str | None, what: tuple[str, ...], command: str) -> str:
-    """The document a command files on (`_document`), a document never compiled here counted among those WHAT may name; refused, exit 2, where none fits."""
+    """The document a command files on (`_document`), a document never compiled here counted among those WHAT may name; refused, exit 2, where none fits, or WHAT is a file itself."""
+    from loom import blocks, files
+
     query = _query(quilt, what)
     if (note := _noted(quilt, document, query)) is not None:
         return note
+    if document is None and Path(query).suffix and query in files.shown(quilt):
+        takes = "leave WHAT out, or name a heading of it" if blocks.holds(query) else "name what the words stand in as WHAT, a result, a section or FILE:LINE"  # fmt: skip
+        _say(f"{query} is a file, not what the words stand in", f"Ask with --document {query}, and {takes}")
     return _document(quilt, document, query, command, sure=False) or _nowhere(quilt, query, command)
 
 

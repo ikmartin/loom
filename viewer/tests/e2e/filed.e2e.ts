@@ -307,6 +307,17 @@ test('words of two paragraphs, or of a file the note includes, are offered Quote
 	await offers(/written in another file.*Open that file/);
 });
 
+test('a suggestion on words that stand twice in their paragraph is refused, saying what to select', async ({ page }) => {
+	const { folder } = await course(page);
+	await open(page, folder, 'walks.md');
+	await select(page, 'number');
+	await choose(page, 'Suggest');
+	await page.locator('.composer textarea').fill('count');
+	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await expect(page.locator('.composer')).toContainText('These words stand more than once in the same passage. Select the words beside them too.');
+	await expect(page.locator('.composer textarea')).toHaveValue('count');
+});
+
 test('a Keep of words changed on disk meanwhile writes nothing, and the edit made there stands', async ({ page }) => {
 	const { quilt, folder } = await course(page);
 	const file = join(quilt, folder, 'walks.md');

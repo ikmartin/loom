@@ -166,7 +166,13 @@ def test_an_agent_files_on_a_proof_s_words_and_on_prose_named_by_its_section_or_
         (["comment", "Lemma 1"], "a comment with no words and no quote says nothing."),
         (
             ["suggest", "Lemma 1", "--old", "cycle", "--new", "cycle"],
-            "a suggestion whose old text is empty or whose new text is the same says nothing.",
+            "a suggestion whose old text is empty or whose new text is the same says nothing.\n"
+            "  Give --old the words to replace and --new what they become; to add words, include those beside them in both.",
+        ),
+        (
+            ["comment", "main.tex", "--quote", "an even cycle"],
+            "main.tex is a file, not what the words stand in.\n"
+            "  Ask with --document main.tex, and name what the words stand in as WHAT, a result, a section or FILE:LINE.",
         ),
     ],
 )
