@@ -299,3 +299,25 @@ test('a comment half written on a note is kept while another tab is on screen, a
 	await expect(row).toContainText('Kept');
 	expect(readFileSync(join(quilt, folder, 'walks.md'), 'utf-8')).toBe(LESSON.replace('at the origin', 'at $0$'));
 });
+
+test('an Org note Emacs cannot export shows its source, saying why, and takes comments there', async ({ page }) => {
+	const { quilt, folder } = await course(page);
+	writeFileSync(join(quilt, folder, 'broken.org'), '* Broken\nWords to comment on, then {{{nowhere}}}.\n');
+	const tree = page.getByRole('region', { name: 'Files' });
+	await tree.getByRole('button', { name: `▸ ${folder}` }).click();
+	await tree.getByRole('button', { name: 'broken.org', exact: true }).click();
+	await expect(page.getByRole('note')).toContainText(/Emacs could not render this file, so it is shown as its source: .*nowhere/, { timeout: 20_000 });
+	await page.getByRole('button', { name: /^View/ }).click();
+	await expect(page.getByRole('menuitemradio', { name: 'Rendered' })).toBeDisabled();
+	await expect(page.getByRole('menuitemradio', { name: 'Rendered' })).toHaveAttribute('title', /Emacs could not render this file/);
+	await page.keyboard.press('Escape');
+	await select(page, 'Words to comment on');
+	await comment(page, 'Which words?');
+	await expect(shown(page).locator('.mark.comment')).toHaveCount(1);
+
+	// mended, it is drawn again as a page, the comment on its words
+	writeFileSync(join(quilt, folder, 'broken.org'), '* Broken\nWords to comment on, then no macro.\n');
+	await expect(shown(page).locator('.rendered .body')).toContainText('then no macro', { timeout: 20_000 });
+	await expect(page.getByRole('note')).toHaveCount(0);
+	await expect.poll(() => covers(page, shown(page).locator('.mark.comment'), 'Words to comment on')).toBe(true);
+});

@@ -1492,7 +1492,7 @@ def page(session: Session, rel: str, listed: dict[str, str | None], opened: Sequ
         rendered = vars(markup.render(session.quilt, rel, listed, heads))
     except OSError:
         return None
-    linked = {html.unescape(x) for x in re.findall(r'data-label="([^"]*)"', rendered["html"])}
+    linked = {html.unescape(x) for x in re.findall(r'data-label="([^"]*)"', rendered["html"] or "")}
     return {**rendered, "labels": {x: list(held[x].items()) for x in sorted(linked & held.keys())}}
 
 

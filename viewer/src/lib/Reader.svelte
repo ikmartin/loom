@@ -926,6 +926,8 @@
 		return (lastView = onScreen.view ?? lastView);
 	});
 
+	/** Why the file shows its source and not its page, '' where it has one. */
+	const why = $derived(!unrendered ? '' : unrendered.why === 'failed' ? words.page.failed(unrendered.message) : words.page.noEmacs);
 	const forms = $derived(kind === 'document' ? 'pdf' : kind === 'markup' && !unrendered ? 'page' : null);
 	// what the frame and the tabs ask of the reader on screen, the leader's commands for what it shows now among them; each reader coming on screen puts its own in place of the last's, and Docs takes them away with no tab open
 	$effect(() => {
@@ -1115,7 +1117,7 @@
 		{#if kind === 'document' || kind === 'markup' || kind === 'source' || kind === 'review'}
 			<ViewMenu
 				{verbatim}
-				rendered={kind === 'source' ? words.view.sourceOnly : unrendered ? words.page.noEmacs : ''}
+				rendered={kind === 'source' ? words.view.sourceOnly : why}
 				keys={`${describe(ui.leader)} ${KEYS.view}`}
 				{note}
 				marks={marked ? `${describe(ui.leader)} ${KEYS.marks}` : null}
@@ -1127,7 +1129,7 @@
 		{/if}
 	</header>
 	{#if kind === 'markup' && unrendered}
-		<p class="unrendered" role="note">{unrendered.why === 'failed' ? words.page.failed(unrendered.message) : words.page.noEmacs}</p>
+		<p class="unrendered" role="note">{why}</p>
 	{/if}
 	<div class="view" class:review={kind === 'review'} class:together bind:clientWidth={paneWidth} onscrollcapture={kept}>
 		<!-- over the top of the pages, so the paper and its review copy stand at the same place, and what the band opens opens over them -->

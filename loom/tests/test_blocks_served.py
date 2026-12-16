@@ -12,7 +12,7 @@ import pytest
 from click.testing import CliRunner
 
 from course import LESSON, NOTE, course
-from loom import blocks, door, records
+from loom import blocks, door, fence, org, records
 from loom.cli import main
 from loom.serve import Session, listen
 from test_serve import _get, _post
@@ -213,3 +213,22 @@ def test_a_formula_is_taken_whole_wherever_the_words_cut_it_and_code_is_not_one(
     assert taken("=$a$= and $b c$", "c", "n.org") == "$b c$" and taken("=$a$= and $b$", "a", "n.org") == "a"
     assert taken("```\n$a+b$\n```", "a+") == "a+"
     assert taken("\\begin{align*}\na\n\\end{align*}", "a\n") == "\\begin{align*}\na\n\\end{align*}"
+
+
+def test_an_org_note_emacs_cannot_export_says_why_and_takes_comments_on_its_source(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no Emacs, or one that fails, the page is none and says why; the source is served, and words of it are filed on."""
+    monkeypatch.setattr(org, "emacs", lambda: None)
+    got = page.get(f"/api/page?path={ORG}")
+    assert (got["html"], got["why"], got["labels"]) == (None, "no-emacs", {})
+    broken = page.quilt.parent / "emacs"
+    broken.write_text("#!/bin/sh\necho 'Symbol’s value as variable is void: x' >&2\nexit 1\n", encoding="utf-8")
+    broken.chmod(0o755)
+    monkeypatch.setattr(org, "emacs", lambda: str(broken))
+    monkeypatch.setattr(fence, "emacs", lambda argv, **_: argv)
+    got = page.get(f"/api/page?path={ORG}")
+    assert (got["html"], got["why"], got["message"]) == (None, "failed", "Symbol’s value as variable is void: x")
+    assert _get(page.port, f"/api/source?path={ORG}")[2] == (page.quilt / ORG).read_bytes()
+    made = page.file("/api/comments", ORG, "finitely many steps", body="How many?")
+    assert [r["id"] for r in page.records(ORG)["comments"]] == [made]
