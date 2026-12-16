@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The library's works over Docs, which Library in Docs' column opens: a search by title or author over a row for each work, its title, authors and year and whether loom keeps a PDF of it, by title. The search keeps the keyboard: the arrows choose, Enter opens the work chosen, as a click on its row does; Escape, a click elsewhere or the focus going elsewhere closes the list, which leaves Docs as it was, a click on Docs doing nothing else.
+	// The library's works over Docs, which Library in Docs' column opens: a search by title, author or key over a row for each work, its title, authors and year and whether loom keeps a PDF of it, by title. The search keeps the keyboard: the arrows choose, Enter opens the work chosen, as a click on its row does, and Tab goes nowhere; scrolled, the list chooses a row in view. The works are read again as it opens. Escape, wherever the focus is, a click elsewhere or the focus going elsewhere closes the list, which leaves Docs as it was, a click on Docs doing nothing else.
 	import { onMount } from 'svelte';
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
 	import { byline, decode, found, short, type Work } from './library';
@@ -20,6 +20,7 @@
 	onMount(() => {
 		const before = document.activeElement as HTMLElement | null;
 		input.focus();
+		void shelf.list();
 		return () => escaped && queueMicrotask(() => (before?.focus(), hovercards.disarm()));
 	});
 
@@ -27,7 +28,9 @@
 	const opener = (t: EventTarget | null) => !!(t as Element | null)?.closest?.('[aria-controls="docs-works"]');
 	const cut = (row: HTMLElement) => row.firstElementChild!.scrollWidth > row.firstElementChild!.clientWidth;
 
+	/** The list's keys, taken before the page's own: those pressed in it, those pressed where nothing has the focus, and Escape anywhere. */
 	function key(e: KeyboardEvent): void {
+		if (e.key !== 'Escape' && e.target !== document.body && !card.contains(e.target as Node)) return;
 		const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
 		if (by) {
 			e.preventDefault();
@@ -38,14 +41,24 @@
 			e.stopPropagation();
 			escaped = true;
 			onclose();
-		} else if (e.key === 'Enter' && works[chosen]) {
+		} else if (e.key === 'Tab') e.preventDefault();
+		else if (e.key === 'Enter' && works[chosen]) {
 			e.preventDefault();
 			onopen(works[chosen]);
 		} else input.focus();
 	}
+
+	/** Keep the row chosen among those wholly in view, to a pixel, as the list is scrolled. */
+	function scrolled(): void {
+		const height = (list.firstElementChild as HTMLElement | null)?.offsetHeight;
+		if (!height) return;
+		const first = Math.ceil((list.scrollTop - 1) / height);
+		const last = Math.floor((list.scrollTop + list.clientHeight + 1) / height) - 1;
+		chosen = Math.max(first, Math.min(last, chosen));
+	}
 </script>
 
-<svelte:window onpointerdown={(e) => !opener(e.target) && onclose()} />
+<svelte:window onkeydowncapture={key} onpointerdown={(e) => !opener(e.target) && onclose()} />
 
 <!-- over the whole of Docs, so a press outside the list reaches nothing under it -->
 <div class="over" role="presentation" onpointerdown={(e) => e.stopPropagation()} onclick={(e) => e.target === e.currentTarget && onclose()}>
@@ -56,7 +69,6 @@
 		aria-label={words.works.label}
 		tabindex="-1"
 		bind:this={card}
-		onkeydown={key}
 		onfocusout={(e) => e.relatedTarget && !card.contains(e.relatedTarget as Node) && !opener(e.relatedTarget) && onclose()}
 	>
 		<input
@@ -72,7 +84,7 @@
 			spellcheck="false"
 			autocomplete="off"
 		/>
-		<div class="list" id="docs-works-list" role="listbox" aria-label={words.works.label} bind:this={list}>
+		<div class="list" id="docs-works-list" role="listbox" aria-label={words.works.label} bind:this={list} onscroll={scrolled}>
 			{#each works as w, i (w.id)}
 				<button
 					id={`docs-work-${i}`}

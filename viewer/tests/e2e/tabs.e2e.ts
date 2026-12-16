@@ -222,6 +222,13 @@ test('a quilt of notes opens nothing until a file is chosen, says nothing of a d
 	const server = await serve(page, {}, {}, new Set(), { quilt: 'notes', files: listing.files.filter((f) => f.opens === 'markup') });
 	await page.goto('/');
 	await expect(page.getByText('Nothing is open. Choose a file in the file tree to open it here.')).toBeVisible();
+	// with the tree folded under Files, the column folded away, or both, the words say how to reach it
+	await page.getByRole('button', { name: 'Files', exact: true }).click();
+	await expect(page.getByText('Nothing is open. Click Files in the column to show the file tree, and choose a file to open it here.')).toBeVisible();
+	await page.getByRole('button', { name: 'Hide the column' }).click();
+	await expect(page.getByText('Nothing is open. Click Files, in the column Ctrl-l t shows, to show the file tree, and choose a file to open it here.')).toBeVisible();
+	await page.getByRole('button', { name: 'Show the column' }).click();
+	await page.getByRole('button', { name: /^Files/ }).click();
 	await expect(strip(page).getByRole('tab')).toHaveCount(0);
 	await expect(page.locator('header')).toHaveCount(0);
 	await expect.poll(() => told.at(-1)).toMatchObject({ opened: null, top: null });

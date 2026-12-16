@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The library's works read in Docs, against a stand-in for `loom serve` (`stand-in.ts`): Library in Docs' column, there only where the library holds a work, opens them over Docs, searched by title or author and worked by the keyboard or the pointer; one chosen opens its PDF in a tab of Docs, kept at its place over a reload, with none of the Library's digest controls; one with no PDF says so and takes one; one removed says so; and nothing leaves Docs.
+// The library's works read in Docs, against a stand-in for `loom serve` (`stand-in.ts`): Library in Docs' column, there only where the library holds a work, opens them over Docs, searched by title, author or key and worked by the keyboard or the pointer; one chosen opens its PDF in a tab of Docs, kept at its place over a reload, with none of the Library's digest controls; one with no PDF says so and takes one; one removed says so; and nothing leaves Docs.
 
 const work = (id: string, title: string, authors: string, year: string, has = false) => ({ id, key: id, title, authors, year, cited_by_work: false, arxiv: '', pdf: has ? `sha256:${id.padEnd(64, '0')}` : null, tex: has, results: has ? 3 : 0, stubs: 0, cited_unread: 0, proofs: 0, digested: null, whole: false });
 const SMITH = work('q1', 'Widgets and their {B}ounds', 'Smith, Jane', '2024', true);
@@ -12,11 +12,11 @@ const REMOTE = { ...work('q4', 'Named only by a digested work', 'Far, A.', '1999
 const LISTING = { quilt: 'paper', files: [{ path: 'draft.tex', opens: 'document' }, { path: 'papers/kovac.pdf', opens: 'pdf' }] };
 
 async function stand(page: Page, works = [SMITH, KOVAC, OKAFOR, REMOTE]) {
-	const shelf = { works };
+	const shelf = { works, read: 0 };
 	const posted: unknown[] = [];
 	const told: { opened: string | null }[] = [];
 	await page.route('**/api/here', (route) => (told.push(route.request().postDataJSON() as { opened: string | null }), route.fulfill({ status: 204 })));
-	await page.route('**/api/library', (route) => route.fulfill({ json: { works: shelf.works, cited: [], fetch: true, tasks: [], problems: [] } }));
+	await page.route('**/api/library', (route) => (shelf.read++, route.fulfill({ json: { works: shelf.works, cited: [], fetch: true, tasks: [], problems: [] } })));
 	await page.route('**/api/library/work?*', (route) => route.fulfill({ json: { ...shelf.works.find((w) => route.request().url().endsWith(w.id)), entry: '', nodes: [], block: null, waiting: {} } }));
 	await page.route('**/api/library/pdf?*', (route) => route.fulfill({ body: pdf(['a work 1', 'a work 2', 'a work 3']), contentType: 'application/pdf' }));
 	const keep = (id: string) => void (shelf.works = shelf.works.map((w) => (w.id === id ? { ...w, pdf: `sha256:${'c'.repeat(64)}` } : w)));
@@ -31,7 +31,7 @@ async function stand(page: Page, works = [SMITH, KOVAC, OKAFOR, REMOTE]) {
 
 const button = (page: Page) => page.locator('.column .part').getByRole('button', { name: 'Library', exact: true });
 const list = (page: Page) => page.getByRole('dialog', { name: 'Works of the library' });
-const search = (page: Page) => list(page).getByRole('combobox', { name: 'Find a work by title or author' });
+const search = (page: Page) => list(page).getByRole('combobox', { name: 'Find a work by title, author or key' });
 const rows = (page: Page) => list(page).getByRole('option');
 const chosen = (page: Page) => list(page).getByRole('option', { selected: true });
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Open files' }).getByRole('tab');
@@ -41,6 +41,8 @@ test('Library in Docs’ column lists the works over Docs, searched and chosen b
 	await stand(page);
 	const paper = page.locator('.reader.pages');
 	await paper.evaluate((el) => (el.scrollTop = 700));
+	// at rest it is not drawn as the view chosen
+	await expect(button(page)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await button(page).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Open a work of your library in a tab here, to read beside your files.');
 	await button(page).click();
@@ -123,14 +125,14 @@ test('a work opens its PDF in a tab of Docs, once, without the digest’s contro
 	await expect(tabs(page)).toHaveText(['draft.tex', 'Smith 2024']);
 	await expect(bar.getByRole('textbox', { name: 'Page' })).toHaveValue('3');
 
-	// what the library's logs say is followed: the work gone, then every work, and the button with them
+	// what the library's log says is followed: the work gone, then every work, and the button with them
 	shelf.works = [KOVAC];
-	server.next({ records: 2 });
+	server.next({ library: 2 });
 	await expect(page.getByText('Smith 2024 is no longer in the library.')).toBeVisible();
 	await expect(file.locator('.page')).toHaveCount(0);
 	await expect(button(page)).toBeVisible();
 	shelf.works = [];
-	server.next({ records: 3 });
+	server.next({ library: 3 });
 	await expect(button(page)).toHaveCount(0);
 	await expect(tabs(page)).toHaveText(['draft.tex', 'Smith 2024']);
 	await inDocs(page);
@@ -159,19 +161,32 @@ test('a work with no PDF says so in its tab and how to give it one, refuses what
 });
 
 test('no Library stands in Docs’ column until the library holds a work', async ({ page }) => {
-	let read = 0;
-	page.on('request', (r) => void (read += Number(r.url().endsWith('/api/library'))));
 	const { server, shelf } = await stand(page, [REMOTE]);
 	await expect(page.getByRole('region', { name: 'Files' })).toBeVisible();
-	await expect.poll(() => read).toBe(1);
+	await expect.poll(() => shelf.read).toBe(1);
 	await expect(button(page)).toHaveCount(0);
-	// a compile alone does not have the works read again; a change to the library's logs does
-	server.next({ compiling: true });
+	// neither a compile nor a comment has the works read again; a change to the library does, and so does opening the list
+	server.next({ compiling: true, records: 2 });
 	await expect(page.getByText('compiling', { exact: true })).toBeVisible();
-	expect(read).toBe(1);
+	expect(shelf.read).toBe(1);
 	shelf.works = [REMOTE, KOVAC];
-	server.next({ compiling: false, records: 2 });
+	server.next({ compiling: false, library: 2 });
 	await expect(button(page)).toBeVisible();
+	expect(shelf.read).toBe(2);
+	shelf.works = [REMOTE, KOVAC, SMITH];
+	await button(page).click();
+	await expect(rows(page)).toHaveCount(2);
+	expect(shelf.read).toBe(3);
+	// as the Library view hears of it too, once it has been shown
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library' }).click();
+	await expect(page.locator('tbody tr')).toHaveCount(2);
+	const read = shelf.read;
+	server.next({ compiling: true, records: 3 });
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Docs' }).click();
+	await expect(page.getByText('compiling', { exact: true })).toBeVisible();
+	expect(shelf.read).toBe(read);
+	server.next({ library: 3 });
+	await expect.poll(() => shelf.read).toBe(read + 1);
 });
 
 test('the tree does not move as the works come, Library drawn at once as this browser last knew the quilt’s library, and gone once it holds none', async ({ page }) => {
@@ -207,4 +222,61 @@ test('the tree does not move as the works come, Library drawn at once as this br
 	expect(await top()).toBe(bare);
 	await expect(button(page)).toHaveCount(0);
 	give();
+});
+
+test('the list keeps the keyboard: Tab leaves it nowhere, Escape closes it wherever the focus is, and Enter opens a work in view however the list was scrolled', async ({ page }) => {
+	const many = Array.from({ length: 60 }, (_, i) => work(`n${i}`, `Paper ${String(i).padStart(2, '0')}`, 'Okafor, Ngozi', '2020', true));
+	await stand(page, many);
+	await button(page).click();
+	await expect(rows(page)).toHaveCount(60);
+	await page.keyboard.press('Tab');
+	await expect(search(page)).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	await expect(search(page)).toBeFocused();
+
+	// the focus lost to the page: typing comes back to the search, and Escape closes the list
+	const lose = () => search(page).evaluate((el) => (el as HTMLInputElement).blur());
+	await lose();
+	await page.keyboard.type('n7');
+	await expect(search(page)).toHaveValue('n7');
+	await expect(chosen(page)).toContainText('Paper 07');
+	await search(page).fill('');
+	await lose();
+	await page.keyboard.press('Escape');
+	await expect(list(page)).toHaveCount(0);
+
+	await button(page).click();
+	const inView = () =>
+		chosen(page).evaluate((el) => {
+			const [row, box] = [el.getBoundingClientRect(), el.parentElement!.getBoundingClientRect()];
+			return row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+		});
+	// the keyboard goes to each row in turn, past the foot of what is shown
+	for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown');
+	await expect(chosen(page)).toContainText('Paper 30');
+	expect(await inView()).toBe(true);
+	await list(page).getByRole('listbox').hover();
+	await page.mouse.wheel(0, 4000);
+	await expect(chosen(page)).not.toContainText('Paper 30');
+	await expect.poll(inView).toBe(true);
+	await page.mouse.wheel(0, -4000);
+	await expect.poll(() => list(page).getByRole('listbox').evaluate((el) => el.scrollTop)).toBe(0);
+	await expect.poll(inView).toBe(true);
+	const name = (await chosen(page).locator('.title').textContent())!;
+	await page.keyboard.press('Enter');
+	await tabs(page).nth(1).hover();
+	await expect(page.getByRole('tooltip')).toHaveText(`${name}. Okafor 2020`);
+
+	// Settings opened from the leader closes it too
+	await button(page).click();
+	await page.keyboard.press('Control+l');
+	await page.keyboard.press('s');
+	await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+	await expect(list(page)).toHaveCount(0);
+});
+
+test('with nothing open, the pane names Library beside the file tree where the library holds a work', async ({ page }) => {
+	await stand(page);
+	await page.getByRole('button', { name: 'Close draft.tex' }).click();
+	await expect(page.getByText('Nothing is open. Choose a file in the file tree to open it here. Library, above Files, opens a work of your library.')).toBeVisible();
 });

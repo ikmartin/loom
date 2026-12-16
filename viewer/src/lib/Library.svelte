@@ -22,7 +22,7 @@
 	let adds = $state(false);
 
 	$effect(() => {
-		void now?.records;
+		void now?.library;
 		if (connected) void shelf.load();
 	});
 	$effect(() => {

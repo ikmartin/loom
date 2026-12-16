@@ -83,7 +83,7 @@
 			<Reader tab={t} on {now} {connected} {listing} />
 		{/each}
 		{#if widget && ui.view === 'docs'}{#key widget.path}<Widget tab={widget} {now} {listing} />{/key}{/if}
-		{#if !ui.tab}<p class="waiting">{ui.ready ? words.tabs.empty(ui.folded, `${describe(ui.leader)} ${KEYS.tree}`) : words.compile.connecting}</p>{/if}
+		{#if !ui.tab}<p class="waiting">{ui.ready ? words.tabs.empty(ui.folded, ui.files, shelf.holds, `${describe(ui.leader)} ${KEYS.tree}`) : words.compile.connecting}</p>{/if}
 		{#if ui.unopened && listing?.open_on?.why}
 			<p class="unopened" role="status"><span>{words.tabs.unopened(listing.open_on.path, listing.open_on.why)}</span><button class="icon-button" aria-label={words.page.dismiss} onclick={() => (ui.unopened = null)}><Icon name="close" /></button></p>
 		{/if}

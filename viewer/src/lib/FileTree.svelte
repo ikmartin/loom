@@ -5,39 +5,19 @@
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
 	import { shared } from './quilt.svelte';
 	import { ancestors, tree, type Folder, type Row } from './tree';
-	import { keep, kept, ui } from './ui.svelte';
+	import { ui } from './ui.svelte';
 	import { docs as words } from './words/docs';
 
 	let { listing }: { listing: Listing } = $props();
-	const KEY = 'loom.tree';
 	const root = $derived(tree(listing.files, listing.folders));
 	const starts = $derived(new Set(listing.files.filter((f) => f.opens === 'document').flatMap((f) => ancestors(f.path))));
 	const current = $derived(ui.tab ? (ui.tab.source ?? ui.tab.path) : null);
 	const marks = $derived<Record<string, Mark>>(shared.denied ?? listing.denied ?? {});
-	let toggled = $state<Record<string, boolean>>({});
 	let refused = $state('');
 
-	$effect(() => {
-		try {
-			toggled = (JSON.parse(kept(KEY) ?? '{}') as Record<string, Record<string, boolean>>)[listing.quilt] ?? {};
-		} catch {
-			toggled = {};
-		}
-	});
-
-	/** Whether the folder at `path` is open, the tree whole being the folder at ''. */
-	const open = (path: string) => toggled[path] ?? (!path || starts.has(path));
+	const open = (path: string) => ui.tree[path] ?? starts.has(path);
+	const toggle = (path: string) => ui.turn(path, !open(path));
 	const first = $derived({ ...root, folders: root.folders.slice(0, 1), files: root.folders.length ? [] : root.files.slice(0, 1) });
-
-	function toggle(path: string): void {
-		toggled = { ...toggled, [path]: !open(path) };
-		try {
-			const all = JSON.parse(kept(KEY) ?? '{}') as Record<string, Record<string, boolean>>;
-			keep(KEY, JSON.stringify({ ...all, [listing.quilt]: toggled }));
-		} catch {
-			keep(KEY, JSON.stringify({ [listing.quilt]: toggled }));
-		}
-	}
 
 	/** Whether a row's name is cut short, so its hover card gives it whole. */
 	function cut(row: HTMLElement): boolean {
@@ -123,15 +103,15 @@
 
 <section class="files" aria-label={words.tree.head}>
 	<h2>
-		<button aria-expanded={open('')} use:hovercard={{ text: open('') ? words.tree.fold : words.tree.unfold, place: 'beside', delay: QUICK }} onclick={() => toggle('')}
-			>{words.tree.head}{#if !open('')}<span class="count">{listing.files.length}</span>{/if}</button
+		<button aria-expanded={ui.files} use:hovercard={{ text: ui.files ? words.tree.fold : words.tree.unfold, place: 'beside', delay: QUICK }} onclick={() => ui.turn('', !ui.files)}
+			>{words.tree.head}{#if !ui.files}<span class="count">{listing.files.length}</span>{/if}</button
 		>
 	</h2>
-	{#if open('')}
+	{#if ui.files}
 		<ul class="tree">{@render level(root)}</ul>
 	{:else}
 		<!-- a hint for the eye, whose click does what the head's does -->
-		<div class="drawer" role="presentation" onclick={() => toggle('')}>
+		<div class="drawer" role="presentation" onclick={() => ui.turn('', !ui.files)}>
 			<ul class="tree" aria-hidden="true" inert>{@render level(first)}</ul>
 		</div>
 	{/if}
@@ -222,6 +202,10 @@
 		outline: 2px solid var(--link);
 		outline-offset: 1px;
 		border-radius: 2px;
+	}
+	/* within the head, as the column cuts what leaves it */
+	h2 button:focus-visible {
+		outline-offset: -2px;
 	}
 	.fold,
 	.file {

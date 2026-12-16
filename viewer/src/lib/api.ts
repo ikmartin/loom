@@ -7,8 +7,8 @@ export type Last = { ok: boolean; seconds: number; message: string; file: string
 /** How an open document stands: whether it compiles now or waits its turn, how its last compile ended, the version of its last good PDF (null before one), that of the source and suggestions a review copy stands for, and why it is a document no longer (`missing`, or a file that begins none now), null while it is one. */
 export type Doc = { compiling: boolean; pdf: number | null; review: number; gone: 'missing' | 'not-document' | null; last: Last | null };
 
-/** `/api/state`: the quilt, by a key of its own; the run of `loom serve` that answers (`run`), another once loom is started again; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, and that of the person's own settings. */
-export type State = { version: number; quilt: string; run?: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; settings?: number; widgets?: Widgets };
+/** `/api/state`: the quilt, by a key of its own; the run of `loom serve` that answers (`run`), another once loom is started again; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, that of what the library's answers are read from, and that of the person's own settings. */
+export type State = { version: number; quilt: string; run?: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; library?: number; settings?: number; widgets?: Widgets };
 
 /** The quilt's HTML files as they run: where they are served (`at`), whether the person lets them on the internet, and, by each load the viewer named, how often a file it loaded was saved and which sites it was kept from. */
 export type Widgets = { at: string; internet: boolean; loads: Record<string, { saved: number; blocked: string[] }> };

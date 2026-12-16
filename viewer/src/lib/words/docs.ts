@@ -49,7 +49,9 @@ export const docs = {
 	tabs: {
 		label: 'Open files',
 		closeHint: (name: string, keys: string, work = false) => `Close ${name}; it opens again from ${work ? 'Library, above the files' : 'the file tree'}. ${keys} closes the tab shown.`,
-		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`,
+		/** How to open a file or, where the library holds one (`works`), a work, as the column and the file tree stand: the column folded away or not, the tree under `Files` open or not. */
+		empty: (folded: boolean, tree: boolean, works: boolean, keys: string) =>
+			`Nothing is open. ${tree ? `Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''}` : `Click Files${folded ? `, in the column ${keys} shows,` : ' in the column'} to show the file tree, and choose a file`} to open it here.${works ? ' Library, above Files, opens a work of your library.' : ''}`,
 		/** Said once at the pane's foot where the quilt was to open on a file no tab shows. */
 		unopened: (file: string, why: 'missing' | 'outside' | 'hidden' | 'kind') => `${settings.openOnWhy(file, why)} Settings › ${settings.sections.documents.name} has the quilt open on it.`,
 		gone: (path: string, why: string, showing: boolean) =>
@@ -85,7 +87,7 @@ export const docs = {
 		open: 'Library',
 		hint: 'Open a work of your library in a tab here, to read beside your files.',
 		label: 'Works of the library',
-		search: 'Find a work by title or author',
+		search: 'Find a work by title, author or key',
 		pdf: (has: boolean) => (has ? 'PDF' : 'no PDF'),
 		none: 'No work matches.',
 		giveHint: 'Keep this PDF as the work’s, to read it here.',

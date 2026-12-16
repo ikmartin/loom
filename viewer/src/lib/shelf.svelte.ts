@@ -3,7 +3,7 @@
 import { send, sendFile, type Answer } from './api';
 import { decode, listed, short, shelfOf, workOf, type Opened, type Shelf, type Work } from './library';
 import { mine } from './mine.svelte';
-import { keep, kept } from './ui.svelte';
+import { keep, kept, ui } from './ui.svelte';
 import { library as words } from './words/library';
 
 /** Which of the works it holds (`listed`) the list shows: all of them, those the document cites, or those loom holds a PDF or source of. */
@@ -24,6 +24,7 @@ const nameOf = (w?: Work) => (w ? short(w) : '');
 const TABS = 'loom.library-tabs';
 const SORT = 'loom.library-sort';
 const PLACES = 'loom.library-places';
+const HOLDS = 'loom.library-holds';
 
 /** What this browser kept under `key`, read as JSON; `fallback` where it kept nothing readable. */
 function keptJson<T>(key: string, fallback: T): T {
@@ -75,6 +76,11 @@ class Library {
 	set marks(on: boolean) {
 		this.#marks = on;
 		keep(MARKS, on ? 'on' : 'off');
+	}
+
+	/** Whether the library holds a work to list: as last read, and until it is read as this browser last knew it for the quilt, so what stands below Docs' Library does not move as the works come. */
+	get holds(): boolean {
+		return this.shelf ? this.shelf.works.some(listed) : kept(`${HOLDS} ${ui.quilt}`) === 'yes';
 	}
 
 	work(id: string): Work | undefined {
@@ -137,8 +143,10 @@ class Library {
 	/** Read the works alone, as Docs needs them; null where they did not come. Until the Library first shows (`load`), its rows are in order each time. */
 	async list(): Promise<Shelf | null> {
 		const got = await shelfOf().catch(() => null);
-		if (got) this.shelf = got;
-		if (got && !this.#restored) this.#resort();
+		if (!got) return null;
+		this.shelf = got;
+		if (ui.quilt) keep(`${HOLDS} ${ui.quilt}`, this.holds ? 'yes' : 'no');
+		if (!this.#restored) this.#resort();
 		return got;
 	}
 

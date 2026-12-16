@@ -97,10 +97,10 @@
 			.catch(() => (asked = ''));
 	});
 
-	// the library's works, which Docs lists and reads too, until the Library shows, which then reads them itself
-	const logs = $derived(connected && now ? `${now.quilt}/${now.records ?? 0}` : '');
+	// the library's works, which Docs lists and reads too, read again as they change, until the Library shows, which then reads them itself
+	const works = $derived(connected && now && kept === now.quilt ? `${now.quilt}/${now.library ?? 0}` : '');
 	$effect(() => {
-		if (logs && !read) void shelf.list();
+		if (works && !read) void shelf.list();
 	});
 
 	// ⌘K's box and the list of works belong to Docs, and close when another view shows

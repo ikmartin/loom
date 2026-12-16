@@ -75,6 +75,21 @@ def test_the_works_a_work_s_results_and_a_node_with_its_neighbours_are_served(se
     assert [h["id"] for h in got["hits"]] == ["q-0003"]
 
 
+def test_the_state_tells_a_change_to_the_library_from_a_comment(served: tuple[int, Path, Session]) -> None:
+    port, quilt, session = served
+    was, deadline = session.state(), time.monotonic() + 5
+    while session.state()["records"] == was["records"] and time.monotonic() < deadline:
+        with (quilt / records.COMMENTS).open("a", encoding="utf-8") as log:
+            log.write("\n")
+        time.sleep(0.1)
+    assert session.state()["records"] > was["records"]
+    assert session.state()["library"] == was["library"]
+    assert _ask(port, "POST", "/api/library/attach", {"work": REF.id, "path": "paper.pdf"})[0] == 200
+    while session.state()["library"] == was["library"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert session.state()["library"] > was["library"]
+
+
 def test_the_person_confirms_a_node_attaches_a_pdf_and_asks_an_agent_from_the_viewer_s_page_alone(
     served: tuple[int, Path, Session],
 ) -> None:

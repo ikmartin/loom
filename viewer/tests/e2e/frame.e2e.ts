@@ -232,6 +232,13 @@ test('Files folds the tree, by a click or the keyboard, counting the files; the 
 	const first = await tree.evaluate((el) => el.querySelector('.row')!.getBoundingClientRect().top - el.getBoundingClientRect().top);
 	expect(first).toBeCloseTo(26.8, 0);
 	const tall = (await head.boundingBox())!.height;
+	// the keyboard's ring stands whole within the column's part, which cuts what leaves it
+	const ring = () =>
+		tree.evaluate((el) => {
+			const [box, part, style] = [el.querySelector('h2 button')!.getBoundingClientRect(), el.getBoundingClientRect(), getComputedStyle(el.querySelector('h2 button')!)];
+			const out = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+			return { style: style.outlineStyle, whole: box.top - out >= part.top && box.left - out >= part.left && box.right + out <= part.right };
+		});
 
 	await head.hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Fold the quilt’s files away. Kept as you leave it.');
@@ -257,6 +264,7 @@ test('Files folds the tree, by a click or the keyboard, counting the files; the 
 	await page.keyboard.press('Enter');
 	await expect(head).toHaveAttribute('aria-expanded', 'false');
 	await expect.poll(height).toBe(16);
+	expect(await ring()).toEqual({ style: 'solid', whole: true });
 	await page.reload();
 	await expect(head).toHaveAttribute('aria-expanded', 'false');
 	await expect(tree.getByRole('button')).toHaveCount(1);
@@ -305,6 +313,26 @@ test('every row of the file tree is one line of 20 pixels, a name too long for t
 	expect(await mark.boundingBox()).toMatchObject({ width: 28, height: 20 });
 	await mark.hover();
 	await expect(page.getByRole('tooltip')).toContainText('Agents may write 01-trees.md.');
+});
+
+test('the tree’s folds are the quilt’s own, not another’s of the same name', async ({ page }) => {
+	const server = await serve(page, { 1: pages }, {}, new Set(), quilt());
+	await page.goto('/');
+	const tree = page.getByRole('region', { name: 'Files' });
+	const head = tree.getByRole('button', { name: /^Files/ });
+	await tree.getByRole('button', { name: '▸ data' }).click();
+	await head.click();
+	await expect(head).toHaveAttribute('aria-expanded', 'false');
+	// another quilt served on the same port, its folder named the same
+	server.next({ quilt: 'another-quilt' });
+	await expect(head).toHaveAttribute('aria-expanded', 'true');
+	await expect(tree.getByRole('button', { name: '▸ data' })).toBeVisible();
+	await page.reload();
+	await expect(tree.getByRole('button', { name: '▸ data' })).toBeVisible();
+	server.next({ quilt: 'a-quilt' });
+	await expect(head).toHaveAttribute('aria-expanded', 'false');
+	await head.click();
+	await expect(tree.getByRole('button', { name: '▾ data' })).toBeVisible();
 });
 
 test('a folder with nothing to open stands in the tree as any folder does, saying it is empty, or that nothing in it is shown and why', async ({ page }) => {

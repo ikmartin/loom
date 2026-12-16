@@ -39,12 +39,12 @@ describe('which works the list holds', () => {
 });
 
 describe('the works Docs lists', () => {
-	it('are the Library’s, by title as it prints, found by words of their titles, authors and years, accents aside', () => {
-		const entry = (id: string, title: string, authors: string, year: string, cited_by_work = false) => ({ ...work(authors, year, title), id, cited_by_work, pdf: null, digested: null }) as unknown as Work;
+	it('are the Library’s, by title as it prints, found by words of their titles, authors, years and keys, accents aside', () => {
+		const entry = (id: string, title: string, authors: string, year: string, cited_by_work = false) => ({ ...work(authors, year, title), id, key: `Key${id}_${year}`, cited_by_work, pdf: null, digested: null }) as unknown as Work;
 		const works = [entry('w', '{W}idgets', 'Smith, Jane', '2024'), entry('e', 'On {\\\'e}tale maps', 'Kova{\\v{c}}, Ana', '2012'), entry('r', 'Remote', 'Smith, Jane', '2001', true)];
 		const ids = (query: string) => found(works, query).map((w) => w.id);
 		expect(ids('')).toEqual(['e', 'w']);
-		expect([ids('kovac etale'), ids('Kovač'), ids('smith 2024'), ids('smith 2012'), ids('remote')]).toEqual([['e'], ['e'], ['w'], [], []]);
+		expect([ids('kovac etale'), ids('Kovač'), ids('smith 2024'), ids('smith 2012'), ids('remote'), ids('keye_2012')]).toEqual([['e'], ['e'], ['w'], [], [], ['e']]);
 	});
 });
 

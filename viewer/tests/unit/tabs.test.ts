@@ -88,6 +88,9 @@ describe('Docs’ tabs', () => {
 		expect(ui.tabs).toEqual(kept);
 		expect(await opens('on a part', 'part.tex')).toEqual([['v1.tex', 'a.md', 'part.tex'], 'part.tex']);
 		expect(ui.tabs.slice(0, 2)).toEqual(kept);
+		// a work of the library keeps its tab beside them, though no file has its name
+		const work = { path: '/library/q-1-ref.pdf', work: { id: 'q-1-ref', name: 'Smith 2024' }, document: false, verbatim: false, source: null };
+		expect(await opens('with a work', 'home.html', null, { tabs: [work, { ...work, path: 'lost.md', work: undefined }], shown: 1 })).toEqual([[work.path, 'home.html'], 'home.html']);
 		expect([await opens('first seen', 'a.md', null, null), ui.unopened]).toEqual([[['a.md'], 'a.md'], null]);
 		expect([await opens('gone', 'gone.html', 'missing'), ui.unopened]).toEqual([[['v1.tex', 'a.md'], 'a.md'], { path: 'gone.html', why: 'missing' }]);
 		expect(await opens('gone, first seen', 'gone.html', 'missing', null)).toEqual([['v1.tex'], 'v1.tex']);

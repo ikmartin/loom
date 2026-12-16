@@ -1,4 +1,4 @@
-// What the frame holds between its parts: the view on screen, the column folded or not, the leader, Docs' tabs (each document and each other file of the quilt opened, the one shown, and each one's Rendered or Verbatim, zoom and place), whether ⌘K's box is open, the reader's zoom, whether it shows the marks and whether the review copy stands beside the paper, the commands Docs offers the leader, and the queue Review shows. The leader, the zoom a tab opens at, the marks and the review copy's place are the person's own settings (`mine.svelte.ts`); the tabs are kept for each quilt by `loom serve` (`/api/tabs`), so that they follow it whatever port serves it; the column's fold is this browser's, and until the person folds or opens the column it starts folded where open it would leave the pages too narrow.
+// What the frame holds between its parts: the view on screen, the column folded or not, which of the file tree's folders are, the leader, Docs' tabs (each document and each other file of the quilt opened, the one shown, and each one's Rendered or Verbatim, zoom and place), whether ⌘K's box is open, the reader's zoom, whether it shows the marks and whether the review copy stands beside the paper, the commands Docs offers the leader, and the queue Review shows. The leader, the zoom a tab opens at, the marks and the review copy's place are the person's own settings (`mine.svelte.ts`); the tabs are kept for each quilt by `loom serve` (`/api/tabs`), so that they follow it whatever port serves it; the column's fold is this browser's, as the tree's folds are for each quilt, and until the person folds or opens the column it starts folded where open it would leave the pages too narrow.
 
 import { describe, readChord, type Chord, type Command } from './leader';
 import { mine } from './mine.svelte';
@@ -11,6 +11,7 @@ import type { Queue } from './words/review';
 
 const COLUMN = 'loom.column';
 const RUN = 'loom.run';
+const TREE = 'loom.tree';
 
 /** A tab of Docs: a file of the quilt by its quilt-relative path; whether it is a document, read as its PDF (`document`); whether it shows Verbatim, the `.tex` file a document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`), and, for an HTML file, the `?…#…` of the link that last opened it (`state`); or a work of the library, read as its PDF alone, by its id and its name when it was opened (`work`), its `path` one no file of the quilt has. */
 export type DocsTab = { path: string; work?: { id: string; name: string }; document: boolean; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null; state?: string };
@@ -78,6 +79,15 @@ export function arrives(run: string): boolean {
 	}
 }
 
+/** What this browser keeps of every quilt's file tree, by the quilt's key: each folder opened (true) or folded (false). */
+function trees(): Record<string, Record<string, boolean>> {
+	try {
+		return (JSON.parse(kept(TREE) ?? '{}') as Record<string, Record<string, boolean>> | null) ?? {};
+	} catch {
+		return {};
+	}
+}
+
 class Ui {
 	view = $state<View>('docs');
 	/** The column's fold as the person last set it; null before they have, when it follows the window (`narrow`). */
@@ -86,6 +96,16 @@ class Ui {
 	narrow = $state(typeof window !== 'undefined' && narrowAt(window.innerWidth));
 	get folded(): boolean {
 		return this.#chosen ? this.#chosen === 'folded' : this.narrow;
+	}
+	/** The folders of the file tree the person opened or folded, by path, the tree whole being the folder at ''; kept for the quilt by this browser. */
+	tree = $state.raw<Record<string, boolean>>({});
+	/** Whether the tree whole is open, as it is until the person folds it. */
+	get files(): boolean {
+		return this.tree[''] ?? true;
+	}
+	turn(path: string, open: boolean): void {
+		this.tree = { ...this.tree, [path]: open };
+		keep(TREE, JSON.stringify({ ...trees(), [this.#quilt]: this.tree }));
 	}
 	get leader(): Chord {
 		return readChord(mine.settings.reader.leader);
@@ -193,6 +213,7 @@ class Ui {
 		this.#shown = was?.shown ?? -1;
 		this.#first = !was;
 		this.goal = null;
+		this.tree = trees()[quilt] ?? {};
 		this.#quilt = quilt;
 	}
 

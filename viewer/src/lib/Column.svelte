@@ -5,11 +5,11 @@
 	import FileTree from './FileTree.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { describe, KEYS } from './leader';
-	import { carriesFiles, listed } from './library';
+	import { carriesFiles } from './library';
 	import LibraryColumn from './LibraryColumn.svelte';
 	import Settings from './Settings.svelte';
 	import { shelf } from './shelf.svelte';
-	import { keep, kept, ui } from './ui.svelte';
+	import { ui } from './ui.svelte';
 	import { named } from './documents';
 	import { docs } from './words/docs';
 	import { frame as words, VIEWS } from './words/frame';
@@ -23,12 +23,6 @@
 		e.preventDefault();
 		if (e.type === 'drop') void adding.files([...e.dataTransfer!.files]);
 	}
-	/** Whether the library holds a work to open in Docs: as last read, and until it is read as this browser last knew it for the quilt, so the tree below Library does not move as the works come. */
-	const WORKS = 'loom.works';
-	const holds = $derived(shelf.shelf ? shelf.shelf.works.some(listed) : !!listing && kept(`${WORKS} ${listing.quilt}`) === 'some');
-	$effect(() => {
-		if (shelf.shelf && listing) keep(`${WORKS} ${listing.quilt}`, holds ? 'some' : 'none');
-	});
 	const keys = $derived(`${describe(ui.leader)} ${KEYS.tree}`);
 </script>
 
@@ -77,7 +71,7 @@
 		{@render names('below')}
 		<div class="part">
 			{#if ui.view === 'docs' && listing}
-				{#if holds}
+				{#if shelf.holds}
 					<button class="works" class:on={ui.picking} aria-haspopup="dialog" aria-expanded={ui.picking} aria-controls="docs-works" use:hovercard={{ text: docs.works.hint, place: 'beside', delay: QUICK }} onclick={() => (ui.picking = !ui.picking)}>{docs.works.open}</button>
 				{/if}
 				<FileTree {listing} />
@@ -202,7 +196,7 @@
 		font-size: 12px;
 		text-align: left;
 		color: var(--ink-soft);
-		background: var(--neutral-wash);
+		background: none;
 		border: 0;
 		border-radius: 4px;
 		cursor: pointer;
@@ -210,6 +204,7 @@
 	.works:hover,
 	.works.on {
 		color: var(--ink);
+		background: var(--neutral-wash);
 	}
 	.queues h2 {
 		margin: 0 0 4px;
