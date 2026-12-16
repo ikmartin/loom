@@ -78,7 +78,7 @@ export const review = {
 	closed: (called = '') => `Resolved by an ${signed('agent', '', called)}:`,
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
 	/** Atop the decided queue. */
-	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
+	decided: (n: number, own = false) => (n ? `Decided${own ? ' by you' : ''} in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : own ? 'You decided nothing in the last seven days.' : 'Nothing decided in the last seven days.'),
 	/** Review's column, its documents: its head, every one of them, and the hover card of each. */
 	papers: {
 		head: 'Documents',

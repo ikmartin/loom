@@ -202,7 +202,7 @@
 <section class="review" aria-label={words.name} bind:this={section}>
 	<header>
 		<p class="whole">
-			<span class="yours">{!list ? words.loading : deciding ? words.decided(ui.counts.decided ?? 0) : words.whole(ui.counts)}</span>
+			<span class="yours">{!list ? words.loading : deciding ? words.decided((ui.counts.decided ?? 0) - (own ? theirs : 0), own && theirs > 0) : words.whole(ui.counts)}</span>
 			{#if list && !deciding && words.agents(ui.counts, works, answers)}{' '}<span class="agents">{words.agents(ui.counts, works, answers)}</span>{/if}
 		</p>
 		{#if ui.narrowed || (ui.queue !== 'all' && !deciding)}<p class="only">{words.only(ui.queue === 'all' || deciding ? '' : words.queues[ui.queue], ui.narrowed)}</p>{/if}

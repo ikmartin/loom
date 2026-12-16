@@ -75,6 +75,7 @@ test('Review keeps the comments for agents out of what waits for the person, wit
 	await expect(page.locator('.only').first()).toHaveText('Not listed: 3 comments agents resolved on cold.tex, which is not compiled here or no longer in the quilt.');
 	await page.getByRole('button', { name: 'Show only what you decided' }).click();
 	await expect(row).toHaveCount(0);
+	await expect(page.locator('p.whole')).toHaveText('You decided nothing in the last seven days.');
 	await page.getByRole('button', { name: 'Show what agents resolved too (1)' }).click();
 	await row.getByRole('button', { name: 'Show what it stands on' }).click();
 	await expect(row.locator('.body')).toContainText('The bound is off by one.');
