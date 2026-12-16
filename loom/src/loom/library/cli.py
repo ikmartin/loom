@@ -228,7 +228,7 @@ def add_(what: tuple[str, ...], another: bool, quilt: Path) -> None:
             click.echo("Kept.")
     rows = [r for r in rows if another or not r["held"]]
     while rows:
-        shown = [add.rekey(r["entry"], r["free"]) for r in rows]
+        shown = [bib.rekey(r["entry"], r["free"]) for r in rows]
         for r, text in zip(rows, shown, strict=True):
             click.echo(f"\n{text}" + (f"  with {r['file'].name}\n" if "file" in r else ""), nl=False)
         blank = sum(r["untitled"] for r in rows)

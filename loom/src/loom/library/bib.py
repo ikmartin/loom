@@ -1,6 +1,6 @@
 """BibTeX entries, read from a bibliography's text: each entry's type, key and fields, and the entry standing alone, as a reference's body holds it (`docs/specs/nodes.md` §7).
 
-An entry is kept as the file writes it, unless it names an `@string` abbreviation, which is then written out in an entry loom sets down afresh; a month's abbreviation (`jan` to `dec`), which BibTeX's styles define, is left. `@comment` and `@preamble` are passed over, and an entry that does not read is left out.
+An entry is kept as the file writes it, unless it names an `@string` abbreviation, which is then written out in an entry loom sets down afresh; a month's abbreviation (`jan` to `dec`), which BibTeX's styles define, is left. `@comment` and `@preamble` are passed over, and an entry that does not read is left out, one whose braces never close up to the next line that begins an entry.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 #: How a DOI that arXiv mints for one of its numbers begins.
 MINTED = "10.48550/arxiv."
+_BEGINS = re.compile(r"(?m)^[ \t]*@\s*\w+\s*[{(]")
 
 
 @dataclass(frozen=True)
@@ -51,12 +52,16 @@ def pieces(text: str) -> Iterator[tuple[str, Entry | None]]:
             yield text[at:start].strip(), None
         kind = m[1]
         end = _closing(text, m.end() - 1, m[2])
-        at = end + 1 if end > 0 else len(text)
-        inner = text[m.end() : end] if end > 0 else ""
-        if kind.lower() in ("comment", "preamble"):
+        if end < 0:  # the next line that begins an entry is taken to begin one
+            after = _BEGINS.search(text, m.end())
+            end = (after.start() if after else len(text)) - 1
+            at = end + 1
+            if kind.lower() not in ("comment", "preamble"):
+                yield text[start:at].strip(), None
             continue
-        if end < 0:
-            yield text[start:], None
+        at = end + 1
+        inner = text[m.end() : end]
+        if kind.lower() in ("comment", "preamble"):
             continue
         if kind.lower() == "string":
             name, _, value = inner.partition("=")
@@ -90,6 +95,25 @@ def decoded(data: bytes) -> str:
 def write(kind: str, key: str, fields: dict[str, str]) -> str:
     """An entry loom sets down, its fields in the order given, one a line."""
     return "\n".join([f"@{kind}{{{key},", *(f"  {name} = {{{value}}}," for name, value in fields.items()), "}"]) + "\n"
+
+
+def rekey(entry: str, key: str) -> str:
+    """An entry's text with `key` as its key."""
+    return re.sub(r"^(\s*@\s*\w+\s*[{(]\s*)[^,\s]+", lambda m: f"{m[1]}{key}", entry, count=1)
+
+
+def free(key: str, taken: set[str]) -> str:
+    """`key`, or where it is one of `taken`, lower case, the first of `a` to `z`, then `2`, `3` and on, after it that is not."""
+    ends: list[str] = ["", *"abcdefghijklmnopqrstuvwxyz", *map(str, range(2, len(taken) + 3))]
+    return next(f"{key}{x}" for x in ends if (key + x).casefold() not in taken)
+
+
+def having(entry: str, fields: dict[str, str]) -> str:
+    """An entry's text with `fields` set at its end."""
+    text = entry.rstrip()
+    head = text[:-1].rstrip()
+    said = "".join(f"\n  {name} = {{{value}}}," for name, value in fields.items())
+    return f"{head}{'' if head.endswith(',') else ','}{said}\n{text[-1]}\n" if fields else entry
 
 
 def ids(entry: Entry) -> dict[str, str]:

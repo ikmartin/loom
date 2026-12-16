@@ -77,7 +77,7 @@ def read(quilt: Path, text: str, *, file: bool = False, origin: str = "bibtex") 
     Returns
     -------
     list of dict
-        Each as `_row` makes one; or a `problem` with the `text` it is about: `entry` that does not read, `unknown`, a line naming nothing loom recognises, or `empty`, a file with no entry.
+        Each as `_row` makes one; or a `problem` with the whole `text` it is about: `entry` that does not read, `unknown`, a line naming nothing loom recognises or what looks like an identifier and is none, or `empty`, a file with no entry.
     """
     if len(text) > TEXT:
         raise records.Refused("too-large", f"a text is read up to {TEXT >> 20} MB")
@@ -86,11 +86,11 @@ def read(quilt: Path, text: str, *, file: bool = False, origin: str = "bibtex") 
         if e is not None and len(raw) <= ENTRY:
             rows.append(_row(held, e, origin))
         elif raw.startswith("@"):
-            rows.append({"problem": "entry", "text": raw.splitlines()[0][:80]})
+            rows.append({"problem": "entry", "text": raw})
         elif not file:
             found, other = lookup.identifiers(raw)
             rows += [{**_row(held, _blank({"eprint": v, "archiveprefix": "arXiv"} if k == "arxiv" else {"doi": v}), "hand"), "lookup": [k, v]} for k, v in found]  # fmt: skip
-            rows += [{"problem": "unknown", "text": x[:80]} for x in other]
+            rows += [{"problem": "unknown", "text": x} for x in other]
     return rows or [{"problem": "empty", "text": ""}]
 
 
@@ -157,7 +157,7 @@ def add(quilt: Path, items: list[dict[str, Any]], *, by: str) -> list[dict[str, 
                 out.append({"error": "held", "row": row})
                 continue
             key = row["free"] if row["held"] else row["key"]
-            body = rekey(row["entry"], key)
+            body = bib.rekey(row["entry"], key)
             if item.get("from") != "bibtex":  # the fields of loom's own blank entry left so
                 body = re.sub(r"(?m)^ *\w+ = \{\},\n", "", body)
             copy = held.lib.nodes.get(row.get("copy", ""))
@@ -196,23 +196,12 @@ def clean(text: str) -> str:
     return re.sub(r"(?m)^(\s*@\s*(?!comment|string|preamble)\w+\s*\{)\s*(?=,)", rf"\1{UNNAMED}", text)
 
 
-def rekey(entry: str, key: str) -> str:
-    """An entry's text with `key` as its key."""
-    return re.sub(r"^(\s*@\s*\w+\s*[{(]\s*)[^,\s]+", lambda m: f"{m[1]}{key}", entry, count=1)
-
-
 def key_for(e: bib.Entry) -> str:
     """The key Better BibTeX's default makes: the first author's surname in lower case, the title's first three words that are not function words, capitalised, and the year; `UNNAMED` where neither author nor title gives a letter."""
     ascii_: list[list[str]] = [[w for x in pdfs.words_of(v) if (w := re.sub(r"[^a-z0-9]", "", x))] for v in (pdfs.surname_of(e.fields.get("author", "")), e.fields.get("title", ""))]  # fmt: skip
     short = "".join(w.capitalize() for w in [w for w in ascii_[1] if w not in FUNCTION_WORDS][:3])
     made = "".join(ascii_[0]) + short
     return made + "".join(re.findall(r"^\d{4}", bib.year(e))) if re.search("[a-z]", made, re.I) else UNNAMED
-
-
-def _free(key: str, taken: set[str]) -> str:
-    """`key`, or where it is taken the first of `a` to `z`, then `2`, `3` and on, after it that is not."""
-    ends: list[str] = ["", *"abcdefghijklmnopqrstuvwxyz", *map(str, range(2, len(taken) + 3))]
-    return next(f"{key}{x}" for x in ends if (key + x).casefold() not in taken)
 
 
 def _blank(fields: dict[str, str]) -> bib.Entry:
@@ -231,7 +220,7 @@ def _row(held: Shelf, e: bib.Entry, origin: str) -> dict[str, Any]:
     found = held.same(e, key=own)
     copy = found[0].id if found and found[0].id in held.copies else ""
     taken = {k for k, w in held.keys.items() if w.id != copy} | held.taken
-    key: str = _free(e.key if own else key_for(e), taken)
+    key: str = bib.free(e.key if own else key_for(e), taken)
     shown = e.key if own and found and not copy else key
     title = next((e.fields[k] for k in ("title", "booktitle", "note") if e.fields.get(k, "").strip()), "")
-    return {"entry": rekey(e.text, shown), "from": origin, "key": shown, "title": title, "authors": e.fields.get("author") or e.fields.get("editor", ""), "year": bib.year(e), "untitled": not title, "held": _held(*found) if found and not copy else None, "free": key, **({"copy": copy} if copy else {})}  # fmt: skip
+    return {"entry": bib.rekey(e.text, shown), "from": origin, "key": shown, "title": title, "authors": e.fields.get("author") or e.fields.get("editor", ""), "year": bib.year(e), "untitled": not title, "held": _held(*found) if found and not copy else None, "free": key, **({"copy": copy} if copy else {})}  # fmt: skip

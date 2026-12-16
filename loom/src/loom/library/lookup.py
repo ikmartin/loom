@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import http.client
 import ipaddress
+import itertools
 import json
 import re
 import socket
@@ -27,9 +28,11 @@ ARXIV = "https://export.arxiv.org"
 DOI = "https://doi.org"
 DOI_STAND_IN = "LOOM_DOI"
 #: The most bytes an answer may hold, and the seconds it may take.
-MOST, SECONDS = 4 * 1024 * 1024, 30
+MOST, SECONDS = 256 * 1024, 30
 #: The most numbers arXiv is asked for at once.
-BATCH = 50
+BATCH = 25
+#: The most characters of a title it gives that are kept.
+TITLE = 1000
 #: The setting each kind of identifier is looked up under.
 SWITCH = {"arxiv": "fetch", "doi": "doi"}
 
@@ -38,6 +41,10 @@ _ARXIV = re.compile(rf"(?:arxiv:\s*|(?:https?://)?(?:www\.|export\.)?arxiv\.org/
 _DOI = re.compile(r"(?:doi:?\s*|(?:https?://)?(?:dx\.|www\.)?doi\.org/)?(10\.\d{4,9}/\S+)", re.I)
 #: Where a list of identifiers breaks: at a space, unless a label stands before it, and at a comma or semicolon an identifier follows.
 _BREAK = re.compile(rf"(?<!arxiv:)(?<!doi:)\s+|[,;]\s*(?=(?:https?:|doi|arxiv|10\.\d{{4}}|{_NUMBER}))", re.I)
+#: What is written as an identifier, whether or not it is one.
+_LIKE = re.compile(
+    r"(?=.*\d)(?:.*\barxiv(?:\.org/|:)|.*\bdoi(?:\.org/|:)|.*\b10\.\d{4,9}/|\W*\d{4}\.\d{3,6}(?:v\d+)?\W*$)", re.I
+)
 _TAG = re.compile(r"</?(?:\w+:)?[a-z][a-z0-9]*(?:\s[^<>]*)?/?>", re.I)
 _ATOM = {"a": "http://www.w3.org/2005/Atom", "x": "http://arxiv.org/schemas/atom"}
 _TYPES = {"article-journal": "article", "journal-article": "article", "book": "book", "monograph": "book", "chapter": "incollection", "book-chapter": "incollection", "paper-conference": "inproceedings", "proceedings-article": "inproceedings", "thesis": "phdthesis", "dissertation": "phdthesis", "report": "techreport"}  # fmt: skip
@@ -59,14 +66,14 @@ def recognise(text: str) -> tuple[str, str] | None:
 
 
 def identifiers(text: str) -> tuple[list[tuple[str, str]], list[str]]:
-    """Every identifier a text holds, each once, in order, and each line that holds none."""
+    """Every identifier a text holds, each once, in order; and each line that holds none, with what is written as one on any other line and is none."""
     found: dict[tuple[str, str], None] = {}
-    other = []
+    other = list[str]()
     for line in filter(None, map(str.strip, text.splitlines())):
-        got = [g for part in _BREAK.split(line) if part and (g := recognise(part))]
+        parts = [(part, recognise(part)) for part in _BREAK.split(line) if part]
+        got = [g for _, g in parts if g]
         found.update(dict.fromkeys(got))
-        if not got:
-            other.append(line)
+        other += [part for part, g in parts if not g and _LIKE.match(part)] if got else [line]
     return list(found), other
 
 
@@ -94,7 +101,16 @@ def look_up(kind: str, values: list[str]) -> list[tuple[str, str, dict[str, str]
             got = _arxiv(some) if kind == "arxiv" else [_doi(some[0])]
         except urllib.error.HTTPError as no:
             got = [None] * len(some) if no.code in (404, 410) else ["unanswered"] * len(some)
-        except (OSError, ValueError, http.client.HTTPException, ET.ParseError, AttributeError, TypeError, LookupError):
+        except (
+            OSError,
+            ValueError,
+            http.client.HTTPException,
+            ET.ParseError,
+            AttributeError,
+            TypeError,
+            LookupError,
+            RecursionError,
+        ):
             got = ["unanswered"] * len(some)  # no network, or an answer that is not what the service gives
         out += [("missing", "", {}) if g is None else ("unanswered", "", {}) if isinstance(g, str) else ("found", *g) for g in got]  # fmt: skip
     return out
@@ -117,7 +133,7 @@ def _arxiv(numbers: list[str]) -> list[Any]:
         if named and said("a:title"):
             primary = entry.find("x:primary_category", _ATOM)
             names = [_name(plain(a.text or "")) for a in entry.iterfind("a:author/a:name", _ATOM)]
-            fields = {"author": " and ".join(filter(None, names)), "title": said("a:title"), "year": said("a:published")[:4], "eprint": "", "archiveprefix": "arXiv", "primaryclass": plain(primary.get("term", "")) if primary is not None else "", "doi": said("x:doi"), "note": said("x:journal_ref")}  # fmt: skip
+            fields = {"author": " and ".join(filter(None, names)), "title": plain(entry.findtext("a:title", "", _ATOM)[:TITLE]), "year": said("a:published")[:4], "eprint": "", "archiveprefix": "arXiv", "primaryclass": plain(primary.get("term", "")) if primary is not None else "", "doi": said("x:doi"), "note": said("x:journal_ref")}  # fmt: skip
             found[re.sub(r"v\d+$", "", named[1].lower())] = fields
     out: list[Any] = []
     for n in numbers:
@@ -133,7 +149,7 @@ def _doi(doi: str) -> tuple[str, dict[str, str]] | None:
 
     def said(name: str) -> str:
         value = data.get(name) or ""
-        return plain(value[0] if isinstance(value, list) else value)
+        return plain(str(value[0] if isinstance(value, list) else value)[:TITLE])
 
     def people(name: str) -> str:
         each = []
@@ -146,7 +162,7 @@ def _doi(doi: str) -> tuple[str, dict[str, str]] | None:
 
     kind = _TYPES.get(str(data.get("type")), "misc")
     when = data.get("issued") or data.get("published") or {}
-    year = str((when.get("date-parts") or [[""]])[0][0] or "")
+    year = str(((when.get("date-parts") or [[]])[0] or [""])[0] or "")
     venue = {"article": "journal", "incollection": "booktitle", "inproceedings": "booktitle"}.get(kind, "howpublished")
     fields = {"author": people("author"), "editor": people("editor"), "title": said("title"), venue: said("container-title"), "volume": said("volume"), "number": said("issue"), "pages": re.sub(r"(?<=\d)-(?=\d)", "--", said("page")), "publisher": said("publisher") if kind != "article" else "", "year": year if re.fullmatch(r"\d{4}", year) else "", "doi": doi}  # fmt: skip
     return (kind, {k: v for k, v in fields.items() if v}) if fields["title"] else None
@@ -157,7 +173,7 @@ def plain(value: object) -> str:
     text = html.unescape(_TAG.sub("", str(value)))
     text = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", " ", text).split())
     text = re.sub(r"(?<!\\)([&%#])", r"\\\1", text)
-    depth = [text[:i].count("{") - text[:i].count("}") for i, c in enumerate(text, 1) if c in "{}"]
+    depth = list(itertools.accumulate((c == "{") - (c == "}") for c in text))
     if depth and (min(depth) < 0 or depth[-1]):
         text = re.sub(r"\\?[{}]", "", text)
     return text.rstrip("\\ ")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,6 +34,7 @@ class Services:
     def __init__(self) -> None:
         self.papers, self.dois = {"2401.01234", "math/0601001"}, {"10.1007/s00222-022-01": CSL}
         self.asked: list[tuple[str, dict[str, str]]] = []
+        self.raw: dict[str, str] = {}  # a DOI's answer, as it stands
         self.to: dict[str, str] = {}  # a DOI sent on to another address
 
 
@@ -55,7 +57,7 @@ def services(monkeypatch: pytest.MonkeyPatch) -> Iterator[Services]:
                 self.send_header("Location", known.to[doi])
                 return self.end_headers()
             elif doi in known.dois:
-                data = json.dumps(known.dois[doi])
+                data = known.raw.get(doi) or json.dumps(known.dois[doi])
             self.send_response(200 if data is not None else 404)
             self.end_headers()
             self.wfile.write((data or "").encode())
@@ -161,6 +163,39 @@ def test_an_answer_too_long_or_not_the_service_s_is_no_answer(tmp_path: Path, se
     services.dois[doi] = CSL
     monkeypatch.setattr(lookup, "MOST", 10)
     assert add.look_up(tmp_path, "doi", [doi]) == [{"state": "unanswered"}]
+
+
+def test_a_broken_entry_costs_no_other_and_what_does_not_read_is_kept_whole(tmp_path: Path) -> None:
+    broken = "@article{b,\n  title = {Lost {brace},\n  year = 2001,\n}"
+    text = f"@misc{{a, title={{A}}}}\n{broken}\n  @misc{{c, title={{C}}}}\n@comment{{never closed\n@misc{{d, title={{D}}}}\n@misc{{e e, title={{E}}}}"  # fmt: skip
+    assert [e.key for e in bib.read(text)] == ["a", "c", "d"]
+    rows = add.read(tmp_path, text, file=True)
+    assert [r.get("key", r.get("problem")) for r in rows] == ["a", "entry", "c", "d", "entry"]
+    assert rows[1]["text"] == broken and rows[4]["text"] == "@misc{e e, title={E}}"
+    long = "a note of no use " * 20
+    assert add.read(tmp_path, long) == [{"problem": "unknown", "text": long.strip()}]
+
+
+def test_what_is_written_as_an_identifier_and_is_none_is_named_beside_good_ones(tmp_path: Path) -> None:
+    found, other = lookup.identifiers("2401.01234, 2413.01234 10.1007/x arXiv:2401.012 https://doi.org/10.1\n[1] J. Smith, Widgets, vol. 10.2, arXiv:2209.04321, 2024.")  # fmt: skip
+    assert found == [("arxiv", "2401.01234"), ("doi", "10.1007/x"), ("arxiv", "2209.04321")]
+    assert other == ["2413.01234", "arXiv:2401.012", "https://doi.org/10.1"]
+
+
+def test_an_answer_of_any_shape_is_bounded(tmp_path: Path, services: Services) -> None:
+    def asked(**said: Any) -> dict[str, Any]:
+        services.dois["10.1007/x"] = {**CSL, **said}
+        return add.look_up(tmp_path, "doi", ["10.1007/x"])[0]
+
+    for parts in ([], [[]], [[None]], None):
+        got = asked(issued={"date-parts": parts})
+        assert (got["state"], got["year"], got["title"]) == ("found", "", "On gadget towers")
+    assert len(asked(title="{}" * 40000)["title"]) == lookup.TITLE
+    assert asked(abstract="x" * lookup.MOST) == {"state": "unanswered"}
+    services.raw["10.1007/x"] = "[" * 100000 + "]" * 100000
+    assert add.look_up(tmp_path, "doi", ["10.1007/x"]) == [{"state": "unanswered"}]
+    began = time.perf_counter()
+    assert lookup.plain("{}" * 100000) == "{}" * 100000 and time.perf_counter() - began < 5
 
 
 def test_a_pdf_is_known_by_the_identifier_it_states_else_by_its_title_and_authors(tmp_path: Path) -> None:
