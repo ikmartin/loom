@@ -1,4 +1,4 @@
-// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page, in its variant's look (`looks.ts`): each comment's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing. A comment for agents is drawn quieter than the person's (`quiet`).
+// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page, in its variant's look (`looks.ts`): each comment's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing. A comment for agents is drawn quieter than the person's (`quiet`), and where several stand on the same words one line is drawn for all.
 
 import type { Box, Report, Records } from './api';
 import { lookOf, type Look, type Variant } from './looks';
@@ -15,7 +15,12 @@ export type Mark = {
 	look: Look;
 	/** Whether it is a comment for agents, drawn quieter and stepped through only when asked. */
 	quiet?: boolean;
+	/** Whether another quiet mark's line covers its own, which is then not drawn. */
+	covered?: boolean;
 };
+
+/** The classes a mark is drawn with. */
+export const classes = (m: Mark) => `mark ${m.kind} look-${m.look.style}${m.quiet ? ' quiet' : ''}${m.covered ? ' covered' : ''}`;
 
 /** Points a mark reaches past its words' boxes. */
 export const PAD = 1;
@@ -46,6 +51,9 @@ export function marksOf(records: Records | null, report: Report | null, variants
 		const drawn = n.boxes.length ? n.boxes.map((b) => at(b, n.id, 'comment', look)) : n.state === 'whole' || n.state === 'placed' ? tab(n, 'whole', look) : [];
 		out.push(...(n.agents ? drawn.map((m) => ({ ...m, quiet: true })) : drawn));
 	}
+	const quiet = out.filter((m) => m.quiet);
+	const covers = (a: Mark, b: Mark) => a.page === b.page && Math.abs(a.bottom - b.bottom) < 1 && a.left <= b.left && a.right >= b.right;
+	quiet.forEach((m, i) => (m.covered = quiet.some((o, j) => o !== m && covers(o, m) && (j < i || !covers(m, o))) || undefined));
 	for (const s of records.suggestions) {
 		const look = lookOf('suggestion', s.variant, variants);
 		if (s.state === 'placed') out.push(...s.boxes.map((b) => at(b, s.id, 'suggestion', look)));

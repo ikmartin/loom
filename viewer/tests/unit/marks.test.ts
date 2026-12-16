@@ -36,6 +36,14 @@ describe('records at rest', () => {
 		expect(marksOf(records, report).map((m) => [m.id, !!m.quiet])).toEqual([['m-1', true], ['m-2', true], ['m-3', false], ['s-1', false]]);
 	});
 
+	it('several comments for agents on the same words are drawn as one line, the widest’s, and one for agents never hides the person’s', () => {
+		const on = (id: string, left: number, right: number, agents = true, bottom = 590) => ({ ...comment(id, 'placed', [[2, left, bottom, right, bottom + 10]]), agents });
+		const of = (...comments: Comment[]) => marksOf({ comments, suggestions: [], problems: [] }, report).filter((m) => m.covered).map((m) => m.id);
+		expect(of(on('m-1', 100, 200), on('m-2', 100, 200), on('m-3', 100, 200))).toEqual(['m-2', 'm-3']);
+		expect(of(on('m-1', 120, 160), on('m-2', 100, 200))).toEqual(['m-1']);
+		expect(of(on('m-1', 100, 200), on('m-2', 100, 200, true, 560), on('m-3', 100, 200, false))).toEqual([]);
+	});
+
 	it('anchor a card at its words, else at the head of what it stands on, else at its result’s head, else nowhere', () => {
 		expect(anchorOf({ boxes: [[2, 100, 590, 200, 600]], result: 3 }, report)).toEqual({ page: 2, y: 600 });
 		expect(anchorOf({ boxes: [], result: 3, at: { page: 3, y: 500 } }, report)).toEqual({ page: 3, y: 500 + HEAD.above });

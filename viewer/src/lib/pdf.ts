@@ -4,7 +4,7 @@ import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPagePro
 import type { Records, Report } from './api';
 import { markup, NOTES } from './icons';
 import { vars, type Variant } from './looks';
-import { marksOf } from './marks';
+import { classes, marksOf } from './marks';
 import { docs } from './words/docs';
 import { ABOVE, boxes, CELL, cellFor, EDGE, glyphAt, inkColumns, NEAR } from './outline';
 import { MARGIN as PLACE } from './lines';
@@ -427,7 +427,7 @@ function paint(records: Records | null, variants: Variant[], report: Report | nu
 		const [x1, y1] = v.convertToViewportPoint(m.left, m.bottom);
 		const [x2, y2] = v.convertToViewportPoint(m.right, m.top);
 		const el = document.createElement('div');
-		el.className = `mark ${m.kind} look-${m.look.style}${m.quiet ? ' quiet' : ''}`;
+		el.className = classes(m);
 		el.dataset.record = m.id;
 		el.style.cssText = vars(m.look);
 		Object.assign(el.style, {

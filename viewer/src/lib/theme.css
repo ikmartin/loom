@@ -388,7 +388,12 @@ button.tab:focus-visible {
 }
 /* a comment for agents: a dotted line under its words, in its look's colour, and no band */
 .reader .mark.quiet {
-	background: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 5px) 0 100% / 100% 1.5px no-repeat;
+	background: none;
+	border-bottom: 2px dotted var(--line);
+	border-radius: 0;
+}
+.reader .mark.covered {
+	border-color: transparent;
 }
 .look-sample {
 	padding: 1px 3px;
