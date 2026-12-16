@@ -2,8 +2,8 @@
 
 import type { Block, Point } from './api';
 
-/** A work as the list shows it: its entry's key, title (or, for an entry a paper's own bibliography printed, its note), authors (as BibTeX writes them) and year, whether a digest made it from a digested work's bibliography, its arXiv number, its kept PDF's hash, whether loom holds its TeX source, how many statements it has (stubs among them), how many of those the quilt's documents cite are not read, when it was last digested, and whether it was ever digested whole. */
-export type Work = { id: string; key: string; title: string; authors: string; year: string; cited_by_work: boolean; arxiv: string; pdf: string | null; tex: boolean; results: number; stubs: number; cited_unread: number; proofs: number; digested: string | null; whole: boolean };
+/** A work as the list shows it: its entry's key, title (or, for an entry a paper's own bibliography printed, its note), authors (as BibTeX writes them) and year, whether a digest made it from a digested work's bibliography, its arXiv number, its kept PDF's hash, whether loom holds its TeX source, how many statements it has (stubs among them), how many of those the quilt's documents cite are not read, when it was last digested, whether it was ever digested whole, its entry as loom keeps it, and whether it may be taken out, as one added by hand that nothing rests on. */
+export type Work = { id: string; key: string; title: string; authors: string; year: string; cited_by_work: boolean; arxiv: string; pdf: string | null; tex: boolean; results: number; stubs: number; cited_unread: number; proofs: number; digested: string | null; whole: boolean; entry: string; removable: boolean };
 /** A citation in a document of the quilt, as `/api/library/rests` gives it: the node cited, the document, its file and line, and the result of the document it stands in, or whose proof it stands in; null in prose. */
 export type Rest = Brief & { document: string; file: string; line: number; within: { result: string; note: string; proof: boolean } | null };
 /** A task the person asked of an agent in the library, and how it stands. */
@@ -17,7 +17,7 @@ export type Brief = { id: string; head: string; stub: boolean; work: string; num
 /** One of a work's results, in the paper's order, with how its confirmations stand and, where its digest's compile made the kept PDF, where TeX set it there. */
 export type Row = Brief & { taxon: string; title: string; label: string; pages: string; proofs: string[]; matches?: Standing; lean?: Standing; start?: Point; stop?: Point | null };
 /** `/api/library/work`: a work with its entry, its results and the text block of its kept PDF where its places are known. */
-export type Opened = Work & { entry: string; nodes: Row[]; block: Block | null; waiting: Record<string, string> };
+export type Opened = Work & { nodes: Row[]; block: Block | null; waiting: Record<string, string> };
 /** A confirmation of a node: how it stands, its id and time, what changed since, and the Lean declarations it names. */
 export type Said = { state: Standing; id: string | null; changed: string[]; time: string | null; lean: string[] };
 /** `/api/library/node`: a node's header, body and hash, how it was made (`extracted`, `transcribed`, `edited`, `another hand`), its neighbours, its confirmations and its work's macros. */

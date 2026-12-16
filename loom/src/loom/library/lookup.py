@@ -117,12 +117,12 @@ def _arxiv(numbers: list[str]) -> list[Any]:
         if named and said("a:title"):
             primary = entry.find("x:primary_category", _ATOM)
             names = [_name(plain(a.text or "")) for a in entry.iterfind("a:author/a:name", _ATOM)]
-            fields = {"author": " and ".join(filter(None, names)), "title": said("a:title"), "year": said("a:published")[:4], "archiveprefix": "arXiv", "primaryclass": plain(primary.get("term", "")) if primary is not None else "", "doi": said("x:doi"), "note": said("x:journal_ref")}  # fmt: skip
+            fields = {"author": " and ".join(filter(None, names)), "title": said("a:title"), "year": said("a:published")[:4], "eprint": "", "archiveprefix": "arXiv", "primaryclass": plain(primary.get("term", "")) if primary is not None else "", "doi": said("x:doi"), "note": said("x:journal_ref")}  # fmt: skip
             found[re.sub(r"v\d+$", "", named[1].lower())] = fields
     out: list[Any] = []
     for n in numbers:
         got = found.get(re.sub(r"v\d+$", "", n))
-        out.append(("misc", {k: v for k, v in {"eprint": n, **got}.items() if v}) if got else None)
+        out.append(("misc", {k: v for k, v in {**got, "eprint": n}.items() if v}) if got else None)
     return out
 
 

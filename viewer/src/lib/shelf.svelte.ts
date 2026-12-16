@@ -1,6 +1,6 @@
 // What the Library holds between its parts: the works as loom serve last gave them, the tabs open (the list of works leftmost, then each work opened) and which shows, the list's filter, search and sort, the order its rows stand in, each opened work's answer, the result the column asks a work's tab to show, whether the digest marks are on, the act under way on each work, and the one message the last act left. Rows keep their order while the works change under them, until the person sorts, filters or searches again. The marks start off and, once turned on, are this browser's to keep, as are which works are open in tabs.
 
-import { send, type Answer } from './api';
+import { send, sendFile, type Answer } from './api';
 import { decode, listed, short, shelfOf, workOf, type Opened, type Shelf, type Work } from './library';
 import { mine } from './mine.svelte';
 import { keep, kept } from './ui.svelte';
@@ -16,8 +16,8 @@ export const FILTERS: Record<Filter, (w: Work, cited: Set<string>) => boolean> =
 export type Column = 'title' | 'authors' | 'year' | 'holds' | 'digested';
 /** What the person can ask of a work: a digest by scope, its source fetched, or a task for an agent. */
 export type Act = 'used' | 'all' | 'one' | 'fetch' | 'digest' | 'stubs';
-/** The one message: what the last act on a work said, whether it still runs, and what the person can do from it: put back the PDF a work was given, or replace one its marks stand on. */
-export type Said = { work: string; text: string; running: boolean; undo?: () => void; replace?: () => void };
+/** The one message: what the last act on a work said, whether it still runs, and what the person can do from it: put back the PDF a work was given, replace one its marks stand on, or take the work out. */
+export type Said = { work: string; text: string; running: boolean; undo?: () => void; replace?: () => void; remove?: () => void };
 
 const MARKS = 'loom.digest-marks';
 const nameOf = (w?: Work) => (w ? short(w) : '');
@@ -211,19 +211,24 @@ class Library {
 	/** Give work `id` its PDF: a file of the quilt by its path, or a file dropped from outside it, sent as its bytes. Where it would hide the work's digest marks, loom keeps the PDF it has and the message asks first; once given, the message offers to put back the one it replaced. */
 	async give(id: string, file: string | File, replace = false): Promise<void> {
 		const label = typeof file === 'string' ? (file.split('/').pop() ?? file) : file.name;
-		const answer = await this.#run(id, 'give', async () => {
-			if (typeof file === 'string') return send('/api/library/attach', { work: id, path: file, replace });
-			try {
-				const res = await fetch(`/api/library/drop?work=${encodeURIComponent(id)}${replace ? '&replace=1' : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file });
-				return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
-			} catch {
-				return { ok: false, status: 0, body: {} };
-			}
-		});
+		const answer = await this.#run(id, 'give', () => (typeof file === 'string' ? send('/api/library/attach', { work: id, path: file, replace }) : sendFile(`/api/library/drop?work=${encodeURIComponent(id)}${replace ? '&replace=1' : ''}`, file)));
 		const name = nameOf(this.work(id));
 		if (answer.body.error === 'unplaces') return void (this.said = { work: id, text: words.acts.unplaces(label, name), running: false, replace: () => void this.give(id, file, true) });
 		const was = answer.body.was as string | null | undefined;
 		this.#say(id, answer, () => words.acts.given(label, name), was ? { undo: () => void this.#restore(id, was) } : {});
+	}
+
+	/** Copy work `id`'s BibTeX entry, for the person's own bibliography. */
+	async copy(id: string): Promise<void> {
+		const w = this.work(id);
+		const ok = await navigator.clipboard.writeText(w?.entry ?? '').then(() => true, () => false);
+		this.said = { work: id, text: ok ? words.acts.copied(nameOf(w)) : words.acts.notCopied, running: false };
+	}
+
+	/** Take work `id`, added by hand, out of the library, once the person says so in the message. */
+	remove(id: string): void {
+		const [name, pdf] = [nameOf(this.work(id)), !!this.work(id)?.pdf];
+		this.said = { work: id, text: words.acts.removing(name, pdf), running: false, remove: () => void this.#run(id, 'remove', () => send('/api/library/remove', { work: id })).then((answer) => this.#say(id, answer, () => words.acts.removed(name))) };
 	}
 
 	async #restore(id: string, pdf: string): Promise<void> {

@@ -1,4 +1,4 @@
-// The Library's words: its tabs, the list of works and the column beside it, a work's tab and its View ▾, the marks on a result and what each says, the digest menu and what each of its acts says when done or refused, and a result's page.
+// The Library's words: its tabs, the list of works and the column beside it, a work's tab and its View ▾, the marks on a result and what each says, the digest menu and what each of its acts says when done or refused, the panel that adds works, and a result's page.
 import type { Mark } from '../library';
 import { day } from './docs';
 
@@ -12,7 +12,7 @@ export const library = {
 	tabs: {
 		label: 'Works and the works open',
 		works: 'Works',
-		worksHint: 'Every work the bibliographies of this quilt’s documents name, and any other you gave a PDF or digested, listed as a reference manager lists them. Click one to read it in a tab of its own.',
+		worksHint: 'Every work the bibliographies of this quilt’s documents name, those you added, and any other you gave a PDF or digested, listed as a reference manager lists them. Click one to read it in a tab of its own.',
 		close: (work: string) => `Close ${work}`,
 		/** A close's hover card; a work the list leaves out (`listed` false) opens again from a result's Uses. */
 		closeHint: (listed: boolean) => `Close this work’s tab; it opens again from ${listed ? 'Works' : 'a result’s Uses'}.`
@@ -27,10 +27,73 @@ export const library = {
 		digestedHint: 'How many results loom has read from each work, then how many it knows of and has not read yet.',
 		holds: (pdf: boolean, tex: boolean) => [pdf && 'PDF', tex && 'TeX'].filter(Boolean).join(' · '),
 		digested: (results: number, stubs: number) => [results - stubs > 0 && plural(results - stubs, 'result', 'results'), stubs > 0 && `${stubs} not read`].filter(Boolean).join(' · '),
-		empty: 'No works yet. Once a document of this quilt is open and compiles, loom lists each work its bibliography names here.',
+		empty: 'No works yet. Add one by its arXiv number, its DOI, its BibTeX entry or its PDF, or drop files here. Once a document of this quilt compiles, loom lists each work its bibliography names too.',
 		none: 'No work matches.',
 		problems: (n: number) => `${plural(n, 'file', 'files')} of the library did not read, and loom passes over ${n === 1 ? 'it' : 'them'}.`,
 		open: (work: string) => `Open ${work} in a tab of its own`
+	},
+	/** `add works…`, in the column and the empty list, and the panel it opens: its field and files, a row for each thing read, and what Add did. */
+	add: {
+		button: 'add works…',
+		buttonHint: 'Add works by arXiv number, DOI, BibTeX or PDF. A file dropped in the Library, anywhere but on a work, does the same.',
+		title: 'Add works',
+		close: 'Close',
+		closeHint: 'Close this; what you have not added is dropped',
+		field: 'arXiv numbers, DOIs, links to either, or BibTeX entries',
+		read: 'read',
+		readHint: 'Read what you typed (Enter); what you paste is read at once',
+		choose: 'choose files…',
+		chooseHint: 'PDFs and .bib files',
+		drop: 'PDFs and .bib files can be dropped here too. Nothing is kept until you add it.',
+		nothingYet: 'Nothing is kept until you add it.',
+		reading: 'Reading…',
+		/** A row's second line: its key, and where its details came from. */
+		key: (key: string) => `key ${key}`,
+		from: { arxiv: 'from arXiv', doi: 'from doi.org', bibtex: 'from BibTeX', pdf: 'read from the PDF', hand: '', you: 'as you corrected it' },
+		looking: { arxiv: 'Looking it up at arXiv…', doi: 'Looking it up at doi.org…' },
+		/** What a row says of its details: why they were not looked up or found (`said`), and what is left for the person. */
+		note: (said: string, kind: 'arxiv' | 'doi' | undefined, untitled: boolean, pdf: boolean) => {
+			const at = kind === 'arxiv' ? 'arXiv' : 'doi.org';
+			const why =
+				{
+					off: `Asking ${at} is off in Settings › Library.`,
+					missing: `${at} has no such ${kind === 'arxiv' ? 'number' : 'DOI'}.`,
+					unanswered: kind ? `${at} did not answer.` : 'loom serve did not answer.',
+					entry: 'This is not one BibTeX entry loom can read.',
+					refused: 'Loom did not add it.'
+				}[said] ?? '';
+			return [why, said === 'entry' ? '' : untitled ? 'Fill in its title and the rest below.' : pdf ? 'Check its title and authors.' : ''].filter(Boolean).join(' ');
+		},
+		/** A row the library holds: which work, and how that shows; `has` where that work has a PDF already and the row brings another. */
+		held: (work: string, by: string, has: boolean) =>
+			`In the library already, as ${work}${{ arxiv: ': the same arXiv number', doi: ': the same DOI', title: ': the same title and first author', key: ': the same key', pdf: ', with this very PDF' }[by] ?? ''}.${has ? ' It has a PDF.' : ''}`,
+		give: 'give it this PDF',
+		giveHint: (work: string) => `Keep this file as the PDF of ${work}`,
+		another: 'add as another work',
+		anotherHint: (key: string) => `Add it beside that one, with the key ${key}`,
+		bibtex: 'BibTeX',
+		hide: 'hide BibTeX',
+		bibtexHint: 'The entry loom keeps, to correct',
+		entryOf: (title: string) => `BibTeX of ${title}`,
+		one: 'Add',
+		addOne: (title: string) => `Add ${title}`,
+		addHint: 'Add this work to the library',
+		untitledHint: 'It needs a title first',
+		all: (n: number) => (n > 1 ? `Add all ${n}` : 'Add all'),
+		allHint: 'Add every work here that the library lacks and that has a title',
+		leave: (title: string) => `Leave out ${title}`,
+		leaveHint: 'Leave this one out',
+		/** What could not be read, by `loom serve`'s code. */
+		problem: (code: string, text: string) =>
+			({
+				unknown: `“${text}” is no arXiv number, DOI or BibTeX entry.`,
+				entry: `“${text}” begins no BibTeX entry loom can read.`,
+				empty: `${text} holds no BibTeX entry.`,
+				neither: `${text} is neither a PDF nor a .bib file.`,
+				'too-large': `${text || 'That text'} is too large for loom to read.`
+			})[code] ?? `loom serve did not read ${text || 'it'}.`,
+		/** What Add did; `lost` counts the PDFs that were not kept. */
+		added: (n: number, first: string, lost: number) => `Added ${n === 1 ? first : `${n} works`} to the library.${lost ? ` ${plural(lost, 'PDF was', 'PDFs were')} not kept; drop ${lost === 1 ? 'it on its work' : 'each on its work'} again.` : ''}`
 	},
 	/** The column beside the list: which works it shows, each with a hover card. */
 	filters: {
@@ -39,7 +102,7 @@ export const library = {
 		cited: 'Cited in this quilt',
 		held: 'With a PDF or source',
 		hints: {
-			yours: 'The works the bibliographies of this quilt’s documents name, whether or not they are cited yet, and any other you gave a PDF or digested. A work only a digested work cites opens from a result’s Uses.',
+			yours: 'The works the bibliographies of this quilt’s documents name, whether or not they are cited yet, those you added, and any other you gave a PDF or digested. A work only a digested work cites opens from a result’s Uses.',
 			cited: 'Your works that a document of this quilt cites, as its last good compile read it.',
 			held: 'Your works loom keeps a PDF or a TeX source of, so they can be read or digested here.'
 		}
@@ -110,10 +173,22 @@ export const library = {
 		give: (has: boolean) => (has ? 'replace its PDF…' : 'give it its PDF…'),
 		giveHint: (has: boolean, row: boolean) => `${has ? 'Replace the PDF it has with one of the quilt’s' : 'Keep one of the quilt’s PDFs as this work’s, to read it here'}. A PDF dropped from the Finder on ${row ? 'its row or its tab' : 'its tab'} does the same.`,
 		noPdfs: (row: boolean) => `The quilt holds no PDF to give it; drop one from the Finder on ${row ? 'its row or its tab' : 'its tab'}.`,
+		/** The menu's part on the entry itself: copying it, and taking out a work added by hand, asked first in the message. */
+		entry: 'Its entry',
+		copy: 'copy its BibTeX entry',
+		copyHint: 'For your own .bib file, which loom never writes',
+		copied: (w: string) => `Copied the BibTeX entry of ${w}.`,
+		notCopied: 'The browser did not let loom copy it.',
+		remove: 'remove it from the library…',
+		removeHint: 'You added it by hand, loom holds no results of it, and no document cites it.',
+		removing: (w: string, pdf: boolean) => `Remove ${w} from the library${pdf ? ', with the PDF loom keeps of it' : ''}? This cannot be undone.`,
+		removeIt: 'Remove',
+		removed: (w: string) => `Removed ${w} from the library.`,
 		/** The one message an act leaves, in the column's foot: while it runs, then what it did, until the next act or its ×. */
 		busy: {
 			digest: (w: string) => `Digesting ${w}…`,
 			fetch: (w: string) => `Fetching the TeX source of ${w} from arXiv…`,
+			remove: (w: string) => `Removing ${w}…`,
 			ask: (w: string) => `Leaving ${w} for an agent…`,
 			give: (w: string) => `Keeping the PDF of ${w}…`
 		} as Record<string, (work: string) => string>,
@@ -176,6 +251,7 @@ export const library = {
 			asked: 'An agent is asked this already.',
 			'no-stubs': 'None of its cited results is left to read.',
 			'no-such-work': 'This work is no longer in the library.',
+			'not-removable': 'Something rests on it now, so loom keeps it.',
 			'no-such-node': 'This result is no longer in the library.',
 			'no-such-record': 'That confirmation is no longer there.',
 			stub: 'It is not read yet, so there is nothing to confirm.',

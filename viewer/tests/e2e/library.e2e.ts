@@ -114,7 +114,7 @@ for (const width of [1440, 720]) {
 		expect(await library(page).locator('th button:visible').evaluateAll((bs) => bs.every((b) => b.getBoundingClientRect().height < 22))).toBe(true);
 
 		const column = page.getByRole('region', { name: 'Works' });
-		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in this quilt2', 'With a PDF or source1']);
+		await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in this quilt2', 'With a PDF or source1', 'add works…']);
 		await column.getByRole('button', { name: /Cited in this quilt/ }).click();
 		expect(await titles(page)).toEqual(['Gadget towers', 'Widgets and their Bounds']);
 		await column.getByRole('button', { name: /With a PDF or source/ }).hover();
@@ -176,7 +176,7 @@ test('a work only a digested work cites is left out of the list, its counts and 
 
 	// not in the list under any filter, counted nowhere, and not found by its words
 	const column = page.getByRole('region', { name: 'Works' });
-	await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in this quilt2', 'With a PDF or source1']);
+	await expect(column.getByRole('button')).toHaveText(['Your works3', 'Cited in this quilt2', 'With a PDF or source1', 'add works…']);
 	await expect(library(page).locator('tbody')).not.toContainText('Behrend');
 	await library(page).getByRole('searchbox').fill('behrend');
 	await expect(library(page).locator('tbody tr')).toHaveCount(0);
@@ -206,7 +206,7 @@ test('a work only a digested work cites is left out of the list, its counts and 
 	await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
 	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: BF.id, path: 'papers/kovac.pdf', replace: false } });
 	await library(page).getByRole('tab', { name: 'Works' }).click();
-	await expect(column.getByRole('button')).toHaveText(['Your works4', 'Cited in this quilt2', 'With a PDF or source2']);
+	await expect(column.getByRole('button')).toHaveText(['Your works4', 'Cited in this quilt2', 'With a PDF or source2', 'add works…']);
 	await expect(library(page).locator('tbody tr')).toHaveCount(4);
 	await expect(library(page).locator('tbody')).toContainText('Behrend');
 });
@@ -296,7 +296,7 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	const row = library(page).locator('tbody tr').filter({ hasText: 'Gadget towers' });
 	await row.getByRole('button', { name: 'digest…' }).click();
 	const menu = page.getByRole('menu', { name: 'digest…' });
-	await expect(menu.getByRole('menuitem')).toHaveText(['what this quilt cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…']);
+	await expect(menu.getByRole('menuitem')).toHaveText(['what this quilt cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…', 'copy its BibTeX entry']);
 	await menu.getByRole('menuitem', { name: 'what this quilt cites (2)' }).hover();
 	await expect(page.getByRole('tooltip')).toContainText('what their statements point at');
 	await expect(menu).toContainText('Loom first fetches its TeX source from arXiv (arXiv 2209.01234), then reads each result exactly.');

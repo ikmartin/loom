@@ -13,7 +13,7 @@ export type Settings = {
 	appearance: { theme: Theme; typeface: Face; size: Size; width: Width; dark_pages: boolean };
 	files: { hide_aux: boolean; hide_agent_config: boolean };
 	reader: { leader: string; marks: boolean; zoom: number | 'fit'; review_copy: 'in place' | 'beside' };
-	library: { fetch: boolean; folder: string };
+	library: { fetch: boolean; doi: boolean; folder: string };
 	notes: { command: string };
 };
 type Table = keyof Settings;
@@ -26,7 +26,7 @@ export const DEFAULTS: Settings = {
 	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
 	files: { hide_aux: true, hide_agent_config: false },
 	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' },
-	library: { fetch: true, folder: '' },
+	library: { fetch: true, doi: true, folder: '' },
 	notes: { command: '' }
 };
 

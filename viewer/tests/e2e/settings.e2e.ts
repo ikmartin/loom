@@ -99,11 +99,11 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await window(page).getByRole('switch', { name: 'Hide aux LaTeX files' }).uncheck();
 	await expect.poll(() => server.settings().files).toEqual({ hide_aux: false, hide_agent_config: true });
 	await expect.poll(() => server.settings().appearance).toEqual({ theme: 'dark', typeface: 'sans', size: 'large', width: 'wide', dark_pages: false });
-	// fetching from arXiv is on until the person turns it off, and says it fetches from arXiv alone
+	// fetching from arXiv is on until the person turns it off, and says it fetches nothing else
 	await section(page, 'Library').click();
-	await expect(window(page)).toContainText('It fetches from arXiv only, and nothing else.');
-	await window(page).getByRole('switch', { name: 'Fetch TeX sources from arXiv' }).uncheck();
-	await expect.poll(() => server.settings().library).toEqual({ fetch: false, folder: '' });
+	await expect(window(page)).toContainText('It fetches nothing else.');
+	await window(page).getByRole('switch', { name: 'Fetch from arXiv' }).uncheck();
+	await expect.poll(() => server.settings().library).toEqual({ fetch: false, doi: true, folder: '' });
 	await page.keyboard.press('Escape');
 
 	await page.reload();
@@ -114,7 +114,7 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await section(page, 'Files').click();
 	await expect(window(page).getByRole('switch', { name: 'Hide aux LaTeX files' })).not.toBeChecked();
 	await section(page, 'Library').click();
-	await expect(window(page).getByRole('switch', { name: 'Fetch TeX sources from arXiv' })).not.toBeChecked();
+	await expect(window(page).getByRole('switch', { name: 'Fetch from arXiv' })).not.toBeChecked();
 });
 
 test('at 1440 wide a note’s lines run 46 rem at Narrow and 60 rem at Medium, as loom starts, and across the whole pane less its gutters at Wide', async ({ page }) => {

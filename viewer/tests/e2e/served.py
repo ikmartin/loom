@@ -1,6 +1,6 @@
 """The real `loom serve` for the end-to-end tests that need its own headers (`served.e2e.ts`): `uv run --project ../loom python tests/e2e/served.py PORT`, from `viewer/`.
 
-It serves a copy of the built viewer with `probe.html` beside it, on a scratch quilt holding a note with a formula and a PDF, with HOME and the XDG folders inside the same scratch folder, so nothing of the person's is read or written, and with no agent marker, since the person runs loom serve.
+It serves a copy of the built viewer with `probe.html` beside it, on a scratch quilt holding a note with a formula and a PDF, with HOME and the XDG folders inside the same scratch folder, so nothing of the person's is read or written, with arXiv and doi.org at an address of this machine where nothing listens, so no request leaves it, and with no agent marker, since the person runs loom serve.
 """
 
 import os
@@ -39,6 +39,7 @@ scratch = Path(tempfile.mkdtemp(prefix="loom-served-"))
 os.environ["HOME"] = str(scratch / "home")
 for name, sub in (("CONFIG", ".config"), ("DATA", ".local/share"), ("STATE", ".local/state"), ("CACHE", ".cache")):
     os.environ[f"XDG_{name}_HOME"] = str(scratch / "home" / sub)
+os.environ["LOOM_ARXIV"] = os.environ["LOOM_DOI"] = "http://127.0.0.1:9"
 viewer = scratch / "viewer"
 shutil.copytree(HERE.parents[1] / "build", viewer)
 shutil.copy(HERE / "probe.html", viewer / "probe.html")

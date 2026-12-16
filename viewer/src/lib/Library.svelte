@@ -1,8 +1,10 @@
 <script lang="ts">
-	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF; dropped anywhere else in the view it is ignored, so the browser never opens it in loom's place. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
+	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF; dropped anywhere else in the view, a PDF or a `.bib` file opens the panel that adds works (`AddWorks.svelte`), as `add works…` does in the column and in an empty list. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import Acts from './Acts.svelte';
+	import { adding } from './adding.svelte';
+	import AddWorks from './AddWorks.svelte';
 	import type { Listing, State } from './api';
 	import { byline, carriesFiles, decode, listed, short } from './library';
 	import Said from './Said.svelte';
@@ -16,6 +18,8 @@
 	const COLUMNS: Column[] = ['title', 'authors', 'year', 'holds', 'digested'];
 	/** The row or tab a file is dragged over, which takes it on a drop. */
 	let target = $state<string | null>(null);
+	/** Whether a file is dragged over the view and not over a work, so a drop adds it. */
+	let adds = $state(false);
 
 	$effect(() => {
 		void now?.records;
@@ -44,9 +48,18 @@
 		const file = e.dataTransfer?.files[0];
 		if (file) void shelf.give(id, file);
 	}
+
+	/** A drop no work took: its files go to the panel that adds works. */
+	function droppedHere(e: DragEvent): void {
+		adds = false;
+		if (e.defaultPrevented) return;
+		e.preventDefault();
+		target = null;
+		if (e.dataTransfer?.files.length) void adding.files([...e.dataTransfer.files]);
+	}
 </script>
 
-<section class="library" aria-label={words.name} ondragover={(e) => e.preventDefault()} ondrop={(e) => ((target = null), e.preventDefault())} role="presentation">
+<section class="library" class:adds aria-label={words.name} ondragover={(e) => ((adds = !e.defaultPrevented && carriesFiles(e)), e.preventDefault())} ondragleave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && (adds = false)} ondrop={droppedHere} role="presentation">
 	<div class="tabs" role="tablist" aria-label={words.tabs.label} use:strip={shelf.shown}>
 		<button class="tab" role="tab" aria-selected={shelf.shown === null} use:hovercard={{ text: words.tabs.worksHint, delay: QUICK }} onclick={() => shelf.open(null)}>{words.tabs.works}</button>
 		{#each shelf.tabs as id (id)}
@@ -67,7 +80,10 @@
 			{#if !shelf.shelf}
 				<p class="quiet">{words.loading}</p>
 			{:else if !shelf.shelf.works.length}
-				<p class="quiet">{words.list.empty}</p>
+				<div class="none" class:away={adding.open}>
+					<p>{words.list.empty}</p>
+					<button onclick={() => (adding.open = true)}>{words.add.button}</button>
+				</div>
 			{:else}
 				<table>
 					<thead>
@@ -98,6 +114,7 @@
 		{#each shelf.tabs as id (id)}
 			<div class="tabbed" class:away={shelf.shown !== id} inert={shelf.shown !== id}><Work {id} /></div>
 		{/each}
+		{#if adding.open}<AddWorks />{/if}
 		{#if ui.folded}<div class="foot"><Said /></div>{/if}
 	</div>
 </section>
@@ -274,6 +291,31 @@
 		bottom: var(--gap);
 		z-index: 50;
 		max-width: min(440px, calc(100% - 2 * var(--gap)));
+	}
+	.library.adds .body {
+		outline: 2px dashed var(--link);
+		outline-offset: -4px;
+	}
+	.none {
+		max-width: 30rem;
+		margin: 14vh auto 0;
+		font-size: 14px;
+		line-height: 1.55;
+		color: var(--ink-soft);
+	}
+	.none button {
+		height: 28px;
+		padding: 0 12px;
+		font: inherit;
+		font-size: 13px;
+		color: var(--link);
+		background: var(--sheet);
+		border: 1px solid var(--rule);
+		border-radius: var(--rad-control);
+		cursor: pointer;
+	}
+	.none button:hover {
+		border-color: var(--rule-strong);
 	}
 	.quiet {
 		color: var(--ink-faint);

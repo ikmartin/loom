@@ -76,7 +76,7 @@ test('a folder named in Settings is scanned in the background, each PDF found wa
 	await expect(status).toHaveText('Looked at 3 files in ~/Papers/storage; all are PDFs. 3 matches wait in Review, under Waiting for you. 1 other work lacks a PDF and none was found for it.');
 	// the folder is written before the scan reads it
 	expect(order.filter((p) => p === '/api/settings' || p === '/api/library/scan').slice(-2)).toEqual(['/api/settings', '/api/library/scan']);
-	expect(server.settings().library).toEqual({ fetch: true, folder: '~/Papers/storage' });
+	expect(server.settings().library).toEqual({ fetch: true, doi: true, folder: '~/Papers/storage' });
 	// a message about one folder goes as the field changes
 	await field.press('End');
 	await field.press('Backspace');

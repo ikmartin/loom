@@ -255,6 +255,16 @@ export async function send(path: string, body: object, get: typeof fetch = fetch
 	}
 }
 
+/** Post a file's bytes as they are. */
+export async function sendFile(path: string, file: File): Promise<Answer> {
+	try {
+		const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file });
+		return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
+	} catch {
+		return { ok: false, status: 0, body: {} };
+	}
+}
+
 /** One of the person's notes, as `/api/notes` gives it: its path, its title, its Org ids, the labels of the results it links to (`loom:LABEL`), and the notes it links to. */
 export type Note = { path: string; title: string; ids: string[]; labels: string[]; links: string[] };
 /** `/api/notes`: the folder New note writes in, and every Markdown and Org file of the quilt as a note. */

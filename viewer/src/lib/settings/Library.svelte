@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Library: whether loom fetches a work's TeX source from arXiv to digest it, on until the person turns it off; and their folder of PDFs, saved when they press Enter or leave the field, with Find PDFs beside it, which scans it as the Library's column does and says what it found on a line kept for it, until the field changes (`scan`). `loom serve` reads both at each act.
+	// Settings › Library: whether loom asks arXiv for a work's TeX source and details, and doi.org for a DOI's, each on until the person turns it off; and their folder of PDFs, saved when they press Enter or leave the field, with Find PDFs beside it, which scans it as the Library's column does and says what it found on a line kept for it, until the field changes (`scan`). `loom serve` reads each at each act.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { mine } from '../mine.svelte';
 	import { scan } from '../scan.svelte';
@@ -30,6 +30,7 @@
 
 <div class="card">
 	<Row name={words.fetch} what={words.fetchWhat}><Toggle label={words.fetch} hint={words.fetchHint(mine.settings.library.fetch)} checked={mine.settings.library.fetch} set={(on) => mine.set('library', 'fetch', on)} /></Row>
+	<Row name={words.doi} what={words.doiWhat}><Toggle label={words.doi} hint={words.doiHint(mine.settings.library.doi)} checked={mine.settings.library.doi} set={(on) => mine.set('library', 'doi', on)} /></Row>
 	<Row name={words.pdfFolder} what={words.pdfFolderWhat} stack>
 		<form
 			class="add"
