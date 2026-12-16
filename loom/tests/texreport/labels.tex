@@ -1,0 +1,45 @@
+\documentclass{article}
+\usepackage{amsmath,amsthm,enumitem}
+\newtheorem{lemma}{Lemma}[section]
+\newcommand{\filler}{word word word word word word word word word word word word word }
+% Every kind of label and every awkward place for one, again and again at another distance from the page's foot, each label named by its turn.
+\newcommand{\places}[1]{%
+\filler\filler\par
+\section{Walks in \(\Gamma\)}\label{section-#1}
+\filler
+\subsection{Short walks}
+\label{subsection-#1}
+
+\label{alone-#1}
+
+\filler
+\section*{Notation and \emph{names}}\label{starred-#1}
+\begin{lemma}\label{lemma-#1}
+\filler
+\begin{equation}\label{inside-#1} x = y \end{equation}
+\end{lemma}
+\paragraph{Aside}\label{aside-#1} \filler
+\[ x = y \]
+\label{after-#1}
+\begin{align} a &= b \label{align-#1}\\ c &= d \tag{$\star$}\label{tag-#1} \end{align}
+\begin{gather} a = b \label{gather-#1} \end{gather}
+\begin{multline} a = b \\ + c \label{multline-#1} \end{multline}
+\filler\footnote{\label{footnote-#1}A note.}
+\begin{figure}[ht]\rule{1cm}{1cm}\caption{A figure\label{figure-#1}}\end{figure}
+\begin{table}[tb]\caption{A table}\label{table-#1}x\end{table}
+\begin{enumerate}\item one \item\label{item-#1} two\end{enumerate}
+\begin{enumerate}[label=Step \arabic*.,ref=\arabic*]
+\item one \item\label{step-#1} two
+\begin{enumerate}[label=(\alph*),ref=\arabic{enumi}(\alph*)]\item\label{part-#1} inner\end{enumerate}
+\end{enumerate}
+\vspace{7pt}\label{held-#1}\vspace{3pt}
+\penalty-50\label{penalty-#1}}
+\begin{document}
+\label{top}
+\section*{Before}\label{before}
+\places{1}\places{2}\places{3}\places{4}\places{5}\places{6}\places{7}\places{8}
+\appendix
+\section{More}\label{appendix}
+\section{Twice}\label{twice}
+\begin{equation}\label{twice} x \end{equation}
+\end{document}

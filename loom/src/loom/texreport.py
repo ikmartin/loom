@@ -1,6 +1,6 @@
 """What TeX reports about a document's structure, from a compile run with loom's hooks.
 
-The hooks (`HOOKS`, TeX shipped beside this module) are loaded before `\\documentclass` and never written into the paper; they change nothing on the page under pdfTeX and LuaTeX. Each compile then writes `<jobname>.loom`, which `read` turns into a `Report`: every result as TeX sees it (environment, the name and number its head prints, labels, file, lines, page and position), every sectioning command TeX ran with the number it printed, and every `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` with its place and target. Which environments are results is learnt from their declaration or their first use, never by parsing the preamble.
+The hooks (`HOOKS`, TeX shipped beside this module) are loaded before `\\documentclass` and never written into the paper; they change nothing on the page under pdfTeX and LuaTeX. Each compile then writes `<jobname>.loom`, which `read` turns into a `Report`: every result as TeX sees it (environment, the name and number its head prints, labels, file, lines, page and position), every sectioning command TeX ran with the number it printed, every label that names no result, with what a reference to it prints and where it stands, and every `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` with its place and target. Which environments are results is learnt from their declaration or their first use, never by parsing the preamble.
 """
 
 from __future__ import annotations
@@ -22,6 +22,20 @@ SP = 72 / 72.27 / 65536
 #: An unnumbered result whose name writes out its number, perhaps then a note in parentheses: `Lemma 4 (Petersson trace formula)`, `Theorem A`.
 _WRITTEN = re.compile(
     r"(?P<name>[A-Z][^\W\d_]*(?:[ -][A-Z][^\W\d_]*)*) (?P<number>(?:[A-Z]|[A-Z]?\d+[a-z]?)(?:[.\-]\d+[a-z]?)*'*)(?: \((?P<note>.*)\))?"
+)
+#: What a label of a counter is called where the document names it no other way; an item of any other list is an `Item`.
+_KINDS = dict.fromkeys(("section", "subsection", "subsubsection"), "Section") | dict.fromkeys(("paragraph", "subparagraph"), "Paragraph")  # fmt: skip
+_KINDS |= {c: c.capitalize() for c in ("part", "chapter", "figure", "table", "footnote", "algorithm", "listing", "step", "case", "claim")}  # fmt: skip
+#: The sectioning commands `\\@startsection` runs, and the floats.
+_RUN = ("section", "subsection", "subsubsection", "paragraph", "subparagraph")
+_FLOATS = ("figure", "table", "algorithm", "listing")
+#: A word before a number, as an item's printed label (`Step 4.`) or a `\\ref` that prints one has it, and no roman numeral.
+_WORD = re.compile(r"\b(?!(?i:[ivxlcdm]+) )[^\W\d_]{2,}(?= )")
+_MATH = re.compile(r"\$([^$]*)\$|\\\((.*?)\\\)")
+_COUNTED = re.compile(r"\\(?:arabic|alph|Alph|roman|Roman)\s*\{[^{}]*\}")
+#: What a title holds that its words do not: a label, a note, and what hyperref puts in the bookmark in place of its first argument.
+_DROPPED = re.compile(
+    r"\\(?:label|footnote|thanks)\s*\{[^{}]*\}|\\texorpdfstring\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*\{(?:[^{}]|\{[^{}]*\})*\}"
 )
 _CITED = re.compile(r"\\[A-Za-z]*cite[a-z]*\*?\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}")
 _REF = re.compile(r"\\(?:ref|eqref)\*?\s*\{([^{}]*)\}")
@@ -86,6 +100,17 @@ class Result:
 
 
 @dataclass(frozen=True)
+class Spot:
+    """Where a label that names no result stands, None before TeX placed it, and what a reference to it prints: `Section 3.1`, `(2.3)`, `Step 4`, an unnumbered heading's title, '' for nothing; with its `number` alone, the `title` of the heading it stands under, and whether a float holds it. A formula is in `\\(…\\)`."""
+
+    printed: str
+    number: str
+    title: str
+    floats: bool
+    place: Place | None
+
+
+@dataclass(frozen=True)
 class Label:
     """A `\\label`: the statement it sits in (None outside every statement), and the value TeX gives it ('' in a display, whose number comes later)."""
 
@@ -114,17 +139,18 @@ class Reference:
 
 @dataclass
 class Section:
-    """A sectioning command as TeX ran it, `\\@startsection` called: its name (`section`, `subsection`, '' for a class's own heading such as a contents list), file and the line it stands on, and the number it printed, '' for one unnumbered."""
+    """A sectioning command as TeX ran it, `\\@startsection` called: its name (`section`, `subsection`, '' for a class's own heading such as a contents list), file and the line it stands on, its title as written, and the number it printed, '' for one unnumbered."""
 
     name: str
     file: str
     line: int
     number: str = ""
+    title: str = ""
 
 
 @dataclass
 class Report:
-    """One compile's report. Positions are PDF points; `block` is the PDF page's height and the text block, as (page height, left, width, top, height). `provided` names `lean` and `uses` where the paper left them undefined and the hooks defined them as no-ops."""
+    """One compile's report. Positions are PDF points; `block` is the PDF page's height and the text block, as (page height, left, width, top, height). `spots` are its labels that name no result, as LaTeX from 2023-06 reports them; `provided` names `lean` and `uses` where the paper left them undefined and the hooks defined them as no-ops."""
 
     environments: list[str]
     results: list[Result]
@@ -134,6 +160,7 @@ class Report:
     synctex: Path | None = None
     sections: list[Section] = field(default_factory=list)
     provided: list[str] = field(default_factory=list)
+    spots: dict[str, Spot] = field(default_factory=dict)
 
     def target(self, key: str) -> Result | None:
         """The result a label points into.
@@ -286,6 +313,8 @@ def read(path: Path) -> Report:
     sections: dict[str, Section] = {}
     block: tuple[float, ...] = ()
     provided: list[str] = []
+    marks: dict[str, list[str]] = {}  # each label's last, as `\\ref` prints the last of two
+    places: dict[str, Place] = {}
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         kind, _, rest = raw.partition("|")
         if kind == "env":
@@ -299,6 +328,14 @@ def read(path: Path) -> Report:
             sections[n] = Section(name, file, int(line))
         elif kind == "secnum" and (s := sections.get(rest.partition("|")[0])) is not None:
             s.number = _plain(rest.partition("|")[2], {})
+        elif kind == "title" and (s := sections.get(rest.partition("|")[0])) is not None:
+            s.title = rest.partition("|")[2]
+        elif kind == "mark":
+            n, counter, key, *said = rest.split("|", 5)
+            marks[key] = [n, next(reversed(sections), ""), counter, *said]
+        elif kind == "at":
+            key, page, x, y = rest.rsplit("|", 3)
+            places[key] = Place(int(page), int(x) * SP, int(y) * SP)
         elif kind == "begin":
             id_, parent, file, line, env = rest.split("|", 4)
             results[id_] = Result(int(id_), int(parent), env, file, int(line))
@@ -334,7 +371,8 @@ def read(path: Path) -> Report:
                 r.end = int(tail)
     for label in labels.values():
         owner = results.get(str(label.result))
-        if owner is not None and label.value and label.value == owner.own:
+        item = label.key in marks and marks[label.key][4]
+        if owner is not None and label.value and label.value == owner.own and not item:
             owner.labels.append(label.key)
     for r in results.values():
         r.number, r.name = _plain(r.number, labels), _plain(r.name, labels)
@@ -342,8 +380,32 @@ def read(path: Path) -> Report:
         if written:
             r.name, r.number = written["name"], written["number"]
             r.note = r.note or (written["note"] or "")
+    for s in sections.values():
+        s.title = _worded(s.title, labels)
+    named = {key for r in results.values() for key in r.labels}
+    spots = {k: _spot(said, labels, sections, places.get(k), k) for k, said in marks.items() if k not in named}
     synctex = next((p for p in (path.with_suffix(".synctex.gz"), path.with_suffix(".synctex")) if p.exists()), None)
-    return Report(envs, list(results.values()), refs, labels, block, synctex, list(sections.values()), provided)
+    return Report(envs, list(results.values()), refs, labels, block, synctex, list(sections.values()), provided, spots)
+
+
+def _spot(
+    said: list[str], labels: dict[str, Label], sections: dict[str, Section], place: Place | None, key: str
+) -> Spot:
+    """What label `key` is, by its `mark` record: the unnumbered heading over it, the heading last run, and its counter, kind, item and number. An item is called what its own label or the one round it prints before its number."""
+    n, last, counter, name, item, value = said
+    number, kind = _worded(value, labels), _plain(name, labels).replace("[]", "")
+    if counter in ("equation", "parentequation") or (number and key in labels and not labels[key].value):
+        return Spot(f"({number})" if number else "", number, "", False, place)
+    if n in sections:
+        return Spot(sections[n].title, "", sections[n].title, False, place)
+    head = sections.get(last)
+    own = head is not None and (head.name, head.number) == (counter, number)
+    if not kind and (own or not head or counter not in _RUN):  # amsart's footnote steps no counter LaTeX tells
+        kind = _KINDS.get(counter, "Item" if item else "")
+    word = _WORD.search(_plain(_COUNTED.sub("0", item), labels))
+    kind = word[0] if word else kind[:1].upper() + kind[1:]
+    printed = number if _WORD.match(number) else f"{kind} {number}".strip()
+    return Spot(printed, number, head.title if own and head else "", counter in _FLOATS, place)
 
 
 def same_file(near: str, file: str) -> bool:
@@ -362,6 +424,14 @@ def same_file(near: str, file: str) -> bool:
     """
     near, file = os.path.normpath(near), os.path.normpath(file)
     return near == file or near.endswith(os.sep + file)
+
+
+def _worded(tex: str, labels: dict[str, Label]) -> str:
+    """A title or a number as it prints (`_plain`), each formula in it kept, in `\\(…\\)`."""
+    tex = _DROPPED.sub(lambda m: m[1] or "", tex)
+    kept = [m[1] or m[2] for m in _MATH.finditer(tex)]
+    said = _plain(_MATH.sub("\0", tex), labels).split("\0")
+    return said[0] + "".join(f"\\({m.strip()}\\){t}" for m, t in zip(kept, said[1:], strict=True))
 
 
 def _plain(tex: str, labels: dict[str, Label]) -> str:

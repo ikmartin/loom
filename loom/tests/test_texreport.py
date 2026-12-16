@@ -6,6 +6,7 @@ Each document is compiled with pdflatex, and one with lualatex too, in an isolat
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections import Counter
@@ -63,9 +64,16 @@ def fresh(source: Path, folder: Path, stem: str) -> Path:
 
 
 def compile_tex(
-    folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, synctex: bool = False, engine: str = "pdflatex"
+    folder: Path,
+    stem: str,
+    *,
+    hooks: bool = True,
+    runs: int = 1,
+    synctex: bool = False,
+    before: str = "",
+    engine: str = "pdflatex",
 ) -> None:
-    """Compile `folder/stem.tex` in place by `engine`, with an empty HOME and TEXMF trees beside the folder, shared by its siblings, and no TEXINPUTS.
+    """Compile `folder/stem.tex` in place by `engine`, with an empty HOME and TEXMF trees beside the folder, shared by its siblings, and no TEXINPUTS; `before` is TeX run ahead of the hooks.
 
     Fails with TeX's first error where no PDF is made, so a missing package reads as one and not as an empty report.
     """
@@ -76,7 +84,7 @@ def compile_tex(
         (home / sub).mkdir(parents=True, exist_ok=True)
     env = {"PATH": os.pathsep.join((str(Path(PDFLATEX).parent), "/usr/bin", "/bin")), "HOME": str(home)}
     env.update({var: str(home / sub) for var, sub in trees.items()})
-    args = [f"-jobname={stem}", texreport.pretex() + "\\input{" + stem + "}"] if hooks else [f"{stem}.tex"]
+    args = [f"-jobname={stem}", before + texreport.pretex() + "\\input{" + stem + "}"] if hooks else [f"{stem}.tex"]
     for _ in range(runs):
         cmd = [str(Path(PDFLATEX).with_name(engine)), "-interaction=nonstopmode", f"-synctex={int(synctex)}", *args]
         subprocess.run(cmd, cwd=folder, env=env, capture_output=True, timeout=600)
@@ -138,7 +146,7 @@ def unchanged(source: Path, folder: Path, stem: str, runs: int, engine: str = "p
     return [i + 1 for i, (a, b) in enumerate(zip(with_hooks, without, strict=True)) if a != b]
 
 
-SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged", "sections", "lyx", "thmmarks"]
+SYNTHETIC = ["amsart", "thmtools", "llncs", "ntheorem", "article", "unchanged", "sections", "lyx", "labels", "thmmarks"]
 
 
 @pytest.mark.parametrize("stem", SYNTHETIC)
@@ -217,6 +225,95 @@ def test_a_label_names_its_result_and_not_an_equation_or_item_inside_it(built: C
     assert rep.target("eq:ab") is lemma and rep.target("it:one") is lemma
     assert by_printed(rep)["Theorem A"].labels == ["thm:A"]
     assert by_printed(rep)["Lemma 2.1"].labels == ["lem:display"]
+
+
+#: What a reference to each label of the third turn of `labels.tex` prints, and, below, as hyperref's and cleveref's names have it.
+PRINTED = {
+    "section": "Section 3",
+    "subsection": "Section 3.1",
+    "starred": "Notation and names",
+    "aside": "Aside",
+    "alone": "Section 3.1",
+    "inside": "(9)",
+    "align": "(10)",
+    "tag": "(\\(\\star\\))",
+    "gather": "(11)",
+    "multline": "(12)",
+    "footnote": "Footnote 3",
+    "figure": "Figure 3",
+    "table": "Table 3",
+    "item": "Item 2",
+    "step": "Step 2",
+    "part": "Step 2(a)",
+}
+
+
+@pytest.mark.parametrize(
+    "load, called",
+    [
+        ("", {}),
+        ("\\usepackage{hyperref}", {"subsection": "Subsection 3.1", "alone": "Subsection 3.1"}),
+        ("\\usepackage{cleveref}", {}),
+        ("\\usepackage{hyperref,cleveref}", {}),
+        (
+            "\\usepackage{cleveref}\\crefname{figure}{plate}{plates}",
+            {"figure": "Plate 3"},
+        ),
+        ("\\usepackage{showkeys}", {}),
+    ],
+    ids=["plain", "hyperref", "cleveref", "both", "crefname", "showkeys"],
+)
+def test_every_label_is_reported_once_with_what_a_reference_prints_and_its_place_and_moves_nothing(
+    load: str, called: dict[str, str], tmp_path: Path
+) -> None:
+    (tmp_path / "labels.tex").write_text(
+        (DOCS / "labels.tex").read_text().replace("\\newtheorem", load + "\n\\newtheorem", 1)
+    )
+    folder = fresh(tmp_path / "labels.tex", tmp_path / "a" / "labels", "labels")
+    compile_tex(folder, "labels", runs=2, synctex=True)
+    rep = report(folder, "labels")
+    printed = {key.removesuffix("-3"): s.printed for key, s in rep.spots.items() if key.endswith("-3")}
+    assert {k: printed[k] for k in PRINTED} == PRINTED | called
+    raw = (folder / "labels.loom").read_text().splitlines()
+    marked = Counter(x.split("|")[3] for x in raw if x.startswith("mark|"))
+    written = re.findall(r"\\newlabel\{([^{}@]+)\}", (folder / "labels.aux").read_text())
+    assert marked == Counter(written) and marked["twice"] == 2
+    assert sum(x.startswith("at|") for x in raw) == sum(marked.values())
+    assert "lemma-3" not in rep.spots and rep.target("lemma-3") is not None
+    assert all(s.place is not None for s in rep.spots.values())
+    assert (rep.spots["top"].printed, rep.spots["before"].printed) == ("", "Before")  # under no number yet
+    assert rep.spots["twice"].printed.startswith("(")  # the last of two, as \\ref prints it
+    assert (rep.spots["section-3"].title, rep.spots["aside-3"].title) == ("Walks in \\(\\Gamma\\)", "Aside")
+    for n, page in enumerate(glyphs(folder / "labels.pdf"), start=1):  # a heading's label stands just under its words
+        for at in re.finditer(r"(\d)\s*Walks in", "".join(c for c, _ in page)):
+            under = rep.spots[f"section-{at[1]}"].place
+            assert under is not None and under.page == n and 0 < page[at.start()][1][1] - under.y < 30
+    assert unchanged(tmp_path / "labels.tex", folder, "labels", runs=2) == []
+
+
+def test_a_class_whose_sections_tex_reports_none_of_has_their_labels_called_sections_still(tmp_path: Path) -> None:
+    (tmp_path / "koma.loom").write_text("loom|1\nmark|0|section|one|||1\nmark|0|custom|two|||7\n")
+    spots = texreport.read(tmp_path / "koma.loom").spots
+    assert [s.printed for s in spots.values()] == ["Section 1", "7"]
+
+
+def test_the_first_item_s_label_in_lemma_1_is_not_taken_for_the_lemma_s(tmp_path: Path) -> None:
+    (tmp_path / "item.tex").write_text(
+        "\\documentclass{article}\\usepackage{amsthm}\\newtheorem{lemma}{Lemma}\\begin{document}\n"
+        "\\begin{lemma}\\label{lem}\n\\begin{enumerate}\\item\\label{one} x\\end{enumerate}\n\\end{lemma}\n\\end{document}\n"
+    )
+    compile_tex(tmp_path, "item")
+    rep = report(tmp_path, "item")
+    assert rep.results[0].labels == ["lem"] and {k: s.printed for k, s in rep.spots.items()} == {"one": "Item 1"}
+
+
+def test_a_latex_without_the_label_hook_compiles_as_it_did_and_reports_no_spot(tmp_path: Path) -> None:
+    folder = fresh(DOCS / "labels.tex", tmp_path / "old", "labels")
+    compile_tex(folder, "labels", before="\\RequirePackage[2022-11-01]{latexrelease}")
+    log = (folder / "labels.log").read_text(errors="replace")
+    assert not [x for x in log.splitlines() if x.startswith("!")]
+    rep = report(folder, "labels")
+    assert rep.spots == {} and rep.labels["section-1"].value == "1" and len(rep.results) == 8
 
 
 def test_what_iffalse_hides_is_not_reported(built: Callable[[str], Path]) -> None:

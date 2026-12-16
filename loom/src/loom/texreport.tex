@@ -10,12 +10,15 @@
 %   end|id|line                             a statement closes
 %   pos|b or e|id|page|x|y                  where it starts and ends: the PDF page counted from 1, then sp from its lower left
 %   label|id|file|line|key|value            a \label in statement id (0 outside every statement) and the value it stands for
+%   mark|n|counter|key|kind|item|value      what a \label stands for once its number is set: the unnumbered heading n it stands under, 0 for none; else its counter, the name the document has for such a thing, and, in a list, the labels of its items and of the outermost list's as written; and the number
+%   at|key|page|x|y                         where a \label stands, as pos gives it
 %   ref|id|file|line|key|printed            a \ref, \eqref or \pageref (kind pageref), and what it printed in this run
 %   cite, xref|id|file|line|keys|note       a citation, a cleveref or hyperref reference, and its last [note], a citation's locator
 %   uses, lean|id|file|line|keys|           a \uses, a \lean
 %   todo|id|file|line|text|options          a \todo, its text and todonotes' options
 %   section|n|file|line|name                the n-th sectioning command, as \@startsection is called
 %   secnum|n|text                           the number the n-th one printed, once its counter stepped
+%   title|n|text                            its title as written, the short one where it has one
 %   provided|cs                             \lean or \uses, undefined once the preamble is read, defined here as the no-op the preamble would hold
 \catcode`\@=11
 \newwrite\loom@out
@@ -138,6 +141,21 @@
 \def\loom@labeln#1{\loom@lab{#1}\loom@o@label{#1}}
 \def\loom@lab#1{\loom@w{label|\loom@where|\detokenize{#1}|\@currentlabel}}
 \def\loom@ld#1{\loom@w{label|\loom@where|\detokenize{#1}|}\loom@o@ld{#1}} % amsmath's in a display, whose number is set after
+% \loom@at{key}: what a label is and where, in LaTeX's own hook in \label (2023-06; an older LaTeX records neither), which every package's \label comes to once, amsmath's in a display when its number is set. The position stands beside the \write \label itself makes there, so it moves nothing.
+\def\loom@at#1{\begingroup
+  \let\loom@name\@empty\let\loom@k\@empty\let\loom@h\@empty\let\loom@item\@empty
+  \ifdefined\cref@currentlabel\edef\loom@k{\expandafter\loom@type\cref@currentlabel[]\loom@stop}\fi
+  \ifdefined\@currentHref\edef\loom@h{\expandafter\loom@prefix\@currentHref.\loom@stop}\fi
+  \ifx\@currentcounter\@empty\else\ifcsname label\@currentcounter\endcsname\edef\loom@item{\detokenize\expandafter\expandafter\expandafter{\csname label\@currentcounter\endcsname}\ifdefined\labelenumi\space\detokenize\expandafter{\labelenumi}\fi}\fi\fi
+  \loom@called{Cref@\loom@k @name}\loom@called{cref@\loom@k @name}\loom@called{\loom@h autorefname}\loom@called{\@currentcounter autorefname}\loom@called{\loom@h name}\loom@called{\@currentcounter name}%
+  \loom@w{mark|\ifx\loom@oldc\@currentcounter\ifx\loom@oldl\@currentlabel\loom@unnumbered\else0\fi\else0\fi|\@currentcounter|\detokenize{#1}|\expandafter\loom@x\expandafter{\loom@name}|\loom@item|\@currentlabel}%
+  \loom@savepos\edef\loom@tmp{\noexpand\write\loom@out{at|\detokenize{#1}|\noexpand\the\ReadonlyShipoutCounter|\noexpand\the\loom@xpos|\noexpand\the\loom@ypos}}\loom@tmp
+  \endgroup}
+% \loom@called{cs}: the first of them that is a macro taking no argument, as amsthm's \thmname is not, gives the name.
+\def\loom@called#1{\ifx\loom@name\@empty\ifcsname #1\endcsname\ifcsname loom@sig@\expandafter\loom@sig\csname #1\endcsname\endcsname\expandafter\let\expandafter\loom@name\csname #1\endcsname\fi\fi\fi}
+\def\loom@type#1[#2]#3\loom@stop{#2}
+\def\loom@prefix#1.#2\loom@stop{#1}
+\ifdefined\AddToHookWithArguments\AddToHookWithArguments{label}{\loom@at{#1}}\fi
 \def\loom@setref#1#2#3{\loom@w{\ifx#2\@secondoftwo page\fi\ifx#2\@secondoffive page\fi ref|\loom@where|\detokenize{#3}|\ifx#1\relax\else\expandafter#2#1\fi}\loom@o@setref{#1}{#2}{#3}}
 % \loom@scan{kind}{original}: a star and two [notes] are passed on as they stand, and the argument after them is recorded with the last note, a citation's locator.
 \def\loom@scan#1#2{\let\loom@note\@empty\@ifstar{\loom@scana{#1}{#2*}}{\loom@scana{#1}{#2}}}
@@ -162,12 +180,17 @@
     \expandafter\global\expandafter\let\csname loom@o@#2\expandafter\endcsname\csname #2\endcsname
     \expandafter\protected\expandafter\gdef\csname #2\endcsname{\loom@w{#1|\loom@where|}\csname loom@o@#2\endcsname}\fi\fi\fi}
 
-% Sections: \@startsection's six arguments are passed on with its star, read ahead and put back. A run-in heading still waiting is set first, as \@startsection would set it, so the paragraph that writes a number is the new heading's own, after \@sect has stepped its counter.
+% Sections: \@startsection's six arguments are passed on with its star, and its title or the short one, read ahead and put back. A run-in heading still waiting is set first, as \@startsection would set it, so the paragraph that writes a number is the new heading's own, after \@sect has stepped its counter.
 \newcount\loom@s
+\def\loom@unnumbered{0}
 \def\loom@depth{\ifdefined\c@secnumdepth\number\c@secnumdepth\else-1\fi}
-\def\loom@sec#1#2#3#4#5#6#7{\@ifstar{\loom@secw{#2}{#3}{0}\csname loom@o@#1\endcsname{#2}{#3}{#4}{#5}{#6}{#7}*}{\loom@secw{#2}{#3}{1}\csname loom@o@#1\endcsname{#2}{#3}{#4}{#5}{#6}{#7}}}
+\def\loom@sec#1#2#3#4#5#6#7{\@ifstar{\loom@secw{#2}{#3}{0}\loom@sect{\csname loom@o@#1\endcsname{#2}{#3}{#4}{#5}{#6}{#7}*}}{\loom@secw{#2}{#3}{1}\loom@sect{\csname loom@o@#1\endcsname{#2}{#3}{#4}{#5}{#6}{#7}}}}
+\def\loom@sect#1{\kernel@ifnextchar[{\loom@secto{#1}}{\loom@sectn{#1}}}
+\long\def\loom@secto#1[#2]{\loom@w{title|\the\loom@s|\detokenize{#2}}#1[{#2}]}
+\long\def\loom@sectn#1#2{\loom@w{title|\the\loom@s|\detokenize{#2}}#1{#2}}
 \def\loom@secw#1#2#3{\if@noskipsec\leavevmode\fi
   \global\advance\loom@s\@ne\loom@w{section|\the\loom@s|\loom@file|\the\inputlineno|#1}%
+  \global\let\loom@oldc\@currentcounter\global\let\loom@oldl\@currentlabel\xdef\loom@unnumbered{\the\loom@s}% what a label under the heading still has, where it steps no counter
   \ifnum#3=1 \ifnum#2>\loom@depth\relax\else
     \edef\loom@tmp{\noexpand\AddToHookNext{para/begin}{\noexpand\loom@w{secnum|\the\loom@s|\noexpand\csname the#1\noexpand\endcsname}}}\loom@tmp\fi\fi}
 
