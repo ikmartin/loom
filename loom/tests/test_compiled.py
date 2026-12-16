@@ -27,7 +27,7 @@ from loom.tex import Build, Outcome
 from test_serve import _until, loom_file
 
 PAPER = "\\documentclass{article}\n\\newtheorem{lemma}{Lemma}\n\\begin{document}\n\\begin{lemma}\\label{one}\nEvery tree has a leaf.\n\\end{lemma}\n\\end{document}\n"
-#: Writes a PDF and a report as latexmk and loom's hooks would, once the file `go` is there, and says when it begins; where the file `reads` names files, its record says it read them, as TeX's does. One never let go ends by itself after some `$STAND_IN_LOOKS` looks, or once the test's folder is gone, so that none outlives the tests by more than a minute.
+#: Writes a PDF and a report as latexmk and loom's hooks would, once the file `go` is there, and says when it begins; where the file `reads` names files, the PDF holds them and its record says it read them, as TeX's does. One never let go ends by itself after some `$STAND_IN_LOOKS` looks, or once the test's folder is gone, so that none outlives the tests by more than a minute.
 LATEXMK = """#!/bin/sh
 for a in "$@"; do case "$a" in -outdir=*) out="${a#-outdir=}";; -jobname=*) job="${a#-jobname=}";; esac; done
 echo $$ > "$STAND_IN/pid"
@@ -38,8 +38,10 @@ while [ ! -e "$STAND_IN/go" ]; do
   [ -d "$STAND_IN" ] && [ "$looks" -le "${STAND_IN_LOOKS:-1500}" ] || exit 1
   sleep 0.02
 done
-grep -q broken "$job.tex" && exit 1
-{ echo %PDF; cat "$job.tex"; } > "$out/$job.pdf"
+files="$job.tex"
+[ ! -e "$STAND_IN/reads" ] || files=$(cat "$STAND_IN/reads")
+grep -q broken $files && exit 1
+{ echo %PDF; cat $files; } > "$out/$job.pdf"
 cp "$STAND_IN/report" "$out/$job.loom"
 [ ! -e "$STAND_IN/reads" ] || sed "s|^|INPUT $PWD/|" "$STAND_IN/reads" > "$out/$job.fls"
 """
@@ -240,60 +242,92 @@ def served(stand_in: StandIn) -> Iterator[Session]:
         session.stop()
 
 
-def settled(session: Session, stand_in: StandIn) -> int:
-    """How many compiles have begun once no more is asked for, some looks after the last ended."""
+def save(path: Path, text: str) -> None:
+    """Save a file whole, as an editor does: one written in place is first empty, and a look may take that for a save of its own."""
+    beside = path.parent.parent / f"{path.name}.saving"
+    beside.write_text(text)
+    beside.replace(path)
+
+
+def looked(session: Session) -> None:
+    """Wait until the server has looked at the folder as it stands."""
+    doc = session.named("main.tex")
+    until(lambda: doc.seen == doc.build.files())
+
+
+def stopped(session: Session, stand_in: StandIn) -> int:
+    """How many compiles have begun once no more begins, half a second long."""
     while True:
-        _until(session, lambda s: s.get("pdf") and not s["compiling"])
+        _until(session, lambda s: not s["compiling"])
         began = stand_in.began
-        time.sleep(0.3)
+        time.sleep(0.5)
         if stand_in.began == began:
             return began
 
 
 @pytest.mark.parametrize("name", ["figure.pdf", "refs.bib", "data.csv"])
 def test_a_file_first_read_by_a_compile_and_saved_during_it_is_compiled_again(stand_in: StandIn, name: str) -> None:
-    """The look that sees the save knows the file by no compile yet: the one under way is the first to read it. Once compiled again nothing more is, and a file no compile read asks for none."""
-    q, held = stand_in.quilt, stand_in.at / "reads"
-    (q / name).write_text("one")
-    (q / "unread.csv").write_text("one")
-    held.write_text("main.tex\n")
+    """The look that sees the save knows the file by no compile yet: the one under way is the first to read it. The save reaches the PDF, and the compiles stop, one to spare at most: a save between two looks may be staged by a compile and asked for again after."""
+    q, reads = stand_in.quilt, stand_in.at / "reads"
+    (q / name).write_text("the first save")
+    reads.write_text("main.tex\n")
     stand_in.go()
     with served(stand_in) as session:
-        assert settled(session, stand_in) == 1
+        pdf = session.named("main.tex").build.pdf
+        until(pdf.is_file)
+        began = stopped(session, stand_in)
         stand_in.hold()
-        held.write_text(f"main.tex\n{name}\n")
-        (q / "main.tex").write_text(PAPER + f"% now reads {name}\n")
-        until(lambda: stand_in.began == 2)
-        (q / "unread.csv").write_text("two, and longer")
-        (q / name).write_text("two, and longer")
-        time.sleep(0.2)  # looked at while the compile runs
+        reads.write_text(f"main.tex\n{name}\n")
+        save(q / "main.tex", PAPER + f"% now reads {name}\n")
+        until(lambda: stand_in.began == began + 1)
+        save(q / name, "the last save")
+        looked(session)
         stand_in.go()
-        assert settled(session, stand_in) == 3
-        assert stand_in.build().current()
-        stand_in.hold()
-        (q / "main.tex").write_text(PAPER + f"% still reads {name}\n")
-        until(lambda: stand_in.began == 4)
-        (q / "unread.csv").write_text("three")
-        time.sleep(0.2)
-        stand_in.go()
-        assert settled(session, stand_in) == 4
+        until(lambda: pdf.is_file() and b"the last save" in pdf.read_bytes())
+        assert stopped(session, stand_in) - began in (2, 3)
+        assert b"the last save" in pdf.read_bytes() and stand_in.build().current()
 
 
 def test_a_compile_that_failed_on_a_file_mended_during_it_is_made_again(stand_in: StandIn) -> None:
     """What a failed compile read is not known whole, so whatever was saved during it is tried."""
-    q = stand_in.quilt
-    (stand_in.at / "reads").write_text("main.tex\n")
-    (q / "data.csv").write_text("one")
+    q, reads = stand_in.quilt, stand_in.at / "reads"
+    (q / "data.csv").write_text("broken")
+    reads.write_text("main.tex\n")
     stand_in.go()
     with served(stand_in) as session:
-        settled(session, stand_in)
+        pdf = session.named("main.tex").build.pdf
+        until(pdf.is_file)
+        began = stopped(session, stand_in)
         stand_in.hold()
-        (q / "main.tex").write_text(PAPER + "% broken\n")
-        until(lambda: stand_in.began == 2)
-        (q / "data.csv").write_text("two, and longer")
-        time.sleep(0.2)
+        reads.write_text("main.tex\ndata.csv\n")
+        save(q / "main.tex", PAPER + "% now reads data.csv\n")
+        until(lambda: stand_in.began == began + 1)
+        save(q / "data.csv", "mended")
+        looked(session)
         stand_in.go()
-        assert settled(session, stand_in) == 3
+        until(lambda: pdf.is_file() and b"mended" in pdf.read_bytes())
+        assert stopped(session, stand_in) - began in (2, 3)
+        assert _until(session, lambda s: not s["compiling"])["last"]["ok"]
+
+
+def test_a_file_no_compile_reads_saved_during_each_asks_for_none(stand_in: StandIn) -> None:
+    """Three times over, so that a compile to spare is not taken for one the file asked for."""
+    q = stand_in.quilt
+    (stand_in.at / "reads").write_text("main.tex\n")
+    (q / "unread.csv").write_text("0")
+    stand_in.go()
+    with served(stand_in) as session:
+        until(session.named("main.tex").build.pdf.is_file)
+        first = stopped(session, stand_in)
+        for n in range(3):
+            began = stopped(session, stand_in)
+            stand_in.hold()
+            save(q / "main.tex", PAPER + f"% save {n}\n")
+            until(lambda began=began: stand_in.began > began)  # type: ignore[misc]
+            save(q / "unread.csv", "x" * (n + 2))
+            looked(session)
+            stand_in.go()
+        assert stopped(session, stand_in) - first < 6
 
 
 @needs_tex
