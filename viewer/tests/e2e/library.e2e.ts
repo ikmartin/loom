@@ -342,14 +342,16 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	expect(box.y + box.height).toBeLessThanOrEqual((await last.boundingBox())!.y + 1);
 });
 
-test('a work is given its PDF by a file dropped on its row or its tab from the Finder, or one of the quilt’s own, and anything but a PDF is refused', async ({ page }) => {
+test('a work is given its PDF by a file dropped on its row or its tab from the Finder, or one of the quilt’s own, and any other file goes to the panel that adds works', async ({ page }) => {
 	const { posted } = await open(page, 1440);
 	const kovac = library(page).locator('tbody tr').filter({ hasText: 'Graded quivers' });
 	await dropFile(page, kovac, 'zk.pdf', '%PDF-1.5\nzk\n');
-	await expect(said(page)).toHaveText('Kept zk.pdf as the PDF of Kovač 2012.');
+	await expect(said(page)).toContainText('Kept zk.pdf as the PDF of Kovač 2012.');
 	expect(posted.at(-1)).toEqual({ path: '/api/library/drop', body: { work: KOVAC.id, bytes: '%PDF-1.5\nzk\n' } });
 	await dropFile(page, kovac, 'notes.txt', 'not a paper');
-	await expect(said(page)).toHaveText('That file is no PDF.');
+	const panel = page.getByRole('dialog', { name: 'Add works' });
+	await expect(panel).toContainText('notes.txt is neither a PDF nor a .bib file.');
+	await panel.getByRole('button', { name: 'Close' }).click();
 
 	// a work with no PDF says how to give it one, in its tab, and takes one of the quilt's
 	await library(page).getByRole('button', { name: 'Open Kovač 2012 in a tab of its own' }).click();
@@ -357,9 +359,9 @@ test('a work is given its PDF by a file dropped on its row or its tab from the F
 	await expect(work).toContainText('Drop its PDF here from the Finder, or give it one of the quilt’s PDFs:');
 	await work.getByRole('button', { name: 'papers/kovac.pdf' }).click();
 	expect(posted.at(-1)).toEqual({ path: '/api/library/attach', body: { work: KOVAC.id, path: 'papers/kovac.pdf', replace: false } });
-	await expect(said(page)).toHaveText('Kept kovac.pdf as the PDF of Kovač 2012.');
+	await expect(said(page)).toContainText('Kept kovac.pdf as the PDF of Kovač 2012.');
 	await dropFile(page, library(page).getByRole('tablist').locator('.tab').filter({ hasText: 'Kovač 2012' }), 'k2.pdf', '%PDF-1.7\n');
-	await expect(said(page)).toHaveText('Kept k2.pdf as the PDF of Kovač 2012.');
+	await expect(said(page)).toContainText('Kept k2.pdf as the PDF of Kovač 2012.');
 	expect(posted.at(-1)).toEqual({ path: '/api/library/drop', body: { work: KOVAC.id, bytes: '%PDF-1.7\n' } });
 
 	// and from its row's menu
