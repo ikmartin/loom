@@ -151,7 +151,8 @@ def test_a_wait_ends_when_it_is_stopped_or_has_lasted_too_long_and_says_so(stand
 
 
 def test_a_process_that_died_compiling_holds_nothing(stand_in: StandIn) -> None:
-    code = "import sys; from pathlib import Path; from loom import fence; from loom.tex import Build; fence.state = lambda: 'absent'; Build(Path(sys.argv[1]), 'main.tex').compile()"
+    # a shell's background job ignores the interrupt, and its children would too
+    code = "import signal, sys; signal.signal(signal.SIGINT, signal.default_int_handler); from pathlib import Path; from loom import fence; from loom.tex import Build; fence.state = lambda: 'absent'; Build(Path(sys.argv[1]), 'main.tex').compile()"
     for how in (signal.SIGKILL, signal.SIGINT):
         began = stand_in.began
         died = subprocess.Popen([sys.executable, "-c", code, str(stand_in.quilt)], stderr=subprocess.DEVNULL)
