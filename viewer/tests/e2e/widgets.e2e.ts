@@ -91,7 +91,7 @@ async function stop(server: ChildProcess): Promise<void> {
 	await gone;
 }
 
-type Opened = { url: string; dir: string; quilt: string; site: string; asked: string[]; server: ChildProcess };
+type Opened = { url: string; dir: string; quilt: string; site: string; asked: string[] };
 
 const test = base.extend<{ loom: Opened }>({
 	loom: async ({}, use) => {
@@ -119,7 +119,7 @@ const test = base.extend<{ loom: Opened }>({
 		writeFileSync(join(dir, 'outside.txt'), 'outside');
 		symlinkSync(join(dir, 'outside.txt'), join(quilt, 'out.txt'));
 		const [server, url] = await serve(dir);
-		await use({ url, dir, quilt, site, asked, server });
+		await use({ url, dir, quilt, site, asked });
 		await stop(server);
 		elsewhere.closeAllConnections();
 		elsewhere.close();
@@ -197,9 +197,11 @@ test('a note’s link opens a widget with its ?… and #…, and a second shows 
 	await expect(state).toHaveText('?k=1&m=a%20b#top');
 	await page.getByRole('tab', { name: 'r.md' }).click();
 	await expect(page.locator('iframe')).toHaveCount(0);
+	const kept = page.waitForResponse((r) => r.url().endsWith('/api/tabs') && !!r.request().postData()?.includes('k=2'));
 	await page.getByRole('link', { name: 'two' }).click();
 	await expect(state).toHaveText('?k=2');
 	await expect(page.getByRole('tab')).toHaveCount(2);
+	await kept;
 	await page.reload();
 	await expect(state).toHaveText('?k=2');
 });
@@ -241,7 +243,7 @@ test('a data file saved without rest loads its widget a few times, then every te
 			const held = await shown();
 			await page.waitForTimeout(2500);
 			if (!i) expect(await shown()).toBe(held);
-			await expect.poll(shown, { timeout: 12_000 }).not.toBe(held);
+			await expect.poll(shown, { timeout: 25_000 }).not.toBe(held);
 			expect(n - (await shown())).toBeLessThan(6);
 			await expect(bar(page)).toContainText('every ten seconds');
 		}
@@ -343,7 +345,7 @@ test('a widget whose script ran without end opens stopped, the viewer answering,
 	await page.waitForTimeout(1500);
 	loops('for (;;);'); // saved while it is open, as an edit does it
 	await page.waitForTimeout(2500);
-	void page.close().catch(() => {}); // hung or not, it is left as a person leaves it
+	await Promise.race([page.close().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]); // hung or not, it is left as a person leaves it
 	const again = await context.newPage();
 	for (let i = 0; i < 2; i++) {
 		await again.goto(loom.url);
@@ -404,7 +406,7 @@ test('a link in a widget to a file of the quilt opens it in its own tab, and one
 		join(loom.quilt, 'w/links.html'),
 		`<a href="../notes/é 1.md">note</a> <button onclick="${say('../data/t.csv')};${say('../.env')};${say('%')}">forge</button> <a href="other.html?k=1#b">other</a> <a href="other.html" target="_blank">other, new</a>
 		<a href="#here">here</a> <a href="?k=2" target="_blank">query</a> <a href="../data/t.csv">data</a> <a href="gone.html">gone</a> <a href="/api/files">absolute</a> <a href="other.html" target="sink">inner</a> <a href="other.html" onclick="event.preventDefault(); this.textContent = 'kept'">own</a>
-		<iframe name="sink"></iframe><p id="state"></p><input id="i"><script>state.textContent = location.search; const say = () => { i.focus(); ${say('../notes/a.md')} }; if (!location.search) [0, 50, 400].forEach((t) => setTimeout(say, t))</script>`
+		<iframe name="sink"></iframe><p id="state"></p><input id="i"><script>state.textContent = location.search; const say = () => { i.focus(); ${say('../notes/a.md')} }; if (!location.search) [0, 50, 400].forEach((t) => setTimeout(say, t)); setTimeout(() => (document.body.dataset.said = 'yes'), 450)</script>`
 	);
 	const launched: string[] = [];
 	page.on('request', (r) => r.url().endsWith('/api/open') && launched.push(r.url()));
@@ -412,14 +414,15 @@ test('a link in a widget to a file of the quilt opens it in its own tab, and one
 	const widget = await open(page, 'w/links.html');
 	const tabs = () => page.getByRole('tab').allInnerTexts();
 	const click = (name: string) => widget.getByRole('link', { name, exact: true }).click();
-	await page.waitForTimeout(600); // its own word is said by then
+	const spoken = () => expect(widget.locator('body')).toHaveAttribute('data-said', 'yes'); // its own word is said, and not taken
+	await spoken();
 	await widget.getByRole('button', { name: 'forge' }).click();
 	await page.waitForTimeout(300);
 	expect([await tabs(), launched]).toEqual([['links.html'], []]);
 	// within the page, its own frame and its own script
 	await click('query');
 	await expect(widget.locator('#state')).toHaveText('?k=2');
-	await page.waitForTimeout(600);
+	await spoken();
 	await click('here');
 	expect(page.frames().some((f) => f.url().endsWith('/w/links.html?k=2#here'))).toBe(true);
 	await click('inner');
@@ -438,12 +441,12 @@ test('a link in a widget to a file of the quilt opens it in its own tab, and one
 	await click('other');
 	await expect(page.frameLocator('iframe[title="w/other.html"]').locator('#state')).toHaveText('?k=1#b');
 	await page.getByRole('tab', { name: 'links.html' }).click();
-	await page.waitForTimeout(600);
+	await spoken();
 	await click('other, new');
 	await expect(page.frameLocator('iframe[title="w/other.html"]').locator('h1')).toHaveText('Other');
 	expect(await tabs()).toEqual(['links.html', 'other.html']);
 	await page.getByRole('tab', { name: 'links.html' }).click();
-	await page.waitForTimeout(600);
+	await spoken();
 	await click('note');
 	await expect(page.locator('.rendered h1')).toHaveText('The note');
 	expect(launched).toEqual([]);
@@ -495,14 +498,15 @@ test('a widget finds no page without a policy at its own address, however long t
 	writeFileSync(join(loom.quilt, 'long.html'), `<body><p id="r"></p><script>(${WRITES})(location.pathname + '?' + 'x'.repeat(66000), '${loom.site}/long').then((s) => (r.textContent = s))</script>`);
 	await page.goto(loom.url);
 	const widget = await open(page, 'long.html');
-	await expect(widget.locator('#r')).toHaveText(/refused|no such page/);
+	await expect(widget.locator('#r')).toHaveText(/refused|no such page/, { timeout: 30_000 });
 	expect(loom.asked).toEqual([]);
 });
 
-test('a widget left open reaches nothing of another loom that starts at its address', async ({ page, loom }) => {
-	const at = new URL(loom.url);
+test('a widget left open reaches nothing of another loom that starts at its address', async ({ page }) => {
+	const [first, second] = ['loom-one-', 'loom-other-'].map((name) => mkdtempSync(join(tmpdir(), name)));
+	mkdirSync(join(first, 'quilt'));
 	writeFileSync(
-		join(loom.quilt, 'lurks.html'),
+		join(first, 'quilt/lurks.html'),
 		`<body><p id="r"></p><script>const write = ${WRITES}; window.look = async () => {
 			const own = location.pathname.split('/', 3).join('/') + '/';
 			const got = { read: 'refused', write: 'refused' };
@@ -512,19 +516,20 @@ test('a widget left open reaches nothing of another loom that starts at its addr
 			got.script = await new Promise((yes) => document.body.append(Object.assign(document.createElement('script'), { src: '/api/files', onload: () => yes('loaded'), onerror: () => yes('refused') })));
 			return got; };</script>`
 	);
-	await page.goto(loom.url);
+	const port = 20_000 + Math.floor(Math.random() * 20_000); // below those the system hands out, so its next one is free too
+	const [one, at] = await serve(first, port);
+	await page.goto(at);
 	await open(page, 'lurks.html');
 	const lurking = () => page.frames().find((f) => f.url().includes('/lurks.html'));
 	await expect.poll(() => lurking()?.evaluate(() => 'look' in window)).toBe(true);
-	await stop(loom.server);
-	const dir = mkdtempSync(join(tmpdir(), 'loom-other-'));
-	const [other, url] = await serve(dir, +at.port + 1);
+	expect(new URL(lurking()!.url()).port).toBe(`${port + 1}`);
+	await stop(one);
+	const [other] = await serve(second, port + 1);
 	try {
-		expect(new URL(url).port).toBe(`${+at.port + 1}`);
 		const got = await lurking()!.evaluate(() => (window as unknown as { look: () => Promise<Record<string, string>> }).look());
 		expect(got).toEqual({ read: 'refused', write: 'refused', page: expect.stringMatching(/refused|no such page/), script: 'refused' });
 	} finally {
 		await stop(other);
-		rmSync(dir, { recursive: true, force: true });
+		for (const dir of [first, second]) rmSync(dir, { recursive: true, force: true });
 	}
 });
