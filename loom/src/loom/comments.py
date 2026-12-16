@@ -1,6 +1,6 @@
 """The open comments of a quilt as text, for `loom comments`: those filed for agents, or the person's, each with its id, where it stands in the source as it is now, the words it stands on, what it says and its replies.
 
-A comment whose place is not known is listed like any other and says so: its document no document of the quilt now, or not compiled here, or what it stood on gone. An empty list so means that none is open.
+A comment whose place is not known is listed like any other and says so: its document no document of the quilt now, or not compiled here, or what it stood on gone. An empty list so means that none is open, names the quilt and the document it was asked of, and is never given where a line of the log did not read.
 """
 
 from __future__ import annotations
@@ -28,14 +28,20 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
     Returns
     -------
     str
-        How many are open, then each, by document and down it, those with no place last; then how an agent answers one. One line where none is open.
+        How many are open, then each, by document and down it, those with no place last; then how an agent answers one, and each line of the log that did not read. One line where none is open.
     """
-    every = [c for c in records.read(quilt).comments.values() if records.standing(c) and c.agents == agents]
+    logs = records.read(quilt)
+    every = [c for c in logs.comments.values() if records.standing(c) and c.agents == agents]
     mine = [c for c in every if document in (None, c.document)]
     whose = "filed for agents" if agents else "for the person"
     on = f" on {document}" if document is not None else ""
+    lost = [p for p in logs.problems if p.startswith(records.COMMENTS.as_posix())]
+    unread = f"{len(lost)} line{'s' if len(lost) > 1 else ''} of {records.COMMENTS.as_posix()} did not read, so a comment may be missing here:\n" + "\n".join(f"  {p}" for p in lost)  # fmt: skip
+    if not mine and lost:
+        return f"What is open, {whose}{on}, is not all known in {quilt}. {unread}"
     if not mine:
-        return f"No open comment is {whose}{on}."
+        rest = f" {len(every)} on its other documents." if every else ""
+        return f"No open comment is {whose}{on} in {quilt}.{rest}"
     outs = {d: Build(quilt, d).out for d in documents.listed(quilt)} | records.filed_on_notes(quilt)
     said = []
     for d in sorted({c.document for c in mine}):
@@ -49,7 +55,7 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
         if agents
         else "Only the person resolves these; loom comment --reply ID --says '…' answers one in its thread."
     )
-    return "\n\n".join([head, *said, foot])
+    return "\n\n".join([head, *said, foot, *([unread] if lost else [])])
 
 
 def _order(now: Compiled | None, spot: Spot | None) -> tuple[bool, int, int, int]:

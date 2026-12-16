@@ -8,6 +8,7 @@ import shutil
 import signal
 import sys
 import time
+import unicodedata
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
@@ -186,12 +187,14 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
 
     With --document naming a Markdown or Org file, WHAT is one of its headings by its title or its Org :ID:, or words of it copied exactly from its source, and the answer gives where they stand; FILE:LINE names a paragraph of such a file by itself.
     """
-    from loom import confirmations, documents, files, formal, notes, texreport, texsource
+    from loom import confirmations, documents, files, formal, notes, records, texreport, texsource
     from loom import resolve as resolving
     from loom.tex import Build
 
     quilt = quilt.resolve()
     query = _query(quilt, what)
+    if query in records.read(quilt).comments:
+        _say(f"{query} is a comment, and loom resolve finds a result or a place", f"To close one filed for agents: loom comment --resolve {query} --says 'what was done'")  # fmt: skip
     if (note := _noted(quilt, document, query)) is not None:
         now, held = _blocks(quilt, note, query, "loom resolve")
         folder = Path(note).parent.as_posix().removeprefix(".")
@@ -310,8 +313,8 @@ def comment(
     quilt = quilt.resolve()
     if reply or done:
         flag = "--reply" if reply else "--resolve"
-        if what or quote or variant or (reply and done):
-            raise click.UsageError(f"{flag} takes --says alone, with --as{' and --for person' if reply else ''}: it goes in its record's thread, not on words")  # fmt: skip
+        if what or quote or variant or document is not None or (reply and done):
+            raise click.UsageError(f"{flag} takes --says alone, with --as{' and --for person' if reply else ''}: it goes in its record's thread, whatever document that is on")  # fmt: skip
         if to == "agents" or (done and to):
             raise click.UsageError("--for agents goes with a new comment alone: none is made one for agents after" if reply else "--resolve takes no --for")  # fmt: skip
         try:
@@ -324,7 +327,7 @@ def comment(
         if done:
             return click.echo(f"Resolved {done}; the person reads why under Decided in loom's viewer.")
         click.echo(f"Replied in the thread of {reply}; the person reads it on its card in loom's viewer.")
-        return click.echo("It is theirs now, and waits for them in Review.") if to else None
+        return click.echo("It is theirs, and waits for them in Review.") if to and reply.startswith("m-") else None
     note = _noted(quilt, document, "")
     if not what and not (quote and note):
         alone = f"; or --quote, words that stand once in {note}" if note else ""
@@ -363,19 +366,17 @@ def comment(
 def comments(to: str, quilt: Path, document: str | None) -> None:
     """List the open comments filed for agents, in the whole quilt or on one document: what is left for an agent to settle.
 
-    Each comes with its id, its file and place, the words it stands on as they are now, what it says and its replies. One that has lost its place, or whose document is gone or not compiled here, is listed and says so, so an empty list says that none is left. loom comment --resolve ID closes one, saying why, and --reply ID --for person passes it to the person. With --for person, the person's open comments instead, which only they resolve. It changes nothing.
+    Each comes with its id, its file and place, the words it stands on as they are now, what it says and its replies. One that has lost its place, or whose document is gone or not compiled here, is listed and says so, as does a line of the log that does not read, so an empty list says that none is left in the quilt it names. loom comment --resolve ID closes one, saying why, and --reply ID --for person passes it to the person. With --for person, the person's open comments instead, which only they resolve. It changes nothing.
     """
     from loom import comments as listing
     from loom import records
 
     quilt = quilt.resolve()
-    logs = records.read(quilt)
-    if document is not None and document not in {c.document for c in logs.comments.values()}:
-        document = _noted(quilt, document, "") or _document(quilt, document, None, "loom comments")
+    if document is not None:
+        document = _from_quilt(quilt, document)
+        if document not in {c.document for c in records.read(quilt).comments.values()}:
+            document = _noted(quilt, document, "") or _document(quilt, document, None, "loom comments")
     click.echo(listing.listed(quilt, to == "agents", document))
-    if lost := [p for p in logs.problems if p.startswith(records.COMMENTS.as_posix())]:
-        click.echo(f"{len(lost)} line{'s' if len(lost) > 1 else ''} of the log did not read, so a comment may be missing above:", err=True)  # fmt: skip
-        click.echo("\n".join(f"  {p}" for p in lost), err=True)
 
 
 @main.command()
@@ -633,8 +634,22 @@ def _from_quilt(quilt: Path, file: str) -> str:
     if Path(file).is_absolute():
         at = at if at.is_relative_to(quilt) else at.resolve()
     elif not at.is_file():
-        return file
-    return at.relative_to(quilt).as_posix() if at.is_relative_to(quilt) else file
+        return _spelt(quilt, file)
+    return _spelt(quilt, at.relative_to(quilt).as_posix()) if at.is_relative_to(quilt) else file
+
+
+def _spelt(quilt: Path, rel: str) -> str:
+    """A quilt-relative path as its folders spell it, where the disk also takes it in another case or another Unicode form, as macOS does; as given where no file has it."""
+
+    def plain(name: str) -> str:
+        return unicodedata.normalize("NFC", name).casefold()
+
+    at, parts = quilt, []
+    for part in rel.split("/") if (quilt / rel).is_file() else []:
+        names = os.listdir(at)
+        parts.append(part if part in names else next((n for n in names if plain(n) == plain(part)), part))
+        at /= parts[-1]
+    return "/".join(parts) or rel
 
 
 def _noted(quilt: Path, document: str | None, query: str) -> str | None:

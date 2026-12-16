@@ -77,7 +77,7 @@ def test_a_comment_is_the_person_s_unless_it_is_filed_for_agents_and_one_from_be
     [event] = logged(q, records.COMMENTS)
     assert "for" not in event and "as" not in event  # as every comment filed before this
     assert not records.read(q.root).comments[rid].agents and listed(q)[0][0]["agents"] is False
-    assert run(q, "comments")[1] == "No open comment is filed for agents.\n"
+    assert run(q, "comments")[1].startswith("No open comment is filed for agents in ")
     said = run(q, "comments", "--for", "person")[1]
     assert said.startswith("1 open comment for the person:") and rid in said
     assert run(q, "comment", "--resolve", rid, "--says", "Done.")[0] == 2
@@ -91,7 +91,7 @@ def test_each_comment_that_is_the_person_s_refuses_an_agent_on_the_shell_and_ove
     records.reply(q.root, written, "Leave this to me.", by=PERSON)
     passed = filed(q, "--for", "agents")
     code, said, _ = run(q, "comment", "--reply", passed, "--says", "A choice of yours.", "--for", "person")
-    assert code == 0 and "It is theirs now" in said
+    assert code == 0 and "It is theirs, and waits" in said
     closed = filed(q, "--for", "agents")
     assert run(q, "comment", "--resolve", closed, "--says", "Done.")[0] == 0
     bare = filed(q, "--for", "agents")
@@ -128,7 +128,7 @@ def test_each_comment_that_is_the_person_s_refuses_an_agent_on_the_shell_and_ove
     )
     said = [a["result"]["content"][0]["text"] for a in done]
     assert bare in said[0] and theirs not in said[0] and all(x in said[1] for x in (theirs, own, written, passed))
-    assert bare not in said[1] and said[3] == "No open comment is filed for agents."
+    assert bare not in said[1] and said[3] == f"No open comment is filed for agents in {q.root.resolve()}."
     assert records.read(q.root).comments[bare].closing == records.Reply("agent", str(logged(q, records.COMMENTS)[-1]["time"]), "Done.", called="fixer")  # fmt: skip
 
 
@@ -185,7 +185,7 @@ def test_a_log_line_that_would_take_a_comment_from_the_person_is_reported_and_ch
     assert not logs.comments[mine].agents and not logs.comments[mine].resolved
     assert [x.closed for x in logs.comments[mine].thread] == [True]  # what an agent said of it, the comment open still
     code, said, err = run(q, "comments")
-    assert code == 0 and rid in said and "2 lines of the log did not read" in err
+    assert code == 0 and rid in said and "2 lines of .loom/comments.jsonl did not read" in said
 
 
 def _at(start: float, act: Any, *args: Any, **how: Any) -> None:
@@ -370,3 +370,54 @@ def test_what_agents_settled_on_a_document_review_cannot_list_is_counted(q: Quil
     here = {"main.tex": {"agents": 1, "resolved": 1}}
     assert waiting.unplaced(q.root, {"main.tex": q.out / "none"}) == ({"main.tex": 2}, {}, here)
     assert waiting.unplaced(q.root, {}) == ({}, {"main.tex": 2}, here) and left
+
+
+def test_an_empty_list_names_the_quilt_and_the_document_and_counts_what_is_elsewhere(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked from a folder of the quilt, by a path from there; an empty answer is of the quilt it names."""
+    assert run(q, "comments")[1] == f"No open comment is filed for agents in {q.root.resolve()}.\n"
+    (q.root / "notes").mkdir()
+    save(q.root, "notes/a.md", "# A\n\nOne even cycle.\n")
+    rid = filed(q, "--for", "agents")
+    monkeypatch.chdir(q.root / "notes")
+    done = CliRunner().invoke(main, ["comments"])
+    assert done.exit_code == 0 and rid in done.output
+    said = CliRunner().invoke(main, ["comments", "--document", "a.md"]).stdout
+    assert (
+        said == f"No open comment is filed for agents on notes/a.md in {q.root.resolve()}. 1 on its other documents.\n"
+    )
+    assert rid in CliRunner().invoke(main, ["comments", "--document", "../main.tex"]).stdout
+
+
+def test_a_document_named_in_another_case_is_the_file_the_disk_has(q: Quilt) -> None:
+    if not (q.root / "Main.TEX").exists():
+        pytest.skip("this disk tells the two names apart")
+    rid = filed(q, "--for", "agents", "--document", "MAIN.tex")
+    assert records.read(q.root).comments[rid].document == "main.tex"
+    assert rid in run(q, "comments", "--document", "Main.tex")[1]
+    assert "Lemma 1" in run(q, "resolve", "Main.tex:4")[1]
+
+
+def test_a_log_with_a_line_that_does_not_read_never_answers_that_none_is_open(q: Quilt) -> None:
+    rid = filed(q, "--for", "agents")
+    log = q.root / records.COMMENTS
+    log.write_text(log.read_text() * 2)  # as a merge that keeps both sides leaves it
+    code, said, _ = run(q, "comments")
+    assert (
+        code == 0 and "No open comment" not in said and "is not all known in" in said and f"{rid} filed twice" in said
+    )
+
+
+def test_a_comment_s_id_or_a_document_given_where_it_does_nothing_is_refused_and_a_suggestion_is_passed_to_no_one(
+    q: Quilt,
+) -> None:
+    rid, edit = filed(q, "--for", "agents"), q.suggest()
+    code, _, err = run(q, "resolve", rid)
+    assert code == 2 and f"loom comment --resolve {rid} --says" in err
+    for flag in ("--resolve", "--reply"):
+        code, _, err = run(q, "comment", flag, rid, "--says", "Done.", "--document", "main.tex")
+        assert code == 2 and f"{flag} takes --says alone" in err
+    code, said, _ = run(q, "comment", "--reply", edit, "--says", "See the proof.", "--for", "person")
+    assert code == 0 and "It is theirs" not in said
+    assert "It is theirs, and waits" in run(q, "comment", "--reply", rid, "--says", "Yours.", "--for", "person")[1]
