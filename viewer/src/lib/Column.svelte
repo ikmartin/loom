@@ -1,11 +1,13 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the source and what waits for an agent below a rule, where more than one document has something there, those documents, one of which narrows the list, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the source and what waits for an agent below a rule, where more than one document has something there, those documents, one of which narrows the list, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. While the Library shows, a file dropped anywhere on the column goes to the panel that adds works, as on its list. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
+	import { adding } from './adding.svelte';
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { describe, KEYS } from './leader';
 	import LibraryColumn from './LibraryColumn.svelte';
 	import Settings from './Settings.svelte';
+	import { carriesFiles } from './library';
 	import { ui } from './ui.svelte';
 	import { named } from './documents';
 	import { frame as words, VIEWS } from './words/frame';
@@ -14,6 +16,11 @@
 	let { listing, connected }: { listing: Listing | null; connected: boolean } = $props();
 	const titles = $derived(named(ui.papers.map((p) => p.path)));
 	const foot = $derived(connected ? words.foot.connected : words.foot.offline);
+	function dropped(e: DragEvent): void {
+		if (ui.view !== 'library' || !carriesFiles(e)) return;
+		e.preventDefault();
+		if (e.type === 'drop') void adding.files([...e.dataTransfer!.files]);
+	}
 	const keys = $derived(`${describe(ui.leader)} ${KEYS.tree}`);
 </script>
 
@@ -43,7 +50,8 @@
 	</button>
 {/snippet}
 
-<aside class="column" class:folded={ui.folded}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<aside class="column" class:folded={ui.folded} ondragover={dropped} ondrop={dropped}>
 	{#if ui.folded}
 		<button class="icon-button unfold" aria-label={words.column.show} aria-expanded="false" use:hovercard={{ text: words.column.showHint(keys), place: 'beside', delay: QUICK }} onclick={() => ui.fold(false)}>
 			{@render fold()}

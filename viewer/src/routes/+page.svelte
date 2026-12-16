@@ -1,5 +1,5 @@
 <script lang="ts">
-	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the readers of what is open, kept at their places while another view shows, as the Library keeps its tabs once shown; Review lists what waits for the person; the Web says what it will hold. ⌘K goes to a result in Docs; what is open there is kept for the quilt and told to the server, which compiles those documents alone; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open.
+	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the readers of what is open, kept at their places while another view shows, as the Library keeps its tabs once shown; Review lists what waits for the person; the Web says what it will hold. ⌘K goes to a result in Docs; what is open there is kept for the quilt and told to the server, which compiles those documents alone; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open. A file dropped where nothing takes it is ignored, so the browser never leaves the page for it.
 	import '$lib/theme.css';
 	import { onMount, untrack } from 'svelte';
 	import { follow, listing as listFiles, type Listing, type State } from '$lib/api';
@@ -14,6 +14,7 @@
 	import Window from '$lib/settings/Window.svelte';
 	import WhichKey from '$lib/WhichKey.svelte';
 	import { commandKey, describe, DOCS, isJump, KEYS, matches, onlyModifier, type Command, type DocsCommand } from '$lib/leader';
+	import { carriesFiles } from '$lib/library';
 	import { narrowAt, ui } from '$lib/ui.svelte';
 	import { docs as docsWords } from '$lib/words/docs';
 	import { frame as words, VIEWS } from '$lib/words/frame';
@@ -136,6 +137,13 @@
 		if (on) timer = setTimeout(() => (listShown = true), WHICH_KEY_DELAY);
 	}
 
+	/** A file dragged or dropped where nothing took it: refused, with the cursor that says so, for the browser would open it in the page's place. */
+	function refuse(e: DragEvent): void {
+		if (e.defaultPrevented || !carriesFiles(e)) return;
+		e.preventDefault();
+		e.dataTransfer!.dropEffect = 'none';
+	}
+
 	function keydown(e: KeyboardEvent): void {
 		if (leading) {
 			if (onlyModifier(e)) return;
@@ -158,7 +166,7 @@
 	<title>{listing?.quilt ?? words.column.unnamed}</title>
 </svelte:head>
 
-<svelte:window onkeydown={keydown} onpointerdown={() => leading && lead(false)} onresize={() => (ui.narrow = narrowAt(window.innerWidth))} />
+<svelte:window ondragover={refuse} ondrop={refuse} onkeydown={keydown} onpointerdown={() => leading && lead(false)} onresize={() => (ui.narrow = narrowAt(window.innerWidth))} />
 
 {#if mine.loaded}
 <div class="frame" inert={ui.settings}>

@@ -1,8 +1,9 @@
+import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { SERVED } from '../../playwright.config';
 import { pdf } from './stand-in';
 
-// Works added by hand, against the real `loom serve` (`served.py`) on a quilt with no document: from the empty list and the column, each thing pasted, chosen or dropped is a row that writes nothing until Add; a row the library holds says which work and offers it the PDF; an entry is corrected as BibTeX; and a work added by hand is copied out and removed, asked first. What arXiv and doi.org say is answered here; the server's own requests go nowhere.
+// Works added by hand, against the real `loom serve` (`served.py`) on a quilt with no document: from the empty list and the column, each thing pasted, chosen or dropped is a row that writes nothing until Add; a row the library holds says which work and offers it the PDF; an entry is corrected as BibTeX; and a work added by hand is copied out and removed, asked first. A file dropped where nothing takes it, in any view, leaves the page as it was. What arXiv and doi.org say is answered here; the server's own requests go nowhere.
 
 const ENTRY = '@misc{okaforGadgetBTowers2024,\n  author = {Okafor, Ngozi},\n  title = {Gadget <b>towers</b>},\n  year = {2024},\n  eprint = {2401.01234},\n  archiveprefix = {arXiv},\n}\n';
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Add works' });
@@ -98,4 +99,62 @@ test('works are added by number, by entry, by a .bib and by a PDF, nothing befor
 	await said(page).getByRole('button', { name: 'Remove', exact: true }).click();
 	await expect(said(page)).toContainText('Removed Okafor 2024 from the library.');
 	await expect(works(page)).toHaveCount(51);
+});
+
+test('a file dropped where nothing takes it never takes the page’s place, and in the Library the whole column takes it as the list does', async ({ page }, info) => {
+	// dragged by the browser's own input, so that a drop nothing refuses opens the file, as a person's does
+	const path = info.outputPath('refs.bib');
+	writeFileSync(path, '@misc{drop26, author = {Ravel, Beth}, title = {Dropped widgets}, year = {2026}}');
+	const cdp = await page.context().newCDPSession(page);
+	const drag = async (x: number, y: number) => {
+		const data = { items: [], files: [path], dragOperationsMask: 1 };
+		for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x, y, data });
+	};
+	const on = async (what: ReturnType<Page['locator']>) => {
+		const box = (await what.boundingBox())!;
+		await drag(box.x + box.width / 2, box.y + box.height / 2);
+	};
+	const home = `http://127.0.0.1:${SERVED}/`;
+	await page.goto(home);
+	const view = (name: string) => page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name, exact: true });
+	const foot = page.getByText('connected to loom serve');
+	await foot.waitFor();
+	const left: string[] = [];
+	page.on('framenavigated', (f) => f.url() !== home && left.push(f.url()));
+	page.context().on('page', (p) => left.push(p.url()));
+	for (const name of ['Docs', 'Web', 'Review']) {
+		await view(name).click();
+		await expect(view(name)).toHaveAttribute('aria-current', 'page');
+		await drag(900, 500); // the view itself
+		await on(view(name));
+		await on(foot);
+	}
+	await view('Library').click();
+	await page.locator('.works').waitFor();
+	await drag(900, 500);
+	await expect(rows(page)).toHaveCount(1);
+	await on(view('Library')); // the column's head, its part and its foot
+	await expect(rows(page)).toHaveCount(2);
+	await on(page.getByRole('region', { name: 'Works' }).getByRole('button', { name: /With a PDF/ }));
+	await expect(rows(page)).toHaveCount(3);
+	await on(foot);
+	await expect(rows(page)).toHaveCount(4);
+
+	// under Settings nothing takes one, and what is half written stands
+	await field(page).fill('2401.0');
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await drag(720, 450);
+	await drag(5, 450);
+	await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: /close/i }).click();
+	await expect(field(page)).toHaveValue('2401.0');
+	await expect(rows(page)).toHaveCount(4);
+
+	// beside an open work
+	await rows(page).first().getByRole('button', { name: /^Add/ }).click();
+	await expect(rows(page)).toHaveCount(3);
+	await panel(page).getByRole('button', { name: 'Close' }).click();
+	await works(page).filter({ hasText: 'Dropped widgets' }).click();
+	await on(page.getByRole('region', { name: 'Dropped widgets' }));
+	await expect(rows(page)).toHaveText([/In the library already, as Ravel 2026/]);
+	expect(left).toEqual([]);
 });

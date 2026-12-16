@@ -1,8 +1,8 @@
 <script lang="ts">
-	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card, then `add works…`, which a file dropped here opens too, and, once the person names a folder of PDFs, Find PDFs, and what a scan this page started or followed says (`scan`). Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open. At its foot, the message the last act left (`Said.svelte`).
+	// The Library's part of the column. Beside the list of works, which works it shows, each with how many and a hover card, then `add works…`, and, once the person names a folder of PDFs, Find PDFs, and what a scan this page started or followed says (`scan`). Beside a work's tab, the work: its title, its authors and year and what loom holds of it, how far it is digested, then its results in the paper's order, each with its mark and number, a click bringing it into view with its page open. At its foot, the message the last act left (`Said.svelte`).
 	import { adding } from './adding.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
-	import { byline, carriesFiles, decode, listed, markOf } from './library';
+	import { byline, decode, listed, markOf } from './library';
 	import { mine } from './mine.svelte';
 	import Said from './Said.svelte';
 	import { scan } from './scan.svelte';
@@ -20,16 +20,7 @@
 </script>
 
 {#if !work}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<section
-		class="part"
-		aria-label={words.filters.head}
-		ondragover={(e) => carriesFiles(e) && e.preventDefault()}
-		ondrop={(e) => {
-			e.preventDefault();
-			if (e.dataTransfer?.files.length) void adding.files([...e.dataTransfer.files]);
-		}}
-	>
+	<section class="part" aria-label={words.filters.head}>
 		<h2>{words.filters.head}</h2>
 		{#each Object.keys(FILTERS) as Filter[] as f (f)}
 			<button class:on={shelf.filter === f} aria-pressed={shelf.filter === f} use:hovercard={{ text: words.filters.hints[f], place: 'beside', delay: QUICK }} onclick={() => shelf.show(f)}>
