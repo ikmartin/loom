@@ -1,5 +1,11 @@
 // The end-to-end suite: the built app (`npm run build` first), served by `vite preview`, and by the real `loom serve` for the tests of its headers (`tests/e2e/served.py`, run in loom's own environment by uv).
+import { spawnSync } from 'node:child_process';
 import { defineConfig } from '@playwright/test';
+
+// On a Mac /usr/bin/git is Apple's xcrun, which writes its cache of some 100 MB again for each new HOME a test makes, so the folder of the git it stands for, which holds no other tool, goes first on the PATH, for the workers and their servers too.
+const told = (...words: [string, ...string[]]) => spawnSync(words[0], words.slice(1), { encoding: 'utf-8' }).stdout?.trim();
+const git = process.platform === 'darwin' && told('which', 'git') === '/usr/bin/git' && told('git', '--exec-path');
+if (git) process.env.PATH = `${git}:${process.env.PATH}`;
 
 const port = 4273;
 /** The port `served.py` listens on. */

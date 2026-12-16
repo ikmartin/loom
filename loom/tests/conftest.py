@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,12 @@ import pytest
 from loom import quiltfile, tex
 from loom.cli import AGENT_MARKERS
 from loom.serve import Session, shown
+
+# On a Mac /usr/bin/git is Apple's xcrun, which writes its cache of some 100 MB again for each new HOME a test makes, so the folder of the git it stands for, which holds no other tool, goes first on the PATH.
+if sys.platform == "darwin" and shutil.which("git") == "/usr/bin/git":
+    with contextlib.suppress(OSError):
+        if git := subprocess.run(["git", "--exec-path"], capture_output=True, text=True).stdout.strip():
+            os.environ["PATH"] = f"{git}{os.pathsep}{os.environ['PATH']}"
 
 #: For a test that runs latexmk: skipped where the machine has none, as on CI.
 needs_tex = pytest.mark.skipif(shutil.which("latexmk") is None, reason="no latexmk on PATH")
