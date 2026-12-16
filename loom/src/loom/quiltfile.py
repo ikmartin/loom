@@ -1,6 +1,6 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
@@ -21,16 +21,18 @@ from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
-#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`.
+#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`, every agent given loom's orientation.
 DEFAULTS: dict[str, dict[str, Any]] = {
     "tex": {"engine": "pdflatex"},
     "notes": {"folder": "notes"},
     "viewer": {"open_on": ""},
     "library": {"prefix": ""},
-    "agents": {"deny": []},
+    "agents": {"deny": [], "orientation": "every"},
 }
 #: Each engine, by its name in the file and in `% !TEX program`, with the flag latexmk runs it by.
 ENGINES = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
+#: Who gets loom's orientation: every agent, as a rule; every agent but the roles whose files opt out of it; or none until it asks, the orientation then a skill, which the roles naming it start with (`loom.modes`, `loom.roles`).
+ORIENTED = ("every", "except", "request")
 #: What no agent writes, whatever the list says: this file and loom's own folder.
 ALWAYS = (FILE, ".loom/")
 #: Claude Code's project permission file, quilt-relative, and loom's record of the rules it last wrote there, so a rule of the person's is never taken out.
@@ -142,6 +144,8 @@ def why_not(table: str, key: str, value: Any) -> str | None:
         parts = PurePosixPath(value.strip("/")).parts
         if not parts or value.startswith(("/", "~")) or any(p == ".." or p.startswith(".") for p in parts):
             return "names a folder inside the quilt, such as notes"
+    if key == "orientation" and value not in ORIENTED:
+        return f"is one of {', '.join(json.dumps(o) for o in ORIENTED)}"
     if key == "engine" and value not in ENGINES:
         return f"is one of {', '.join(json.dumps(e) for e in ENGINES)}"
     return None

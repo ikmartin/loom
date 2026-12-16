@@ -439,7 +439,7 @@ def suggest(
 @main.command("add-modes")
 @click.argument("quilt", required=False, callback=_quilt, type=click.Path(exists=True, file_okay=False, path_type=Path))
 def add_modes(quilt: Path) -> None:
-    """Place loom's modes in a quilt as skills its agents read, in .claude/skills, and its orientation, .claude/rules/loom.md, which Claude Code reads in every session there; or bring them up to date.
+    """Place loom's modes in a quilt as skills its agents read, in .claude/skills, and its orientation, which Claude Code gives every agent there, .claude/rules/loom.md, or, where the quilt's settings have it read only on request, a skill, .claude/skills/loom; or bring them up to date.
 
     The modes are referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one only when you name it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as comments and suggestions on the page. The orientation tells an agent, in a few lines, which of loom's commands it may run and where its findings go; no file of yours, CLAUDE.md among them, is touched. A file of these you have edited is yours: it is kept as you left it, and loom's text is written beside it with .new added to its name.
     """
@@ -449,7 +449,8 @@ def add_modes(quilt: Path) -> None:
     said = {"placed": "placed", "updated": "updated", "unchanged": "up to date", "kept": "yours, kept"}
     groups = {word: [n for n, s in done.items() if s == state] for state, word in said.items()}
     kept = len(groups["yours, kept"])
-    where = f"loom's {len(done) - 1} modes are skills in {modes.SKILLS.as_posix()}, its orientation {modes.ORIENTATION.as_posix()}"
+    at = modes.ON_REQUEST if modes.on_request(quilt) else modes.ORIENTATION
+    where = f"loom's {len(done) - 1} modes are skills in {modes.SKILLS.as_posix()}, its orientation {at.as_posix()}"
     mine = f"; {kept} you edited {'is' if kept == 1 else 'are'} kept, loom's text beside each with .new added"
     click.echo(where + (mine if kept else "") + ":")
     wide = max(len(word) for word, names in groups.items() if names)

@@ -1,4 +1,4 @@
-"""The one door into a person's file: Keep writes a suggestion's new text in place of its old, an undo takes one Keep back out, and a click on a checkbox changes its mark.
+"""The one door into a person's file: Keep writes a suggestion's new text in place of its old, an undo takes one Keep back out, a click on a checkbox changes its mark, and a tick in Settings the one line of a role's file that says whether it starts with loom's orientation (`loom.roles`).
 
 Every act holds the one lock all loom processes take (`LOCK`), settles any act cut short before it, and journals itself, the bytes it replaces among it, before it writes (`JOURNAL`, this machine's alone and never committed). It writes the file whole: a temporary file beside it, the file read once more and the act refused if it changed meanwhile, a rename. Loom keeps no versions, git does; the journal undoes each Keep once, where the text it wrote and the `CONTEXT` lines either side still stand in the file once, as that Keep left them.
 """
@@ -46,7 +46,7 @@ class Changed(Refused):
 
 @dataclass(frozen=True)
 class Act:
-    """One act in the journal: a `keep` of `record`, an `undo` of the Keep `undoes`, or the `mark` of a checkbox, of no record.
+    """One act in the journal: a `keep` of `record`, an `undo` of the Keep `undoes`, or, of no record, the `mark` of a checkbox or the line of a `role`.
 
     `old` stood at offset `at` of `file`'s text, characters of the text `before` digests, and `new` stands there in the text `after` digests; `start` and `context` are where a Keep's context begins in that text and the context itself. `state` is `begun` until the file is written (`done`) or not (`abandoned`); `undone` names the undo that took a Keep out.
     """
@@ -184,7 +184,12 @@ def undo(quilt: Path, act: str) -> str:
 
 
 def mark(quilt: Path, rel: str, was: str, at: int, new: str) -> str:
-    """Write the one character `new` at character `at` of the quilt's file `rel`, a checkbox's mark, journalled first; every other byte stays.
+    """Write the one character `new` at character `at` of the quilt's file `rel`, a checkbox's mark, as `change` does; returns the file's digest now."""
+    return change(quilt, rel, was, at, at + 1, new, "mark")
+
+
+def change(quilt: Path, rel: str, was: str, at: int, stop: int, new: str, kind: str) -> str:
+    """Write `new` in place of characters `at` to `stop` of the quilt's file `rel`, journalled first; every other byte stays.
 
     Parameters
     ----------
@@ -195,9 +200,13 @@ def mark(quilt: Path, rel: str, was: str, at: int, new: str) -> str:
     was : str
         The digest of the file the act was asked on (`digest`).
     at : int
-        Where the mark stands in the file's text, in characters.
+        Where the change starts in the file's text, in characters.
+    stop : int
+        Where it ends.
     new : str
-        The mark to write.
+        The text to write there.
+    kind : str
+        The act's kind in the journal, `mark` or `role`.
 
     Returns
     -------
@@ -220,9 +229,9 @@ def mark(quilt: Path, rel: str, was: str, at: int, new: str) -> str:
         text = _text(data, rel)
         if not os.access(path, os.W_OK):
             raise Refused(f"{rel} is read-only")
-        after = text[:at] + new + text[at + 1 :]
+        after = text[:at] + new + text[stop:]
         if after != text:
-            _act(quilt, path, data, after, Act(draw("m", _acts(quilt)), "mark", "", rel, at, text[at], new, "", ""))
+            _act(quilt, path, data, after, Act(draw(kind[0], _acts(quilt)), kind, "", rel, at, text[at:stop], new, "", ""))  # fmt: skip
         return digest(after.encode("utf-8"))
 
 

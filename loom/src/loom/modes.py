@@ -1,10 +1,11 @@
-"""Loom's modes and its orientation, shipped with it and placed in a quilt, on the person's word, as files Claude Code reads: each mode a skill, `.claude/skills/loom-NAME/SKILL.md`, and the orientation a rule read in every session, `.claude/rules/loom.md`, so no file of the person's, a root `CLAUDE.md` among them, gets a line of loom's.
+"""Loom's modes and its orientation, shipped with it and placed in a quilt, on the person's word, as files Claude Code reads: each mode a skill, `.claude/skills/loom-NAME/SKILL.md`, and the orientation a rule every agent starts with, `.claude/rules/loom.md`, or, where the quilt's `[agents] orientation` is `request`, a skill an agent reads when it needs to, `.claude/skills/loom/SKILL.md`, which each mode then has it read first; never both as loom wrote them. So no file of the person's, a root `CLAUDE.md` among them, gets a line of loom's.
 
 A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it, and a `when_to_use` added here, which starts it only when the person names it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`); the orientation is `assets/orientation.md`, the size of a CLAUDE.md file. Each carries a digest of what loom wrote, so placing them again brings up to date only a file nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new` or `loom.md.new`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -20,6 +21,12 @@ SKILLS = Path(".claude") / "skills"
 ASSETS = Path(__file__).parent / "assets" / "modes"
 #: Where the orientation is placed, quilt-relative: a rule Claude Code reads in every session in the quilt.
 ORIENTATION = Path(".claude") / "rules" / "loom.md"
+#: Where it is placed instead, a skill, where an agent is to read it on request.
+ON_REQUEST = SKILLS / "loom" / "SKILL.md"
+#: What an agent starts with of it there: the skill's description, which says when to read the whole.
+_DESCRIBED = 'What an agent working in this folder, a loom quilt, needs to know: loom\'s commands, where findings and proposed edits go, and what is the person\'s alone. Read it before working on the person\'s LaTeX documents or notes, their comments, their suggestions or their library, and when they ask about what they have open or say "this" or "here".'
+#: What each mode opens with there.
+_FIRST = "First read the skill `/loom`, what every agent in this quilt needs to know, unless you hold it already."
 #: The line loom writes at the head of the orientation, the digest of the rest in its place.
 _NOTE = "<!-- loom wrote this file ({}); once you edit it, loom leaves it as you left it -->"
 _NOTED = re.compile(r"<!-- loom wrote this file \(([0-9a-f]{12})\);.*-->\n")
@@ -32,13 +39,15 @@ _BLOCK = re.compile(r"^- \[([a-z-]+)\] ", re.M)
 _WHEN = "Start it only when the person names it, in their words or as /loom-{}; never because a request resembles what it does. A request that names no mode is done without one."
 
 
-def skill(name: str) -> str:
+def skill(name: str, first: bool = False) -> str:
     """One mode as the skill loom places.
 
     Parameters
     ----------
     name : str
         One of `NAMES`.
+    first : bool, default False
+        Have the agent read the orientation first, as where it is read on request.
 
     Returns
     -------
@@ -61,24 +70,36 @@ def skill(name: str) -> str:
         raise KeyError(f"the {name} mode names blocks the catalogue lacks: {', '.join(sorted(named - set(blocks)))}")
     heading = "## Blocks\n\nWrite each block under a heading with its name in brackets, `## [name]`.\n\n"
     when = f"when_to_use: {json.dumps(_WHEN.format(name))}\n---\n"  # a JSON string is a YAML double-quoted one
-    mode = mode.replace("\n---\n", "\n" + when, 1)
+    mode = mode.replace("\n---\n", "\n" + when + (f"\n{_FIRST}\n" if first else ""), 1)
     text = f"{mode.rstrip()}\n\n{shared.rstrip()}\n\n{heading}" + "\n".join(listed) + "\n"
-    return text.replace("---\n", "---\n" + _MARK.format(_digest(text)) + "\n", 1)
+    return _marked(text)
 
 
 def orientation(quilt: Path | None = None) -> str:
-    """The orientation as loom places it, listing the variants of `quilt` (`variants.DEFAULTS` for None) with their lines, its first line carrying the digest of the rest."""
+    """The orientation as loom places it, a rule or, where `quilt` has it read on request, a skill, listing the variants of `quilt` (`variants.DEFAULTS` for None) with their lines, its first lines carrying the digest of the rest."""
     held = quiltfile.read(quilt).settings["variants"] if quilt is not None else variants.DEFAULTS
     kinds = {"comment": "comments", "suggestion": "suggestions"}
     listed = [f"  - {v['name']}, for {kinds[v['kind']]}{': ' + v['when'] if v['when'] else ''}" for v in held.values()]
     said = "- `--variant NAME`, optional on either, is one of this quilt's variants, which only tell marks apart:\n"
     text = (ASSETS.parent / "orientation.md").read_text(encoding="utf-8")
     text = text.replace("- {variants}\n", said + "\n".join(listed) + "\n" if listed else "")
+    if quilt is not None and on_request(quilt):
+        return _marked(f"---\nname: loom\ndescription: {json.dumps(_DESCRIBED)}\n---\n\n{text}")
     return _NOTE.format(_digest(text)) + "\n" + text
 
 
+def on_request(quilt: Path) -> bool:
+    """Whether the quilt's agents read the orientation on request."""
+    return bool(quiltfile.read(quilt).settings["agents"]["orientation"] == "request")
+
+
+def placed(quilt: Path) -> bool:
+    """Whether the quilt holds the orientation, as a rule or a skill."""
+    return (quilt / ORIENTATION).exists() or (quilt / ON_REQUEST).exists()
+
+
 def orient(quilt: Path) -> str:
-    """Bring the orientation placed in `quilt` up to date with its variants, as `place` would; '' where loom has placed none there.
+    """Bring the orientation placed in `quilt` up to date with its variants and with who gets it, the modes placed there with it, as `place` would; '' where loom has placed none there.
 
     Parameters
     ----------
@@ -90,7 +111,24 @@ def orient(quilt: Path) -> str:
     str
         What `place` says it did with the orientation, or ''.
     """
-    return _put(quilt / ORIENTATION, orientation(quilt), _NOTED) if (quilt / ORIENTATION).exists() else ""
+    if not placed(quilt):
+        return ""
+    for name in NAMES:
+        if (quilt / SKILLS / f"loom-{name}" / "SKILL.md").exists():
+            _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name, on_request(quilt)), _MARKED)
+    return _orient(quilt)
+
+
+def unreached(quilt: Path) -> list[str]:
+    """The files of loom's that who gets the orientation does not reach, the person having edited them, quilt-relative: the rule where it is read on request, the skill where it is not, and a mode that says otherwise than it should whether to read it first."""
+    request = on_request(quilt)
+    other = ORIENTATION if request else ON_REQUEST
+    out = [other.as_posix()] if (quilt / other).exists() else []
+    for path in (SKILLS / f"loom-{name}" / "SKILL.md" for name in NAMES):
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            if (_FIRST in (quilt / path).read_text(encoding="utf-8")) is not request:
+                out.append(path.as_posix())
+    return out
 
 
 def place(quilt: Path) -> dict[str, str]:
@@ -106,9 +144,22 @@ def place(quilt: Path) -> dict[str, str]:
     dict of str to str
         For each mode, and for `orientation`, what was done: `placed` where there was no file, `updated` where loom's earlier text was there unedited, `unchanged` where this text was, and `kept` where the person had edited theirs, loom's then written beside it with `.new` added to its name.
     """
-    done = {name: _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name), _MARKED) for name in NAMES}
+    first = on_request(quilt)
+    done = {name: _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name, first), _MARKED) for name in NAMES}
     quiltfile.claude(quilt, create=True)
-    return done | {"orientation": _put(quilt / ORIENTATION, orientation(quilt), _NOTED)}
+    return done | {"orientation": _orient(quilt)}
+
+
+def _orient(quilt: Path) -> str:
+    """Place the orientation where the quilt has it, a rule or a skill, and take the other out unless the person edited it; say what was done, as `place` does."""
+    places = [(quilt / ORIENTATION, _NOTED), (quilt / ON_REQUEST, _MARKED)]
+    (path, marked), (other, others) = reversed(places) if on_request(quilt) else places
+    done = _put(path, orientation(quilt), marked)
+    if other.exists() and _unedited(other.read_text(encoding="utf-8", errors="replace"), others):
+        other.unlink()
+        with contextlib.suppress(OSError):  # a folder holding something else stays
+            other.parent.rmdir()
+    return done
 
 
 def _put(path: Path, text: str, marked: re.Pattern[str]) -> str:
@@ -119,13 +170,23 @@ def _put(path: Path, text: str, marked: re.Pattern[str]) -> str:
         there = None
     if there == text:
         return "unchanged"
-    mark = marked.search(there or "")
-    if there is not None and (mark is None or mark[1] != _digest(marked.sub("", there, count=1))):
+    if there is not None and not _unedited(there, marked):
         path.with_name(path.name + ".new").write_text(text, encoding="utf-8")
         return "kept"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return "placed" if there is None else "updated"
+
+
+def _unedited(text: str, marked: re.Pattern[str]) -> bool:
+    """Whether a file is as loom wrote it, by the digest `marked` finds in it."""
+    mark = marked.search(text)
+    return mark is not None and mark[1] == _digest(marked.sub("", text, count=1))
+
+
+def _marked(text: str) -> str:
+    """A skill's text with the line that carries its digest at the head of its front matter."""
+    return text.replace("---\n", "---\n" + _MARK.format(_digest(text)) + "\n", 1)
 
 
 def _digest(text: str) -> str:
