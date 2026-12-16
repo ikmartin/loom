@@ -79,7 +79,7 @@
 	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
 	/** An edit's words, set as a formula where they were cut from one; a Markdown or Org file's are never half a formula. */
 	const alone = (tex: string) => fragment(tex, names.note ? false : item.span ? inMath(item.text, item.span[0]) : undefined);
-	const head = $derived(item.work ? short({ ...item.work, authors: item.work.author }) : item.head || (item.gone ? words.gone(item.gone.env, item.gone.label) : ''));
+	const head = $derived(item.work ? short({ ...item.work, authors: item.work.author }) : item.head || (item.gone ? words.gone(item.gone.env, item.gone.label, item.state === 'ambiguous') : ''));
 	/** A found PDF as it names itself: its title, pages and arXiv version, so two files for one work read apart. */
 	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
@@ -171,7 +171,7 @@
 			{/if}
 			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex tex={item.body} /></p>{/if}
 			{#if about === 'suggestion'}{@render talk()}{/if}
-			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : words.removed}</p>{/if}
+			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : item.state === 'ambiguous' ? words.ambiguous : words.removed}</p>{/if}
 			{#if item.kind === 'task'}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
 			{#if item.kind === 'pdf'}
 				<p class="title">{decode(item.work?.title ?? '')}</p>

@@ -101,8 +101,8 @@ export const review = {
 			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Lean to confirm',
 			todo: 'To-do'
 		})[kind] ?? kind,
-	/** What a record on a removed statement stood on. */
-	gone: (env: string, label: string) => `${env === 'prose' ? 'A paragraph' : `A ${env}`}${label ? ` (${label})` : ''} no longer in its document`,
+	/** What a record on a removed statement stood on, or one on a statement loom cannot tell from another (`unsure`). */
+	gone: (env: string, label: string, unsure: boolean) => `${env === 'prose' ? 'A paragraph' : `A ${env}`}${label ? ` (${label})` : ''} ${unsure ? 'loom cannot tell from another' : 'no longer in its document'}`,
 	/** The row's fold, by whether it is open. */
 	unfold: 'Show what it stands on',
 	fold: 'Hide what it stands on',
@@ -120,6 +120,7 @@ export const review = {
 	proof: 'Proof',
 	stale: 'Its words have changed since it was filed, so it cannot be kept. Leave it for an agent to redo on the text as it stands, or discard it.',
 	removed: 'What it was filed on is no longer in its document, so it cannot be kept. Discard it.',
+	ambiguous: 'What it was filed on stands, or stood, more than once in its document, so loom cannot tell which it was and it cannot be kept. Discard it.',
 	made: 'Already made in the source: its new text stands where its old text stood. Nothing is left to do but discard it.',
 	task: 'Left for an agent. Tell one “do the tasks I left you in loom”; its new edit then takes this one’s place here. Drop the task to decide on this edit yourself.',
 	fill: 'Finish the to-do in the source.',

@@ -343,7 +343,7 @@ test('the bar says how many comments and suggestions a note’s page does not sh
 	await expect(shown(page).locator('.mark.suggestion')).toHaveCount(1);
 	writeFileSync(file, readFileSync(file, 'utf-8').replace('Words that go.\n\n', ''));
 	await expect(said).toHaveText('3 not shown: see Verbatim and Review');
-	await expect(said).toHaveAttribute('title', 'Comments and suggestions not shown on this page: 1 shows in Verbatim; 1 is on words no longer in the file: Review lists it; 1 is on words no longer in the file, a comment of yours: “Where to?”.');
+	await expect(said).toHaveAttribute('title', 'Comments and suggestions not shown on this page: 1 shows in Verbatim; 1 lost its place, as the words left the file or stand in it more than once: Review lists it; 1 lost its place, as the words left the file or stand in it more than once, a comment of yours: “Where to?”.');
 });
 
 test('a Keep of words changed on disk meanwhile writes nothing, and the edit made there stands', async ({ page }) => {

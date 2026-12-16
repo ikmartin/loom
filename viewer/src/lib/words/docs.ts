@@ -167,12 +167,12 @@ export const docs = {
 			macro: 'A macro that runs code, which loom does not run.'
 		} as Record<string, string>
 	},
-	/** In the pane's head, the comments and suggestions on a Markdown or Org file with no mark on the page shown: how many Verbatim shows, how many whose words are gone Review lists, and the words of the person's own comments whose words are gone; in short, and whole for its hover text. */
+	/** In the pane's head, the comments and suggestions on a Markdown or Org file with no mark on the page shown: how many Verbatim shows, how many that lost their place Review lists, and the words of the person's own comments that did; in short, and whole for its hover text. */
 	unshown: (verbatim: number, review: number, own: string[]) => {
 		const at = [verbatim && 'Verbatim', review && 'Review'].filter(Boolean).join(' and ');
-		const gone = (n: number) => `${n} ${n === 1 ? 'is' : 'are'} on words no longer in the file`;
+		const gone = (n: number) => `${n} lost ${n === 1 ? 'its' : 'their'} place, as the words left the file or stand in it more than once`;
 		const whole = [verbatim && `${verbatim} ${verbatim === 1 ? 'shows' : 'show'} in Verbatim`, review && `${gone(review)}: Review lists ${review === 1 ? 'it' : 'them'}`, own.length && `${gone(own.length)}, ${own.length === 1 ? 'a comment' : 'comments'} of yours: ${own.map((w) => `“${w}”`).join(', ')}`];
-		return { short: `${verbatim + review + own.length} not shown: ${at ? `see ${at}` : 'words gone'}`, whole: `Comments and suggestions not shown on this page: ${whole.filter(Boolean).join('; ')}.` };
+		return { short: `${verbatim + review + own.length} not shown: ${at ? `see ${at}` : 'place lost'}`, whole: `Comments and suggestions not shown on this page: ${whole.filter(Boolean).join('; ')}.` };
 	},
 	/** How the document's compile stands, in the pane's head; nothing while the PDF is the document as last saved. */
 	compile: {

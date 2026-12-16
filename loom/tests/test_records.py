@@ -6,15 +6,17 @@ The compiles here are written by hand, as a build leaves them: the sources it re
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from conftest import needs_tex, serving, stands
-from loom import door, records
+from loom import door, fence, records
 from loom.records import Refused
 from loom.serve import listen
 from loom.tex import Build, Outcome
@@ -273,32 +275,91 @@ def test_a_record_no_compile_carried_is_found_by_its_label_else_its_fingerprint_
     assert (spots[labelled].state, spots[labelled].statement) == ("placed", "0") and spots[plain].state == "removed"
 
 
-ALIKE = "A forest is a graph that holds no cycle, so that each of its parts is a tree."
+ALIKE = "Prove the claim by induction on the number of steps taken by the walk."
+
+#: An outline of sections, each its name and its units, `T` the words `ALIKE` and any other letter words of its own; the one of its `T` a record is filed on; the outlines saved after; the `T` it is on then, None where it has lost its place; and whether only the comparison of each two texts can say so.
+CASES: dict[str, tuple[str, int, list[str], int | None, bool]] = {
+    "deleted": ("S:TxT", 0, ["S:xT"], None, False),
+    "deleted, then a copy written in another section": ("S:TxT U:y", 0, ["S:xT U:y", "S:xT U:yT"], None, False),
+    "moved to another section in one save": ("S:TxT U:y", 0, ["S:xT U:yT"], None, False),
+    "one of three deleted, then a copy": ("S:TxT U:T V:y", 0, ["S:xT U:T V:y", "S:xT U:T V:yT"], None, False),
+    "all three deleted, then a copy": ("S:T U:T V:T W:y", 0, ["S:x U:z V:w W:y", "S:x U:z V:w W:yT"], None, False),
+    "the first of two sections called alike": ("S:T S:Tx", 0, ["S:y S:Tx"], None, False),
+    "deleted, and the other reworded": ("S:Tx U:T", 0, ["S:x U:y"], None, False),
+    "deleted and put back": ("S:TxT U:y", 0, ["S:xT U:y", "S:TxT U:y"], 0, False),
+    "deleted with its section and put back": ("S:T U:xT", 0, ["U:xT", "S:T U:xT"], 0, False),
+    "the other reworded": ("S:Tx U:T", 0, ["S:Tx U:y"], 0, True),
+    "the two sections swapped": ("S:T U:T", 0, ["U:T S:T"], 1, False),
+    "a copy written, then it deleted": ("S:Tx", 0, ["S:TxT", "S:xT"], None, True),
+    "once, and moved": ("S:Tx U:y", 0, ["S:x U:yT"], 0, False),
+}
 
 
-@pytest.mark.parametrize("cache", [True, False])
-@pytest.mark.parametrize("env", ["prose", "lemma"])
-def test_records_on_a_deleted_paragraph_or_unlabelled_result_never_go_to_one_that_reads_alike(
-    tmp_path: Path, env: str, cache: bool
+def outlined(kind: str, outline: str) -> str:
+    """The outline as a file of `kind`: a note, or LaTeX whose units are paragraphs (`tex`) or lemmas with no label (`lemma`)."""
+    head, unit = {"md": ("## Part %s", "%s"), "org": ("* Part %s", "%s"), "tex": ("\\section{Part %s}", "%s"), "lemma": ("\\section{Part %s}", "\\begin{lemma}\n%s\n\\end{lemma}")}[kind]  # fmt: skip
+    parts = []
+    for section in outline.split():
+        name, units = section.split(":")
+        parts += [head % name, *(unit % (ALIKE if x == "T" else f"The case {x} is left to the reader of part {x}.") for x in units)]  # fmt: skip
+    text = "\n\n".join(parts) + "\n"
+    return text if kind in ("md", "org") else SOURCE[: SOURCE.index("\\begin{document}")] + f"\\begin{{document}}\n{text}\\end{{document}}\n"  # fmt: skip
+
+
+@pytest.mark.parametrize("mode", ["each save seen", "only the last seen", "cache wiped", "filed before"])
+@pytest.mark.parametrize("kind", ["md", "org", "tex", "lemma"])
+def test_a_record_on_words_that_stand_more_than_once_is_never_on_another_of_them(
+    tmp_path: Path, kind: str, mode: str
 ) -> None:
-    """Two paragraphs of a section, or two results with no label, hold the same words; the first is deleted: its comment and its suggestion have no place, this compile and the next, and Keep writes nothing."""
-    one = ALIKE if env == "prose" else "\\begin{lemma}\n" + ALIKE + "\n\\end{lemma}"
-    text = SOURCE.replace("\\end{document}", f"\\section{{Forests}}\nFirst words here.\n\n{one}\n\nWords between.\n\n{one}\n\nLast words here.\n\\end{{document}}")  # fmt: skip
-    q = Quilt(tmp_path, text)
-    now = q.now()
-    units = now.prose.paragraphs if env == "prose" else now.results
-    n = next(k for k, u in enumerate(units) if u.text.strip() == ALIKE)
-    key = f"p{n}" if env == "prose" else str(n)
-    c, s = q.comment(key, "holds no cycle"), q.suggest(key, "is a tree", "is one tree")
-    for old, new in ((f"First words here.\n\n{one}", "First words here."), ("Last words", "The last words")):
-        q.edit(old, new)
-        if not cache:
-            shutil.rmtree(q.out)
-        q.compile()
-        assert {x.state for x in q.spots().values()} == {"removed"}
-        with pytest.raises(records.Refused):
-            records.keep(q.root, q.document, q.out, s, by="person")
-    assert {c, s} == set(q.spots())
+    """Through each of `CASES`, its comment and its suggestion stand on their own words or have lost their place, and Keep changes those or is refused; `filed before`, the log does not say where those that read alike stood."""
+    wrong = {}
+    for k, (case, (first, n, later, want, compared)) in enumerate(CASES.items()):
+        if compared and mode in ("only the last seen", "cache wiped") or (case, kind) == ("once, and moved", "tex"):
+            continue
+        root = tmp_path / str(k)
+        root.mkdir()
+        q = Quilt(root, outlined(kind, first)) if kind in ("tex", "lemma") else None
+        quilt, rel = (q.root, q.document) if q else (root, f"n.{kind}")
+        if q is None:
+            (root / "quilt.toml").touch()
+
+        def seen(text: str, quilt: Path = quilt, rel: str = rel, q: Quilt | None = q) -> Path:
+            (quilt / rel).write_text(text)
+            if q is None:
+                os.utime(quilt / rel, (time.time() - 60,) * 2)
+                return records.seen(quilt, rel)
+            q.compile()
+            return q.out
+
+        out = seen(outlined(kind, first))
+        now = records.compiled(out, rel)
+        units = now.results if kind == "lemma" else now.prose.paragraphs
+        own = [j for j, u in enumerate(units) if ALIKE in u.text][n]
+        key = str(own) if kind == "lemma" else f"p{own}"
+        c = records.file_comment(quilt, rel, now, key, "Why?", quote="induction", by="person").id
+        s = records.file_suggestion(quilt, rel, now, key, "steps taken", "steps made", by="agent").id
+        if mode == "filed before":
+            for log in (quilt / records.COMMENTS, quilt / records.SUGGESTIONS):
+                log.write_text(re.sub(r', "alike": \[\[.*?\]\]', "", log.read_text()))
+        for x in later[-1:] if mode == "only the last seen" else later:
+            if mode == "cache wiped":
+                shutil.rmtree(out if q else fence.cache_dir() / "notes", ignore_errors=True)
+            out = seen(outlined(kind, x))
+        now, spots = records.place(quilt, rel, out)
+        assert now is not None
+        text = (quilt / rel).read_text()
+        got = []
+        for r, words in ((c, "induction"), (s, "steps taken")):
+            u, span = now.unit(spots[r].statement), spots[r].span
+            got.append(None if u is None or span is None else text[: u.offset + span[0] + len(words)].count(words) - 1)
+        try:
+            records.keep(quilt, rel, out, s, by="person")
+            got.append((quilt / rel).read_text().split("steps made")[0].count("steps taken"))
+        except records.Refused:
+            got.append(None)
+        if got != [want] * 3:
+            wrong[case] = got
+    assert wrong == {}
 
 
 def test_records_on_a_proof_and_on_prose_stand_on_their_words_through_edits_above_and_beside_them(
