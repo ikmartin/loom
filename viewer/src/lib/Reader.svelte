@@ -419,7 +419,7 @@
 		if (placed.length) decided = new Map([...decided].filter(([id]) => !placed.some(([p]) => p === id)));
 	}
 
-	// a note's records are laid over its page or its source as either is drawn, typeset or resized; before its first paint, so no mark is seen where its words no longer are
+	// a note's records are laid over its page or its source as either is drawn, typeset, resized or moved sideways by the width around it; before its first paint, so no mark is seen where its words no longer are
 	$effect(() => {
 		const at = note ? overlay?.parentElement : null;
 		if (!at) return;
@@ -430,6 +430,7 @@
 		if (!sheet || !got || got.digest !== text) return;
 		const watch = new ResizeObserver(() => lay(sheet, got));
 		watch.observe(sheet);
+		watch.observe(at);
 		return () => watch.disconnect();
 	});
 

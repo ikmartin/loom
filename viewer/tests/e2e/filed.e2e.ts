@@ -241,6 +241,25 @@ test('Verbatim takes and shows what Rendered does, the arrows step through both,
 	await expect(shown(page).locator('.rendered .mark')).toHaveCount(2);
 });
 
+test('marks stay on their words as the text moves sideways without changing width', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const { folder } = await course(page);
+	await open(page, folder, 'walks.md');
+	await select(page, 'one step at a time');
+	await comment(page, 'In which direction?');
+	const marks = shown(page).locator('.mark.comment');
+	await expect.poll(() => covers(page, marks, 'one step at a time')).toBe(true);
+	const before = (await marks.first().boundingBox())!;
+	const width = () => page.evaluate(() => document.querySelector('.one:not(.off) .body')!.getBoundingClientRect().width);
+	const wide = await width();
+	await page.setViewportSize({ width: 1300, height: 900 });
+	expect(await width()).toBe(wide);
+	await expect.poll(() => covers(page, marks, 'one step at a time')).toBe(true);
+	expect((await marks.first().boundingBox())!.x).not.toBe(before.x);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect.poll(() => covers(page, marks, 'one step at a time')).toBe(true);
+});
+
 test('words of two paragraphs, or of a file the note includes, are offered Quote alone, saying why', async ({ page }) => {
 	const { folder } = await course(page);
 	const offers = async (why: RegExp) => {
