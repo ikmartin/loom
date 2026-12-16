@@ -246,6 +246,10 @@ def test_a_work_a_digest_took_from_another_s_bibliography_is_the_person_s_once_t
     assert _works(tmp_path) == [(copy.id, "BF97")] and store.written(tmp_path)[copy.id][1] == "added"
 
 
+#: TeX's report of one citation, `\\cite[Lemma~2.1]{b}`.
+CITING = "loom|1\ncite|0|./main.tex|1|b|Lemma~2.1\n"
+
+
 def _document(tmp_path: Path, entries: str) -> tuple[Path, Path]:
     """A quilt whose one document reads `refs.bib`, holding `entries`, and the folder of its compile."""
     quilt, out = tmp_path / "q", tmp_path / "out"
@@ -270,12 +274,59 @@ def test_a_bibliography_naming_a_work_added_by_hand_takes_over_its_entry_and_lea
     assert add.read(quilt, "2401.01234")[0]["held"] == {"id": made, "key": "Smi24", "by": "arxiv", "pdf": True, "title": "Widgets"}  # fmt: skip
 
 
-def test_two_named_versions_of_a_paper_stay_two_works_and_a_key_alone_takes_nothing_over(tmp_path: Path) -> None:
+def test_two_named_versions_of_a_paper_stay_two_works(tmp_path: Path) -> None:
     quilt, out = _document(tmp_path, "@misc{a, title={W}, eprint={2401.01234v1}}\n@misc{B, title={Other}}\n")
     _add(quilt, add.read(quilt, "@misc{mine, title={W}, eprint={2401.01234v2}}")[0])
-    _add(quilt, add.read(quilt, "@misc{b, title={Mine}}")[0])
     gather.gather(quilt, {"main.tex": out})
-    assert sorted(k for _, k in _works(quilt)) == ["a", "b", "mine"]
+    assert sorted(k for _, k in _works(quilt)) == ["B", "a", "mine"]
+
+
+def test_a_key_a_bibliography_gives_another_work_is_that_work_s_with_what_cites_it(tmp_path: Path) -> None:
+    quilt, out = _document(tmp_path, "@misc{ba, title={Third}}\n")
+    made = _add(quilt, add.read(quilt, "@misc{b, title={Mine}, author={A, B}}")[0])["id"]
+    kept = fetch.attach(quilt, made, b"%PDF-1.5 w", ".pdf", by="person")
+    (out / "main.loom").write_text(CITING)
+    gather.gather(
+        quilt, {"main.tex": out}
+    )  # cited before its bibliography names it, so the stub is the hand-added work's
+    (stub,) = store.load(quilt).of(made)
+    (quilt / "refs.bib").write_text("@misc{ba, title={Third}}\n@misc{B, title={Other}, author={C, D}}\n")
+    gather.gather(quilt, {"main.tex": out})
+    lib = store.load(quilt)
+    theirs = lib.reference("b")
+    assert theirs is not None and theirs.id != made and "Other" in theirs.body and theirs.pdf == ""
+    assert lib.nodes[made].body.startswith("@misc{bb,") and lib.nodes[made].pdf == kept and made in store.added(quilt)
+    assert [n.id for n in lib.of(theirs.id)] == [stub.id] and lib.of(made) == []
+    assert store.rekeyed(quilt, lib) == [{"id": made, "was": "b", "key": "bb"}]
+    assert gather.gather(quilt, {"main.tex": out}) == []
+
+
+def test_a_key_shared_by_one_work_s_two_entries_leaves_one_work(tmp_path: Path) -> None:
+    quilt, out = _document(tmp_path, "@article{Oka, title={Gadget towers}, author={Okafor, Ngozi}}\n")
+    made = _add(
+        quilt, add.read(quilt, "@misc{oka, title={{G}adget towers}, author={Ngozi Okafor}, doi={10.1007/s1}}")[0]
+    )
+    gather.gather(quilt, {"main.tex": out})
+    assert _works(quilt) == [(made["id"], "oka")]
+
+
+def test_what_a_bibliography_leaves_out_of_a_work_it_takes_over_is_kept_and_what_it_states_wins(tmp_path: Path) -> None:
+    quilt, out = _document(tmp_path, "@article{Oka22, title={Gadget towers}, doi={10.1007/s1}}\n")
+    _add(quilt, add.read(quilt, "@misc{mine, title={Towers}, eprint={2209.04321v2}, archiveprefix={arXiv}, doi={10.1007/S1}, note={my remark}}")[0])  # fmt: skip
+
+    def after(entries: str) -> dict[str, str]:
+        (quilt / "refs.bib").write_text(entries)
+        gather.gather(quilt, {"main.tex": out})
+        assert gather.gather(quilt, {"main.tex": out}) == []
+        return bib.read(store.load(quilt).reference("Oka22").body)[0].fields  # type: ignore[union-attr]
+
+    kept = {"eprint": "2209.04321v2", "archiveprefix": "arXiv", "note": "my remark"}
+    assert after("@article{Oka22, title={Gadget towers}, doi={10.1007/s1}}") == {"title": "Gadget towers", "doi": "10.1007/s1", **kept}  # fmt: skip
+    assert after("@article{Oka22, title={New}, doi={10.1007/s1}}") == {"title": "New", "doi": "10.1007/s1", **kept}
+    assert after("@article{Oka22, title={New}, doi={10.1007/s2}, eprint={2209.04322}, note={theirs}}") == {"title": "New", "doi": "10.1007/s2", "eprint": "2209.04322", "note": "theirs"}  # fmt: skip
+    # a number another entry states is that entry's work's
+    assert after("@article{Oka22, title={New}, doi={10.1007/s1}}\n@misc{Ax, title={Gadget towers}, eprint={2209.04321}}") == {"title": "New", "doi": "10.1007/s1", "note": "my remark"}  # fmt: skip
+    assert len(_works(quilt)) == 2
 
 
 def test_a_work_added_by_hand_is_taken_out_with_its_pdf_unless_something_rests_on_it(tmp_path: Path) -> None:

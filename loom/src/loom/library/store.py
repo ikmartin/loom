@@ -118,6 +118,17 @@ def added(quilt: Path) -> set[str]:
     return out
 
 
+def kept(quilt: Path) -> dict[str, dict[str, str]]:
+    """What each work a bibliography took over keeps of the entry the person gave it, by field (`gather.KEPT`)."""
+    return {i: f for e in events(quilt) for i, f in e.get("kept", {}).items()}
+
+
+def rekeyed(quilt: Path, lib: Library) -> list[dict[str, str]]:
+    """The works added by hand whose key a bibliography's entry for another work took, which still have the one loom gave: `id`, `was` and `key`."""
+    moved = {i: k for e in events(quilt) for i, k in e.get("rekeyed", {}).items()}
+    return [{"id": i, "was": was, "key": key} for i, (was, key) in moved.items() if i in lib.nodes and entry_key(lib.nodes[i].body) == key]  # fmt: skip
+
+
 def log(quilt: Path, event: str, by: str, **fields: Any) -> None:
     """Append one event to the library's log, under the door's lock."""
     stamp = datetime.now(UTC).isoformat(timespec="seconds")

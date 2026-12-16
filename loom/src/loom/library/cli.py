@@ -98,6 +98,8 @@ def library(ctx: click.Context, quilt: Path) -> None:
         results = [x for x in lib.of(w.id) if x.kind == node.STATEMENT]
         held = "TeX source" if w.tex else "PDF" if w.pdf else "no document"
         click.echo(f"  {find.head(w, lib)} ({w.id}): {len(results)} results, {sum(x.stub for x in results)} stubs; {held}")  # fmt: skip
+    for moved in store.rekeyed(quilt, lib):
+        click.echo(f"A bibliography has another work under the key {moved['was']}, so the one you added is now {moved['key']} ({moved['id']}).")  # fmt: skip
     for problem in lib.problems:
         click.echo(f"Unreadable: {problem}", err=True)
 

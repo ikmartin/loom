@@ -1,13 +1,15 @@
 """What the documents' compiles make in the library, by loom's own hand: a reference for each entry of the bibliographies they read, and a stub for each result they cite by kind and number (`docs/specs/nodes.md` §6, §7).
 
-The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from each document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A work the person added by hand (`add`) that an entry states the arXiv number or DOI of is that entry's: it takes the entry's text and key, whoever corrected it, and keeps its id, documents and results. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
+The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from each document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A work the person added by hand (`add`) that an entry states the arXiv number or DOI of is that entry's: it takes the entry's text and key, whoever corrected it, and keeps its id, documents and results, with its own arXiv number, DOI and note where the entry states none (`KEPT`), which stay as the entry changes. One whose key alone is an entry's, its title, author or identifiers another work's, is re-keyed, and the entry has a reference of its own with the key and the stubs citations of it made; the log's `rekeyed` says so. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from loom import door, texreport
 from loom.library import bib, node, store
@@ -15,6 +17,9 @@ from loom.library.node import Node
 
 #: Who writes what loom gathers, in the log.
 LOOM = "loom"
+#: The fields of a hand-added work's own entry that outlive its taking over, the first three its arXiv number's.
+NUMBER = ("eprint", "archiveprefix", "primaryclass")
+KEPT = (*NUMBER, "doi", "note")
 #: The kinds a locator names, by the words and abbreviations papers write them with, each with its taxon.
 KINDS = {
     "theorem": ("theorem", "thm", "th"),
@@ -92,37 +97,94 @@ def gather(quilt: Path, documents: Mapping[str, Path]) -> list[str]:
     if not _references(quilt, lib, entries) and not _stubs(quilt, lib, cited):
         return []  # nothing due: no lock taken, nothing written
     with door.lock(quilt):  # decided again under the lock
-        made = _references(quilt, store.load(quilt), entries)
-        lib = store.write(quilt, made, how="gathered", by=LOOM) if made else store.load(quilt)
+        lib, made = store.load(quilt), list[Node]()
+        for how, nodes, more in _references(quilt, lib, entries):
+            lib = store.write(quilt, nodes, how=how, by=LOOM, **more)
+            made += nodes
         stubs = _stubs(quilt, lib, cited)
         if stubs:
             store.write(quilt, stubs, how="stub", by=LOOM)
     return [n.id for n in made + stubs]
 
 
-def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) -> list[Node]:
-    """A reference for each entry no reference holds, and loom's own written again where its entry changed; an entry the checks refuse is left out."""
-    mine, made, theirs = store.written(quilt), list[Node](), store.added(quilt)
+def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) -> list[tuple[str, list[Node], dict[str, Any]]]:  # fmt: skip
+    """The writes the entries call for, each `how`, its nodes and what else the log says: a hand-added work re-keyed whose key an entry of another work has; a reference for each entry no reference holds, and loom's own written again where its entry changed, an entry the checks refuse left out; and the stubs the citations of a key made under the work that had it, now under the entry's."""
+    mine, theirs, kept = store.written(quilt), store.added(quilt), store.kept(quilt)
     by_hand = [w for w in lib.works() if w.id in theirs]
+    taken = {store.entry_key(w.body).casefold() for w in lib.works()} | set(entries)
     stems = iter(store.mint(quilt, lib, len(entries))) if entries else iter(())
+    made, stubs = dict[str, Node](), list[Node]()
+    moved, rekeyed = dict[str, Node](), dict[str, list[str]]()
     for e in entries.values():
         ref = lib.reference(e.key)
+        if ref is not None and ref.id in made:  # another entry's, which states what it is
+            ref = None
+        other = ref if ref is not None and ref.id in theirs and not (_states(ref, e) or _alike(ref, e)) else None
+        ref = None if other else ref
         at = next((w for w in ([ref] if ref else by_hand) if w.id in theirs and _states(w, e)), None)
         if at is not None:
-            made.append(Node(at.id, "reference", e.text, pdf=at.pdf, tex=at.tex))
+            kept[at.id] = {k: v for k, v in _entry(at).fields.items() if k in KEPT and v}
+            made[at.id] = Node(at.id, "reference", _with(e, kept[at.id], entries), pdf=at.pdf, tex=at.tex)
             theirs.discard(at.id)
+            moved.pop(at.id, None)
         elif ref is None:
-            made.append(Node(next(stems) + "-ref", "reference", e.text))
-        elif ref.body != e.text and mine.get(ref.id) == (lib.hashes[ref.id], "gathered"):
-            made.append(Node(ref.id, "reference", e.text, pdf=ref.pdf, tex=ref.tex))
-    return [n for n in made if not node.problems(n, {**lib.nodes, n.id: n})]
+            new = next(stems) + "-ref"
+            made[new] = Node(new, "reference", e.text)
+            if other is not None:
+                key = bib.free(store.entry_key(other.body), taken)
+                taken.add(key.casefold())
+                moved[other.id] = replace(other, body=bib.rekey(other.body, key))
+                rekeyed[other.id] = [store.entry_key(other.body), key]
+                stubs += [replace(n, source=new) for n in lib.of(other.id) if n.stub and mine.get(n.id, ("", ""))[1] == "stub"]  # fmt: skip
+        elif mine.get(ref.id) == (lib.hashes[ref.id], "gathered"):
+            if ref.body != (text := _with(e, kept.get(ref.id, {}), entries)):
+                made[ref.id] = replace(ref, body=text)
+    good = [n for n in made.values() if not node.problems(n, {**lib.nodes, n.id: n})]
+    held = {n.id: kept[n.id] for n in good if kept.get(n.id)}
+    stubs = [n for n in stubs if n.source in {g.id for g in good}]
+    writes: list[tuple[str, list[Node], dict[str, Any]]] = [
+        ("added", list(moved.values()), {"rekeyed": {i: k for i, k in rekeyed.items() if i in moved}}),
+        ("gathered", good, {"kept": held} if held else {}),
+        ("stub", stubs, {}),
+    ]
+    return [w for w in writes if w[1]]
+
+
+def _entry(work: Node) -> bib.Entry:
+    return (bib.read(work.body) or [bib.Entry("misc", "")])[0]
+
+
+def _with(e: bib.Entry, kept: dict[str, str], entries: dict[str, bib.Entry]) -> str:
+    """`e`'s text with what was `kept` of a work's own entry that `e` does not state, but no identifier another entry states, which is that entry's."""
+    others = {i for o in entries.values() if o is not e for i in bib.ids(o).items()}
+    numbered = {k: v for k, v in kept.items() if k in NUMBER}
+    if bib.arxiv(e) or others & bib.ids(bib.Entry("misc", "", numbered)).items():
+        numbered = {}
+    rest = {k: v for k, v in kept.items() if k not in NUMBER and not e.fields.get(k)}
+    if others & bib.ids(bib.Entry("misc", "", {k: v for k, v in rest.items() if k == "doi"})).items():
+        rest.pop("doi")
+    return bib.having(e.text, {**numbered, **rest})
+
+
+def _alike(work: Node, e: bib.Entry) -> bool:
+    """Whether `work`'s entry and `e` have one title and first author, and no identifier that differs."""
+    from loom.library import pdfs
+
+    held, stated = _entry(work), bib.ids(e)
+    if any(stated.get(k, v) != v for k, v in bib.ids(held).items()) or len(_versions(held, e)) > 1:
+        return False
+    reading = {f: " ".join(pdfs.words_of(e.fields.get(f, ""))) for f in ("title", "author")}
+    return bool(pdfs.match({**(pdfs.wants(work) or {"title": [], "surname": [], "said": ""}), "ids": {}}, reading))
+
+
+def _versions(*entries: bib.Entry) -> set[str]:
+    return {v[0] for x in entries if (v := re.findall(r"v\d+$", bib.arxiv(x)))}
 
 
 def _states(work: Node, e: bib.Entry) -> bool:
     """Whether `work`'s entry states the arXiv number or the DOI `e` does; two versions of one paper, each named, are two works."""
-    held = (bib.read(work.body) or [bib.Entry("misc", "")])[0]
-    versions = {v[0] for x in (held, e) if (v := re.findall(r"v\d+$", bib.arxiv(x)))}
-    return len(versions) < 2 and bool(bib.ids(held).items() & bib.ids(e).items())
+    held = _entry(work)
+    return len(_versions(held, e)) < 2 and bool(bib.ids(held).items() & bib.ids(e).items())
 
 
 def _stubs(quilt: Path, lib: store.Library, cited: list[texreport.Reference]) -> list[Node]:
