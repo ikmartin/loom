@@ -226,23 +226,29 @@ test('a saved data file, module or page shows at once and keeps the scroll, and 
 	await expect.poll(scrolled).toBe(700);
 });
 
-test('a data file saved without rest loads its widget a few times, then waits, and its bar says so', async ({ page, loom }) => {
+test('a data file saved without rest loads its widget a few times, then every ten seconds while the saves go on, and its bar says so', async ({ page, loom }) => {
 	await page.goto(loom.url);
 	const chart = await open(page, 'w/chart.html');
+	const shown = async () => +((await chart.locator('#said').textContent()) || 0);
 	await expect(chart.locator('#said')).toHaveText('3 5 8');
-	let n = 0;
+	let n = 100;
 	const saving = setInterval(() => writeFileSync(join(loom.quilt, 'data/rows.json'), `[${++n}]`), 400);
 	try {
-		await expect(bar(page)).toContainText('saved again and again', { timeout: 15_000 });
-		await chart.locator('#scale').fill('2');
-		const held = await chart.locator('#said').textContent();
-		await page.waitForTimeout(2500);
-		expect(await chart.locator('#said').textContent()).toBe(held);
+		await expect(bar(page)).toContainText('every ten seconds');
+		for (let i = 0; i < 2; i++) {
+			await chart.locator('#scale').fill('2'); // back to 1 once it loads again
+			const held = await shown();
+			await page.waitForTimeout(2500);
+			if (!i) expect(await shown()).toBe(held);
+			await expect.poll(shown, { timeout: 12_000 }).not.toBe(held);
+			expect(n - (await shown())).toBeLessThan(6);
+			await expect(bar(page)).toContainText('every ten seconds');
+		}
 	} finally {
 		clearInterval(saving);
 	}
-	// the last save shows once they rest
-	await expect(chart.locator('#said')).toHaveText(`${n}`, { timeout: 15_000 });
+	// the last save shows, and the notice goes once they rest
+	await expect(chart.locator('#said')).toHaveText(`${n}`);
 	await expect(bar(page)).toHaveText('');
 });
 

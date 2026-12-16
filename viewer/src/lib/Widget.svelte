@@ -1,5 +1,5 @@
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again are waited for. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -10,7 +10,7 @@
 	const words = docs.widget;
 	/** What the viewer and the page say to each other, as `loom.widgets` writes it into the page. */
 	const AGAIN = 'loom:again';
-	/** Milliseconds a save rests before the page loads again, in which others join it; how many loads for saves within `SPELL` are too many, after which the saves must rest for `REST`; how long the page has to answer; how soon after Tab it may take the keyboard, how often that is looked at, and the milliseconds within which taking it `MANY` times more stops the page. */
+	/** Milliseconds a save rests before the page loads again, in which others join it; how many loads for saves within `SPELL` are too many, after which it loads once each `REST` until that long passes with no save; how long the page has to answer; how soon after Tab it may take the keyboard, how often that is looked at, and the milliseconds within which taking it `MANY` times more stops the page. */
 	const SOON = 200;
 	const MANY = 3;
 	const SPELL = 30_000;
@@ -29,8 +29,9 @@
 	let left = $state('');
 	/** What the bar says of the link last clicked that opened nothing, and, of one to a website, its address. */
 	let link = $state<{ says: string; href?: string } | null>(null);
-	/** Whether the page waits for its files to rest. */
+	/** Whether the page loads once each `REST`, its files saved again and again, and whether one was saved since it last did. */
 	let waiting = $state(false);
+	let dirty = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let answer: ReturnType<typeof setTimeout> | undefined;
 	let loads: number[] = [];
@@ -55,12 +56,10 @@
 
 	/** Open the page in a new frame. */
 	function begin(): void {
-		clearTimeout(timer);
 		clearTimeout(answer);
-		timer = undefined;
 		left = '';
 		link = null;
-		stopped = waiting = false;
+		stopped = false;
 		grabs = [];
 		seen = 0;
 		load = Math.random().toString(36).slice(2, 12);
@@ -102,10 +101,7 @@
 
 	/** Load the page again as it stands. */
 	function again(): void {
-		clearTimeout(timer);
 		clearTimeout(answer);
-		timer = undefined;
-		waiting = false;
 		if (left || stopped) return begin();
 		answer = setTimeout(begin, DEAF);
 		frame?.contentWindow?.postMessage(AGAIN, new URL(at).origin);
@@ -114,13 +110,33 @@
 	$effect(() => {
 		if (saved <= seen) return;
 		seen = saved;
+		dirty = true;
+		if (timer) return;
 		loads = loads.filter((t) => Date.now() - t < SPELL);
-		const often = loads.length >= MANY;
-		if (timer && !often) return;
-		clearTimeout(timer);
-		waiting = often;
-		timer = setTimeout(() => (loads.push(Date.now()), again()), often ? REST : SOON);
+		waiting = loads.length >= MANY;
+		timer = setTimeout(due, waiting ? REST : SOON);
 	});
+
+	/** Load what was saved, and, while saves come again and again, look again in `REST`. */
+	function due(): void {
+		timer = undefined;
+		if (dirty) {
+			dirty = false;
+			loads.push(Date.now());
+			again();
+			if (waiting) timer = setTimeout(due, REST);
+		} else waiting = false;
+	}
+
+	/** Load again at the person's word, what went before forgotten. */
+	function asked(): void {
+		clearTimeout(timer);
+		timer = undefined;
+		dirty = waiting = false;
+		loads = [];
+		link = null;
+		again();
+	}
 
 	onMount(() => {
 		let last: HTMLElement | null = null;
@@ -180,7 +196,7 @@
 		{#if link?.href && said === link.says}
 			<a class="open" href={link.href} target="_blank" rel="noopener noreferrer" use:hovercard={{ text: words.openHint, delay: QUICK }} onclick={() => setTimeout(() => (link = null))}>{words.open}</a>
 		{/if}
-		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={() => ((loads = []), (link = null), again())}><Icon name="again" /></button>
+		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={asked}><Icon name="again" /></button>
 		<a class="icon-button" href={`/api/widget?${new URLSearchParams({ path: tab.path, state: tab.state ?? '' })}`} target="_blank" rel="noopener" aria-label={words.out} use:hovercard={{ text: words.outHint, delay: QUICK }}><Icon name="out" /></a>
 	</header>
 	{#key src}{#if src}<iframe bind:this={frame} title={tab.path} {src} sandbox="allow-scripts allow-same-origin allow-forms"></iframe>{/if}{/key}
