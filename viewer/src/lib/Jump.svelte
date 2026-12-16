@@ -1,14 +1,15 @@
 <script lang="ts">
-	// ⌘K: find a result by what its head prints ("Lemma 3.2"), its number or a label, and jump to it; the document they are of named where several are open (`of`), and said where none is (`results` null); Enter jumps to the chosen match, the arrows choose, Escape or a click elsewhere closes.
-	import type { Result } from './api';
+	// ⌘K: find a result by what its head prints ("Lemma 3.2"), its number or a label, or a section, an equation, an item or a float by its label or what a reference to it prints, and jump to it; the document they are of named where several are open (`of`), and said where none is (`results` null); Enter jumps to the chosen match, the arrows choose, Escape or a click elsewhere closes.
+	import type { Result, Labelled } from './api';
 	import { find } from './search';
+	import Tex from './Tex.svelte';
 	import { docs as words } from './words/docs';
 
-	let { results, of = '', onjump, onclose }: { results: Result[] | null; of?: string; onjump: (r: Result) => void; onclose: () => void } = $props();
+	let { results, labels = [], of = '', onjump, onclose }: { results: Result[] | null; labels?: Labelled[]; of?: string; onjump: (r: Result | Labelled) => void; onclose: () => void } = $props();
 	let query = $state('');
 	let chosen = $state(0);
 	let input: HTMLInputElement;
-	const matches = $derived(find(query, results ?? []));
+	const matches = $derived(find(query, results ?? [], labels));
 
 	$effect(() => input.focus());
 
@@ -45,11 +46,11 @@
 	</div>
 	{#if query.trim()}
 		<ul>
-			{#each matches as r, i (r.id)}
+			{#each matches as r, i (r)}
 				<li>
 					<button class:chosen={i === chosen} onclick={() => onjump(r)}>
-						<b>{r.printed || r.env}</b>
-						{#if r.note}<span class="note">{r.note}</span>{/if}
+						<b><Tex tex={r.printed || ('env' in r ? r.env : r.labels[0])} /></b>
+						{#if r.note}<span class="note">{#if 'env' in r}{r.note}{:else}<Tex tex={r.note} />{/if}</span>{/if}
 						<span class="where">{r.labels[0] ?? ''}</span>
 						<span class="page">{words.jump.page(r.start.page)}</span>
 					</button>

@@ -57,7 +57,7 @@ def reads(quilt: Path, document: str) -> set[str]:
 
 
 def labels(quilt: Path, document: str) -> dict[str, str]:
-    """Each label a document holds, in its source as it stands or its last good compile, with the head the result it names printed there, '' for none."""
+    """Each label a document holds, in its source as it stands or its last good compile, with the head the result it names printed there, else what a reference to it prints (`texreport.Spot`), '' for neither."""
     found = {label: "" for f in reads(quilt, document) for label in scan(quilt / f).labels}
     return found | _heads(Build(quilt, document).report)
 
@@ -114,7 +114,7 @@ def fitting(quilt: Path, documents: Sequence[str], query: str, *, sure: bool = T
 
 
 def held(quilt: Path, documents: Collection[str]) -> dict[str, dict[str, str]]:
-    """Each label of `documents`, with every document that holds it and the head it prints there, '' for none."""
+    """Each label of `documents`, with every document that holds it and what it prints there (`labels`), '' for nothing."""
     found: dict[str, dict[str, str]] = {}
     for d in documents:
         for label, head in labels(quilt, d).items():
@@ -134,7 +134,7 @@ def _finds(quilt: Path, document: str, query: str) -> bool | None:
 
 
 def _heads(report: Path) -> dict[str, str]:
-    """The head each result's label prints, by the report of a last good compile; none before one."""
+    """What each label prints, by the report of a last good compile; none before one."""
     try:
         st = report.stat()
         return _reported(report, st.st_mtime_ns, st.st_size)
@@ -144,4 +144,5 @@ def _heads(report: Path) -> dict[str, str]:
 
 @functools.lru_cache(maxsize=32)
 def _reported(report: Path, mtime: int, size: int) -> dict[str, str]:
-    return {key: r.printed for r in texreport.read(report).results for key in r.labels if r.printed}
+    read = texreport.read(report)
+    return {k: s.printed for k, s in read.spots.items()} | {k: r.printed for r in read.results for k in r.labels if r.printed}  # fmt: skip

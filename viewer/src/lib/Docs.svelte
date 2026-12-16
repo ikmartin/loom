@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice, and so has each work of the library chosen in the list that Library in the column opens over Docs (`Works`); each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; a Markdown or Org file's only while it shows or something is being written on it, any other file's only while it shows, and an HTML file (`Widget`) runs only while it is on screen. Where the quilt was to open on a file no tab shows, a line at the pane's foot says which and why, once, until dismissed. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
+	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice, and so has each work of the library chosen in the list that Library in the column opens over Docs (`Works`); each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; a Markdown or Org file's only while it shows or something is being written on it, any other file's only while it shows, and an HTML file (`Widget`) runs only while it is on screen. Where the quilt was to open on a file no tab shows, a line at the pane's foot says which and why, once, until dismissed. ⌘K goes to a result or another label of the document on screen, or, from another file, of the one last on screen, or the only one open.
 	import { onMount } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -89,13 +89,14 @@
 		{/if}
 		{#if ui.jumping}
 			<Jump
-				results={target ? (readers[target]?.found() ?? []) : null}
+				results={target ? (readers[target]?.found()?.results ?? []) : null}
+				labels={(target && readers[target]?.found()?.labels) || []}
 				of={documents.length > 1 && target ? ui.titles[target] : ''}
 				onjump={(r) => {
 					ui.jumping = false;
 					if (!target) return;
 					ui.open(target, true);
-					ui.goal = { document: target, result: r.id };
+					ui.goal = 'id' in r ? { document: target, result: r.id } : { document: target, label: r.labels[0] };
 				}}
 				onclose={() => (ui.jumping = false)}
 			/>

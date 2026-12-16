@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import socket
 import struct
@@ -24,6 +25,7 @@ from loom.serve import Session, listen
 from loom.tex import Build, Outcome
 from test_formal import PAPER, ran
 from test_lean import _project
+from test_org import needs_emacs
 from test_records import SOURCE, Quilt
 from test_serve import _get, _post, loom_file
 
@@ -602,6 +604,70 @@ def test_a_note_s_link_shows_the_open_draft_s_head_and_carries_every_document_th
     assert ">Lemma 2</a>" in shown("&open=draft2.tex")["html"]
     assert ">cycle</a>" in shown("&open=draft1.tex&open=draft2.tex")["html"]
     assert notes.links("<p></p>", {}) == "<p></p>"
+
+
+#: What the hooks write of a section, an unnumbered heading, a step and an equation; `%s` is the draft's section number.
+MARKS = """section|1|./d.tex|9|section
+secnum|1|%s
+title|1|Walks in $\\Gamma $
+mark|0|section|sec:walks|||%s
+at|sec:walks|2|4736286|39465123
+section|2|./d.tex|12|section
+title|2|Notation
+mark|2|section|sec:star|||%s
+at|sec:star|2|4736286|9000000
+mark|0|enumi|step||Step \\arabic *.|{4}
+at|step|3|4736286|9000000
+mark|0|equation|eq:a|||2.3
+at|eq:a|3|4736286|39465123
+mark|0|table|tab|||2
+"""
+
+
+@pytest.mark.parametrize("suffix", [".md", pytest.param(".org", marks=needs_emacs)])
+def test_a_bare_link_to_any_label_shows_what_a_reference_prints_and_a_result_s_is_as_it_was(
+    drafts: list[Quilt], viewing: Callable[..., Viewer], suffix: str
+) -> None:
+    root = drafts[0].root
+    for q, n in zip(drafts, "35", strict=True):
+        with Build(root, q.document).report.open("a") as report:
+            report.write(MARKS % (n, n, n))
+    drafts[0].edit("\\end{document}", "\\section{New}\\label{sec:new}\\label{step}\n\\end{document}")
+    asked = ["sec:walks", "sec:star", "step", "eq:a", "tab", "sec:new", "new", "gone"]
+    bare = "[[loom:%s]]" if suffix == ".org" else "<loom:%s>"
+    (root / f"notes/b{suffix}").write_text("\n\n".join(bare % x for x in asked) + "\n", encoding="utf-8")
+    v = viewing(root, make=still(root))
+    page = v.get(f"/api/page?path=notes/b{suffix}&open=draft1.tex")[1]
+    shown = re.findall(r'<a href="loom:[^"]*" data-label="([^"]*)"(?: title="([^"]*)")?[^>]*>(.*?)</a>', page["html"])
+    assert shown == [
+        ("sec:walks", "Section 3", "Section 3"),
+        ("sec:star", "Notation", "Notation"),
+        ("step", "Step 4", "Step 4"),
+        ("eq:a", "(2.3)", "(2.3)"),
+        ("tab", "Table 2", "Table 2"),
+        ("sec:new", "", "sec:new"),  # only the source has it
+        ("new", "Lemma 1", "Lemma 1"),  # a result, of the other draft
+    ]
+    assert 'data-why="no-label"' in page["html"] and "gone" not in page["labels"]
+    assert page["labels"]["sec:walks"] == [["draft1.tex", "Section 3"], ["draft2.tex", "Section 5"]]
+    assert page["labels"]["sec:new"] == [["draft1.tex", ""]]
+    unsettled = v.get(f"/api/page?path=notes/b{suffix}")[1]["html"]
+    assert ">sec:walks</a>" in unsettled and ">(2.3)</a>" in unsettled  # two that print one thing show it
+
+
+def test_the_report_gives_each_placed_label_that_names_no_result_with_what_it_prints_and_where(drafts: list[Quilt]) -> None:  # fmt: skip
+    report = Build(drafts[0].root, "draft1.tex").report
+    with report.open("a") as out:
+        out.write("page|52223713|4736286|30000000|4736286|42000000\n" + MARKS % (3, 3, 3))
+    found = {x["labels"][0]: x for x in serve.outlines(report)["labels"]}
+    assert list(found) == ["sec:walks", "sec:star", "step", "eq:a"]  # no table, which TeX placed on no page
+    assert [(x["printed"], x["number"], x["note"]) for x in found.values()] == [
+        ("Section 3", "3", "Walks in \\(\\Gamma\\)"),
+        ("Notation", "", ""),
+        ("Step 4", "4", ""),
+        ("(2.3)", "2.3", ""),
+    ]
+    assert found["sec:walks"]["start"] == pytest.approx({"page": 2, "x": 72, "y": 640}, abs=0.1)
 
 
 def test_tabs_are_kept_for_the_quilt_and_a_page_another_quilt_s_server_left_open_writes_none(

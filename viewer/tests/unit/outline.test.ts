@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Block, Result } from '../../src/lib/api';
+import type { Block, Labelled, Result } from '../../src/lib/api';
 import { ABOVE, BELOW, CELL, EDGE, LINE, NEAR, SIDE, boxes, cellFor, glyphAt, inkColumns } from '../../src/lib/outline';
 import { find } from '../../src/lib/search';
 
@@ -88,6 +88,8 @@ describe('a Lean glyph', () => {
 	});
 });
 
+const labelled = (label: string, printed: string, number = '', note = ''): Labelled => ({ labels: [label], printed, number, note, start: { page: 1, x: 72, y: 500 } });
+
 describe('finding a result', () => {
 	const results = [
 		result(1, 'Lemma 3.2', [1, 500], null, { labels: ['lem:glue'] }),
@@ -95,7 +97,7 @@ describe('finding a result', () => {
 		result(3, 'Theorem 3.21', [3, 500], null, { note: 'Petersson trace formula' }),
 		result(4, 'Remark', [4, 500], null, { labels: ['rmk:three'] })
 	];
-	const ids = (q: string) => find(q, results).map((r) => r.id);
+	const ids = (q: string, labels: Labelled[] = []) => find(q, results, labels).map((r) => ('id' in r ? r.id : r.labels[0]));
 
 	it('takes what the head prints or a label, in any case, with or without a closing period', () => {
 		expect(ids('Lemma 3.2')[0]).toBe(1);
@@ -116,5 +118,26 @@ describe('finding a result', () => {
 		expect(ids('three')).toEqual([4]);
 		expect(ids('')).toEqual([]);
 		expect(ids('Corollary 9')).toEqual([]);
+	});
+
+	it('finds any other label by its name, what a reference to it prints, its number or its title, after the results that answer as well', () => {
+		const labels = [labelled('sec:walks', 'Section 3.2', '3.2', 'Walks'), labelled('eq:a', '(3.2)', '3.2'), labelled('sec:star', 'Notation'), labelled('only', '')];
+		expect(ids('sec:walks', labels)).toEqual(['sec:walks']);
+		expect(ids('section 3.2', labels)).toEqual(['sec:walks']);
+		expect(ids('walks', labels)).toEqual(['sec:walks']);
+		expect(ids('notation', labels)).toEqual(['sec:star']);
+		expect(ids('only', labels)).toEqual(['only']);
+		// Lemma 3.2 answers as well as they do; Lemma 3.20 and Theorem 3.21 only hold the number
+		expect(ids('3.2', labels)).toEqual([1, 'sec:walks', 'eq:a', 2, 3]);
+		// a label that only begins so comes after a result that only holds it
+		expect(ids('three', [labelled('three:steps', 'Section 9', '9')])).toEqual([4, 'three:steps']);
+	});
+
+	it('gives labels no more than half the list while results would fill it, and puts those that answer in part last', () => {
+		const many = Array.from({ length: 20 }, (_, i) => result(i + 1, `Lemma 1.${i + 1}`, [1, 500], null));
+		const steps = Array.from({ length: 20 }, (_, i) => labelled(`step:${i}`, `Step 1.${i + 1}`, `1.${i + 1}`));
+		const got = find('1.', many, steps).map((r) => ('id' in r ? r.id : r.labels[0]));
+		expect(got).toEqual([1, 2, 3, 4, 'step:0', 'step:1', 'step:2', 'step:3']);
+		expect(find('step', many, steps)).toHaveLength(8);
 	});
 });

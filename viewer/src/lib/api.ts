@@ -33,11 +33,14 @@ export type Result = {
 	stop: Point | null;
 };
 
+/** A label that names no result, as TeX placed it: what a reference to it prints ('' for nothing), its number alone, the title of the heading it names (`note`), and where the view goes for it. */
+export type Labelled = Pick<Result, 'labels' | 'printed' | 'number' | 'note' | 'start'>;
+
 /** The text block in PDF points: the PDF page's height, the block's left edge and width, its top edge measured down from the page's, and its height. */
 export type Block = { paper: number; left: number; width: number; top: number; height: number };
 
-/** `/api/report`: the results of one PDF as TeX placed them, what it prints for each label and citation key, and each command the paper uses that loom defined because the paper left it undefined (`provided`). */
-export type Report = { block: Block | null; results: Result[]; printed?: Names; provided?: string[] };
+/** `/api/report`: the results of one PDF as TeX placed them, its other labels, what it prints for each label and citation key, and each command the paper uses that loom defined because the paper left it undefined (`provided`). */
+export type Report = { block: Block | null; results: Result[]; labels?: Labelled[]; printed?: Names; provided?: string[] };
 
 /** The report of PDF `version` of `document`; throws once a newer compile has replaced it, as the server then answers 409. */
 export async function report(document: string, version: number, get: typeof fetch = fetch): Promise<Report> {

@@ -1,12 +1,12 @@
-// ⌘K's matches: a result found by what its head prints ("Lemma 3.2"), its number, a label, or words of its note.
+// ⌘K's matches: a result found by what its head prints ("Lemma 3.2"), its number, a label, or words of its note; and a section, an equation, an item or a float by its label and what a reference to it prints ("Section 3.1"), or words of its title.
 
-import type { Result } from './api';
+import type { Result, Labelled } from './api';
 
 /** `s` as a query compares it: lower case, single spaces, no closing period. */
 const plain = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim().replace(/\.$/, '');
 
 /** How well `r` answers `q`, 0 best; null when it does not. */
-function rank(q: string, r: Result): number | null {
+function rank(q: string, r: Labelled): number | null {
 	const names = [plain(r.printed), ...r.labels.map(plain)];
 	if (names.includes(q)) return 0;
 	const number = plain(r.number);
@@ -17,14 +17,13 @@ function rank(q: string, r: Result): number | null {
 	return null;
 }
 
-/** The results `query` names, best first: what a head prints or a label, exactly; the number alone, or after the start of its name ("lem 3.2"); then those that begin so; then those that hold it, notes included. Ties keep the document's order. */
-export function find(query: string, results: Result[], limit = 8): Result[] {
+/** The results and other labels `query` names, best first: what a head prints or a label, exactly; the number alone, or after the start of its name ("lem 3.2"); then those that begin so; then those that hold it, notes included. Ties keep the document's order. Of two that answer alike a result comes first, and a label that answers only in part comes after every result; labels take at most half the list while results would fill it. */
+export function find(query: string, results: Result[], labels: Labelled[] = [], limit = 8): (Result | Labelled)[] {
 	const q = plain(query);
 	if (!q) return [];
-	return results
-		.map((r, i) => ({ r, i, k: rank(q, r) }))
-		.filter((m): m is { r: Result; i: number; k: number } => m.k !== null)
-		.sort((a, b) => a.k - b.k || a.i - b.i)
-		.slice(0, limit)
-		.map((m) => m.r);
+	const answers = <T extends Labelled>(list: T[]) => list.map((r) => ({ r, k: rank(q, r)! })).filter((m) => m.k !== null).sort((a, b) => a.k - b.k);
+	const of = answers(results);
+	const others = answers(labels).slice(0, Math.max(limit / 2, limit - of.length)).map((m) => ({ ...m, k: m.k < 2 ? m.k : m.k + 2 }));
+	const first: { r: Result | Labelled; k: number }[] = of.slice(0, limit - others.length);
+	return [...first, ...others].sort((a, b) => a.k - b.k).map((m) => m.r);
 }

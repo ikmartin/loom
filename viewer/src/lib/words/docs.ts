@@ -456,12 +456,12 @@ export const docs = {
 		noLink: (head: string) => `${head} has no label yet, so loom suggests one with the note; the note’s link reaches ${head} once you keep it.`,
 		/** At the foot of a note's page: the notes that link to it, and each one's hover card. */
 		linkedFrom: 'Linked from',
-		/** Hover text on a link to a result. */
+		/** Hover text on a link to a result or another label. */
 		toResult: (head: string, of: string | null = null) => `Show ${head} in ${of ?? 'the paper'}`,
 		/** A link to a label several documents hold, none of them settled by what is open: its hover card; and once it is clicked, over the page, the box that asks which, its accessible name and each choice; and what the document then says where it holds the label no longer. */
-		toWhich: (label: string, of: string[]) => `${of.length} documents have a result ${label}: ${of.join(', ')}. Open the one you mean, or click to choose.`,
+		toWhich: (label: string, of: string[]) => `${of.length} documents have the label ${label}: ${of.join(', ')}. Open the one you mean, or click to choose.`,
 		whichLabel: 'which document',
-		which: (label: string) => `More than one document has a result ${label}. Show it in:`,
+		which: (label: string) => `More than one document has the label ${label}. Show it in:`,
 		whichOne: (head: string, document: string) => `${document}: ${head}`,
 		unfound: (label: string, document: string) => `No result of ${document} has the label ${label}, as it last compiled.`
 	},
@@ -500,7 +500,7 @@ export const docs = {
 		placeholder: 'Lemma 3.2, 3.2 or a label',
 		of: (document: string) => `in ${document}`,
 		closed: 'Open a document to go to its results.',
-		none: 'no result is named so',
+		none: 'nothing is named so',
 		page: (n: number) => `p. ${n}`
 	}
 };

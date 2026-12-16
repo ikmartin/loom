@@ -1,6 +1,6 @@
 """The person's own notes: the quilt's Markdown and Org files, the results they link to, the notes they link to, and New note, which runs the person's command or writes a note in the quilt's notes folder.
 
-A note links to a result by its label, `loom:LABEL`, which Org carries as `[[loom:lem:main][Lemma 3.2]]` and Markdown as `[Lemma 3.2](loom:lem:main)`; a page resolves it from the labels of the quilt's documents, where one document is meant, as `org.py` resolves an `id:` (`links`). A note links to another by an Org `id:` or a relative file link. Only the files the quilt lists are read, so a folder outside it, `~/notes` among them, never is.
+A note links to a result, or to anything else a document labels, by its label, `loom:LABEL`, which Org carries as `[[loom:lem:main][Lemma 3.2]]` and Markdown as `[Lemma 3.2](loom:lem:main)`; a page resolves it from the labels of the quilt's documents, where one document is meant, as `org.py` resolves an `id:` (`links`). A note links to another by an Org `id:` or a relative file link. Only the files the quilt lists are read, so a folder outside it, `~/notes` among them, never is.
 
 The new-note command is the person's, `[notes] command` in their own settings (`person`), and is set only once they choose Set in a dialog loom opens outside the browser (`confirm`), which neither a page nor an agent can answer. It is split as a shell splits it and run with no shell, each `{link}`, `{quote}`, `{title}`, `{dir}`, `{quilt}` and `{request}` replaced inside its own argument; `{request}` is the path of a JSON file holding the other five, for an editor that evaluates what it is passed (`emacsclient -e`). With none set, loom writes the note in the folder, Org where the folder's notes are mostly Org, else Markdown.
 """
@@ -136,7 +136,7 @@ def linking(notes: list[Note], label: str = "", path: str = "") -> list[Note]:
 
 
 def links(html: str, heads: dict[str, str]) -> str:
-    """A rendered page's links to results, before the allowlist: one to a label of `heads` (label to printed head, '' where none prints yet or several documents print it differently) keeps its words, a bare one or an autolink showing the head, else the label, and carries the head as its `title`, which the viewer shows in its hover card; one to no label is its words, `data-why` saying so."""
+    """A rendered page's links to labels, before the allowlist: one to a label of `heads` (label to what it prints, a result's head or `Section 3.1`, '' where nothing prints yet or several documents print it differently) keeps its words, a bare one or an autolink showing the head, else the label, and carries the head as its `title`, which the viewer shows in its hover card; one to no label is its words, `data-why` saying so."""
 
     def one(m: re.Match[str]) -> str:
         label, at, words = unescape(m[1]), m[2] or "", m[3]
@@ -169,7 +169,7 @@ def described(note: Note, notes: list[Note], held: dict[str, dict[str, str]]) ->
     titles = {n.path: n.title for n in notes}
     lines += [f"  links to {p}: {titles[p]}" for p in note.links]
     lines += [f"  linked from {n.path}: {n.title}" for n in linking(notes, path=note.path)]
-    return "\n".join([*lines, "A note is the person's own file: read it with your own tools. It links to a result as loom:LABEL."])  # fmt: skip
+    return "\n".join([*lines, "A note is the person's own file: read it with your own tools. It links to a result, or to any other label of a document, as loom:LABEL."])  # fmt: skip
 
 
 def folder(quilt: Path) -> str:

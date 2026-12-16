@@ -243,7 +243,7 @@
 	}
 
 
-	// once its PDF is on screen, the document goes where it was asked to: where it sets the first line of a .tex file it reads, or to a result
+	// once its PDF is on screen, the document goes where it was asked to: where it sets the first line of a .tex file it reads, or to a result or another label
 	$effect(() => {
 		const goal = ui.goal;
 		if (!on || goal?.document !== tab.path || (shown === null && !(goal.file && tab.verbatim))) return;
@@ -256,7 +256,9 @@
 			const r = results.find((x) => (goal.label === undefined ? x.id === goal.result : x.labels.includes(goal.label)));
 			tab.verbatim = showing = false;
 			ui.keepTabs();
+			const spot = outlined?.labels?.find((x) => x.labels[0] === goal.label);
 			if (r) void tick().then(() => pages?.reveal(r.id));
+			else if (spot) void tick().then(() => pages?.goTo(spot.start.page, spot.start.y));
 			else reviewSaid = words.notes.unfound(goal.label ?? '', tab.path);
 		});
 	});
@@ -1024,9 +1026,9 @@
 		ui.front = front;
 	});
 
-	/** The document's results as its PDF on screen has them, for ⌘K. */
-	export function found(): Result[] {
-		return results;
+	/** What TeX reported of the PDF on screen, its results and its other labels, for ⌘K. */
+	export function found(): Report | null {
+		return outlined;
 	}
 
 	/** Whether a comment, a suggestion or a note is being written on the document. */

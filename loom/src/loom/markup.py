@@ -39,7 +39,7 @@ class Page:
 
 
 def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str] | None = None) -> Page:
-    """The quilt's markup file `rel` rendered, its links and images resolved against `listed`, the quilt's files, and its links to results (`loom:LABEL`) against `heads`.
+    """The quilt's markup file `rel` rendered, its links and images resolved against `listed`, the quilt's files, and its links to labels (`loom:LABEL`) against `heads`.
 
     Parameters
     ----------
@@ -50,7 +50,7 @@ def render(quilt: Path, rel: str, listed: Collection[str], heads: dict[str, str]
     listed : collection of str
         The quilt's files as the viewer lists them.
     heads : dict, optional
-        What its document prints for each result's label (`notes.links`); a link to any other is its words. Default none.
+        What its document prints for each label (`notes.links`); a link to any other is its words. Default none.
 
     Returns
     -------

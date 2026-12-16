@@ -101,7 +101,7 @@ test('each result is outlined on its page, ⌘K goes to it, and a save that move
 
 	await page.keyboard.press('ControlOrMeta+k');
 	await page.getByRole('textbox', { name: 'result to go to' }).fill('Corollary 9');
-	await expect(page.getByRole('dialog', { name: 'go to a result' })).toContainText('no result is named so');
+	await expect(page.getByRole('dialog', { name: 'go to a result' })).toContainText('nothing is named so');
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog', { name: 'go to a result' })).not.toBeAttached();
 

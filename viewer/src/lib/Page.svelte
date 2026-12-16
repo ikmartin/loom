@@ -90,9 +90,10 @@
 				for (const card of cards.splice(0)) card.destroy();
 				body.innerHTML = got.html;
 				for (const el of body.querySelectorAll<HTMLElement>('[data-why]')) el.title = words.page.why[el.dataset.why ?? ''] ?? '';
-				// a link to a result names its head as its document prints it now, in loom's hover card, or the documents it could mean
+				// a link to a label names what its document prints for it now, in loom's hover card, or the label where that holds a formula, which a card does not typeset, or the documents it could mean
 				for (const el of body.querySelectorAll<HTMLElement>('a[data-label]')) {
-					const head = el.getAttribute('title') || el.textContent || '';
+					const said = el.getAttribute('title') || el.textContent || '';
+					const head = said.includes('\\(') ? (el.dataset.label ?? '') : said;
 					el.removeAttribute('title');
 					const holders = (labels[el.dataset.label ?? ''] ?? []).map(([d]) => d);
 					const of = meant(holders, open, null);

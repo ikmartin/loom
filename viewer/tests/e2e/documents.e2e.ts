@@ -205,10 +205,10 @@ test('a note’s link to a label two documents hold asks which where none is ope
 	await note(page);
 	const link = page.locator('.rendered a[data-label]');
 	await link.hover();
-	await expect(page.getByRole('tooltip')).toHaveText('2 documents have a result cycle: v1.tex, v2.tex. Open the one you mean, or click to choose.');
+	await expect(page.getByRole('tooltip')).toHaveText('2 documents have the label cycle: v1.tex, v2.tex. Open the one you mean, or click to choose.');
 	await link.click();
 	const which = page.getByRole('group', { name: 'which document' });
-	await expect(which).toContainText('More than one document has a result cycle. Show it in:');
+	await expect(which).toContainText('More than one document has the label cycle. Show it in:');
 	await expect(strip(page).getByRole('tab')).toHaveText(['a.md']);
 	await expect(which.getByRole('button', { name: 'v1.tex: Lemma 1' })).toBeFocused(); // so the keys choose too
 	await which.getByRole('button', { name: 'v2.tex: Lemma 7' }).click();
