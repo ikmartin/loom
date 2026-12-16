@@ -211,9 +211,13 @@ def remove(quilt: Path, work: str, *, by: str) -> None:
 
 
 def seen(quilt: Path, lib: Library) -> str:
-    """Every text an id may stand in: the nodes' names and loom's logs under `.loom/`, joined."""
-    texts = list(lib.nodes) + list(lib.problems)
-    for log_ in [*sorted((quilt / ROOT).glob("*.jsonl")), quilt / records.TASKS]:
+    """Every text an id may stand in: the nodes' names, the library's logs and what each task is on, joined; never a run's words, which are a page's."""
+    texts = [
+        *lib.nodes,
+        *lib.problems,
+        *(t.record for t in records.read(quilt).tasks.values() if t.kind != records.RUN),
+    ]
+    for log_ in sorted((quilt / ROOT).glob("*.jsonl")):
         with contextlib.suppress(OSError):
             texts.append(log_.read_text(encoding="utf-8", errors="replace"))
     return "\n".join(texts)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from loom import documents, records, resolve
 from loom.confirmations import day
-from loom.records import PERSON, Comment, Compiled, Spot
+from loom.records import PERSON, Comment, Compiled, Spot, Suggestion
 from loom.tex import Build
 
 
@@ -47,7 +47,7 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
     for d in sorted({c.document for c in mine}):
         now, spots = records.found(quilt, d, outs[d]) if d in outs else (None, {})
         here = [(_order(now, spots.get(c.id)), c) for c in mine if c.document == d]
-        said += [_one(c, now, spots.get(c.id), d in outs) for _, c in sorted(here, key=lambda x: x[0])]
+        said += [one(c, now, spots.get(c.id), d in outs) for _, c in sorted(here, key=lambda x: x[0])]
     n = len(mine)
     head = f"{n} open comment{'s' if n > 1 else ''} {whose}{on}:"
     foot = (
@@ -68,11 +68,13 @@ def _order(now: Compiled | None, spot: Spot | None) -> tuple[bool, int, int, int
     return False, k, u.offset, spot.span[0] if spot.span else -1
 
 
-def _one(c: Comment, now: Compiled | None, spot: Spot | None, there: bool) -> str:
-    """One comment: its id and place, the words it stands on, what it says, its thread, and who reopened it."""
+def one(c: Comment | Suggestion, now: Compiled | None, spot: Spot | None, there: bool) -> str:
+    """One comment, or one suggestion, its old words in place of a quote: its id and place, the words it stands on, what it says, its thread, and who reopened it. `now` and `spot` are of `records.found`, `there` whether its document is one of the quilt's."""
+    edit = isinstance(c, Suggestion)
+    chosen = c.old if isinstance(c, Suggestion) else c.quote
     u = now.unit(spot.statement) if now is not None and spot is not None else None
     was = "a paragraph" if c.on.env == "prose" else f"a {c.on.env}{f' ({c.on.label})' if c.on.label else ''}"
-    quote = _block("filed on the words", c.quote) if c.quote else []
+    quote = _block("filed on the words", chosen) if chosen else []
     if u is not None and spot is not None:
         folder = Path(c.document).parent.as_posix().removeprefix(".")
         file = resolve.shown(u.file, folder)
@@ -81,9 +83,9 @@ def _one(c: Comment, now: Compiled | None, spot: Spot | None, there: bool) -> st
         whole = "paragraph" if u.result is None else "proof" if u.proof is not None else "result"
         if spot.span is not None:
             words = u.text[slice(*spot.span)]
-            lines = _block("on the words", words) + (quote if words != c.quote else [])
-        elif c.quote:
-            lines = [f"  its words are no longer there, so it stands on the whole {whole}", *quote]
+            lines = _block("on the words", words) + (quote if words != chosen else [])
+        elif chosen:
+            lines = [f"  its words are no longer there{'' if edit else f', so it stands on the whole {whole}'}", *quote]
         else:
             lines = [f"  on the whole {whole}"]
     elif not there:
@@ -93,12 +95,14 @@ def _one(c: Comment, now: Compiled | None, spot: Spot | None, there: bool) -> st
     else:
         why = "may be any of several alike now" if spot is not None and spot.state == "ambiguous" else "is gone"
         head, lines = f"{c.document}: it has lost its place, as what it stood on, {was}, {why}", quote
-    lines += _block(f"{_who(c.by, c.name, c.called)}, {day(c.time)}", c.body or "(no words, a highlight)")
+    lines += _block("to become", c.new or "(nothing)") if isinstance(c, Suggestion) else []
+    called, empty = ("", "(no reason given)") if isinstance(c, Suggestion) else (c.called, "(no words, a highlight)")
+    lines += _block(f"{_who(c.by, c.name, called)}, {day(c.time)}", c.body or empty)
     for r in c.thread:
         lines += _block(
             f"{_who(r.by, r.name, r.called)} {'resolved it' if r.closed else 'replied'}, {day(r.time)}", r.body
         )
-    if c.reopened is not None:
+    if isinstance(c, Comment) and c.reopened is not None:
         lines += _block(f"reopened by {_who(c.reopened.by, c.reopened.name, '')}, {day(c.reopened.time)}", "")
     return "\n".join([f"{c.id}  {head}", *lines])
 

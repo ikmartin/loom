@@ -1,6 +1,6 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`).
+Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`); a `run` holds what an HTML file of the quilt, its `record`, asked for in words and named values, filed by the person alone (`run`) and closed by an agent's answer (`close`).
 
 A comment is for the person, or for agents (`FOR`, `Comment.agents`): an agent may file one for agents, and pass it to the person on a reply; once the person has written in its thread, or reopened it, it is theirs. An agent resolves only one still for agents, saying why (`resolve`), judged under the lock against the logs as they stand then, and read by `by`, which no command lets an agent set; the name an agent gives itself (`AS`) decides nothing. Where two branches of a quilt are merged, the order of their lines never decides against the person: a resolution of an agent's that meets their reply, or a pass to them, on either side of it leaves the comment open and theirs, and stands in its thread as what that agent said.
 
@@ -58,7 +58,12 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
         "discarded": _BARE,
         "reopened": _BARE,
     },
-    TASKS: {"asked": ("id", "event", "time", "by", "document", "kind", "record"), "dropped": _BARE},
+    TASKS: {
+        "asked": ("id", "event", "time", "by", "document", "kind", "record"),
+        "dropped": _BARE,
+        "done": (*_BARE, "body"),
+        "declined": (*_BARE, "body"),
+    },
 }
 #: A suggestion filed to redo another names that one here.
 REDOES = "redoes"
@@ -76,6 +81,14 @@ REPLY, REPLY_ID = "reply", re.compile(r"r-[a-z2-7]{8}")
 NAME = "name"
 #: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
 UNIT = "unit"
+#: The kind of task an HTML file of the quilt asks for, and the fields its `asked` adds: its words, and its values by their names, all text.
+RUN, SAYS, VALUES = "run", "says", "values"
+#: The most characters of a run's words, of a value's name and of a value; and the most values.
+LONGEST, MOST = {"words": 500, "name": 40, "value": 200}, 12
+#: Characters that print as nothing though Python calls them printable, in which a page could hide words from the person who files them.
+_UNSEEN = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
 #: The fields an event may add to those `EVENTS` gives it, beside `NAME`; an agent's `resolved` says why in `body`.
 ADDS: dict[tuple[Path, str], set[str]] = {
     (COMMENTS, "filed"): {VARIANT, FOR, AS},
@@ -84,6 +97,7 @@ ADDS: dict[tuple[Path, str], set[str]] = {
     (SUGGESTIONS, "filed"): {VARIANT, REDOES},
     (SUGGESTIONS, "replied"): {REPLY, AS},
     (SUGGESTIONS, "kept"): {UNIT},
+    (TASKS, "asked"): {SAYS, VALUES},
 }
 #: What each event that changes a record sets on it; `reopened` sets `resolved` and `deleted` on a comment.
 _SETS: dict[str, dict[str, Any]] = {
@@ -203,7 +217,7 @@ class Suggestion:
 
 @dataclass(frozen=True)
 class Task:
-    """What the person asked of an agent: `kind` `redo`, to file the stale suggestion `record` again; `reply`, to answer the person's reply in the thread of comment or suggestion `record`; `digest` or `stubs`, of the library's work `record` (`library.tasks`)."""
+    """What the person asked of an agent: `kind` `redo`, to file the stale suggestion `record` again; `reply`, to answer the person's reply in the thread of comment or suggestion `record`; `digest` or `stubs`, of the library's work `record` (`library.tasks`); `run`, to do what the HTML file `record` asked for, `says` and `values` its own text, with an agent's `answer` once one `ended` it, `done` or `declined`."""
 
     id: str
     time: str
@@ -212,6 +226,15 @@ class Task:
     kind: str
     record: str
     dropped: bool = False
+    says: str = ""
+    values: dict[str, str] = field(default_factory=dict)
+    ended: str = ""
+    answer: Reply | None = None
+
+    @property
+    def running(self) -> bool:
+        """Whether it is a run no agent has closed and the person has not dropped."""
+        return self.kind == RUN and not self.dropped and self.answer is None
 
 
 @dataclass
@@ -361,7 +384,10 @@ def read(quilt: Path) -> Records:
                     held.pop(rid, None)
                     raise ValueError(f"{rid} filed twice; neither is placed or kept")
                 if event == "asked":
-                    out.tasks[rid] = Task(rid, e["time"], e["by"], e["document"], e["kind"], e["record"])
+                    if e["kind"] != RUN and {SAYS, VALUES} & set(e):
+                        raise ValueError("an unknown event or field")
+                    asked = (_asked(e[SAYS], e[VALUES]), e[VALUES]) if e["kind"] == RUN else ("", {})
+                    out.tasks[rid] = Task(rid, e["time"], e["by"], e["document"], e["kind"], e["record"], False, *asked)
                 elif event == "filed":
                     if {*e["on"]} - {ALIKE} not in ({*ON}, {*ON, *ON_PROOF}, {*ON, *ON_PROSE}):
                         raise ValueError("an unknown field in on")
@@ -398,6 +424,11 @@ def read(quilt: Path) -> Records:
                     if back.by != e["by"] or (back.name != e.get(NAME, "") and not REPLY_ID.fullmatch(back.id)):
                         raise ValueError(f"withdrawn reply {e[REPLY]!r} of {rid}, which is another's, so it stands")
                     held[rid] = replace(held[rid], thread=tuple(x for x in held[rid].thread if x.id != back.id))
+                elif rid in held and event in ("done", "declined"):
+                    if held[rid].kind != RUN:
+                        raise ValueError(f"{event} on {rid}, which is no run")
+                    if held[rid].answer is None:  # the first stands, where two copies of a quilt are merged
+                        held[rid] = replace(held[rid], ended=event, answer=_said(e))
                 elif rid in held:
                     if log == COMMENTS and event == "resolved" and e["by"] != PERSON:
                         if not held[rid].agents:
@@ -979,7 +1010,7 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
                 if r.kind == "redo"
                 else logs.answering(r.record) is r
                 if r.kind == "reply"
-                else not r.dropped
+                else not r.dropped and r.answer is None
             ),
         }
         if not applies.get(event):
@@ -1148,6 +1179,8 @@ def _not_now(r: Comment | Suggestion | Task, logs: Records, event: str) -> str:
         return "an agent already redid this edit"
     if isinstance(r, Task) and r.dropped:
         return "this task was dropped already"
+    if isinstance(r, Task) and r.ended:
+        return f"an agent {'did' if r.ended == 'done' else 'declined'} this run already"
     if s is not None and (s.kept or s.discarded):
         return "this edit is kept already" if s.kept else "this edit is discarded already"
     return "this edit waits for you already" if isinstance(r, Suggestion) else "this task is closed"
@@ -1195,6 +1228,89 @@ def ask(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
         task = door.draw("t", logs.tasks)
         door.append(quilt / TASKS, {**_event(task, "asked", by), "document": document, "kind": "redo", "record": id})
         return task
+
+
+def run(quilt: Path, file: str, says: str, values: dict[str, str], *, by: str) -> str:
+    """File what an HTML file of the quilt asked for as a task of kind `run`, the person having read it whole; no command files one.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    file : str
+        The HTML file, quilt-relative.
+    says : str
+        What it asks for, in its own words.
+    values : dict of str to str
+        Each value it names, as text.
+    by : str
+        Who files it.
+
+    Returns
+    -------
+    str
+        The task's id.
+
+    Raises
+    ------
+    Refused
+        `bad-run` where it says nothing, or a text is longer than `LONGEST` or holds what does not show, or there are more values than `MOST`.
+    """
+    try:
+        _asked(says, values)
+    except ValueError as no:
+        raise Refused("bad-run", str(no)) from None
+    with door.lock(quilt):
+        made = door.draw("t", read(quilt).tasks)
+        door.append(quilt / TASKS, {**_event(made, "asked", by), "document": "", "kind": RUN, "record": file, SAYS: says, VALUES: values})  # fmt: skip
+        return made
+
+
+def _asked(says: Any, values: Any) -> str:
+    """A run's words, where they and its values are what one may hold; ValueError, saying what is wrong, where they are not."""
+    if not isinstance(values, dict) or len(values) > MOST:
+        raise ValueError(f"a run names at most {MOST} values")
+    for what, text in (("words", says), *(("name", k) for k in values), *(("value", v) for v in values.values())):
+        if not isinstance(text, str) or len(text) > LONGEST[what] or (what != "value" and not text.strip()):
+            raise ValueError(f"a run's {what} {'are' if what == 'words' else 'is'} text of at most {LONGEST[what]} characters")  # fmt: skip
+        if not text.isprintable() or _UNSEEN.search(text):
+            raise ValueError("a run's words, names and values are each one line of characters that show")
+    return str(says)
+
+
+def close(quilt: Path, id: str, event: str, says: str, *, by: str) -> None:
+    """Close, as an agent, a run the person filed, saying what came of it.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    id : str
+        The task.
+    event : str
+        `done` or `declined`.
+    says : str
+        What came of it, or why it was not done, which the person reads in Review under Decided.
+    by : str
+        Who closes it, an agent.
+
+    Raises
+    ------
+    Refused
+        `says-nothing` with no words; `no-such-record`; `not-a-run`, where what the task asks for closes it; `not-now` where the person dropped it or an agent closed it, as the log stands once the lock is held.
+    """
+    if not says.strip():
+        raise Refused("says-nothing", "an answer says what came of the run: the person reads it under Decided")
+    with door.lock(quilt):
+        logs = read(quilt)
+        t = logs.tasks.get(id)
+        if t is None:
+            raise Refused("no-such-record", f"loom holds no task {id}")
+        if t.kind != RUN:
+            raise Refused("not-a-run", f"{id} is no run, and only what it asks for closes it")
+        if not t.running:
+            raise Refused("not-now", "the person dropped this run" if t.dropped else _not_now(t, logs, event))
+        door.append(quilt / TASKS, {**_event(id, event, by), "body": says})
 
 
 def _file(

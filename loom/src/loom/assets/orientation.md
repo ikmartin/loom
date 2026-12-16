@@ -12,6 +12,7 @@ The person reads their documents in loom's viewer: each `.tex` document as its P
 - A quote and old text are source copied exactly, standing once in what WHAT names, or, with no WHAT, in the Markdown or Org file `--document` names. Give each text in single quotes; one holding a `'` is given as `-` and read from stdin.
 - {variants}
 - `loom lean check` builds `lean/` in a sandbox for Lean's verdict, `loom lean` shows the latest, and `loom blueprint` writes a blueprint.
+- `loom tasks` lists what the person left for agents; `loom tasks done ID --says '…'`, or `loom tasks decline`, closes a run, which an `.html` file's button asks for.
 - An `.html` file runs in a tab of the viewer. It fetches the quilt's files by relative path, only those git does not ignore, and no website unless the person allows it. It starts anew each time it shows, so keep its state in its address's `?…#…`.
 - A result read from a cited work is a library node, `.loom/library/nodes/<id>.tex`, which `loom resolve` finds by id, citekey, or citekey with a result (`'Man12 Lemma 2.1'`). `loom library` lists the works, `loom library search WORDS` their results, `loom library rests` what each document cites, and `loom library digest KEY` reads a work's results from TeX.
 
