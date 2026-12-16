@@ -1,5 +1,6 @@
 // Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF and on notes, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, the person's notes on a result, and ⌘K's box.
 
+import { MOST, NAME, VALUE, WORDS } from '../run';
 import { settings } from './settings';
 
 /** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
@@ -80,7 +81,24 @@ export const docs = {
 		stopped: 'This page kept taking the keyboard from loom, so it was stopped. Load it again to run it.',
 		unfinished: 'This page never finished loading when it was last open, so it was not started: its script may run without end. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page loads again every ten seconds, not at each save.',
-		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.'
+		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.',
+		/** A run the page asks for: the card over it, after the file's name, with what File does; and what the bar says of one that waits, one filed, and one a page may not ask for. */
+		run: {
+			name: 'A run this page asks for',
+			asks: 'asks for a run',
+			what: 'The page wrote this, not loom. File leaves it for an agent as it stands here, under Waiting for an agent in Review. Loom itself runs nothing.',
+			file: 'File',
+			dismiss: 'Dismiss',
+			again: 'This page asks for a run again.',
+			show: 'Show',
+			filed: 'Filed for an agent. Tell one “do the tasks I left you in loom”; until it is done, Review has it under Waiting for an agent, where Drop takes it back.',
+			wrong: {
+				words: `This page asked for a run without saying it in a text of 1 to ${WORDS} characters, so loom did not take it.`,
+				values: `This page asked for a run with a value loom does not take: each is a text, a number or true or false of at most ${VALUE} characters, by a name of at most ${NAME}.`,
+				many: `This page asked for a run with more than ${MOST} values, so loom did not take it.`,
+				unseen: 'This page asked for a run whose words, names or values hold a line break or a character that does not show, so loom did not take it.'
+			}
+		}
 	},
 	/** The library's works in Docs: the column's button and its hover card; the list it opens over Docs, its accessible name, its search, whether loom keeps a PDF of each, and no match; and in a work's tab, the hover card of each of the quilt's PDFs it can be given, what it says once the library holds it no longer, and how `loom here` names it to an agent. */
 	works: {

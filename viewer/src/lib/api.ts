@@ -217,8 +217,10 @@ export type Item = {
 	unready?: string;
 	proof?: boolean;
 	thread?: Reply[];
-	/** A library's task: what it asks of an agent, and of which work, by its entry's fields; or a task to answer the person's reply in its record's thread. */
-	asks?: 'digest' | 'stubs' | 'reply';
+	/** A library's task: what it asks of an agent, and of which work, by its entry's fields; or a task to answer the person's reply in its record's thread; or a run, with the words and values of the HTML file that asked for it, its head, and, once an agent closed it, that answer (`closing`). */
+	asks?: 'digest' | 'stubs' | 'reply' | 'run';
+	says?: string;
+	values?: Record<string, string>;
 	work?: { id: string; key: string; title: string; author: string; year: string };
 	/** A PDF the scan of the person's folder proposes for `work`: its hash, the file it was found at inside the folder, its title as it prints or its title field gives it, its pages and arXiv version, how it matched and what, the other works that file matches and how many other files match this work; one set aside has its work and hash alone. */
 	pdf?: string;

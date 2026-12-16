@@ -53,8 +53,9 @@
 	/** Whether an item stands in the document the list is narrowed to, or the list is not. */
 	const within = (i: Item) => !ui.narrowed || i.document === ui.narrowed;
 	const waits = $derived((incoming?.items ?? []).filter(within));
-	/** How many of the tasks waiting for an agent are the library's, and how many answer a reply of the person's. */
-	const works = $derived(waits.filter((i) => i.asks && i.asks !== 'reply').length);
+	/** How many of the tasks waiting for an agent are the library's, how many are runs, and how many answer a reply of the person's. */
+	const works = $derived(waits.filter((i) => i.work && i.asks).length);
+	const runs = $derived(waits.filter((i) => i.asks === 'run').length);
 	const answers = $derived(waits.filter((i) => i.asks === 'reply').length);
 	// what the column counts: each queue's items, and each document's among what waits for the person
 	$effect(() => {
@@ -203,7 +204,7 @@
 	<header>
 		<p class="whole">
 			<span class="yours">{!list ? words.loading : deciding ? words.decided((ui.counts.decided ?? 0) - (own ? theirs : 0), own && theirs > 0) : words.whole(ui.counts)}</span>
-			{#if list && !deciding && words.agents(ui.counts, works, answers)}{' '}<span class="agents">{words.agents(ui.counts, works, answers)}</span>{/if}
+			{#if list && !deciding && words.agents(ui.counts, works, answers, runs)}{' '}<span class="agents">{words.agents(ui.counts, works, answers, runs)}</span>{/if}
 		</p>
 		{#if ui.narrowed || (ui.queue !== 'all' && !deciding)}<p class="only">{words.only(ui.queue === 'all' || deciding ? '' : words.queues[ui.queue], ui.narrowed)}</p>{/if}
 		{#if unplaced.length && !deciding}<p class="only">{words.unplaced(unplaced)}</p>{/if}

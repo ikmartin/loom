@@ -16,7 +16,7 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind, what it stands on and, where the quilt has more than one document, quietly which (`paper`), a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent; a PDF found in the person's folder names its work too, with where it was found and what matched, and offers Copy and Not this. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
+	// One row of Review: its kind, what it stands on and, where the quilt has more than one document, quietly which (`paper`), a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent; a run names the HTML file that asked for it, its words and values plain text, never set as the paper's are, and, closed, the agent's answer; a PDF found in the person's folder names its work too, with where it was found and what matched, and offers Copy and Not this. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
@@ -74,7 +74,7 @@
 	const about = $derived(item.asks === 'reply' ? (item.record?.startsWith('s-') ? 'suggestion' : 'comment') : item.kind);
 	const edit = $derived(about === 'suggestion' || (item.kind === 'task' && !item.asks));
 	/** An act's hover card; Drop on a reply's task its own. */
-	const hint = (a: string) => (a === 'drop' && item.asks === 'reply' ? words.hints.dropReply : words.hints[a]);
+	const hint = (a: string) => (a === 'drop' && item.asks === 'reply' ? words.hints.dropReply : a === 'drop' && item.asks === 'run' ? words.hints.dropRun : words.hints[a]);
 	/** The last reply, which a comment's gist and a reply's task show in place of their words. */
 	const last = $derived(about === 'comment' || item.asks === 'reply' ? item.thread?.at(-1) : undefined);
 	/** An agent's resolution, whose reason a comment under Decided shows after its words, and at the foot of what it opens to. */
@@ -129,7 +129,9 @@
 	</div>
 	{#if !open}
 		<div class="gist">
-			{#if closing}
+			{#if item.asks === 'run'}
+				{#if closing}<span class="label">{words.ended[item.done ?? '']}</span> <Tex tex={closing.body} />{:else}{item.says}{/if}
+			{:else if closing}
 				<Tex tex={item.body || item.quote || ''} /><br />
 				<span class="label">{words.closed(closing.called)}</span> <Tex tex={closing.body} />
 			{:else if last}
@@ -154,6 +156,12 @@
 	{#if refused}<p class="refused" role="status">{refused}</p>{/if}
 	{#if open}
 		<div class="body">
+			{#if item.asks === 'run'}
+				<p class="label">{words.asksOf}</p>
+				<p class="page">{item.says}</p>
+				{#each Object.entries(item.values ?? {}) as [name, value] (name)}<p class="page"><span class="label">{name}</span> <code>{value}</code></p>{/each}
+				{#if closing}<p><span class="label">{words.ended[item.done ?? '']}</span> <Tex tex={closing.body} /></p>{/if}
+			{/if}
 			{#if about === 'comment'}
 				<div class="said-whole"><Tex tex={item.body || ''} /></div>
 				{#if item.quote && item.quote !== item.now}<p><span class="label">{words.filedOn}</span> <Tex tex={alone(item.quote)} /></p>{/if}
@@ -181,7 +189,7 @@
 			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex tex={item.body} /></p>{/if}
 			{#if about === 'suggestion'}{@render talk()}{/if}
 			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : item.state === 'ambiguous' ? words.ambiguous : words.removed}</p>{/if}
-			{#if item.kind === 'task'}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
+			{#if item.kind === 'task' && !closing}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
 			{#if item.kind === 'pdf'}
 				<p class="title">{decode(item.work?.title ?? '')}</p>
 				<p class="found">{words.pdf.found(item.found ?? '', file)} {words.pdf.matched(item.how ?? '', item.how === 'title' ? decode(item.what ?? '') : (item.what ?? ''))}</p>
@@ -331,6 +339,12 @@
 	}
 	.body p {
 		margin: 6px 0;
+	}
+	.page {
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+		unicode-bidi: isolate;
 	}
 	.label,
 	.where,

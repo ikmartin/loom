@@ -41,7 +41,7 @@ export const review = {
 		todos: 'Results with a \\todo in their statement or a proof, which the source itself holds. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
 		agents: 'Open comments an agent filed for agents to settle. None waits for you, unless an agent misjudged whose it is: look them over, and reply to one to make it yours. You may resolve or delete any.',
-		decided: 'What you decided in the last seven days, and the comments agents resolved among themselves, each with why, newest first. Any of it can be taken back here.'
+		decided: 'What you decided in the last seven days, and the comments agents resolved among themselves, each with why, and the runs they closed, each with their answer, newest first. Any but a run can be taken back here.'
 	} as Record<Queue, string>,
 	/** The sentence atop the list, stating the whole before the list breaks it down; then, beside it, what waits for an agent and how many comments are for agents, '' for nothing. */
 	whole: (n: Partial<Record<Queue, number>>) => {
@@ -53,13 +53,16 @@ export const review = {
 		].filter((x): x is string => !!x);
 		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
-	agents: (n: Partial<Record<Queue, number>>, works = 0, replies = 0) => {
-		const edits = (n.tasks ?? 0) - works - replies;
-		const all = [edits && count(edits, 'edit to redo', 'edits to redo'), replies && count(replies, 'reply to answer', 'replies to answer'), works && count(works, 'work to read', 'works to read')].filter((x): x is string => !!x);
+	agents: (n: Partial<Record<Queue, number>>, works = 0, replies = 0, runs = 0) => {
+		const edits = (n.tasks ?? 0) - works - replies - runs;
+		const all = [edits && count(edits, 'edit to redo', 'edits to redo'), replies && count(replies, 'reply to answer', 'replies to answer'), works && count(works, 'work to read', 'works to read'), runs && count(runs, 'run to do', 'runs to do')].filter((x): x is string => !!x);
 		return [all.length && `Waiting for an agent: ${joined(all)}.`, n.agents && `For agents: ${count(n.agents, 'comment', 'comments')}.`].filter(Boolean).join(' ');
 	},
-	/** A library's task, or a reply left for an agent to answer, by what it asks, in place of a row's kind; and what it says opened. */
-	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results', reply: 'Left for an agent: answer your reply' },
+	/** A library's task, a reply left for an agent to answer, or a run, by what it asks, in place of a row's kind; and what it says opened. */
+	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results', reply: 'Left for an agent: answer your reply', run: 'Left for an agent: a run' },
+	/** Before an agent's answer to a run, under Decided; and what a run's page asked for, opened. */
+	ended: { done: 'An agent did it:', declined: 'An agent declined it:' } as Record<string, string>,
+	asksOf: 'What the page asked for',
 	/** A PDF found in the person's folder: the row's kind, by what matched, saying where its file matches another work too or other files match its work, and one set aside's under Decided; the file as it names itself; and, opened, where it was found, what matched, the doubles and what Copy and Not this do. */
 	pdf: {
 		kind: (how: string, also: number, rivals: number) => ['PDF found', ({ arxiv: 'by its arXiv number', doi: 'by its DOI', title: 'by its title and first author' } as Record<string, string>)[how], also && 'its file matches another work too', rivals && `${rivals + 1} files match this work`].filter(Boolean).join(' · '),
@@ -78,7 +81,7 @@ export const review = {
 	closed: (called = '') => `Resolved by an ${signed('agent', '', called)}:`,
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
 	/** Atop the decided queue. */
-	decided: (n: number, own = false) => (n ? `Decided${own ? ' by you' : ''} in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : own ? 'You decided nothing in the last seven days.' : 'Nothing decided in the last seven days.'),
+	decided: (n: number, own = false) => (n ? `Decided${own ? ' by you' : ''} in the last seven days: ${count(n, 'item', 'items')}, newest first. ${own ? 'Any' : 'Any but a run'} can be taken back.` : own ? 'You decided nothing in the last seven days.' : 'Nothing decided in the last seven days.'),
 	/** Review's column, its documents: its head, every one of them, and the hover card of each. */
 	papers: {
 		head: 'Documents',
@@ -168,6 +171,7 @@ export const review = {
 		reopen: 'Open it again; a comment is yours from then on, and no agent resolves it',
 		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
+		dropRun: 'Take the run back; no agent does it, and its page can ask for it again',
 		dropReply: 'Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again',
 		confirm: 'Record that its Lean states what the statement states, as both stand now',
 		open: 'Open it to read the statement beside its Lean, then confirm',
@@ -190,6 +194,8 @@ export const review = {
 		asked: '',
 		dropped: 'Taken back from the agent.',
 		replied: 'Replied; left for an agent to answer.',
+		declined: 'Declined by an agent.',
+		done: 'Done by an agent.',
 		copied: 'Copied into the library.',
 		aside: 'Set aside.'
 	} as Record<string, string>,
