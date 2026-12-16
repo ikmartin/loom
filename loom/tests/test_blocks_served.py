@@ -87,7 +87,7 @@ def test_words_are_filed_on_their_source_and_stand_there_after_the_lesson_is_edi
 def test_a_selection_takes_a_formula_whole_and_is_refused_where_its_place_is_not_one(page: Page) -> None:
     status, got = page.select(MD, "a$ and end", LESSON)
     assert (status, got["quote"], got["display"]) == (200, "$a$ and end", False)
-    assert got["head"] == 'the heading "The reflection principle"'
+    assert got["head"] == 'a paragraph under "The reflection principle"'
     assert page.select(MD, "mathbb{E}", LESSON)[1]["quote"] == "$$\n\\mathbb{E}[S_T] = 0\n$$"
     assert page.select(MD, "`n` steps", LESSON)[1]["quote"] == "`n` steps"
     assert page.select(ORG, "T$ is", NOTE)[1]["quote"] == "$T$ is"
@@ -121,7 +121,7 @@ def test_review_lists_a_notes_records_with_its_file_and_says_of_one_deleted_that
     got = page.get("/api/waiting")
     [item] = got["items"]
     assert (item["document"], item["file"], item["at"]) == (ORG, ORG, None)
-    assert item["head"] == 'the heading "Failure"' and got["pdfs"] == {} and got["gone"] == {}
+    assert item["head"] == 'a paragraph under "Failure"' and got["pdfs"] == {} and got["gone"] == {}
     assert NOTE.splitlines()[item["lines"][0] - 1].startswith("The doubling")
     (page.quilt / ORG).unlink()
     assert page.get("/api/waiting")["gone"] == {ORG: 1}
@@ -195,7 +195,7 @@ def test_resolve_finds_a_heading_a_paragraph_and_words_of_a_note(tmp_path: Path)
     code, out = run(q, "resolve", "--document", ORG, "0c9f-bb")
     assert code == 0 and 'the heading "Statement", stopping.org line 8' in out and "label 0c9f-bb" in out
     code, out = run(q, "resolve", "--document", MD, "its", "first", "visit")
-    assert code == 0 and "This holds because" in out and 'A paragraph of the heading "The reflection principle"' in out
+    assert code == 0 and "This holds because" in out and 'A paragraph under "The reflection principle"' in out
     code, out = run(q, "resolve", f"{MD}:3")
     assert code == 0 and "A walk starts" in out
     assert run(q, "resolve", "--document", MD, "nowhere at all")[0] == 2

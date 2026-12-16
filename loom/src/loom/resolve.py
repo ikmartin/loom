@@ -150,11 +150,13 @@ def describe_prose(found: Heading | Paragraph, prose: Prose, root: Path, folder:
             return "\n".join([*lines, say.format(f"it by its title or id with --document {shown(found.file, folder)}, or by a FILE:LINE")])  # fmt: skip
         return "\n".join([*lines, say.format("the section by its label, number or title, or a FILE:LINE in its prose")])
     h = prose.headings[found.section] if found.section >= 0 else None
-    head = (
-        "The preamble"
-        if texsource.preamble(found.text)
-        else f"A paragraph of {section(h) if h else f'the top of {found.file}' if blocks.holds(found.file) else 'the front matter'}"
-    )
+    if texsource.preamble(found.text):
+        head = "The preamble"
+    elif blocks.holds(found.file):
+        head = _under(h, found.begin, found.end) if h else f"a paragraph of the top of {found.file}"
+        head = head[0].upper() + head[1:]
+    else:
+        head = f"A paragraph of {section(h) if h else 'the front matter'}"
     text = (root / found.file).read_text(encoding="utf-8", errors="replace").split("\n")
     lines = [
         f"{head}, {shown(found.file, folder)} lines {found.begin}–{found.end}",
@@ -320,7 +322,7 @@ def named(u: Unit) -> str:
     Returns
     -------
     str
-        `Lemma 3.2`, `the proof of Lemma 3.2` (`proof 2 of Lemma 3.2` where it has several), `Subsection 3.1 (Euler classes)`, `the section "Notation"` for one unnumbered, `the front matter` for prose before the first heading, `the top of notes.md` in a Markdown or Org note, or `the preamble`.
+        `Lemma 3.2`, `the proof of Lemma 3.2` (`proof 2 of Lemma 3.2` where it has several), `Subsection 3.1 (Euler classes)`, `the section "Notation"` for one unnumbered, `the front matter` for prose before the first heading, `a paragraph under "Walks"`, `the heading "Walks"` for its own line or `the top of notes.md` in a Markdown or Org note, or `the preamble`.
     """
     r = u.result
     if r is not None and u.proof is not None:
@@ -331,7 +333,7 @@ def named(u: Unit) -> str:
         return f"the top of {Path(u.file).name}"
     if u.heading is None:
         return "the preamble" if texsource.preamble(u.text) else "the front matter"
-    return section(u.heading)
+    return _under(u.heading, u.begin, u.end) if blocks.holds(u.file) else section(u.heading)
 
 
 def section(h: Heading) -> str:
@@ -348,6 +350,11 @@ def section(h: Heading) -> str:
         Its name, number and title, `Subsection 3.1 (Euler classes)`; `the section "Notation"` for one unnumbered.
     """
     return f"{h.name.capitalize()} {h.number} ({h.title})" if h.number else f'the {h.name} "{h.title}"'
+
+
+def _under(h: Heading, begin: int, end: int) -> str:
+    """A block of a Markdown or Org note, on lines `begin` to `end`, by the heading `h` before it: the heading itself, or a paragraph under it."""
+    return section(h) if begin <= h.line <= end else f'a paragraph under "{h.title}"'
 
 
 def _rank(name: str) -> int:

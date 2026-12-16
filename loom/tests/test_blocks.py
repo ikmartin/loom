@@ -138,7 +138,7 @@ def test_a_record_whose_block_is_deleted_says_it_lost_its_place_and_a_suggestion
     save(quilt, MD, LESSON)
     m, s = comment(quilt, MD, STEP), suggest(quilt, MD, "its first visit", "the first time")
     save(quilt, MD, LESSON.replace("its first visit", "its very first visit"))
-    assert stands(quilt, MD, s) == ("stale", 'the heading "The reflection principle"', "")
+    assert stands(quilt, MD, s) == ("stale", 'a paragraph under "The reflection principle"', "")
     save(quilt, MD, LESSON.replace(_paragraph(LESSON) + "\n\n", ""))
     assert stands(quilt, MD, m)[0] == stands(quilt, MD, s)[0] == "removed"
     save(quilt, MD, LESSON)
@@ -159,7 +159,7 @@ def test_an_org_heading_is_found_by_its_id_whatever_it_is_called_and_wherever_it
     save(
         quilt, ORG, f"{head}* New\nWords.\n\n* Failure{failure}\n* Another name{statement.replace('If ', 'Whenever ')}"
     )
-    assert stands(quilt, ORG, m) == ("placed", 'the heading "Another name"', "bounded then")
+    assert stands(quilt, ORG, m) == ("placed", 'a paragraph under "Another name"', "bounded then")
 
 
 def test_records_are_found_with_no_cache_and_after_many_saves_a_moment_apart(quilt: Path) -> None:
@@ -286,7 +286,7 @@ def test_records_on_a_deleted_paragraph_never_go_to_one_that_reads_alike(quilt: 
         with pytest.raises(records.Refused):
             records.keep(quilt, MD, records.seen(quilt, MD), s, by="person")
     save(quilt, MD, TWINS)
-    assert stands(quilt, MD, c) == ("placed", 'the heading "One"', "induction")
+    assert stands(quilt, MD, c) == ("placed", 'a paragraph under "One"', "induction")
 
 
 def test_a_copy_made_after_filing_is_not_taken_for_the_paragraph_deleted(quilt: Path) -> None:
@@ -298,3 +298,13 @@ def test_a_copy_made_after_filing_is_not_taken_for_the_paragraph_deleted(quilt: 
     for text in (cut, cut + "\nMore words.\n"):
         save(quilt, MD, text)
         assert stands(quilt, MD, c)[0] == "removed"
+
+
+def test_a_comment_on_a_headings_own_words_names_the_heading_and_one_below_it_a_paragraph_under_it(quilt: Path) -> None:
+    for rel, quote, head in (
+        (MD, "reflection principle", 'the heading "The reflection principle"'),
+        (MD, "number of paths that", 'a paragraph under "The reflection principle"'),
+        (ORG, "Statement", 'the heading "Statement"'),
+        (ORG, "bounded then", 'a paragraph under "Statement"'),
+    ):
+        assert stands(quilt, rel, comment(quilt, rel, quote))[1] == head
