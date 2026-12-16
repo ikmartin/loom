@@ -34,7 +34,7 @@ export const settings = {
 		library: { name: 'Library', hint: 'Whether loom may ask arXiv and doi.org about a work, whether the quilt’s HTML files may use the internet, and the folder where it looks for your PDFs.' },
 		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
 		documents: { name: 'Documents', hint: 'The file this quilt opens on, and the TeX engine its documents compile with.' },
-		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
+		agents: { name: 'Agents', hint: 'Which agents start with loom’s orientation, where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
 	/** Library's switches for arXiv and for doi.org. */
@@ -127,6 +127,36 @@ export const settings = {
 		lualatex: ['LuaLaTeX', 'LuaLaTeX: Unicode input, fonts through fontspec, and Lua; the first compile lists the fonts once']
 	},
 	/** Agents' settings. */
+	/** Who starts with loom's orientation: the three choices, what each does, the files it does not reach, and the quilt's roles, each with the line of its file that says so. */
+	orientation: {
+		name: 'Loom’s orientation',
+		what: 'A page that tells an agent how to work in this quilt: loom’s commands, where its findings and its edits go, and what only you do. You choose who is told; where agents may write stays as set below.',
+		choices: {
+			every: ['Every agent', 'Every agent starts with the page.'],
+			except: ['Every agent except those I choose', 'Every agent starts with the page, but for the roles you switch off.'],
+			request: ['Only on request', 'An agent starts with one line about the page, and reads it when it needs it.']
+		},
+		does: {
+			every: 'Claude Code gives the page to every agent as it starts.',
+			except: 'Claude Code gives the page to every agent as it starts, but for the roles you switch off below. A role switched off also starts without your own instructions, those of every `CLAUDE.md`: Claude Code leaves out both or neither. When you run a role as the main session, not as a helper of another, it gets them all the same.',
+			request: 'An agent starts with one line saying what the page is for, and reads the page when its work needs it or when you type `/loom`. Each of loom’s modes reads it first. A role you switch on below starts with the whole page; when you run it as the main session, not as a helper of another, it starts with that line, like any agent, and reads the rest when it needs it.'
+		},
+		absent: 'This quilt does not hold the page yet, so no agent gets it. `loom add-modes`, run in the quilt’s folder, puts it there as chosen here.',
+		/** A file of loom's the person edited, which loom keeps, so the choice does not reach it. */
+		unreached: (path: string) => `You edited \`${path}\`, so loom keeps it as it is and this choice does not reach it: ${path.startsWith('.claude/rules/') ? 'every agent still starts with it' : path === '.claude/skills/loom/SKILL.md' ? 'agents can still read it on request' : 'that mode says what it said before about reading the page first'}. Delete it, then choose again here, to have loom’s own follow.`,
+		/** A role whose own file opts it out where every agent is to have the page; a line loom could not take back. */
+		out: (role: string, line: string) => `${role} starts without it all the same, as its own file says \`${line}\`.`,
+		stale: (path: string, line: string) => `Loom could not take back the line \`${line}\` it wrote in \`${path}\` for another choice. Choose again here to have it try once more.`,
+		roles: 'This quilt’s roles',
+		rolesWhat: 'A role is an agent with a name and a task of its own, a file in `.claude/agents/`. A switch changes one line in that file, among the settings at its top, and nothing else. Another choice above takes back the lines loom wrote, so the switches start afresh if you return.',
+		rolesNone: 'This quilt has none. A role is an agent with a name and a task of its own, which you or Claude Code write as a file in `.claude/agents/`; each one there is listed here. Roles you keep in your home folder serve every project, and loom leaves them alone.',
+		role: (path: string, line: string) => `\`${path}\` ${line ? `says \`${line}\`` : 'has no line about it'}.`,
+		/** A role's line once switched here: what it was and what it is. */
+		changed: (path: string, was: string, now: string) => `\`${path}\`: ${was ? `was \`${was}\`` : 'had no line about it'}, ${now ? `now \`${now}\`` : 'now has none'}.`,
+		unread: (path: string, why: string) => `Loom leaves \`${path}\` alone: ${why}.`,
+		toggle: (role: string) => `${role} starts with loom’s orientation`,
+		toggleHint: (on: boolean, was: string, now: string) => `This role starts ${on ? 'with the page' : 'without the page'}. Click to change that: loom ${!was ? `adds the line ${now}` : !now ? `takes out the line ${was}` : `changes the line ${was} to ${now}`}.`
+	},
 	deny: 'Where agents may not write',
 	denyWhat: 'Patterns as in `.gitignore`, from the quilt’s top. Docs’ file tree marks each such file and folder with a slashed AI, and a click on a file’s or folder’s own mark adds or removes it here. An agent may still suggest an edit there.',
 	denyNone: 'Nothing beyond what is always kept from them.',

@@ -6,7 +6,11 @@ import { settings as words } from './words/settings';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 /** Each table of `quilt.toml`, as `loom.quiltfile.DEFAULTS` holds it, and its variants, in their order there (`loom.quiltfile.VARIANTS` where it names none). */
-export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; agents: { deny: string[] }; variants: Variant[] };
+export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; agents: { deny: string[]; orientation: Oriented }; variants: Variant[] };
+/** Who starts with loom's orientation, as `loom.quiltfile.ORIENTED` names each choice. */
+export type Oriented = 'every' | 'except' | 'request';
+/** A role of the quilt, a file of `.claude/agents/` (`loom.roles.listed`): whether it starts with the orientation, the line of its file that says so, '' for none, what a click makes that line, and one loom wrote for another choice and could not take back; or only `why` loom leaves the file alone. */
+export type Role = { path: string; name: string; why: string; digest?: string; on?: boolean; line?: string; click?: string; stale?: string };
 type Table = Exclude<keyof QuiltSettings, 'variants'>;
 /** A line of the file loom passed over: the table it concerns, '' for the file whole, and what it says. */
 export type Problem = { table: Table | 'variants' | ''; said: string };
@@ -19,10 +23,13 @@ type Said = {
 	programs: Record<string, Engine>;
 	always: string[];
 	lags: string;
+	placed: boolean;
+	unreached: string[];
+	roles: Role[];
 	denied?: Record<string, Mark>;
 };
 
-export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, agents: { deny: [] }, variants: [] };
+export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, agents: { deny: [], orientation: 'every' }, variants: [] };
 
 class Shared {
 	settings = $state<QuiltSettings>(structuredClone(DEFAULTS));
@@ -34,6 +41,10 @@ class Shared {
 	always = $state<string[]>(['quilt.toml', '.loom/']);
 	/** Why Claude Code's permission file lags the list; '' where it does not. */
 	lags = $state('');
+	/** Whether the quilt holds loom's orientation, the files of loom's the person edited that the choice of who gets it does not reach, and the quilt's roles. */
+	placed = $state(true);
+	unreached = $state<string[]>([]);
+	roles = $state<Role[]>([]);
 	/** Why the last change was not written; '' once one is. */
 	refused = $state('');
 	/** The tree's marks as the last click's answer gave them, until the next list of files brings its own. */
@@ -62,6 +73,19 @@ class Shared {
 		this.refused = '';
 		this.#take(answer.body as Said);
 		return '';
+	}
+
+	/** Choose who starts with loom's orientation, shown once loom has placed it so, the roles with it. */
+	async orient(choice: Oriented): Promise<void> {
+		await this.#answer(await send('/api/quilt', { agents: { orientation: choice } }));
+	}
+
+	/** Have a role start with the orientation or not; '' once its file says so, else why not, the roles read again. */
+	async role({ path, digest, on }: Role): Promise<string> {
+		const answer = await send('/api/role', { path, digest, on: !on });
+		if (answer.ok) this.#take(answer.body as Said);
+		else await this.load();
+		return answer.ok ? '' : (answer.body.message ?? words.unsaved);
 	}
 
 	/** Write `folder` as where New note writes; '' once written, else why not in the person's words, for the page to say under the field, which keeps what was typed. A folder outside the quilt is refused here, as loom would refuse it. */
@@ -106,6 +130,7 @@ class Shared {
 		this.programs = said.programs ?? {};
 		this.always = said.always;
 		this.lags = said.lags;
+		[this.placed, this.unreached, this.roles] = [said.placed, said.unreached, said.roles];
 		if (said.denied) this.denied = said.denied;
 	}
 }
