@@ -457,6 +457,23 @@ def test_a_keep_records_its_unit_s_new_fingerprint_so_a_sibling_edit_finds_it_fr
     assert q.spots()[second].state == "removed"  # loom recorded no hand edit, and searches for nothing
 
 
+def test_places_kept_without_look_alikes_still_carry_a_record_whose_paragraph_was_edited_by_hand(
+    tmp_path: Path,
+) -> None:
+    q = Quilt(tmp_path, PROSE)
+    unit = next(f"p{j}" for j, g in enumerate(q.now().prose.paragraphs) if "Every graph here" in g.text)
+    s = q.suggest(unit, old="here", new="below")
+    q.edit("Every graph here", "Each graph here")
+    q.compile()
+    kept = json.loads((q.out / records.PLACED).read_text())
+    for spot in kept["records"].values():
+        del spot[records.ALIKE]
+    (q.out / records.PLACED).write_text(json.dumps(kept))
+    assert quoted(q, q.spots()[s]) == "here"
+    q.compile()
+    assert quoted(q, q.spots()[s]) == "here"
+
+
 @pytest.mark.parametrize("statement, old", [(0, "an even cycle"), (2, "two leaves")])  # labelled, and not
 def test_an_edit_kept_and_undone_stands_again_where_its_statement_changed_elsewhere_since_it_was_filed(
     q: Quilt, statement: int, old: str

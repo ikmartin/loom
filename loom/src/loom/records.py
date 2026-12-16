@@ -1321,7 +1321,7 @@ def _load(path: Path, version: str) -> dict[str, Spot]:
                 v["state"],
                 v["statement"],
                 tuple(v["span"]) if v["span"] is not None else None,
-                tuple((s, n) for s, n in v[ALIKE]),
+                tuple((s, n) for s, n in v.get(ALIKE, ())),
             )
             for k, v in kept["records"].items()
         }
