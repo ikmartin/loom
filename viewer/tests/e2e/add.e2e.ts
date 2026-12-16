@@ -399,6 +399,9 @@ test('a wrong title from a PDF is corrected from its row, its key following, and
 	await expect(said(page)).toContainText('Saved the details of Okafor and Kovač 1985.');
 	await expect(row(page, 'Towers of Gadgets')).toContainText('Okafor and Kovač');
 	await expect(row(page, 'Towers of Gadgets').locator('.holds')).toHaveText('PDF');
+	await page.locator('.works').getByRole('searchbox').fill('of gadgets');
+	await expect(works(page)).toHaveText([/Towers of Gadgets/]);
+	await page.locator('.works').getByRole('searchbox').fill('');
 	await said(page).getByRole('button', { name: 'Undo' }).click();
 	await expect(said(page)).toContainText('Put back the details of Gadgetry had.');
 	await expect(row(page, 'of Gadgetry')).toBeVisible();

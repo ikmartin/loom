@@ -118,7 +118,7 @@ class Library {
 		const by = KEYS[this.sort.by];
 		this.#order = (this.shelf?.works ?? [])
 			.filter((w) => FILTERS[this.filter](w, cited))
-			.filter((w) => words.every((x) => `${w.title} ${w.authors} ${w.key} ${w.year}`.toLowerCase().includes(x)))
+			.filter((w) => words.every((x) => `${decode(w.title)} ${decode(w.authors)} ${w.key} ${w.year}`.toLowerCase().includes(x)))
 			.sort((a, b) => (by(a) < by(b) ? -1 : by(a) > by(b) ? 1 : 0) * (this.sort.up ? 1 : -1))
 			.map((w) => w.id);
 	}
