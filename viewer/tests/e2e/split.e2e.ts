@@ -135,7 +135,7 @@ test('the button at a strip’s end and the leader move a tab over with no drag,
 	await lead(page, 'o');
 	const at = (n: number) => page.locator('.one:not(.off) .file').nth(n).evaluate((el) => el.scrollTop);
 	const sides = await page.locator('.held:has(.one:not(.off))').evaluateAll((all) => all.map((h) => (h as HTMLElement).dataset.pane));
-	await expect(page.locator('.sheet .page canvas').first()).toBeAttached();
+	for (const p of [0, 1]) await expect(page.locator(`.held[data-pane="${p}"] .one:not(.off) .page canvas`).first()).toBeAttached(); // each pane's PDF, which come apart
 	await page.keyboard.press('PageDown');
 	await expect.poll(() => at(sides.indexOf('1'))).toBeGreaterThan(100);
 	expect(await at(sides.indexOf('0'))).toBe(0);
