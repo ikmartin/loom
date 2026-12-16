@@ -53,7 +53,8 @@ Several triggers below are numbers loom already prints. That is the property to 
 | [WQ-78](WQ-78-a-save-as-loom-writes.md) | a save made in the instant loom replaces a file | loom | a save is missing after a Keep, an Undo or a click on a checkbox, or a program that writes the quilt's files many times a second runs beside loom |
 | [WQ-81](WQ-81-a-renamed-sections-paragraphs.md) | a LaTeX paragraph whose section is renamed | loom | a comment or a suggestion on a paragraph of a LaTeX document is lost after its section, which has no label, was renamed |
 | [WQ-82](WQ-82-reviews-window-while-an-org-file-renders.md) | Review's window is blank while an Org file renders | viewer | the person takes the empty window for one that failed, or an Org note takes more than a few seconds to show there |
+| [WQ-83](WQ-83-the-words-being-written-on-in-a-pdf.md) | the highlight of the words being written on, in a PDF | viewer | the author sees the highlight off its words while writing a comment on a PDF |
 
-Thirty-three active, twelve slots of headroom.
+Thirty-four active, eleven slots of headroom.
 
 Every item above has an observable trigger, which is the rule. The rule does not catch a second failure: **a trigger that is observable and will never be observed is a polite way of saying no.** Such an item looks like a plan and is actually a decline, which is worse than an empty queue because it suggests work is coming. So each review asks two questions, not one — is the trigger checkable, and will it ever fire? Five items failed the second on 2026-09-16 and were closed for it; their reasons are in [closed.md](closed.md), and their ids are retired rather than reused.
