@@ -834,12 +834,20 @@ def _say(said: str, instead: str) -> NoReturn:
 
 
 def _stdin(**texts: str) -> tuple[str, ...]:
-    """The texts given, one of which may be `-`, read from stdin with its last line break dropped; two `-` are refused."""
+    """The texts given, one of which may be `-`, read from stdin with its last line break dropped; two `-` are refused, and one that is not UTF-8, which no log could hold."""
     piped = [name for name, value in texts.items() if value == "-"]
     if len(piped) > 1:
         raise click.UsageError(f"only one text can be read from stdin, and {' and '.join(piped)} both ask for it")
     if piped:
-        texts[piped[0]] = sys.stdin.read().removesuffix("\n")
+        try:
+            texts[piped[0]] = sys.stdin.read().removesuffix("\n")
+        except UnicodeDecodeError:
+            raise click.UsageError(f"the text of --{piped[0]} read from stdin is not UTF-8") from None
+    for name, value in texts.items():
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:  # bytes of the shell's that are none reach Python as lone surrogates
+            raise click.UsageError(f"the text of --{name} is not UTF-8") from None
     return tuple(texts.values())
 
 

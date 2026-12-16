@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import multiprocessing
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -498,3 +500,17 @@ def test_a_blank_line_in_a_log_is_no_problem(tmp_path: Path, log: Path) -> None:
     (tmp_path / ".loom").mkdir()
     (tmp_path / log).write_text("\n  \n\r\n")
     assert [*records.read(tmp_path).problems, *confirmations.read(tmp_path)[1], *lean.read(tmp_path)[1]] == []
+
+
+def test_a_text_that_is_not_utf_8_is_refused_with_no_traceback(q: Quilt) -> None:
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+    words = [sys.executable, "-m", "loom", "comment", "--quilt", str(q.root), "Lemma 1", "--says"]
+    before = q.main.read_bytes()
+    for given, stdin in ((b"caf\xe9", b""), (b"-", b"caf\xe9")):
+        done = subprocess.run([*map(os.fsencode, words), given], input=stdin, capture_output=True, env=env)
+        assert done.returncode == 2 and b"--says" in done.stderr and b"is not UTF-8" in done.stderr
+        assert b"Traceback" not in done.stderr
+    # over MCP half a character, which JSON can spell, is refused and the server goes on
+    half = talk(q.root, calling(1, "loom_comment", what="Lemma 1", says="caf\ud800"), calling(2, "loom_comments"))
+    assert "is not UTF-8" in half[0]["error"]["message"] and "result" in half[1]
+    assert records.read(q.root).comments == {} and q.main.read_bytes() == before

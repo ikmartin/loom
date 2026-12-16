@@ -92,7 +92,7 @@ def listed() -> list[dict[str, Any]]:
 
 
 def argv(name: str, arguments: dict[str, Any], quilt: Path) -> list[str]:
-    """The command line after `loom` that a call stands for; `Refused` for an unknown tool or argument, a missing one, one of the wrong kind, or a text of `-`, which a shell reads from stdin and a call has none of."""
+    """The command line after `loom` that a call stands for; `Refused` for an unknown tool or argument, a missing one, one of the wrong kind, a text of `-`, which a shell reads from stdin and a call has none of, or one that is not UTF-8."""
     if name not in (known := tools()):
         raise Refused(-32602, f"no tool {name}; tools/list names them")
     path, cmd = known[name]
@@ -112,6 +112,8 @@ def argv(name: str, arguments: dict[str, Any], quilt: Path) -> list[str]:
         given = [str(v) for v in value] if isinstance(value, list) else [str(value)]
         if any(v.strip() == "-" for v in given):
             raise Refused(-32602, f"{name}: {n} is -, which a shell reads from stdin; give the text itself")
+        if any("\ud800" <= c <= "\udfff" for v in given for c in v):  # half a character, which JSON can spell
+            raise Refused(-32602, f"{name}: {n} is not UTF-8")
         if isinstance(p, click.Argument):
             words += given
         elif prop["type"] == "boolean":
