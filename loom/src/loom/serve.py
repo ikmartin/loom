@@ -996,15 +996,19 @@ def listen(
     class Server(ThreadingHTTPServer):
         daemon_threads = True
 
+        beside: widgets.Listener | None = None
+
         def server_close(self) -> None:
             super().server_close()
-            beside.shutdown()
-            beside.server_close()
+            if self.beside:  # none yet where the port was busy, which closes this before it is made
+                self.beside.shutdown()
+                self.beside.server_close()
 
     server = Server((host, port), Handler)
     hosts.update(f"{name}:{server.server_port}" for name in ("127.0.0.1", "localhost", "[::1]"))
     viewers = [f"http://{name}:{server.server_port}" for name in ("127.0.0.1", "localhost")]
     beside = widgets.listen(session.quilt, lambda: [f["path"] for f in session.listing()], session.widgets, server.server_port + 1, viewers)  # fmt: skip
+    server.beside = beside
     threading.Thread(target=beside.serve_forever, name="loom-widgets", daemon=True).start()
     return server
 

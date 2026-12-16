@@ -98,7 +98,7 @@ def main() -> None:
     "--port",
     type=click.IntRange(0, 65535),
     default=None,
-    help="The port to listen on; 0 for any free one. Default: 8930.",
+    help="The port to listen on; 0 for any free one. Default: 8930. The next one up serves the quilt's HTML files, or any free one where it is taken.",
 )
 @click.option("--open", "open_browser", is_flag=True, help="Open the viewer in the browser.")
 @click.option(

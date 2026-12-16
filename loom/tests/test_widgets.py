@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import itertools
 import json
@@ -15,8 +16,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from click.testing import CliRunner
 
 from loom import person, widgets
+from loom.cli import main
 from loom.serve import Session, listen
 
 FRAME = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "iframe"}
@@ -305,6 +308,29 @@ def test_the_viewer_s_server_answers_nothing_a_widget_asks(served: Served) -> No
     for path in ("keep", "undo", "comments", "settings", "open", "box", "tabs", "here", "library/drop"):
         headers = {"Origin": f"http://localhost:{served.beside}", "Sec-Fetch-Site": "cross-site"}
         assert served.ask(served.port, f"/api/{path}", headers, "POST", b"{}")[0] == 403, path
+
+
+def test_a_busy_port_is_said_in_a_line_and_a_busy_next_one_is_stepped_over(served: Served, tmp_path: Path) -> None:
+    """`loom serve` at another's port, or at the one that serves its widgets, says so and stops; where the next port up alone is taken, the widgets have any free one."""
+    for port in (served.port, served.beside):
+        done = CliRunner().invoke(main, ["serve", str(served.quilt), "--port", str(port)])
+        assert done.exit_code == 1 and done.output.splitlines()[-1] == (
+            f"Error: cannot listen on port {port}: Address already in use; pass --port N for another"
+        ), done.output
+    while True:  # a free port whose next one is free to be taken
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        with contextlib.suppress(OSError):
+            taken = socket.create_server(("127.0.0.1", port + 1))
+            break
+    with taken:
+        server = listen(Session(served.quilt), tmp_path / "viewer", port)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        at = json.loads(served.ask(port, "/api/state")[2])["widgets"]["at"]
+        other = Served(served.quilt, port, at)
+        assert other.beside != port + 1 and other.get("charts/a.html")[0] == 200
+        server.shutdown()
+        server.server_close()
 
 
 def test_a_widget_alone_in_a_browser_tab_is_still_framed(served: Served) -> None:
