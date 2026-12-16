@@ -36,10 +36,10 @@
 	import Icon from './Icon.svelte';
 	import { tell, type Selected } from './here';
 	import { selectedIn, type Passage } from './lines';
-	import { boxesOf, pieces, written } from './passages';
+	import { boxesOf, pieces, reveal, written } from './passages';
 	import { describe, KEYS } from './leader';
 	import Jump from './Jump.svelte';
-	import { anchorOf, HEAD, marksOf, ordered, type Mark } from './marks';
+	import { anchorOf, HEAD, marksOf, ordered, PAD, type Mark } from './marks';
 	import { vars } from './looks';
 	import { boxes } from './outline';
 	import Page from './Page.svelte';
@@ -419,7 +419,7 @@
 		if (placed.length) decided = new Map([...decided].filter(([id]) => !placed.some(([p]) => p === id)));
 	}
 
-	// a note's records are laid over its page or its source as either is drawn, typeset, resized or moved sideways by the width around it; before its first paint, so no mark is seen where its words no longer are
+	// a note's records are laid over its page or its source as either is drawn, typeset, resized or moved sideways, by the width around it or in a block that scrolls; before its first paint, so no mark is seen where its words no longer are
 	$effect(() => {
 		const at = note ? overlay?.parentElement : null;
 		if (!at) return;
@@ -428,10 +428,15 @@
 		const text = verbatim ? drawing.source : drawing.page;
 		const got = fetched;
 		if (!sheet || !got || got.digest !== text) return;
-		const watch = new ResizeObserver(() => lay(sheet, got));
+		const again = () => lay(sheet, got);
+		const watch = new ResizeObserver(again);
 		watch.observe(sheet);
 		watch.observe(at);
-		return () => watch.disconnect();
+		sheet.addEventListener('scroll', again, { capture: true, passive: true });
+		return () => {
+			watch.disconnect();
+			sheet.removeEventListener('scroll', again, { capture: true });
+		};
 	});
 
 	/** Lay the records `got` of a note over its `sheet`, as one page whose points are pixels, measured down from the top: each one's words, or the first line of the block it stands on. */
@@ -742,8 +747,10 @@
 		const id = order[(i + by + order.length) % order.length];
 		const record = recs?.comments.find((n) => n.id === id) ?? recs?.suggestions.find((s) => s.id === id);
 		const at = record && anchorOf(record, outlined);
-		if (at && note) scroller.scrollTop = -at.y - 40;
-		else if (at) pages?.goTo(at.page, at.y + 40);
+		if (at && note) {
+			scroller.scrollTop = -at.y - 40;
+			if (record.place) reveal(scroller, record.place);
+		} else if (at) pages?.goTo(at.page, at.y + 40);
 		hovered = null;
 		held = id;
 	}
@@ -1092,7 +1099,8 @@
 {#snippet laid()}
 	<div class="laid">
 		{#each marksOf(drawn, outlined, shared.settings.variants) as m, i (i)}
-			<div class="mark {m.kind} look-{m.look.style}" data-record={m.id} style={`${vars(m.look)}; left:${m.left}px; top:${-m.top}px; width:${m.right - m.left}px; height:${m.top - m.bottom}px`}></div>
+			<!-- nothing where the block its words stand in is scrolled off them -->
+			{#if m.right - m.left > 2 * PAD}<div class="mark {m.kind} look-{m.look.style}" data-record={m.id} style={`${vars(m.look)}; left:${m.left}px; top:${-m.top}px; width:${m.right - m.left}px; height:${m.top - m.bottom}px`}></div>{/if}
 		{/each}
 	</div>
 	{@render standing()}

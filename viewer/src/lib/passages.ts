@@ -74,21 +74,43 @@ function point(el: HTMLElement, at: number): [Node, number] {
 	return last;
 }
 
-/** Where characters `a` to `b` of the file show among the pieces `all`, a box for each line of them, in `scroller`'s pixels; none where they show nowhere. */
-export function boxesOf(all: Piece[], [a, b]: [number, number], scroller: HTMLElement): Rect[] {
+/** Where characters `a` to `b` of the file show in piece `p`, line by line, on screen; none where they do not. */
+function shows(p: Piece, [a, b]: [number, number]): DOMRect[] {
+	if (p.away || p.to <= a || p.from >= b) return [];
+	if (p.whole) return [...(p.el.querySelector('mjx-container') ?? p.el).getClientRects()];
+	const range = document.createRange();
+	range.setStart(...point(p.el, Math.max(a, p.from) - p.from));
+	range.setEnd(...point(p.el, Math.min(b, p.to) - p.from));
+	return [...range.getClientRects()];
+}
+
+/** The code block or display `el` stands in, which scrolls sideways where it is wider than the page. */
+const holder = (el: HTMLElement) => el.closest<HTMLElement>('pre, .m-math');
+
+/** Scroll the code block or display holding characters `at` of the file sideways, where it hides where they begin. */
+export function reveal(within: HTMLElement, at: [number, number]): void {
+	for (const p of pieces(within)) {
+		const [first] = shows(p, at);
+		const held = first && holder(p.el);
+		if (!first) continue;
+		const box = held?.getBoundingClientRect();
+		if (held && box && (first.left < box.left || first.right > box.right)) held.scrollLeft += first.left - box.left - box.width / 4;
+		return;
+	}
+}
+
+/** Where characters `at` of the file show among the pieces `all`, a box for each line of them, in `scroller`'s pixels, cut to the code block or display they stand in, of no width where it is scrolled off them; none where they show nowhere. */
+export function boxesOf(all: Piece[], at: [number, number], scroller: HTMLElement): Rect[] {
 	const view = scroller.getBoundingClientRect();
 	const [dx, dy] = [scroller.scrollLeft - view.left, scroller.scrollTop - view.top];
 	const out: Rect[] = [];
 	for (const p of all) {
-		if (p.away || p.to <= a || p.from >= b) continue;
-		const range = document.createRange();
-		if (!p.whole) {
-			range.setStart(...point(p.el, Math.max(a, p.from) - p.from));
-			range.setEnd(...point(p.el, Math.min(b, p.to) - p.from));
-		}
-		for (const r of p.whole ? (p.el.querySelector('mjx-container') ?? p.el).getClientRects() : range.getClientRects()) {
+		const rects = shows(p, at);
+		const held = rects.length ? holder(p.el)?.getBoundingClientRect() : undefined;
+		const cut = (x: number) => (held ? Math.min(Math.max(x, held.left), held.right) : x);
+		for (const r of rects) {
 			if (r.width < 1) continue;
-			const box = { left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy };
+			const box = { left: cut(r.left) + dx, top: r.top + dy, right: cut(r.right) + dx, bottom: r.bottom + dy };
 			const last = out.at(-1);
 			const middle = (box.top + box.bottom) / 2;
 			if (last && ((middle > last.top && middle < last.bottom) || ((last.top + last.bottom) / 2 > box.top && (last.top + last.bottom) / 2 < box.bottom))) Object.assign(last, { left: Math.min(last.left, box.left), top: Math.min(last.top, box.top), right: Math.max(last.right, box.right), bottom: Math.max(last.bottom, box.bottom) });

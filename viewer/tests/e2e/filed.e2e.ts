@@ -260,6 +260,37 @@ test('marks stay on their words as the text moves sideways without changing widt
 	await expect.poll(() => covers(page, marks, 'one step at a time')).toBe(true);
 });
 
+test('marks in a wide code block scroll with it and are cut to its box, and the arrows bring them back into it', async ({ page }) => {
+	const { quilt, folder } = await course(page);
+	const wide = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
+	writeFileSync(join(quilt, folder, 'wide.md'), `# Wide\n\nA formula $x$.\n\n\`\`\`\n${wide}\n\`\`\`\n`);
+	await open(page, folder, 'wide.md');
+	await select(page, 'word2 word3 word4');
+	await comment(page, 'Near.');
+	const [pre, marks] = [shown(page).locator('.body pre'), shown(page).locator('.mark.comment')];
+	const to = (words: string) => pre.evaluate((el, i) => void (el.scrollLeft = i < 0 ? 0 : (el.scrollWidth * i) / el.textContent!.length), words ? wide.indexOf(words) : -1);
+	await to('word39');
+	await select(page, 'word40 word41');
+	await comment(page, 'Far.');
+	await to('');
+	await expect.poll(() => covers(page, marks, 'word2 word3 word4')).toBe(true);
+	await expect(marks).toHaveCount(1);
+	// scrolled into its middle, the near one is cut at the block's edge
+	await to('word3');
+	await expect.poll(async () => Math.abs((await marks.first().boundingBox())!.x - (await pre.boundingBox())!.x)).toBeLessThan(3);
+	await to('word39');
+	await expect.poll(() => covers(page, marks, 'word40 word41')).toBe(true);
+	await expect(marks).toHaveCount(1);
+	await to('');
+	await page.getByRole('button', { name: /^Next comment or suggestion/ }).click();
+	await page.getByRole('button', { name: /^Next comment or suggestion/ }).click();
+	await expect(page.locator('.card.comment')).toContainText('Far.');
+	await expect.poll(() => covers(page, marks, 'word40 word41')).toBe(true);
+	const [block, mark] = [(await pre.boundingBox())!, (await marks.first().boundingBox())!];
+	expect(mark.x).toBeGreaterThan(block.x);
+	expect(mark.x + mark.width).toBeLessThan(block.x + block.width);
+});
+
 test('words of two paragraphs, or of a file the note includes, are offered Quote alone, saying why', async ({ page }) => {
 	const { folder } = await course(page);
 	const offers = async (why: RegExp) => {
