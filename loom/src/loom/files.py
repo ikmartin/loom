@@ -1,20 +1,23 @@
 """A quilt's files as the viewer lists them, and opening one in its own application on the person's click.
 
-Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): a document as its PDF; a `.tex` file documents read, in the one of them the person has open, at its place (`read_by`); any other `.tex` file as its source alone; a Markdown or Org file as its page; an HTML file running, as a widget; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
+Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): a document as its PDF; a `.tex` file documents read, in the one of them the person has open, at its place (`read_by`); any other `.tex` file as its source alone; a Markdown or Org file as its page; an HTML file running, as a widget; a PDF in loom's reader; an image as itself; a notebook, spreadsheet, office document or recording in its own application; anything else as its source where it is text, which the file itself tells and no list of endings (`is_text`).
 """
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple, NotRequired, TypedDict
 
+from loom.allow import IMAGES
 from loom.markup import MARKUP
 from loom.widgets import SUFFIXES
 
@@ -27,19 +30,23 @@ LATEX_AUX = re.compile(
 )
 #: The files an agent's app reads its instructions from, by name wherever they stand, which the tree leaves out where the person hides them; the rest of an agent's config (`.claude/`, `.mcp.json`) starts with a dot and is never listed.
 AGENT_CONFIG = frozenset({"AGENTS.md", "AGENT.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md"})
-#: What opens in its own application on the person's click: documents, never a file that may run code (no script, no web page, no SVG).
+#: What opens in its own application on the person's click: documents, never a file that may run code (no script, no web page).
 IN_APP = frozenset(
     {".ipynb", ".csv", ".xlsx", ".xls", ".ods", ".docx", ".odt", ".pptx", ".key", ".numbers", ".pages"}
     | {".epub", ".djvu", ".apkg", ".colpkg"}
-    | {".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".mp4", ".mov", ".mp3", ".m4a", ".wav"}
+    | {".tif", ".tiff", ".mp4", ".mov", ".mp3", ".m4a", ".wav"}
 )
+#: How much of a file says whether it is text, in bytes, as much as git reads for it; and how much of a text file is shown, in bytes and in lines, which a browser draws in a moment.
+HEAD, MOST, LINES = 8000, 500_000, 10_000
+#: The bytes text is written in, whatever its encoding: all but the control characters no text file uses.
+_PLAIN = bytes({7, 8, 9, 10, 12, 13, 27} | set(range(32, 256)) - {127})
 
 
 class Listed(TypedDict):
     """A listed file: its quilt-relative `path`, how the viewer `opens` it (`opens`), and, for a `.tex` file documents read, those documents (`read_by`)."""
 
     path: str
-    opens: str | None
+    opens: str
     read_by: NotRequired[list[str]]
 
 
@@ -164,8 +171,8 @@ def bare(found: Found, listed: Collection[str]) -> list[Bare]:
     return [Bare(path=d, empty=empty) for d, empty in sorted(found.folders.items()) if d not in holding]
 
 
-def opens(rel: str, documents: Mapping[str, Collection[str]]) -> str | None:
-    """How the viewer opens the quilt's file `rel`, the quilt's documents given each with the files it reads: `document`, `part` (a `.tex` file documents read), `source`, `markup`, `widget`, `pdf`, `app` or None."""
+def opens(rel: str, documents: Mapping[str, Collection[str]]) -> str:
+    """How the viewer opens the quilt's file `rel`, the quilt's documents given each with the files it reads: `document`, `part` (a `.tex` file documents read), `source`, `markup`, `widget`, `pdf`, `image`, `app`, or `text`, which is the file's to say (`is_text`)."""
     suffix = PurePosixPath(rel).suffix.lower()
     if rel in documents:
         return "document"
@@ -177,7 +184,47 @@ def opens(rel: str, documents: Mapping[str, Collection[str]]) -> str | None:
         return "widget"
     if suffix == ".pdf":
         return "pdf"
-    return "app" if suffix in IN_APP else None
+    if suffix in IMAGES:
+        return "image"
+    return "app" if suffix in IN_APP else "text"
+
+
+def is_text(path: str | Path) -> bool:
+    """Whether the file at `path` is text, as its first `HEAD` bytes say: no NUL among them, and either UTF-8 or nothing but `_PLAIN`. False for what is no regular file, which may never end; `OSError` where it cannot be read."""
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        return False
+    with open(path, "rb", buffering=0) as f:
+        head = f.read(HEAD)
+    if b"\0" in head:
+        return False
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(head)  # a character cut at the end is none the worse
+    except UnicodeDecodeError:
+        return not head.translate(None, _PLAIN)
+    return True
+
+
+def unshown(quilt: Path, listed: Mapping[str, str], folders: Collection[str]) -> list[str]:
+    """The files directly in `folders` (`.` the quilt's top) that `opens` leaves to what they hold and that are not text; one that cannot be read is not among them, as its tab says so."""
+    out, within = [], set(folders)
+    for rel, how in listed.items():
+        if how == "text" and (rel.rpartition("/")[0] or ".") in within:
+            with contextlib.suppress(OSError):
+                if not is_text(quilt / rel):
+                    out.append(rel)
+    return out
+
+
+def beginning(path: Path) -> tuple[str, int | None] | None:
+    """The text file at `path`, its line ends as `\\n` and no byte-order mark, with None; of one longer than `MOST` bytes or `LINES` lines only that much, with how many bytes the whole holds; None where it is no text."""
+    if not is_text(path):
+        return None
+    with path.open("rb") as f:
+        raw, size = f.read(MOST), os.fstat(f.fileno()).st_size
+    text = codecs.getincrementaldecoder("utf-8-sig")("replace").decode(raw, final=size <= len(raw))
+    lines = text.replace("\r\n", "\n").split("\n", LINES)
+    whole = size <= len(raw) and not any(lines[LINES:])
+    return "\n".join(lines[:LINES]), None if whole else size
 
 
 def listing(
@@ -220,7 +267,7 @@ def landing(quilt: Path, named: str, listed: Collection[Listed]) -> Landing | No
     if not named.strip():
         return None
     rel, opens = posixpath.normpath(named.strip()), {f["path"]: f["opens"] for f in listed}
-    if opens.get(rel) not in (None, "app"):
+    if opens.get(rel, "app") != "app" and not unshown(quilt, {rel: opens[rel]}, [posixpath.dirname(rel) or "."]):
         return Landing(path=rel, why=None)
     path, root = quilt / rel, os.path.realpath(quilt)
     if rel.startswith(("/", "~/")) or not Path(os.path.realpath(path)).is_relative_to(root):

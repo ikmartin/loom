@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -548,7 +549,7 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
         assert (opens["lessons/one.md"], opens["solution.tex"], opens["lessons/plot.png"]) == (
             "markup",
             "source",
-            "app",
+            "image",
         )
         status, _, body = _get(port, "/api/page?path=lessons/one.md")
         page = json.loads(body)
@@ -565,7 +566,7 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
         assert json.loads(_get(port, "/api/macros")[2]) == {"RR": "\\mathbb{R}"}
         for refused in (
             "/api/page?path=solution.tex",
-            "/api/source?path=run.py",
+            "/api/source?path=.hidden.py",
             "/api/page?path=../notes/lessons/one.md",
             "/api/file?path=run.py",
             "/api/pdf?document=solution.tex",
@@ -578,6 +579,55 @@ def test_a_quilt_without_a_document_serves_its_notes_their_sources_and_images(tm
         status, body = _post(port, "/api/deny", b'{"path": "ideas", "folder": true}', f"http://127.0.0.1:{port}")
         assert status == 200 and json.loads(body)["denied"]["ideas"]["own"]
         assert json.loads(_get(port, "/api/files")[2])["denied"]["ideas"]["by"] == "/ideas/"
+    finally:
+        server.shutdown()
+        server.server_close()
+        session.stop()
+
+
+def test_a_text_file_is_served_followed_and_never_for_one_the_tree_leaves_out(tmp_path: Path) -> None:
+    """`/api/source` gives any text file the tree lists, the beginning alone of a long one with its whole size, and 415 for one that is not text; a save of one it served, or of an image, its going and its coming back raise the texts' version; one git ignores is served under no name, its own or a link's."""
+    q = tmp_path / "q"
+    (q / "tools").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(q)], check=True)
+    put = {".gitignore": "secret.txt\n", "secret.txt": "key\n", "Makefile": "all:\n\ttrue\n", "other.py": "1\n"}
+    for rel, text in put.items():
+        (q / rel).write_text(text, encoding="utf-8")
+    (q / "run.txt").write_bytes(b"line\n" * 20_000)
+    (q / "tools/a.bin").write_bytes(b"\0")
+    (q / "plot.svg").write_text("<svg/>", encoding="utf-8")
+    (q / "link.txt").symlink_to("secret.txt")
+    session = Session(q, look=0.05)
+    session.start()
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def raised(act: Callable[[], object]) -> None:
+        was = session.state()
+        act()
+        later = _until(session, lambda s: s["texts"] > was["texts"])
+        assert later["pages"] == was["pages"]
+
+    try:
+        status, headers, body = _get(port, "/api/source?path=Makefile")
+        assert (status, body, "X-Loom-Whole" in headers) == (200, b"all:\n\ttrue\n", False)
+        status, headers, body = _get(port, "/api/source?path=run.txt")
+        assert (status, headers["X-Loom-Whole"], body.count(b"line")) == (200, "100000", 10_000)
+        assert [_get(port, f"/api/source?path={p}")[0] for p in ("tools/a.bin", "secret.txt", "link.txt")] == [415, 404, 403]  # fmt: skip
+        assert json.loads(_get(port, "/api/unshown?in=.&in=tools")[2]) == ["tools/a.bin"]
+        assert _get(port, "/api/file?path=plot.svg")[1]["Content-Security-Policy"] == "sandbox"
+        was = session.state()
+        (q / "other.py").write_text("22\n", encoding="utf-8")  # nobody has asked for it
+        time.sleep(0.3)
+        assert session.state()["texts"] == was["texts"]
+        raised(lambda: (q / "Makefile").write_text("all:\n", encoding="utf-8"))
+        raised(lambda: (q / "Makefile").write_bytes(b"\0\0"))
+        assert _get(port, "/api/source?path=Makefile")[0] == 415
+        raised((q / "Makefile").unlink)
+        assert _get(port, "/api/source?path=Makefile")[0] == 404
+        raised(lambda: (q / "Makefile").write_text("back:\n", encoding="utf-8"))
+        raised(lambda: (q / "plot.svg").write_text("<svg />", encoding="utf-8"))
     finally:
         server.shutdown()
         server.server_close()

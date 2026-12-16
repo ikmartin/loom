@@ -144,7 +144,8 @@ def test_words_selected_on_a_note_s_page_or_source_are_said_with_its_file_and_th
     (quilt / "notes" / "a.md").write_text(
         "# A note\n\nLet $x^2 = y$ hold,\nfor every $y$.\n\n\nNext.\n", encoding="utf-8"
     )
-    (quilt / "secret.txt").write_text("not served\n", encoding="utf-8")
+    (quilt / ".secret.txt").write_text("not served\n", encoding="utf-8")
+    (quilt / "run.py").write_bytes(b"a = 1\r\n\x0c\r\nb = 2\r\n")
     # the page's paragraph, from its line up to the line before the next block
     rendered = {"file": "notes/a.md", "text": "Let x2=y hold, for", "lines": [3, 6]}
     place = {"view": "docs", "opened": "notes/a.md", "passage": rendered}
@@ -166,7 +167,11 @@ def test_words_selected_on_a_note_s_page_or_source_are_said_with_its_file_and_th
         "Next.",
         "Also open in a tab: main.tex.",
     ]
-    unlisted = {**place, "passage": {"file": "secret.txt", "text": "not", "lines": [1, 1]}}
+    # any text file's, its lines counted as the viewer numbers them, a form feed ending none
+    code = {**place, "verbatim": True, "passage": {"file": "run.py", "text": "b", "lines": [3, 3]}}
+    assert _place(port, code) == 204
+    assert said(quilt)[1][1:3] == ['Selected: "b", on run.py:3, whose source is:', "b = 2"]
+    unlisted = {**place, "passage": {"file": ".secret.txt", "text": "not", "lines": [1, 1]}}
     assert _place(port, unlisted) == 204
     assert said(quilt)[1] == ["The person has notes/a.md open in loom's viewer.", "Also open in a tab: main.tex."]
 

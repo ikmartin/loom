@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tracemalloc
 from pathlib import Path
 
 import pytest
@@ -48,12 +49,12 @@ def test_the_listing_leaves_out_dot_names_tools_folders_and_latex_s_own_files(tm
         "draft.tex": "document",
         "preamble.tex": "part",
         "old/draft2.tex": "source",
-        "refs.bib": None,
+        "refs.bib": "text",
         "figures/plot.pdf": "pdf",
         "data/table.xlsx": "app",
         "data/run.ipynb": "app",
         "notes/ideas.md": "markup",
-        "scripts/run.sh": None,
+        "scripts/run.sh": "text",
         "page.html": "widget",
     }
     assert list(listed) == sorted(listed)
@@ -289,6 +290,8 @@ def test_a_file_opens_in_its_application_only_when_listed_and_inert(tmp_path: Pa
         (".loom/state", ".loom/state", "hidden"),
         ("draft.aux", "draft.aux", "hidden"),
         ("data/table.xlsx", "data/table.xlsx", "kind"),
+        ("refs.bib", "refs.bib", None),
+        ("data/out.bin", "data/out.bin", "kind"),
         ("notes", "notes", "kind"),
     ],
 )
@@ -298,9 +301,57 @@ def test_the_file_a_quilt_opens_on_is_one_a_tab_shows_or_says_why_not(
     q = quilt(tmp_path)
     (tmp_path / "outside.html").write_text("x", encoding="utf-8")
     (q / "out.html").symlink_to(tmp_path / "outside.html")
+    (q / "data/out.bin").write_bytes(b"\x7fELF\0")
     listed = files.listing(files.shown(q), DRAFT)
     assert files.landing(q, named, listed) == {"path": path, "why": why}
     assert files.landing(q, " ", listed) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        (b"", ""),
+        (b"\xef\xbb\xbfa = 1\r\nb = 2\r\n", "a = 1\nb = 2\n"),
+        ("é".encode() * files.HEAD, "é" * files.HEAD),
+        (b"x" + "é".encode() * files.HEAD, "x" + "é" * files.HEAD),
+        ("Möbius\n".encode("latin-1"), "M\ufffdbius\n"),
+        (b"\x1b[31mred\x1b[0m\x0c\n", "\x1b[31mred\x1b[0m\x0c\n"),
+        (b"abc\0def", None),
+        (b"\x01\x02\xff\xfe", None),
+    ],
+    ids=["empty", "a byte-order mark and CRLF", "UTF-8", "a character cut", "Latin-1", "colours", "a NUL", "bytes"],
+)
+def test_what_is_text_is_told_from_the_file(tmp_path: Path, raw: bytes, shown: str | None) -> None:
+    (tmp_path / "f").write_bytes(raw)
+    assert files.is_text(tmp_path / "f") == (shown is not None)
+    assert files.beginning(tmp_path / "f") == (None if shown is None else (shown, None))
+
+
+def test_a_long_file_is_read_only_at_its_beginning_by_bytes_or_by_lines(tmp_path: Path) -> None:
+    log, width = tmp_path / "run.log", len("line\n")
+    log.write_bytes(b"line\n" * files.LINES)
+    assert files.beginning(log) == ("line\n" * (files.LINES - 1) + "line", None)
+    log.write_bytes(b"line\n" * (files.LINES + 1))
+    assert files.beginning(log) == ("line\n" * (files.LINES - 1) + "line", width * (files.LINES + 1))
+    # one line of 50 MB, a character of it cut where the beginning ends
+    log.write_bytes(b"x" + "é".encode() * 25_000_000)
+    tracemalloc.start()
+    got = files.beginning(log)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert got == ("x" + "é" * (files.MOST // 2 - 1), 50_000_001)
+    assert peak < 10 * files.MOST
+
+
+def test_the_files_of_a_folder_that_are_not_text_are_named_and_a_pipe_is_never_read(tmp_path: Path) -> None:
+    q = quilt(tmp_path)
+    for rel in ("top.bin", "data/in.bin", "other/in.bin"):
+        (q / rel).parent.mkdir(exist_ok=True)
+        (q / rel).write_bytes(b"\0")
+    os.mkfifo(q / "data/pipe")
+    listed = {f["path"]: f["opens"] for f in files.listing(files.shown(q), DRAFT)}
+    assert files.unshown(q, listed, ["."]) == ["top.bin"]
+    assert files.unshown(q, listed, [".", "data"]) == ["data/in.bin", "data/pipe", "top.bin"]
 
 
 def test_the_command_is_open_on_a_mac_xdg_open_on_linux_and_none_elsewhere(tmp_path: Path) -> None:
