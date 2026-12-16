@@ -967,3 +967,15 @@ test('one click gives an address or a run, never both, and the bar keeps its hei
 	await expect(bar(page)).toContainText('Left for an agent.');
 	expect([await height(), tasks(loom).length]).toEqual([36, 1]);
 });
+
+test('a click in a page is taken though the browser has not yet said that the page has the keyboard', async ({ page, loom }) => {
+	await page.addInitScript(() => {
+		if (window !== window.top) return;
+		window.addEventListener('blur', (e) => e.stopImmediatePropagation(), true);
+		window.setInterval = (() => 0) as unknown as typeof setInterval;
+	});
+	writeFileSync(join(loom.quilt, 'w/first.html'), `<button id="b" onclick="parent.postMessage({ loom: 'run', says: 'Go' }, '*')">go</button>`);
+	await page.goto(loom.url);
+	await (await open(page, 'w/first.html')).locator('#b').click();
+	await expect(card(page)).toBeVisible();
+});

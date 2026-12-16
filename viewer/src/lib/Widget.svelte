@@ -264,6 +264,7 @@
 		const heard = (e: MessageEvent) => {
 			if (!frame || e.source !== frame.contentWindow) return;
 			if (e.data === AGAIN) return clearTimeout(answer);
+			taken(); // the click it tells of may come before the browser says that the page has the keyboard
 			// its word is taken only while the keyboard is in it and a click or key of the person's is fresh, which the browser vouches for without saying where it fell: in the page, or, in Safari, in loom just before the pointer came to rest on the page (`spend`). So it is taken only to show a listed file, an address or a run or, with the internet on, a website in a tab: never to start an application, nor to leave a run for an agent
 			if (run || !inside || document.activeElement !== frame || !navigator.userActivation?.isActive) return;
 			if (e.data?.loom === 'open' && Date.now() - requested >= CLICK) follow(e.data.href);
