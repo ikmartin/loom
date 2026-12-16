@@ -78,8 +78,7 @@ test('a folder named in Settings is scanned in the background, each PDF found wa
 	expect(order.filter((p) => p === '/api/settings' || p === '/api/library/scan').slice(-2)).toEqual(['/api/settings', '/api/library/scan']);
 	expect(server.settings().library).toEqual({ fetch: true, doi: true, folder: '~/Papers/storage', widget_internet: false });
 	// a message about one folder goes as the field changes
-	await field.press('End');
-	await field.press('Backspace');
+	await field.fill('~/Papers/storag');
 	await expect(status).toHaveText('');
 	await field.fill('~/Papers/storage');
 	await page.keyboard.press('Escape');
