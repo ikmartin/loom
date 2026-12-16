@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from course import LESSON, NOTE, course
-from loom import blocks, door, records, resolve, waiting
+from loom import blocks, door, fence, records, resolve, waiting
 
 MD, ORG = "course/01-walks.md", "stopping.org"
 STEP = "each path can be reflected after its first visit"
@@ -262,3 +263,38 @@ def test_a_stale_suggestion_on_a_file_gone_since_it_was_read_is_judged_by_the_te
     with pytest.raises((records.Refused, door.Refused)):
         records.keep(quilt, ORG, out, s, by="person")
     assert not (quilt / ORG).exists()
+
+
+TWIN = "Prove the claim by induction on the number of steps taken by the walk."
+TWINS = f"# Course\n\n## One\n\nWords of the first.\n\n{TWIN}\n\n## Two\n\nWords of the second.\n\n{TWIN}\n"
+
+
+@pytest.mark.parametrize("cache", [True, False])
+def test_records_on_a_deleted_paragraph_never_go_to_one_that_reads_alike(quilt: Path, cache: bool) -> None:
+    """Deleted with its lesson, the paragraph is gone for its comment and its suggestion, though another lesson holds the same words; saves after it change nothing, Keep writes nothing, and both stand again once it is put back."""
+    save(quilt, MD, TWINS)
+    now = at(quilt, MD)
+    key = next(f"p{j}" for j, g in enumerate(now.prose.paragraphs) if g.text == TWIN)
+    c = records.file_comment(quilt, MD, now, key, "Why?", quote="induction", by="person").id
+    s = records.file_suggestion(quilt, MD, now, key, "steps taken", "steps made", by="agent").id
+    cut = TWINS.replace(f"## One\n\nWords of the first.\n\n{TWIN}\n\n", "")
+    for text in (cut, cut.replace("the second", "this one")):
+        if not cache:
+            shutil.rmtree(fence.cache_dir() / "notes")
+        save(quilt, MD, text)
+        assert {stands(quilt, MD, r)[0] for r in (c, s)} == {"removed"}
+        with pytest.raises(records.Refused):
+            records.keep(quilt, MD, records.seen(quilt, MD), s, by="person")
+    save(quilt, MD, TWINS)
+    assert stands(quilt, MD, c) == ("placed", 'the heading "One"', "induction")
+
+
+def test_a_copy_made_after_filing_is_not_taken_for_the_paragraph_deleted(quilt: Path) -> None:
+    save(quilt, MD, TWINS.replace(f"\n{TWIN}\n", "", 2).replace("the first.\n", f"the first.\n\n{TWIN}\n"))
+    c = comment(quilt, MD, "induction")
+    save(quilt, MD, TWINS)
+    assert stands(quilt, MD, c)[0] == "placed"
+    cut = TWINS.replace(f"\n{TWIN}\n", "", 1)
+    for text in (cut, cut + "\nMore words.\n"):
+        save(quilt, MD, text)
+        assert stands(quilt, MD, c)[0] == "removed"

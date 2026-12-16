@@ -13,7 +13,7 @@ import json
 import re
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -76,9 +76,9 @@ _SETS: dict[str, dict[str, Any]] = {
     "dropped": {"dropped": True},
     "reopened": {"discarded": False},
 }
-#: What a record's `on` holds: these on a result; with `proof`, which of its proofs; with `section` (its name, label and title, '' each before the first) and `paragraph` (its place among that section's paragraphs), a paragraph of prose, whose `statement` is its place among the compile's paragraphs.
+#: What a record's `on` holds: these on a result; with `proof`, which of its proofs; with `section` (its name, label and title, '' each before the first) and `paragraph` (its place among that section's paragraphs), a paragraph of prose, whose `statement` is its place among the compile's paragraphs; and with `copies`, how many units read alike, where more than one does.
 ON = ("version", "statement", "env", "label", "fingerprint", "file")
-ON_PROOF, ON_PROSE = ("proof",), ("section", "paragraph")
+ON_PROOF, ON_PROSE, COPIES = ("proof",), ("section", "paragraph"), "copies"
 
 
 class Refused(Exception):
@@ -91,7 +91,7 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class On:
-    """The unit a record was filed on: the compile's `version`, its place among that compile's results or paragraphs, and what finds it again in another (`ON`); `since`, the fingerprints loom's own Keeps gave that unit after, read from their events (`UNIT`)."""
+    """The unit a record was filed on: the compile's `version`, its place among that compile's results or paragraphs, and what finds it again in another (`ON`); `since`, the fingerprints loom's own Keeps gave that unit after, read from their events (`UNIT`); `copies`, how many units of that compile read as it does, itself among them."""
 
     version: str
     statement: int
@@ -103,6 +103,7 @@ class On:
     section: tuple[str, str, str] | None = None
     paragraph: int | None = None
     since: tuple[str, ...] = ()
+    copies: int = 1
 
 
 @dataclass(frozen=True)
@@ -222,11 +223,12 @@ def last(r: Comment | Suggestion) -> str:
 
 @dataclass(frozen=True)
 class Spot:
-    """Where a record stands in one compile: `state` as `anchoring.Placement` names it, the key of its unit (`Compiled.unit`), and its span in that unit's text."""
+    """Where a record stands in one compile: `state` as `anchoring.Placement` names it, the key of its unit (`Compiled.unit`), and its span in that unit's text; `copies`, for one that lost its place, how many units must read as its own did for one to be it (`On.copies`)."""
 
     state: str
     statement: str | None = None
     span: tuple[int, int] | None = None
+    copies: int = 1
 
 
 @dataclass(frozen=True)
@@ -330,7 +332,7 @@ def read(quilt: Path) -> Records:
                 if event == "asked":
                     out.tasks[rid] = Task(rid, e["time"], e["by"], e["document"], e["kind"], e["record"])
                 elif event == "filed":
-                    if set(e["on"]) not in ({*ON}, {*ON, *ON_PROOF}, {*ON, *ON_PROSE}):
+                    if {*e["on"]} - {COPIES} not in ({*ON}, {*ON, *ON_PROOF}, {*ON, *ON_PROSE}):
                         raise ValueError("an unknown field in on")
                     on = On(**{**e["on"], **({"section": tuple(e["on"]["section"])} if "section" in e["on"] else {})})
                     if log == COMMENTS:
@@ -730,7 +732,7 @@ def carry(quilt: Path, document: str) -> Callable[[Path | None, Path], None]:
             records = _open(read(quilt), document)
         before = compiled(old, document) if old is not None and records else None
         moved = _carry(records, before, _load(old / PLACED, before.version) if old and before else {}, after)
-        spots = {k: {"state": s.state, "statement": s.statement, "span": s.span} for k, s in moved.items()}
+        spots = {k: {"state": s.state, "statement": s.statement, "span": s.span, COPIES: s.copies} for k, s in moved.items()}  # fmt: skip
         (new / PLACED).write_text(json.dumps({"version": after.version, "records": spots}), encoding="utf-8")
 
     return hook
@@ -1039,7 +1041,8 @@ def names(at: Compiled, unit: str) -> dict[str, Any]:
         on = {"version": at.version, "statement": j, "env": "prose", "label": "", "fingerprint": g.fingerprint}
         on |= {"file": g.file, "section": [h.name, h.label, h.title] if h else ["", "", ""]}
         on["paragraph"] = sum(x.section == g.section for x in at.prose.paragraphs[:j])
-    return on
+    n = len(_alike(u.result is None, on["env"], {on["fingerprint"]}, at))
+    return {**on, **({COPIES: n} if n > 1 else {})}
 
 
 def chosen(at: Compiled, unit: str, span: tuple[int, int] | None) -> dict[str, Any]:
@@ -1057,7 +1060,13 @@ def again(at: Compiled, was: dict[str, Any]) -> tuple[str, tuple[int, int] | Non
         Where that unit is gone or could be one of several, no longer holds the words once as they were, or, chosen whole, reads otherwise than it did.
     """
     section, quote = was["on"].get("section"), str(was["quote"])
-    u = at.unit(_found(On(**{**was["on"], "section": tuple(section) if section else None, "since": ()}), at))
+    u = at.unit(
+        _found(
+            On(**{**was["on"], "section": tuple(section) if section else None, "since": ()}),
+            at,
+            was["on"].get(COPIES, 1),
+        )
+    )
     if u is None:
         raise Refused("moved", "a save since you chose these words changed or removed the passage they stood in")
     same = texsource.fingerprint(u.text) == was["print"]
@@ -1135,7 +1144,7 @@ def _reconciled(quilt: Path, by: str) -> Records:
 def _carry(
     records: list[Comment | Suggestion], before: Compiled | None, carried: dict[str, Spot], after: Compiled
 ) -> dict[str, Spot]:
-    """Each record moved from `before` to `after` through `anchoring.place`; one placed in no earlier compile is found in `after` on its own (`_spot`)."""
+    """Each record moved from `before` to `after` through `anchoring.place`; one placed in no earlier compile, or that this one loses, is found in `after` on its own (`_spot`), where as many units read as its own did as `before` had, or, its own not there then, one more."""
     moved: dict[str, Spot] = {}
     if before is not None:
         notes, edits, whole = [], [], set()
@@ -1152,7 +1161,15 @@ def _carry(
                 whole.add(r.id)
         for rid, p in anchoring.place(_layers(before), _layers(after), notes, edits).items():
             moved[rid] = Spot("stale" if rid in whole and p.statement is not None else p.state, p.statement, p.span)
-    return {r.id: _spot(r, after, moved) for r in records}
+    spots = {}
+    for r in records:
+        copies = r.on.copies
+        if before is not None and moved.get(r.id, Spot("removed")).state in ("removed", "stale"):
+            alike = _alike(r.on.section is not None, r.on.env, {r.on.fingerprint, *r.on.since}, before)
+            own = (_spot(r, before, carried).statement or "").partition("/")[0]
+            copies = len(alike) + (own not in alike)
+        spots[r.id] = replace(_spot(r, after, moved, copies), copies=copies)
+    return spots
 
 
 def _layers(c: Compiled) -> anchoring.Version:
@@ -1187,12 +1204,12 @@ def _layers(c: Compiled) -> anchoring.Version:
     return anchoring.Version([at[str(i)] for i in range(len(c.results))], proofs, prose)
 
 
-def _spot(r: Comment | Suggestion, now: Compiled, carried: dict[str, Spot]) -> Spot:
-    """Where `r` stands in `now`: as carried there, else as filed there, else found by its label or fingerprint; a carried record removed or stale takes what those find where they place it."""
+def _spot(r: Comment | Suggestion, now: Compiled, carried: dict[str, Spot], copies: int = 0) -> Spot:
+    """Where `r` stands in `now`: as carried there, else as filed there, else found by its label or fingerprint, where `copies` units read alike (default as it was carried, else as filed); a carried record removed or stale takes what those find where they place it."""
     spot = carried.get(r.id)
     if spot is not None and spot.state not in ("removed", "stale"):
         return spot
-    own = _own(r, now)
+    own = _own(r, now, copies or (spot.copies if spot else r.on.copies))
     if spot is None or own.state == "placed" or (own.state == "whole" and spot.state == "removed"):
         return own
     u = now.unit(spot.statement) if isinstance(r, Suggestion) and spot.state == "stale" else None
@@ -1207,9 +1224,9 @@ def _stands(s: Suggestion, key: str | None, text: str) -> Spot:
     return Spot("placed", key, (at, at + len(s.old)))
 
 
-def _own(r: Comment | Suggestion, now: Compiled) -> Spot:
+def _own(r: Comment | Suggestion, now: Compiled, copies: int) -> Spot:
     """Where `r` stands in `now` by what it holds alone: its unit where it was filed on `now`, else as `_found` finds it; a comment's words where its unit's text is as filed, else by its quote; a suggestion where its old text stands once in that unit (`_stands`), which no cache is needed to find."""
-    key = _found(r.on, now)
+    key = _found(r.on, now, copies)
     u = now.unit(key)
     if u is None:
         return Spot(key if key == "ambiguous" else "removed")
@@ -1224,20 +1241,26 @@ def _own(r: Comment | Suggestion, now: Compiled) -> Spot:
     return Spot("placed" if span else "whole", key, span)
 
 
-def _found(on: On, now: Compiled) -> str:
-    """The key in `now` of the unit `on` names, `removed` or `ambiguous`: by its place where it was filed on `now`; a result by the one bearing its label, else the one of its environment with its fingerprint or one a Keep gave it since, and a proof as that result's at its index; a paragraph by its section, found by its label, else its name and title, then the one paragraph there with such a fingerprint, its place there choosing between several; a note's block that is not there, by its fingerprint alone, long enough and once in the note."""
-    paragraphs = now.prose.paragraphs
-    moved = [
-        j
-        for j, g in enumerate(paragraphs)
-        if blocks.holds(g.file)
-        and g.fingerprint in (on.fingerprint, *on.since)
-        and len(g.text.split()) >= anchoring.SHORT
-    ]
-    elsewhere = f"p{moved[0]}" if len(moved) == 1 else "removed"
+def _alike(prose: bool, env: str, prints: Collection[str], c: Compiled) -> list[str]:
+    """The keys of the paragraphs of `c`, or of its results of environment `env`, whose fingerprint is one of `prints`."""
+    if prose:
+        return [f"p{j}" for j, g in enumerate(c.prose.paragraphs) if g.fingerprint in prints]
+    return [str(i) for i, x in enumerate(c.results) if x.env == env and x.fingerprint in prints]
+
+
+def _found(on: On, now: Compiled, copies: int) -> str:
+    """The key in `now` of the unit `on` names, `removed` or `ambiguous`: by its place where it was filed on `now`; a result by the one bearing its label, else the one of its environment with its fingerprint or one a Keep gave it since, and a proof as that result's at its index; a paragraph by its section, found by its label, else its name and title, then the one paragraph there with such a fingerprint, its place there choosing between several; a note's block that is not there, by its fingerprint alone, long enough and once in the note. By its fingerprint only where `copies` units have it: with fewer, one that read alike is gone, and which is not known."""
+    proof = "" if on.proof is None else f"/{on.proof}"
+    if on.version == now.version:
+        return f"p{on.statement}" if on.section is not None else f"{on.statement}{proof}"
+    alike = _alike(on.section is not None, on.env, {on.fingerprint, *on.since}, now)
+    alike = alike if len(alike) >= copies else []
     if on.section is not None:
-        if on.version == now.version:
-            return f"p{on.statement}"
+        paragraphs = now.prose.paragraphs
+        moved = [
+            k for k in alike if blocks.holds(on.file) and len(paragraphs[int(k[1:])].text.split()) >= anchoring.SHORT
+        ]
+        elsewhere = moved[0] if len(moved) == 1 else "removed"
         name, label, title = on.section
         heads = list(enumerate(now.prose.headings))
         found = (
@@ -1248,20 +1271,14 @@ def _found(on: On, now: Compiled) -> str:
         if len(found) != 1:
             return "ambiguous" if found else elsewhere
         there = [j for j, g in enumerate(paragraphs) if g.section == found[0]]
-        same = [j for j in there if paragraphs[j].fingerprint in (on.fingerprint, *on.since)]
+        same = [j for j in there if f"p{j}" in alike]
         same = [j for j in same if there.index(j) == on.paragraph] if len(same) > 1 else same
         return f"p{same[0]}" if len(same) == 1 else "ambiguous" if same else elsewhere
-    results = now.results
-    if on.version == now.version:
-        i = on.statement
-    else:
-        labelled = [k for k, x in enumerate(results) if on.label and on.label in x.labels]
-        printed = [k for k, x in enumerate(results) if x.env == on.env and x.fingerprint in (on.fingerprint, *on.since)]
-        found = labelled if labelled else printed
-        if len(found) != 1 or results[found[0]].env != on.env:
-            return "ambiguous" if found else "removed"
-        i = found[0]
-    return str(i) if on.proof is None else f"{i}/{on.proof}"
+    labelled = [str(k) for k, x in enumerate(now.results) if on.label and on.label in x.labels]
+    units = labelled or alike
+    if len(units) != 1 or now.results[int(units[0])].env != on.env:
+        return "ambiguous" if units else "removed"
+    return units[0] + proof
 
 
 def _load(path: Path, version: str) -> dict[str, Spot]:
@@ -1271,7 +1288,7 @@ def _load(path: Path, version: str) -> dict[str, Spot]:
         if kept["version"] != version:
             return {}
         return {
-            k: Spot(v["state"], v["statement"], tuple(v["span"]) if v["span"] is not None else None)
+            k: Spot(v["state"], v["statement"], tuple(v["span"]) if v["span"] is not None else None, v.get(COPIES, 1))
             for k, v in kept["records"].items()
         }
     except (OSError, ValueError, KeyError, TypeError):

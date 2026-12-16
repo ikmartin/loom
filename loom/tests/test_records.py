@@ -273,6 +273,34 @@ def test_a_record_no_compile_carried_is_found_by_its_label_else_its_fingerprint_
     assert (spots[labelled].state, spots[labelled].statement) == ("placed", "0") and spots[plain].state == "removed"
 
 
+ALIKE = "A forest is a graph that holds no cycle, so that each of its parts is a tree."
+
+
+@pytest.mark.parametrize("cache", [True, False])
+@pytest.mark.parametrize("env", ["prose", "lemma"])
+def test_records_on_a_deleted_paragraph_or_unlabelled_result_never_go_to_one_that_reads_alike(
+    tmp_path: Path, env: str, cache: bool
+) -> None:
+    """Two paragraphs of a section, or two results with no label, hold the same words; the first is deleted: its comment and its suggestion have no place, this compile and the next, and Keep writes nothing."""
+    one = ALIKE if env == "prose" else "\\begin{lemma}\n" + ALIKE + "\n\\end{lemma}"
+    text = SOURCE.replace("\\end{document}", f"\\section{{Forests}}\nFirst words here.\n\n{one}\n\nWords between.\n\n{one}\n\nLast words here.\n\\end{{document}}")  # fmt: skip
+    q = Quilt(tmp_path, text)
+    now = q.now()
+    units = now.prose.paragraphs if env == "prose" else now.results
+    n = next(k for k, u in enumerate(units) if u.text.strip() == ALIKE)
+    key = f"p{n}" if env == "prose" else str(n)
+    c, s = q.comment(key, "holds no cycle"), q.suggest(key, "is a tree", "is one tree")
+    for old, new in ((f"First words here.\n\n{one}", "First words here."), ("Last words", "The last words")):
+        q.edit(old, new)
+        if not cache:
+            shutil.rmtree(q.out)
+        q.compile()
+        assert {x.state for x in q.spots().values()} == {"removed"}
+        with pytest.raises(records.Refused):
+            records.keep(q.root, q.document, q.out, s, by="person")
+    assert {c, s} == set(q.spots())
+
+
 def test_records_on_a_proof_and_on_prose_stand_on_their_words_through_edits_above_and_beside_them(
     tmp_path: Path,
 ) -> None:
