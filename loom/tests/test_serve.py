@@ -243,7 +243,7 @@ def test_the_http_api_serves_the_state_the_pdf_and_the_viewer(tmp_path: Path, st
 
 
 def test_every_file_of_the_viewer_is_served_with_the_content_policy_its_build_wrote(tmp_path: Path) -> None:
-    """Each file of the built viewer, and its index.html for a path it does not hold, is headed with the policy SvelteKit wrote into index.html and `frame-ancestors 'none'`; a rebuild's policy is served at once, and a build without one gets `default-src 'none'`. The policy runs no script in a browser: `served.e2e.ts` shows that."""
+    """Each file of the built viewer, and its index.html for a path it does not hold, is headed with the policy SvelteKit wrote into index.html, `frame-ancestors 'none'` and the widgets' origin alone to frame; a rebuild's policy is served at once, and a build without one gets `default-src 'none'`. The policy runs no script in a browser: `served.e2e.ts` shows that."""
     viewer = tmp_path / "viewer"
     (viewer / "_app").mkdir(parents=True)
     (viewer / "_app/start.js").write_text("ok", encoding="utf-8")
@@ -253,10 +253,11 @@ def test_every_file_of_the_viewer_is_served_with_the_content_policy_its_build_wr
     )
     server = listen(Session(tmp_path), viewer, 0)
     port = server.server_address[1]
+    held = "; frame-ancestors 'none'; frame-src http://localhost:"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         for path in ("/", "/_app/start.js", "/somewhere/else"):
-            assert _get(port, path)[1]["Content-Security-Policy"] == f"{policy}; frame-ancestors 'none'", path
+            assert _get(port, path)[1]["Content-Security-Policy"].startswith(policy + held), path
         (viewer / "index.html").write_text("<head></head>", encoding="utf-8")
         status, headers, body = _get(port, "/_app/start.js")
         assert status == 200 and headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
@@ -280,6 +281,7 @@ def test_the_viewer_s_page_is_served_in_the_person_s_theme_so_its_first_paint_is
     )
     server = listen(Session(tmp_path), viewer, 0)
     port = server.server_address[1]
+    held = "; frame-ancestors 'none'; frame-src http://localhost:"
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def head() -> str:
@@ -293,7 +295,7 @@ def test_the_viewer_s_page_is_served_in_the_person_s_theme_so_its_first_paint_is
         person.save({"appearance": {"theme": "light"}})
         assert head().startswith('<!doctype html>\n<html data-theme="light" lang="en">')
         assert _get(port, "/somewhere")[2].decode().startswith('<!doctype html>\n<html data-theme="light"')
-        assert _get(port, "/")[1]["Content-Security-Policy"] == f"{policy}; frame-ancestors 'none'"
+        assert _get(port, "/")[1]["Content-Security-Policy"].startswith(policy + held)
     finally:
         server.shutdown()
         server.server_close()

@@ -1,6 +1,6 @@
 """A quilt's files as the viewer lists them, and opening one in its own application on the person's click.
 
-Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): a document as its PDF; a `.tex` file documents read, in the one of them the person has open, at its place (`read_by`); any other `.tex` file as its source alone; a Markdown or Org file as its page; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
+Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): a document as its PDF; a `.tex` file documents read, in the one of them the person has open, at its place (`read_by`); any other `.tex` file as its source alone; a Markdown or Org file as its page; an HTML file running, as a widget; a PDF in loom's reader; a notebook, spreadsheet, office document, image or recording in its own application; anything else not yet.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple, NotRequired, TypedDict
 
 from loom.markup import MARKUP
+from loom.widgets import SUFFIXES
 
 #: Tools' folders, left out by name at any depth, as a folder whose name starts with a dot is.
 TOOL_DIRS = frozenset({"node_modules", "__pycache__"})
@@ -156,7 +157,7 @@ def bare(found: Found, listed: Collection[str]) -> list[Bare]:
 
 
 def opens(rel: str, documents: Mapping[str, Collection[str]]) -> str | None:
-    """How the viewer opens the quilt's file `rel`, the quilt's documents given each with the files it reads: `document`, `part` (a `.tex` file documents read), `source`, `markup`, `pdf`, `app` or None."""
+    """How the viewer opens the quilt's file `rel`, the quilt's documents given each with the files it reads: `document`, `part` (a `.tex` file documents read), `source`, `markup`, `widget`, `pdf`, `app` or None."""
     suffix = PurePosixPath(rel).suffix.lower()
     if rel in documents:
         return "document"
@@ -164,6 +165,8 @@ def opens(rel: str, documents: Mapping[str, Collection[str]]) -> str | None:
         return "part" if any(rel in read for read in documents.values()) else "source"
     if suffix in MARKUP:
         return "markup"
+    if suffix in SUFFIXES:
+        return "widget"
     if suffix == ".pdf":
         return "pdf"
     return "app" if suffix in IN_APP else None

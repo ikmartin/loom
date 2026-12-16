@@ -54,7 +54,7 @@ def test_the_listing_leaves_out_dot_names_tools_folders_and_latex_s_own_files(tm
         "data/run.ipynb": "app",
         "notes/ideas.md": "markup",
         "scripts/run.sh": None,
-        "page.html": None,
+        "page.html": "widget",
     }
     assert list(listed) == sorted(listed)
     drafts = {**DRAFT, "old/draft2.tex": {"old/draft2.tex", "preamble.tex"}}

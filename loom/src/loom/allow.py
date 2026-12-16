@@ -1,6 +1,6 @@
 """A rendered page rebuilt from an allowlist before it reaches the viewer (P11): Markdown passes raw HTML through, so does Org's `#+begin_export html`, and the viewer's own page holds what a script could misuse.
 
-`clean` parses the page and writes out only the tags and attributes listed here, every value and run of text escaped, so the browser reads what was checked whatever it would have made of the input. A refused tag goes out as its own text. A class is kept under the prefix `m-`, so a page cannot dress as the viewer; an `id` becomes `data-anchor`, so it cannot shadow a name the viewer's scripts use. A link inside the quilt becomes `data-path` (with `data-fragment`), which the viewer opens in Docs; one to a result, `loom:LABEL`, `data-label`, which shows it; one to the web opens in a new tab; an image in the quilt is served by `loom serve`. Anything else (`javascript:`, `file:`, a path out of the quilt, a file it does not hold, an image on the web) keeps its words as a span saying why in `data-why`. Where words stand in the file (`data-at`, `loom.places`) is kept only as the renderer said it, by the page's own key.
+`clean` parses the page and writes out only the tags and attributes listed here, every value and run of text escaped, so the browser reads what was checked whatever it would have made of the input. A refused tag goes out as its own text. A class is kept under the prefix `m-`, so a page cannot dress as the viewer; an `id` becomes `data-anchor`, so it cannot shadow a name the viewer's scripts use. A link inside the quilt becomes `data-path` (with `data-fragment`, or, to an HTML file, its `?…#…` as `data-state`), which the viewer opens in Docs; one to a result, `loom:LABEL`, `data-label`, which shows it; one to the web opens in a new tab; an image in the quilt is served by `loom serve`. Anything else (`javascript:`, `file:`, a path out of the quilt, a file it does not hold, an image on the web) keeps its words as a span saying why in `data-why`. Where words stand in the file (`data-at`, `loom.places`) is kept only as the renderer said it, by the page's own key.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from html.parser import HTMLParser
 from urllib.parse import quote, unquote
 
 from loom.places import trace
+
+from loom.widgets import SUFFIXES
 
 #: What a page may use: the elements GitHub keeps in a README, less those that play or frame something; none of the viewer's own landmarks.
 TAGS = frozenset(
@@ -136,6 +138,9 @@ class _Cleaner(HTMLParser):
         kept["href"] = (path or "") + (f"#{fragment}" if fragment else "")
         if path:
             kept["data-path"] = path
+        if path.lower().endswith(SUFFIXES) and (state := re.search(r"[?#].*", compact)):
+            kept["data-state"] = state[0]
+            kept["href"] = path + state[0]
         if fragment and _NAME.fullmatch(fragment):
             kept["data-fragment"] = fragment
         return None

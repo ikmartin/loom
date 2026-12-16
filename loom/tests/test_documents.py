@@ -835,23 +835,24 @@ def test_a_document_deleted_renamed_or_begun_no_longer_says_so_and_the_others_go
 def test_only_a_page_of_the_viewer_s_own_opens_documents_through_the_state(
     tmp_path: Path, viewing: Callable[..., Viewer], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A state asked for by another site's page, or by a command, compiles nothing; a viewer not heard from for `LAPSE` has nothing open."""
+    """A state asked for by another site's page is refused, and one asked for by a command compiles nothing; a viewer not heard from for `LAPSE` has nothing open."""
     import http.client
 
     q = Queue(tmp_path / "q", "a.tex")
     q.gate.set()
     v = viewing(q.root, make=q.make)
 
-    def ask(site: str | None) -> dict[str, Any]:
+    def ask(site: str | None) -> tuple[int, bytes]:
         conn = http.client.HTTPConnection("127.0.0.1", v.port, timeout=10)
         headers = {"Host": f"127.0.0.1:{v.port}"} | ({"Sec-Fetch-Site": site} if site else {})
         conn.request("GET", "/api/state?viewer=x&said=1&open=a.tex&shown=a.tex", headers=headers)
-        got = json.loads(conn.getresponse().read())
+        got = conn.getresponse()
+        said = got.status, got.read()
         conn.close()
-        return got  # type: ignore[no-any-return]
+        return said
 
-    assert ask(None)["docs"] == ask("cross-site")["docs"] == {} and q.began == []
-    assert list(ask("same-origin")["docs"]) == ["a.tex"]
+    assert json.loads(ask(None)[1])["docs"] == {} and ask("cross-site") == (403, b"") and q.began == []
+    assert list(json.loads(ask("same-origin")[1])["docs"]) == ["a.tex"]
     q.until(lambda: q.ended == ["a.tex"])
     monkeypatch.setattr(serve, "LAPSE", 0.1)
     v.until(lambda d: d == {})

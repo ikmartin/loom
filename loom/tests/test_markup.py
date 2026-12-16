@@ -7,7 +7,7 @@ from pathlib import Path
 from conftest import unplaced
 from loom import allow, markup
 
-LISTED = {"notes/a.md", "notes/b.org", "notes/fig.png", "notes/data.csv", "paper/macros.sty", "top.md"}
+LISTED = {"notes/a.md", "notes/b.org", "notes/c.html", "notes/fig.png", "notes/data.csv", "paper/macros.sty", "top.md"}
 
 
 def clean(html: str, page: str = "notes/a.md") -> str:
@@ -37,6 +37,9 @@ def test_a_link_opens_a_file_of_the_quilt_or_the_web_and_anything_else_keeps_onl
     assert clean('<a href="../top.md">t</a>') == '<a href="top.md" data-path="top.md">t</a>'
     assert clean('<a href="/notes/b.org">r</a>') == '<a href="notes/b.org" data-path="notes/b.org">r</a>'
     assert clean('<a href="#here">h</a>') == '<a href="#here" data-fragment="here">h</a>'
+    chart = 'href="notes/c.html?k=1&amp;m=a%20b#top" data-path="notes/c.html" data-state="?k=1&amp;m=a%20b#top"'
+    assert f"<a {chart} data-fragment" in clean('<a data-state="?x" href="c.html?k=1&amp;m=a%20b#top">c</a>')
+    assert clean('<a href="b.org?k=1">b</a>') == '<a href="notes/b.org" data-path="notes/b.org">b</a>'
     assert clean('<a href="https://example.org/x">w</a>') == (
         '<a href="https://example.org/x" target="_blank" rel="noopener noreferrer">w</a>'
     )

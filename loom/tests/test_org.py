@@ -83,6 +83,15 @@ def render(q: Path, rel: str = "notes/a.org") -> markup.Page:
 
 
 @needs_emacs
+def test_a_link_to_an_html_file_keeps_its_query_and_fragment(quilt: Path) -> None:
+    (quilt / "notes/w.html").write_text("<p>", encoding="utf-8")
+    (quilt / "notes/d.org").write_text("[[file:w.html?k=1&m=2#top][one]] [[./w.html::#two][two]]\n", encoding="utf-8")
+    html = render(quilt, "notes/d.org").html or ""
+    assert 'data-path="notes/w.html" data-state="?k=1&amp;m=2#top"' in html
+    assert 'data-path="notes/w.html" data-state="#two"' in html
+
+
+@needs_emacs
 def test_a_note_renders_with_its_blocks_links_citations_and_transclusions_resolved_from_the_quilt(quilt: Path) -> None:
     page = render(quilt)
     assert page.why is None and page.html is not None, page.message
