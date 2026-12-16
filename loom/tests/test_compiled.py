@@ -165,18 +165,22 @@ def test_a_process_that_died_compiling_holds_nothing(stand_in: StandIn) -> None:
 
 
 def test_the_server_shows_a_compile_a_command_made_and_makes_none_of_its_own(stand_in: StandIn) -> None:
-    """Of a document open: its new PDF has a new version, with no save the server sees; and a command that fails what the server compiled leaves its PDF."""
+    """A viewer waiting on the state hears of the new PDF as it lands, not when its wait runs out."""
     stand_in.go()
     session = serving(stand_in.build(), poll=0.02, look=0.05)
     session.start()
     try:
         first = _until(session, lambda s: s.get("pdf") and not s["compiling"])
-        began = stand_in.began
-        # the source and its time as the server saw them, a file the server does not follow changed beside them
+        time.sleep(0.5)  # what follows a compile is done, and nothing else raises the state's version
+        began, quiet = stand_in.began, session.state()["version"]
+        # made with no save for the server to see: the record of the last compile's files goes, and the next PDF differs
         (stand_in.at / "report").write_text(loom_file(7))
         stand_in.build().out.joinpath(tex.MADE).unlink()
         (stand_in.at / "latexmk").write_text(LATEXMK.replace("echo %PDF;", "echo %PDF again;"))
         assert stand_in.build().compile(anew=False).new_pdf
+        asked = time.monotonic()
+        session.state(quiet, 20)
+        assert time.monotonic() - asked < 10
         _until(session, lambda s: s["pdf"] != first["pdf"] and not s["compiling"] and s["last"]["ok"])
         got = session.named("main.tex").pdf()
         assert got is not None and got[0].startswith(b"%PDF again")
