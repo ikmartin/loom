@@ -49,7 +49,7 @@ def loom_file(number: int, page: int = 1, y: float = 600) -> str:
 
 
 class FakeBuild:
-    """A build whose folder and compiles the test sets: `saved` changes what `files` lists, and each compile takes the next outcome, writing a PDF and its report for a good one, and waits on `gate` while it is cleared."""
+    """A build whose folder and compiles the test sets: `saved` changes what `files` lists, and each compile takes the next outcome, writing a PDF and its report for a good one, and waits on `gate` while it is cleared; `noticed` waits until the session has taken every save."""
 
     def __init__(self, tmp: Path, outcomes: list[Outcome]) -> None:
         self.quilt = tmp / "quilt"
@@ -65,9 +65,20 @@ class FakeBuild:
         self.running = threading.Event()
         self.compiles = 0
         self._files = {"main.tex": (0, 0)}
+        self._look = threading.Condition()
+        self._looks = 0
 
     def files(self) -> dict[str, tuple[int, int]]:
-        return dict(self._files)
+        with self._look:
+            self._looks += 1
+            self._look.notify_all()
+            return dict(self._files)
+
+    def noticed(self) -> None:
+        """Wait until the session has acted on every save so far: the next look sees them, and the one after it starts once that is done."""
+        with self._look:
+            past = self._looks + 2
+            assert self._look.wait_for(lambda: self._looks >= past, 10)
 
     def inputs(self) -> set[str]:
         return {"main.tex"}
@@ -154,11 +165,11 @@ def test_saves_during_a_compile_compile_once_more_after_it(started: Any) -> None
     assert _until(session, lambda s: s["compiling"])["compiling"]
     for _ in range(3):
         build.saved()
-        time.sleep(0.05)
+        build.noticed()
     build.gate.set()
-    _until(session, lambda s: s["pdf"] == 3 and not s["compiling"])
-    time.sleep(0.2)
-    assert build.compiles == 3
+    _until(session, lambda s: not s["compiling"])
+    got = session.named("main.tex").pdf()  # its version counts the PDFs asked for, so the second may have had none
+    assert build.compiles == 3 and got is not None and got[0] == b"%PDF 3"
 
 
 def test_a_compile_that_changes_nothing_keeps_the_pdf_s_version(started: Any) -> None:
