@@ -48,7 +48,7 @@ export function scrollToLine(scroller: HTMLElement, line: number): void {
 /** Milliseconds a scroll rests before its place is read. */
 const REST = 100;
 
-/** Keep the line at `scroller`'s place there as its width changes, which breaks its lines anew; what stops it. */
+/** Keep the line at `scroller`'s place there as its width changes, which breaks its lines anew, and where Safari's own anchoring goes to another; what stops it. */
 export function holdsLine(scroller: HTMLElement): () => void {
 	let [width, line, own] = [scroller.clientWidth, null as number | null, -1];
 	let resting: ReturnType<typeof setTimeout> | undefined;

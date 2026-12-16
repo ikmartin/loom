@@ -196,14 +196,15 @@ test('a note keeps the line it is read at as its pane narrows and widens again',
 	await view.getByText('Paragraph 60,').evaluate((el) => el.scrollIntoView({ block: 'start' }));
 	await page.waitForTimeout(250);
 	const was = await top();
-	await one(page).getByRole('button', { name: 'Close c.pdf' }).hover();
-	await file(page, 'c.pdf').click();
-	await button(page).click();
+	await carry(page, one(page), 'c.pdf', { x: 1400, y: 500 });
+	await page.mouse.up();
 	await expect(reader(page, 'c.pdf')).toBeVisible();
-	await expect.poll(top).toBe(was);
+	await page.waitForTimeout(300);
+	expect(await top()).toBe(was);
 	const line = page.getByRole('separator', { name: 'Width of the panes' });
 	await line.focus();
 	for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+	await expect.poll(top).toBe(was);
 	for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
 	await expect.poll(top).toBe(was);
 });
@@ -227,16 +228,17 @@ test('a comment is written in each pane at once, and neither is lost as its tab 
 	const writing = (name: string) => reader(page, name).getByLabel('your comment');
 	await comment(page, 'v1.tex', 'On the first');
 	await comment(page, 'v2.tex', 'On the second');
+	// how far each box stands under the words it is on, the same however wide the pages are drawn
+	const under = async (name: string) => {
+		const [words, form] = [await box(reader(page, name).locator('.page[data-page="1"] .textLayer span').first()), await box(reader(page, name).locator('.composer'))];
+		return form.y - words.y - words.height;
+	};
+	const was = [await under('v1.tex'), await under('v2.tex')];
 	const line = page.getByRole('separator', { name: 'Width of the panes' });
 	await line.focus();
-	for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+	for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowLeft');
 	await page.waitForTimeout(400);
-	for (const name of ['v1.tex', 'v2.tex']) {
-		// the box stands under the words it is on, as the pages are drawn anew at another width
-		const [words, form] = [await box(reader(page, name).locator('.page[data-page="1"] .textLayer span').first()), await box(reader(page, name).locator('.composer'))];
-		expect(form.y).toBeGreaterThan(words.y);
-		expect(form.y - words.y - words.height).toBeLessThan(60);
-	}
+	for (const [i, name] of ['v1.tex', 'v2.tex'].entries()) expect(Math.abs((await under(name)) - was[i])).toBeLessThan(5);
 	await pane(page, 'right').getByRole('button', { name: 'Close v2.tex' }).click();
 	await expect.poll(() => strips(page)).toEqual(['v1.tex*']);
 	await expect(writing('v1.tex')).toHaveValue('On the first');

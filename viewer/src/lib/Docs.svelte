@@ -205,7 +205,7 @@
 				}}
 			></div>
 		{/if}
-		<!-- over the pages while something is dragged, or an HTML file under the pointer would take it -->
+		<!-- over the pages while something is dragged, which what drags it captures, so that none of them answers the pointer in any browser -->
 		{#if sizing || drag}
 			<div class="cover" class:sizing>
 				{#if drag && ui.roomy}
