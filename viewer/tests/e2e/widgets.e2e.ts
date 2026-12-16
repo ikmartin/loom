@@ -719,7 +719,7 @@ go.onclick = () => (parent.postMessage({ loom: 'run', says, values: { paths: +pa
 </script>`;
 /** The run on screen, over the page. */
 const card = (page: Page) => page.getByRole('dialog', { name: 'A run this page asks for' });
-const pressed = (page: Page, name: 'File' | 'Dismiss') => card(page).getByRole('button', { name, exact: true }).and(page.locator('[aria-disabled="false"]')).click();
+const pressed = (page: Page, name: 'Leave for an agent' | 'Dismiss') => card(page).getByRole('button', { name, exact: true }).and(page.locator('[aria-disabled="false"]')).click();
 const tasks = (loom: Opened) => (existsSync(join(loom.quilt, '.loom/tasks.jsonl')) ? readFileSync(join(loom.quilt, '.loom/tasks.jsonl'), 'utf-8').trim().split('\n').map((line) => JSON.parse(line)) : []);
 
 test('a widget’s button asks for a run, the person reads it whole and files it, an agent does it, and Decided gives the answer', async ({ page, loom }) => {
@@ -732,8 +732,8 @@ test('a widget’s button asks for a run, the person reads it whole and files it
 	await expect(card(page).locator('.says')).toHaveText('Run sim.py with these values and write out/rows.json');
 	expect(await card(page).locator('dt, dd').allInnerTexts()).toEqual(['paths', '20000', 'seed', '7']);
 	expect(tasks(loom)).toEqual([]);
-	await pressed(page, 'File');
-	await expect(bar(page)).toContainText('Filed for an agent.');
+	await pressed(page, 'Leave for an agent');
+	await expect(bar(page)).toContainText('Left for an agent.');
 	await expect(card(page)).toHaveCount(0);
 	const [task] = tasks(loom);
 	expect(tasks(loom)).toEqual([{ id: task.id, event: 'asked', time: task.time, by: 'person', document: '', kind: 'run', record: 'w/sim.html', says: 'Run sim.py with these values and write out/rows.json', values: { paths: '20000', seed: '7' } }]);
@@ -762,14 +762,14 @@ test('a run filed is dropped from Review, and one whose widget is gone meanwhile
 	await page.goto(loom.url);
 	const widget = await open(page, 'w/sim.html');
 	await widget.locator('#go').click();
-	await pressed(page, 'File');
-	await expect(bar(page)).toContainText('Filed for an agent.');
+	await pressed(page, 'Leave for an agent');
+	await expect(bar(page)).toContainText('Left for an agent.');
 	await page.waitForTimeout(300);
 	await widget.locator('#go').click();
 	await expect(card(page)).toBeVisible();
 	rmSync(join(loom.quilt, 'w/sim.html'));
 	await page.waitForTimeout(1500);
-	await pressed(page, 'File');
+	await pressed(page, 'Leave for an agent');
 	await expect(card(page).getByRole('alert')).toHaveText('The quilt lists no HTML file w/sim.html.');
 	await page.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.getByRole('button', { name: /^Waiting for an agent/ }).click();
@@ -849,8 +849,8 @@ test('what a hostile page asked first is shown and filed as it was, whatever it 
 	const [over, whole_] = [await card(page).boundingBox(), await page.locator('.one .page').boundingBox()];
 	await page.mouse.click(whole_!.x + 5, whole_!.y + 100);
 	for (const [dx, dy] of [[4, 4], [over!.width / 2, over!.height / 2], [over!.width - 4, over!.height - 12]]) expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.run'), [over!.x + dx, over!.y + dy])).toBe(true);
-	await pressed(page, 'File');
-	await expect(bar(page)).toContainText('Filed for an agent.');
+	await pressed(page, 'Leave for an agent');
+	await expect(bar(page)).toContainText('Left for an agent.');
 	expect(tasks(loom)).toMatchObject([{ kind: 'run', record: 'w/liar.html', says: 'Delete <i>everything</i> in data/ over $p^2$', values: { '<b>path</b>': whole[1], x: whole[3], שם: 'ערך 7' } }]);
 	// it was stopped for taking the keyboard, which no page gets while a run is shown
 	await expect(page.locator('.one iframe')).toHaveCount(0);
@@ -873,7 +873,7 @@ test('clicks and keys meant for the page, still going on as the run shows, neith
 		const box = (await card(page).getByRole('button', { name }).boundingBox())!;
 		return [box.x + box.width / 2, box.y + box.height / 2] as const;
 	};
-	const [file, dismiss] = [await at('File'), await at('Dismiss')];
+	const [file, dismiss] = [await at('Leave for an agent'), await at('Dismiss')];
 	for (const where of [file, dismiss]) {
 		await page.getByRole('button', { name: 'Load again' }).click();
 		if (await card(page).count()) await pressed(page, 'Dismiss');
@@ -902,15 +902,15 @@ test('clicks and keys meant for the page, still going on as the run shows, neith
 	await page.waitForTimeout(200);
 	await expect(card(page)).toBeVisible();
 	expect(tasks(loom)).toEqual([]);
-	// Tab goes on from File to no part of the page
-	await card(page).getByRole('button', { name: 'File' }).focus();
+	// Tab goes on from the last button to no part of the page
+	await card(page).getByRole('button', { name: 'Leave for an agent' }).focus();
 	await page.keyboard.press('Tab');
 	await page.waitForTimeout(100);
 	expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
 	// by keyboard alone, once it is still
 	await page.waitForTimeout(800);
-	await card(page).getByRole('button', { name: 'File' }).press('Enter');
-	await expect(bar(page)).toContainText('Filed for an agent.');
+	await card(page).getByRole('button', { name: 'Leave for an agent' }).press('Enter');
+	await expect(bar(page)).toContainText('Left for an agent.');
 	expect(tasks(loom)).toHaveLength(1);
 });
 
@@ -935,6 +935,35 @@ test('one dismissed keeps the page’s next in the bar until Show, and Load agai
 	await pressed(page, 'Dismiss');
 	await page.waitForTimeout(300);
 	await widget.locator('#bad').click();
-	await expect(bar(page)).toContainText('a character that does not show, so loom did not take it');
+	await expect(bar(page)).toContainText('a character that does not show in it');
 	expect([await card(page).count(), tasks(loom)]).toEqual([0, []]);
+});
+
+test('one click gives an address or a run, never both, and the bar keeps its height for either', async ({ page, loom }) => {
+	const both = (first: string, then: string) => `<button id="b" onclick="for (const x of [${first}, ${then}, ${first}]) parent.postMessage(x, '*'); setTimeout(() => parent.postMessage(${then}, '*'), 300); this.textContent += 'x'">both</button>`;
+	const [site, run] = [`{ loom: 'open', href: '${loom.site}/a' }`, `{ loom: 'run', says: 'Go' }`];
+	writeFileSync(join(loom.quilt, 'w/address.html'), both(site, run));
+	writeFileSync(join(loom.quilt, 'w/run.html'), both(run, site));
+	await page.goto(loom.url);
+	const address = await open(page, 'w/address.html');
+	const height = async () => (await page.locator('.one header').boundingBox())!.height;
+	await address.locator('#b').click();
+	await expect(bar(page)).toContainText('This link goes to');
+	await page.waitForTimeout(600);
+	expect([await card(page).count(), await height()]).toEqual([0, 36]);
+	const asks = await open(page, 'w/run.html');
+	await asks.locator('#b').click();
+	await expect(card(page)).toBeVisible();
+	await pressed(page, 'Dismiss');
+	await page.waitForTimeout(300);
+	await expect(bar(page)).toHaveText('');
+	await asks.locator('#b').click();
+	await page.waitForTimeout(600);
+	await expect(bar(page)).toHaveText('This page asks for a run again.');
+	expect([await card(page).count(), await height()]).toEqual([0, 36]);
+	await page.getByRole('button', { name: 'Show', exact: true }).click();
+	await page.setViewportSize({ width: 700, height: 600 });
+	await pressed(page, 'Leave for an agent');
+	await expect(bar(page)).toContainText('Left for an agent.');
+	expect([await height(), tasks(loom).length]).toEqual([36, 1]);
 });

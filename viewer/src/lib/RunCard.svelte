@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A run the HTML file `file` asks for, over its page and outside its frame: the file, its words and every value as text, whole and as they will be filed, with Dismiss and File, which alone writes anything. It takes the keyboard from the page as it opens, to the card and neither button, and both buttons do nothing until `STILL` milliseconds have passed with no press, nor for a press begun before that, so that a double click or keys meant for the page neither file it nor send it away.
+	// A run the HTML file `file` asks for, over its page and outside its frame: the file, its words and every value as text, whole and as they will be filed, with Dismiss and Leave for an agent, which alone writes anything. It takes the keyboard from the page as it opens, to the card and neither button, and both buttons do nothing until `STILL` milliseconds have passed with no press, nor for a press begun before that, so that a double click or keys meant for the page neither file it nor send it away.
 	import { onMount } from 'svelte';
 	import { send } from './api';
 	import type { Run } from './run';

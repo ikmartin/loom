@@ -214,13 +214,12 @@
 	}
 	function ended(filed: boolean): void {
 		run = null;
-		requested = 0;
 		hushed = !filed;
 		if (filed) link = { says: words.run.filed };
 		bar?.focus();
 	}
 
-	/** Use up a press just made in the viewer, which the browser counts as the page's too: as the pointer or Tab goes into the page, and after a key with the pointer over it. A message that delegates a right uses one up, here delegated to the viewer itself; Safari has no such thing. */
+	/** Use up a press just made in the viewer, which the browser counts as the page's too: as the pointer or Tab goes into the page, and after a key with the pointer over it. A message that delegates a right uses one up, here delegated to the viewer itself. Safari has no such thing: there, for a few seconds after a press in loom, a page the person is in could show a run they did not click for, but never leave it for an agent. */
 	function spend(): void {
 		try {
 			window.postMessage(null, { targetOrigin: location.origin, delegate: 'fullscreen' } as WindowPostMessageOptions);

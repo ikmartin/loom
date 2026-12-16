@@ -82,20 +82,20 @@ export const docs = {
 		unfinished: 'This page never finished loading when it was last open, so it was not started: its script may run without end. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page loads again every ten seconds, not at each save.',
 		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.',
-		/** A run the page asks for: the card over it, after the file's name, with what File does; and what the bar says of one that waits, one filed, and one a page may not ask for. */
+		/** A run the page asks for: the card over it, after the file's name, with what leaving it for an agent does; and what the bar says, on its one line, of one that waits, one left, and one a page may not ask for. */
 		run: {
 			name: 'A run this page asks for',
 			asks: 'asks for a run',
-			what: 'The page wrote this, not loom. File leaves it for an agent as it stands here, under Waiting for an agent in Review. Loom itself runs nothing.',
-			file: 'File',
+			what: 'The page wrote this, not loom. Left for an agent, it waits as it stands here, under Waiting for an agent in Review. Loom itself runs nothing.',
+			file: 'Leave for an agent',
 			dismiss: 'Dismiss',
 			again: 'This page asks for a run again.',
 			show: 'Show',
-			filed: 'Filed for an agent. Tell one “do the tasks I left you in loom”; until it is done, Review has it under Waiting for an agent, where Drop takes it back.',
+			filed: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop, in Review, takes it back.',
 			wrong: {
-				words: `This page asked for a run without saying it in a text of 1 to ${WORDS} characters, so loom did not take it.`,
-				values: `This page asked for a run with values loom does not take: there are at most ${MOST}, each a text, a number or true or false of at most ${VALUE} characters, its name at most ${NAME}.`,
-				unseen: 'This page asked for a run whose words, names or values hold a line break or a character that does not show, so loom did not take it.'
+				words: `Not taken: this page asked for a run without saying it in 1 to ${WORDS} characters.`,
+				values: `Not taken: this page asked for a run with values past what one holds: at most ${MOST}, each a text, a number or true or false of at most ${VALUE} characters, its name at most ${NAME}.`,
+				unseen: 'Not taken: this page asked for a run with a line break or a character that does not show in it.'
 			}
 		}
 	},
