@@ -1,6 +1,6 @@
 """What TeX reports about a document's structure, from a compile run with loom's hooks.
 
-The hooks (`HOOKS`, TeX shipped beside this module) are loaded before `\\documentclass` and never written into the paper; they change nothing on the page. Each compile then writes `<jobname>.loom`, which `read` turns into a `Report`: every result as TeX sees it (environment, the name and number its head prints, labels, file, lines, page and position), every sectioning command TeX ran with the number it printed, and every `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` with its place and target. Which environments are results is learnt from their declaration or their first use, never by parsing the preamble.
+The hooks (`HOOKS`, TeX shipped beside this module) are loaded before `\\documentclass` and never written into the paper; they change nothing on the page under pdfTeX and LuaTeX. Each compile then writes `<jobname>.loom`, which `read` turns into a `Report`: every result as TeX sees it (environment, the name and number its head prints, labels, file, lines, page and position), every sectioning command TeX ran with the number it printed, and every `\\ref`, `\\cite`, `\\uses`, `\\lean` and `\\todo` with its place and target. Which environments are results is learnt from their declaration or their first use, never by parsing the preamble.
 """
 
 from __future__ import annotations

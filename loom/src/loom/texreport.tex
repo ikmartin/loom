@@ -77,12 +77,12 @@
     \else\expandafter\loom@hmark\expandafter{\loom@next}\fi
   \else\loom@vmark\fi}
 % A paragraph of glue alone, as a space after a display opens, prints no line unless something joins it, so it is left as it is, for ntheorem's end to read its glue, and the mark goes after the environment.
-\def\loom@after{\edef\loom@tmp{\noexpand\AddToHookNext{env/\@currenvir/after}{{\def\noexpand\loom@cur{\loom@cur}\noexpand\loom@vmark}}}\loom@tmp}
-% In a paragraph the end mark goes before the glue, kerns and penalties that end it (\\'s \nobreak\hfil\break), put back as they were, so no line is added after a forced break.
+\def\loom@after{\edef\loom@tmp{\noexpand\AddToHookNext{env/\@currenvir/after}{{\def\noexpand\loom@cur{\loom@cur}\noexpand\ifvmode\noexpand\loom@vmark\noexpand\else\noexpand\loom@mark{e}\noexpand\fi}}}\loom@tmp}
+% In a paragraph the end mark goes before the glue and penalties that end it (a space, \\'s \nobreak\hfil\break), put back as they were, so no line is added after a forced break. A kern sends the mark after the environment, since \hrulefill and \dotfill end in one after leaders, which nothing could put back.
 \def\loom@hmark#1{%
-  \ifcase\numexpr\lastnodetype-10\relax\def\loom@next{\loom@mark{e}#1}%
-  \or\edef\loom@next{\noexpand\loom@hmark{\hskip\the\lastskip\relax\unexpanded{#1}}}\unskip
-  \or\edef\loom@next{\noexpand\loom@hmark{\kern\the\lastkern\relax\unexpanded{#1}}}\unkern
+  \ifcase\numexpr\lastnodetype-11\relax
+  \edef\loom@next{\noexpand\loom@hmark{\hskip\the\lastskip\relax\unexpanded{#1}}}\unskip
+  \or\def\loom@next{#1\loom@after}%
   \or\edef\loom@next{\noexpand\loom@hmark{\penalty\the\lastpenalty\relax\unexpanded{#1}}}\unpenalty
   \else\def\loom@next{\loom@mark{e}#1}\fi\loom@next}
 % Position marks are written at shipout, so the page and the position are the final ones.
