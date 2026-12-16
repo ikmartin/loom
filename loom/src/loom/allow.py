@@ -47,6 +47,8 @@ _SCHEME = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*):")
 _DATA_IMAGE = re.compile(r"data:image/(?:gif|png|jpeg|webp);", re.I)
 _NUMBER = re.compile(r"\d{1,7}%?")
 _NAME = re.compile(r"[\w:.-]{1,128}")
+#: A PDF's fragment that names its page, as browsers read one.
+_PAGE = re.compile(r"page=\d{1,9}")
 _TOKEN = re.compile(r"[\w-]{1,64}")
 
 
@@ -140,7 +142,7 @@ class _Cleaner(HTMLParser):
         if path.lower().endswith(SUFFIXES) and (state := re.search(r"[?#].*", compact)):
             kept["data-state"] = state[0]
             kept["href"] = path + state[0]
-        if fragment and _NAME.fullmatch(fragment):
+        if fragment and (_PAGE if path.lower().endswith(".pdf") else _NAME).fullmatch(fragment):
             kept["data-fragment"] = fragment
         return None
 

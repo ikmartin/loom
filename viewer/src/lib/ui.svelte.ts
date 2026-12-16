@@ -21,8 +21,8 @@ export type Front = { forms: 'pdf' | 'page' | null; toggle: (verbatim?: boolean)
 export const isWidget = (path: string) => /\.html?$/i.test(path);
 /** The tabs and the one shown. */
 export type DocsTabs = { tabs: DocsTab[]; shown: number };
-/** Where a document's tab is to go once its PDF is on screen: a result by its label or its id in the report, or the place it sets the first line of a `.tex` file it reads. */
-export type Goal = { document: string; label?: string; result?: number; file?: string };
+/** Where a document's tab is to go once its PDF is on screen: a result by its label or its id in the report, another label, or the place it sets the first line of a `.tex` file it reads; or the `page` a PDF of the quilt is to open at. */
+export type Goal = { document: string; label?: string; result?: number; file?: string; page?: number };
 
 /** The tabs as they were kept, read back; null where none were, or nothing that reads as tabs. */
 export function tabsFrom(got: unknown): DocsTabs | null {
@@ -244,13 +244,15 @@ class Ui {
 		}
 	}
 
-	/** Show the file `path` in its tab, where it has one, else in a new one, Rendered, last; as a document's PDF where `document`, else as the file itself, at `anchor` if one is given, an HTML file's being its `?…#…`. */
+	/** Show the file `path` in its tab, where it has one, else in a new one, Rendered, last; as a document's PDF where `document`, else as the file itself, at `anchor` if one is given, an HTML file's being its `?…#…` and a PDF's its `page=N`, kept within the PDF. */
 	open(path: string, document = false, anchor: string | null = null): void {
 		let i = this.tabs.findIndex((t) => t.path === path);
 		if (i !== this.#shown) this.front?.remember();
 		if (i < 0) i = this.tabs.push({ path, document, verbatim: false, source: null }) - 1;
 		else if (this.tabs[i].document !== document) Object.assign(this.tabs[i], { document, verbatim: false, source: null });
 		if (anchor && isWidget(path)) this.tabs[i].state = anchor;
+		const page = /\.pdf$/i.test(path) && Number(/^page=(\d+)$/.exec(anchor ?? '')?.[1]);
+		if (page) this.goal = { document: path, page };
 		this.#shown = i;
 		this.anchor = anchor;
 		this.keepTabs();

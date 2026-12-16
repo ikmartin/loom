@@ -40,6 +40,12 @@ def test_a_link_opens_a_file_of_the_quilt_or_the_web_and_anything_else_keeps_onl
     chart = 'href="notes/c.html?k=1&amp;m=a%20b#top" data-path="notes/c.html" data-state="?k=1&amp;m=a%20b#top"'
     assert f"<a {chart} data-fragment" in clean('<a data-state="?x" href="c.html?k=1&amp;m=a%20b#top">c</a>')
     assert clean('<a href="b.org?k=1">b</a>') == '<a href="notes/b.org" data-path="notes/b.org">b</a>'
+    for said in ("page=13", "page=0", "page=13&zoom=2", "page=x", "nameddest=a"):
+        held = f' data-fragment="{said}"' if said in ("page=13", "page=0") else ""
+        sent = said.replace("&", "&amp;")
+        got = allow.clean(f'<a href="../refs/b.pdf#{sent}">b</a>', "notes/a.org", {"refs/b.pdf"})
+        assert got == f'<a href="refs/b.pdf#{sent}" data-path="refs/b.pdf"{held}>b</a>'
+    assert "data-fragment" not in clean('<a href="b.org#page=13">b</a>')
     assert clean('<a href="https://example.org/x">w</a>') == (
         '<a href="https://example.org/x" target="_blank" rel="noopener noreferrer">w</a>'
     )

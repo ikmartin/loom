@@ -387,3 +387,59 @@ test('at 720 wide every section of Settings can be reached, the Quilt group’s 
 		expect(b.x >= 0 && b.x + b.width <= 720, name).toBe(true);
 	}
 });
+
+test('a note’s link to a label that names no result goes to its place, as ⌘K does, one only the source has is said, and a link to a page of a PDF opens it there', async ({ page }) => {
+	const at = (label: string, printed: string, n: number, note = '') => ({ labels: [label], printed, number: printed.replace(/\D/g, ''), note, start: { page: n, x: 72, y: 600 } });
+	const labels = [at('sec:walks', 'Section 2', 2, 'Walks'), at('eq:a', '(3)', 3), at('sec:star', 'Notation', 4)];
+	const pages = ['one', 'two', 'three', 'four', 'five', 'six'];
+	const files = { quilt: 'paper', files: [...listing.files, { path: 'refs/b.pdf', opens: 'pdf' }] };
+	await serve(page, { 1: pdf(pages) }, { 1: { ...report, labels } }, new Set(), files, { tabs: [{ path: 'draft.tex', document: true }, { path: 'notes/even.org', document: false }], shown: 0 });
+	await noting(page);
+	const link = (label: string) => `<p><a href="loom:${label}" data-label="${label}" title="${{ 'eq:a': '(3)', 'sec:star': 'Walks in \\(x\\)' }[label] ?? label}">${label}</a></p>`;
+	const to = (n: string) => `<p><a href="refs/b.pdf#page=${n}" data-path="refs/b.pdf" data-fragment="page=${n}">page ${n}</a></p>`;
+	const html = `${['cycle', 'sec:walks', 'eq:a', 'sec:star', 'new'].map(link).join('')}${['3', '5', '99', '0'].map(to).join('')}`;
+	const held = Object.fromEntries(['cycle', 'sec:walks', 'eq:a', 'sec:star', 'new'].map((x) => [x, [['draft.tex', x === 'new' ? '' : x]]]));
+	await page.route('**/api/page?*', (route: Route) => route.fulfill({ json: { html, why: null, message: '', refused: [], labels: held } }));
+	await page.route('**/api/file?*', (route: Route) => route.fulfill({ body: pdf(pages), contentType: 'application/pdf' }));
+	await page.goto('/');
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+	const field = page.getByRole('textbox', { name: 'Page' });
+	const reads = (n: number) => expect(field).toHaveValue(String(n));
+	const note = page.getByRole('tab', { name: 'even.org' });
+	await note.click();
+
+	// a hover card typesets nothing, so what holds a formula is said by its label
+	await expect(page.getByRole('link', { name: 'sec:star' })).toHaveAttribute('aria-description', 'Show sec:star in the paper');
+	await expect(page.getByRole('link', { name: 'eq:a' })).toHaveAttribute('aria-description', 'Show (3) in the paper');
+	for (const [label, n] of [['eq:a', 3], ['sec:walks', 2], ['sec:star', 4]] as const) {
+		await page.getByRole('link', { name: label }).click();
+		await reads(n);
+		await expect(page.locator('.over')).not.toBeAttached();
+		await note.click();
+	}
+	// a result is shown as it is, and a label only the source has is said to be in no PDF yet
+	await page.getByRole('link', { name: 'cycle' }).click();
+	await expect(page.locator('.outline[data-result="1"].found')).toHaveCount(1);
+	await note.click();
+	await page.getByRole('link', { name: 'new' }).click();
+	await expect(page.locator('.over')).toHaveText('No result of draft.tex has the label new, as it last compiled.');
+
+	// ⌘K, by what a reference prints and by a title
+	for (const [said, n] of [['(3)', 3], ['walks', 2]] as const) {
+		await page.keyboard.press('ControlOrMeta+k');
+		await page.getByRole('textbox', { name: 'result to go to' }).fill(said);
+		await page.keyboard.press('Enter');
+		await reads(n);
+	}
+
+	// a PDF opens at the page named, kept within it, again once its tab is open, and otherwise where it was read
+	await note.click();
+	for (const [name, n] of [['page 3', 3], ['page 5', 5], ['page 0', 5], ['page 99', 6], ['page 3', 3]] as const) {
+		await page.getByRole('link', { name }).click();
+		await expect(page.getByRole('tab', { name: 'b.pdf' })).toHaveAttribute('aria-selected', 'true');
+		await reads(n);
+		await note.click();
+	}
+	await page.getByRole('tab', { name: 'b.pdf' }).click();
+	await reads(3);
+});

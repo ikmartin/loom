@@ -375,7 +375,7 @@
 		untrack(() => void refresh());
 	});
 
-	// a PDF of the quilt opens where its tab was last read, else at its first page; the review copy opens where the document stands, and beside it scrolls with it
+	// a PDF of the quilt opens at the page a link names, else where its tab was last read, else at its first page; the review copy opens where the document stands, and beside it scrolls with it
 	$effect(() => {
 		const copied = kind === 'review' ? copy : null;
 		unreadable = false;
@@ -386,7 +386,12 @@
 		file = opened;
 		const at = untrack(() => (copied ? pages?.here() : tab.at));
 		opened.show(copied ? copied.pdf : pdfAtUrl, 1).then(
-			() => at && opened.goTo(at.page, at.y),
+			() => {
+				const page = !copied && ui.goal?.document === tab.path && ui.goal.page;
+				if (!page) return at && opened.goTo(at.page, at.y);
+				ui.goal = null;
+				opened.goToPage(page);
+			},
 			() => {
 				if (file === opened) unreadable = true;
 			}

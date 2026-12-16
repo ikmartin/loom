@@ -83,6 +83,16 @@ def render(q: Path, rel: str = "notes/a.org") -> markup.Page:
 
 
 @needs_emacs
+def test_a_link_to_a_pdf_keeps_its_page(quilt: Path) -> None:
+    (quilt / "refs/b.pdf").write_bytes(b"%PDF")
+    (quilt / "notes/d.org").write_text(
+        "[[file:../refs/b.pdf#page=13][one]] [[../refs/b.pdf#page=13]]\n", encoding="utf-8"
+    )
+    html = render(quilt, "notes/d.org").html or ""
+    assert html.count('data-path="refs/b.pdf" data-fragment="page=13"') == 2
+
+
+@needs_emacs
 def test_a_link_to_an_html_file_keeps_its_query_and_fragment(quilt: Path) -> None:
     (quilt / "notes/w.html").write_text("<p>", encoding="utf-8")
     (quilt / "notes/d.org").write_text("[[file:w.html?k=1&m=2#top][one]] [[./w.html::#two][two]]\n", encoding="utf-8")
