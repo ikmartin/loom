@@ -57,6 +57,15 @@ export function keep(key: string, value: string): void {
 	}
 }
 
+/** Let go what this browser keeps under `key`. */
+export function forget(key: string): void {
+	try {
+		globalThis.localStorage?.removeItem(key);
+	} catch {
+		// nothing was kept
+	}
+}
+
 class Ui {
 	view = $state<View>('docs');
 	/** The column's fold as the person last set it; null before they have, when it follows the window (`narrow`). */

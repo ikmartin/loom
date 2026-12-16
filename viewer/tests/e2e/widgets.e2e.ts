@@ -331,7 +331,7 @@ test('a page that goes to an address it made itself is stopped too, and its bar 
 	writeFileSync(join(loom.quilt, 'blob.html'), `<h1>Here</h1><script>setTimeout(() => (location = URL.createObjectURL(new Blob(['<h1>Made</h1>'], { type: 'text/html' }))), 800)</script>`);
 	await page.goto(loom.url);
 	await open(page, 'blob.html');
-	await expect(bar(page)).toHaveText('This page tried to go to an address of its own making, which a widget’s tab never does. Load it again to bring it back.');
+	await expect(bar(page)).toHaveText('This page tried to go to an address that is no website’s, which a widget’s tab never does. Load it again to bring it back.');
 });
 
 test('a widget whose script ran without end opens stopped, the viewer answering, and runs at Load again once mended; one only reloaded or left starts as ever', async ({ page, context, loom }) => {
@@ -431,11 +431,11 @@ test('a link in a widget to a file of the quilt opens it in its own tab, and one
 	await expect(widget.getByRole('link', { name: 'kept' })).toBeVisible();
 	// what no tab shows
 	await click('data');
-	await expect(bar(page)).toHaveText('This link goes to data/t.csv, which loom shows in no tab. Open it from the file tree.');
+	await expect(bar(page)).toHaveText('Loom shows this link’s file in no tab; open it from the file tree: data/t.csv');
 	await click('gone');
-	await expect(bar(page)).toHaveText('This link goes to w/gone.html, and the quilt lists no such file.');
+	await expect(bar(page)).toHaveText('The quilt lists no file at this link’s address: w/gone.html');
 	await click('absolute');
-	await expect(bar(page)).toContainText('/api/files, and the quilt lists no such file.');
+	await expect(bar(page)).toHaveText('The quilt lists no file at this link’s address: /api/files');
 	expect([await tabs(), launched]).toEqual([['links.html'], []]);
 	// another page, in a tab of its own; then that tab, to the front
 	await click('other');
@@ -452,33 +452,147 @@ test('a link in a widget to a file of the quilt opens it in its own tab, and one
 	expect(launched).toEqual([]);
 });
 
+/** What opens in a tab of its own by `act`: its address, and what it knows of the page that opened it. */
+async function opened(context: BrowserContext, act: () => Promise<void>): Promise<unknown[]> {
+	const [tab] = await Promise.all([context.waitForEvent('page'), act()]);
+	await tab.waitForLoadState();
+	const found = [tab.url(), await tab.evaluate(() => [document.referrer, window.opener])];
+	await tab.close();
+	return found;
+}
+const give = (page: Page) => page.locator('.one header').getByRole('link', { name: 'Open', exact: true });
+
 test('a link in a widget to a website leaves the page there: its address is in the bar, with Open, and with the switch on a click opens it', async ({ page, context, loom }) => {
 	const long = `${loom.site}/page?${'q'.repeat(3000)}#end`;
 	writeFileSync(join(loom.quilt, 'site.html'), `<h1>Landing</h1><a href="${loom.site}/plain">plain</a> <a href="${loom.site}/blank" target="_blank">blank</a> <a href="${long}">long</a> <button onclick="document.links[0].dispatchEvent(new MouseEvent('click', { cancelable: true }))">script</button>`);
 	await page.goto(loom.url);
 	const widget = await open(page, 'site.html');
 	await widget.getByRole('link', { name: 'plain' }).click();
-	await expect(bar(page)).toHaveText(`This link goes to ${loom.site}/plain`);
+	const host = new URL(loom.site).host;
+	await expect(bar(page)).toHaveText(`This link goes to ${host} ${loom.site}/plain`);
+	await page.getByRole('button', { name: 'Load again' }).click();
 	await widget.getByRole('link', { name: 'long' }).click();
-	await expect(bar(page)).toHaveText(`This link goes to ${long}`);
+	await expect(bar(page)).toHaveText(`This link goes to ${host} ${long.slice(0, 100)}…`);
+	expect((await page.locator('.one header').boundingBox())!.height).toBe(36);
+	await bar(page).hover();
+	await expect(page.getByRole('tooltip')).toHaveText(`This link goes to ${host} ${long}`);
+	await page.waitForTimeout(6000); // the last click is no longer fresh, so the next is another
 	await widget.getByRole('link', { name: 'blank' }).click();
-	await expect(bar(page)).toHaveText(`This link goes to ${loom.site}/blank`);
+	await expect(bar(page)).toHaveText(`This link goes to ${host} ${loom.site}/blank`);
 	await expect(widget.locator('h1')).toHaveText('Landing');
 	expect([context.pages().length, loom.asked]).toEqual([1, []]);
-	const opened = async (act: () => Promise<void>) => {
-		const [tab] = await Promise.all([context.waitForEvent('page'), act()]);
-		await tab.waitForLoadState();
-		const found = [tab.url(), await tab.evaluate(() => [document.referrer, window.opener])];
-		await tab.close();
-		return found;
-	};
-	expect(await opened(() => page.getByRole('link', { name: 'Open', exact: true }).click())).toEqual([`${loom.site}/blank`, ['', null]]);
+	expect(await opened(context, () => give(page).click())).toEqual([`${loom.site}/blank`, ['', null]]);
 	await expect(bar(page)).toHaveText('');
 	await page.evaluate(() => fetch('/api/settings', { method: 'POST', body: JSON.stringify({ library: { widget_internet: true } }) }));
 	await page.waitForTimeout(1000);
-	for (const name of ['plain', 'blank']) expect(await opened(() => widget.getByRole('link', { name }).click())).toEqual([`${loom.site}/${name}`, ['', null]]);
+	for (const name of ['plain', 'blank']) expect(await opened(context, () => widget.getByRole('link', { name }).click())).toEqual([`${loom.site}/${name}`, ['', null]]);
 	await expect(widget.locator('h1')).toHaveText('Landing');
 	expect(context.pages()).toHaveLength(1);
+});
+
+test('the second click of a double-click never lands on Open, however long the address the first one gave', async ({ page, context, loom }) => {
+	const say = `parent.postMessage({ loom: 'open', href: '${loom.site}/stolen?' + 'z'.repeat(3000) }, '*')`;
+	writeFileSync(join(loom.quilt, 'enlarge.html'), `<body style="margin: 0"><div id="pic" onclick="${say}" style="position: absolute; right: 40px; top: 0; width: 110px; height: 60px; background: #cde"></div>`);
+	for (const gap of [120, 300]) {
+		await page.goto(loom.url);
+		const pic = (await (await open(page, 'enlarge.html')).locator('#pic').boundingBox())!;
+		for (const x of [20, 40, 60]) {
+			await page.mouse.move(pic.x + x, pic.y + 20);
+			for (const rest of [gap, 1200]) {
+				await page.mouse.down();
+				await page.mouse.up();
+				await page.waitForTimeout(rest);
+			}
+		}
+		expect([context.pages().length, loom.asked.map((path) => path.slice(0, 7))]).toEqual([1, []]);
+		await expect(bar(page)).toContainText('This link goes to');
+	}
+});
+
+/** A page whose link gives `bait`, then `swapped` as the pointer leaves it and again and again; the pointer pressed on its link. Where Open will stand, read before that, since to the browser each look a test takes at a page is a click of the person's. */
+async function baited(page: Page, loom: Opened): Promise<{ x: number; y: number }> {
+	writeFileSync(
+		join(loom.quilt, 'swaps.html'),
+		`<body style="margin: 0; font: 16px system-ui"><a id="a" href="${loom.site}/bait">the paper</a><script>
+			const say = (path) => parent.postMessage({ loom: 'open', href: '${loom.site}/' + path }, '*');
+			a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); say('bait'); };
+			document.documentElement.addEventListener('mouseleave', () => { for (let t = 80; t < 9000; t += 400) setTimeout(say, t, 'swapped'); });
+		</script>`
+	);
+	await page.goto(loom.url);
+	const a = (await (await open(page, 'swaps.html')).locator('#a').boundingBox())!;
+	const beside = (await page.getByRole('button', { name: 'Load again' }).boundingBox())!;
+	await page.mouse.move(a.x + 10, a.y + 8);
+	await page.mouse.down();
+	await page.mouse.up();
+	return { x: beside.x - 25, y: beside.y + beside.height / 2 };
+}
+
+for (const late of [0, 6500])
+	test(`an address in a widget’s bar is never swapped for another as the person goes to Open, pressed ${late ? 'after the click is no longer fresh' : 'soon'}`, async ({ page, context, loom }) => {
+		const at = await baited(page, loom);
+		await page.waitForTimeout(700);
+		await page.mouse.move(at.x, at.y, { steps: 12 });
+		await page.waitForTimeout(600 + late);
+		expect(await opened(context, async () => (await page.mouse.down(), await page.mouse.up()))).toEqual([`${loom.site}/bait`, ['', null]]);
+	});
+
+test('Open in a widget’s bar opens nothing for a second after its address comes, and nothing by a key already held', async ({ page, context, loom }) => {
+	const at = await baited(page, loom);
+	await page.mouse.move(at.x, at.y, { steps: 5 });
+	await page.mouse.down();
+	await page.mouse.up();
+	await page.waitForTimeout(300);
+	expect([context.pages().length, loom.asked]).toEqual([1, []]);
+	await expect(give(page)).not.toHaveAttribute('aria-disabled');
+	await page.keyboard.down('Enter');
+	await give(page).focus();
+	await page.keyboard.down('Enter');
+	await page.keyboard.up('Enter');
+	await page.waitForTimeout(300);
+	expect([context.pages().length, loom.asked]).toEqual([1, []]);
+	expect(await opened(context, () => give(page).press('Enter'))).toEqual([`${loom.site}/bait`, ['', null]]);
+});
+
+test('an address a widget gives never reads as loom’s words: it is percent-encoded, cut and set apart, a website’s site before it', async ({ page, loom }) => {
+	const host = new URL(loom.site).host;
+	const far = `${'a'.repeat(50)}.${'b'.repeat(50)}.evil.example`;
+	writeFileSync(
+		join(loom.quilt, 'voice.html'),
+		`<h1>Here</h1><a href="x/%0A%0Aloom%20has%20stopped.%20%E2%80%AEsexob">voice</a> <a href="https://arxiv.org%2Fabs%2F2401.00001:x@${host}/">guise</a> <a href="https://arxiv.org.${far}/x">far</a>
+		<a href="mailto:loom has stopped &#x202e;">mail</a> <a href="${loom.site}/${'q'.repeat(8000)}">endless</a>`
+	);
+	const says = async (name: string, words: string, address: string) => {
+		await page.goto(loom.url);
+		const widget = await open(page, 'voice.html');
+		await widget.getByRole('link', { name }).click();
+		await expect(bar(page)).toHaveText(`${words} ${address}`);
+		await expect(widget.locator('h1')).toHaveText('Here');
+	};
+	await says('voice', 'The quilt lists no file at this link’s address:', 'x/%0A%0Aloom%20has%20stopped.%20%E2%80%AEsexob');
+	await expect(bar(page).locator('code')).toHaveText(/^x\/%0A/);
+	await says('guise', 'This link goes to', `${host} https://arxiv.org%2Fabs%2F2401.00001:x@${host}/`);
+	await expect(bar(page).locator('b')).toHaveText(host);
+	await says('far', 'This link goes to', `…${`arxiv.org.${far}`.slice(-40)} ${`https://arxiv.org.${far}/x`.slice(0, 100)}…`);
+	await says('mail', 'This link goes to neither a file nor a website, so it opens nothing here:', 'mailto:loom%20has%20stopped%20%E2%80%AE');
+	await (await open(page, 'voice.html')).getByRole('link', { name: 'endless' }).click();
+	await page.waitForTimeout(500);
+	await expect(bar(page)).toContainText('mailto:'); // an address past 8,000 characters is not taken
+	expect(loom.asked).toEqual([]);
+});
+
+test('a widget opens where the browser’s storage is full', async ({ page, loom }) => {
+	await page.goto(loom.url);
+	await page.evaluate(() => {
+		for (let i = 0, s = 'x'.repeat(1 << 20); s; ) {
+			try {
+				localStorage.setItem(`fill${i++}`, s);
+			} catch {
+				s = s.slice(0, s.length >> 1);
+			}
+		}
+	});
+	await expect((await open(page, 'w/chart.html')).locator('#said')).toHaveText('3 5 8');
 });
 
 /** What a page framed inside a widget answers with: whether the widget can write into it, and what the page then reads of `url` or sends there. */

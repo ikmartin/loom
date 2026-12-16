@@ -65,13 +65,14 @@ export const docs = {
 			const others = https.length < sites.length ? ' A widget reaches this quilt’s files and, where you let it, https sites, and nothing else.' : '';
 			return `Kept from reaching ${sites.join(', ')}.${https.length ? ` “${settings.widgets}”, in Settings › Library, would let it${others && ` reach ${https.join(', ')}`}.` : ''}${others}`;
 		},
-		left: (site: string | null) => `This page tried to go to ${site ?? 'an address of its own making'}, which a widget’s tab never does. Load it again to bring it back.`,
-		/** Of a link clicked in the page that opens nothing: one to a website, with Open beside it, one to a file that is not listed, and one to a file that only its own application shows. */
-		site: (href: string) => `This link goes to ${href}`,
+		left: (site: string | null) => `This page tried to go to ${site ?? 'an address that is no website’s'}, which a widget’s tab never does. Load it again to bring it back.`,
+		/** Of a link clicked in the page that opens nothing, each followed by the link's address: one to a website, with Open beside it, one to a file that is not listed, one to a file that only its own application shows, and one to neither a file nor a website, as `mailto:` is. */
+		site: 'This link goes to',
 		open: 'Open',
 		openHint: 'Open this address in a new browser tab',
-		unlisted: (path: string) => `This link goes to ${path}, and the quilt lists no such file.`,
-		untabbed: (path: string) => `This link goes to ${path}, which loom shows in no tab. Open it from the file tree.`,
+		unlisted: 'The quilt lists no file at this link’s address:',
+		untabbed: 'Loom shows this link’s file in no tab; open it from the file tree:',
+		unopened: 'This link goes to neither a file nor a website, so it opens nothing here:',
 		stopped: 'This page kept taking the keyboard from loom, so it was stopped. Load it again to run it.',
 		unfinished: 'This page never finished loading when it was last open, so it was not started: its script may run without end. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page loads again every ten seconds, not at each save.',

@@ -283,8 +283,10 @@ def test_a_browser_s_report_names_the_sites_a_widget_was_kept_from(served: Serve
 
 
 def test_what_is_held_of_the_widgets_opened_is_bounded(tmp_path: Path) -> None:
-    """The last of them, and so many files of each."""
+    """The last of them, so many files of each, and no name longer than a file's."""
     loads = widgets.Loads(tmp_path, lambda: None)
+    loads.asked("long", "x" * (widgets.NAME + 1))
+    assert not loads._held
     for i in range(widgets.LOADS + 10):
         loads.asked(f"l{i}", "a.html")
     for i in range(widgets.FILES + 10):

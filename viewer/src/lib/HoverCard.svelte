@@ -23,6 +23,9 @@
 		box-shadow: var(--float-shadow);
 		font-size: 13px;
 		line-height: 1.45;
+		overflow-wrap: anywhere;
+		max-height: 80vh;
+		overflow: hidden;
 		pointer-events: none;
 	}
 </style>

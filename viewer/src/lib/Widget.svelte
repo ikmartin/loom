@@ -1,10 +1,10 @@
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
-	import { ui, type DocsTab } from './ui.svelte';
+	import { forget, keep, kept, ui, type DocsTab } from './ui.svelte';
 	import { docs } from './words/docs';
 
 	const words = docs.widget;
@@ -22,6 +22,10 @@
 	const MADE = 'made';
 	/** Milliseconds a page runs past its load before it counts as started. */
 	const SETTLED = 1000;
+	/** Milliseconds Open stays still once its address is there, so that no click or key already under way opens it; for how long after one address the page gives no other, longer than a browser holds a click to be fresh, so one click gives one address; and the longest address taken, in characters. */
+	const STILL = 1000;
+	const CLICK = 5500;
+	const LONGEST = 8000;
 
 	let { tab, now, listing = null }: { tab: DocsTab; now: State | null; listing?: Listing | null } = $props();
 	let frame = $state<HTMLIFrameElement>();
@@ -30,8 +34,11 @@
 	let src = $state('');
 	/** The site the page tried to go to, which left its frame empty, or `MADE` for an address with no site, as a `blob:` is, of which each browser gives something else. */
 	let left = $state('');
-	/** What the bar says of the link last clicked that opened nothing, and, of one to a website, its address. */
-	let link = $state<{ says: string; href?: string } | null>(null);
+	/** What the bar says of the link last clicked that opened nothing: loom's words, its address, and, of one to a website, the site and what Open opens; `ready` once Open may open it, and `given` when it came. */
+	let link = $state<{ says: string; address: string; host?: string; href?: string } | null>(null);
+	let ready = $state(false);
+	let given = 0;
+	let arming: ReturnType<typeof setTimeout> | undefined;
 	/** Whether the page loads once each `REST`, its files saved again and again, and whether one was saved since it last did. */
 	let waiting = $state(false);
 	let dirty = false;
@@ -47,8 +54,9 @@
 	const internet = $derived(now?.widgets?.internet ?? false);
 	const told = $derived(now?.widgets?.loads[load]);
 	const saved = $derived(told?.saved ?? 0);
+	const shown = $derived(stopped || left ? null : link);
 	const said = $derived(
-		stopped ? stopped : left ? (moved() ? words.moved : words.left(left === MADE ? null : left)) : link ? link.says : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
+		stopped ? stopped : left ? (moved() ? words.moved : words.left(left === MADE ? null : left)) : link ? [link.says, link.host, link.address].filter(Boolean).join(' ') : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
 	);
 
 	/** Whether loom serve started again since this page of the viewer came, whose policy frames the widgets of the one before alone. */
@@ -62,9 +70,9 @@
 	let settling: ReturnType<typeof setTimeout> | undefined;
 	function start(): void {
 		clearTimeout(settling);
-		localStorage.setItem(starting, '1');
+		keep(starting, '1');
 	}
-	const started = () => localStorage.removeItem(starting);
+	const started = () => forget(starting);
 
 	/** Open the page in a new frame. */
 	function begin(): void {
@@ -83,10 +91,15 @@
 		void [internet, tab.path, tab.state];
 		if (!at) return;
 		untrack(() => {
-			if (!src && localStorage.getItem(starting)) stopped = words.unfinished;
+			if (!src && kept(starting)) stopped = words.unfinished;
 			else begin();
 		});
 	});
+
+	/** At most `most` characters of an address: its beginning, or, of a site's name, its end, where whose it is stands. */
+	const cut = (s: string, most: number) => (s.length <= Math.abs(most) ? s : most > 0 ? `${s.slice(0, most)}…` : `…${s.slice(most)}`);
+	const SHOWN = 100;
+	const HOST = -40;
 
 	function decode(said: string): string {
 		try {
@@ -96,23 +109,40 @@
 		}
 	}
 
-	/** Open what a link clicked in the page leads to, or say in the bar why nothing opens. */
-	function follow(href: string): void {
-		if (!URL.canParse(href)) return;
-		const to = new URL(href);
+	/** Give a link's address in the bar after `says`, percent-encoded so that it reads as nothing of loom's; `site` where it is a website's, which Open then opens. Refused while an address the same click may have given stands, so none takes its place as the person goes to Open. */
+	function give(says: string, address: string, site?: URL): void {
+		if (Date.now() - given < CLICK) return;
+		link = { says, address: address.replace(/[^!-~]/gu, encodeURIComponent), host: site?.host, href: site?.href };
+		if (!site) return;
+		given = Date.now();
+		ready = false;
+		clearTimeout(arming);
+		arming = setTimeout(() => (ready = true), STILL);
+	}
+
+	/** Let the address in the bar go, at the person's word. */
+	function dismiss(): void {
 		link = null;
+		given = 0;
+	}
+
+	/** Open what a link clicked in the page leads to, or say in the bar why nothing opens. */
+	function follow(href: unknown): void {
+		if (typeof href !== 'string' || href.length > LONGEST || !URL.canParse(href)) return;
+		const to = new URL(href);
+		if (!/^https?:$/.test(to.protocol)) return give(words.unopened, to.href);
 		if (![new URL(at).origin, location.origin].includes(to.origin)) {
-			if (!/^https?:$/.test(to.protocol)) return;
 			if (internet) window.open(to.href, '_blank', 'noopener,noreferrer');
-			else link = { says: words.site(to.href), href: to.href };
+			else give(words.site, to.href, to);
 			return;
 		}
 		const own = `${at}/${load}/`;
-		let path = decode(to.href.startsWith(own) ? to.pathname.split('/').slice(3).join('/') : to.pathname);
+		const asked = to.href.startsWith(own) ? to.pathname.split('/').slice(3).join('/') : to.pathname;
+		let path = decode(asked);
 		if (!path || path.endsWith('/')) path += 'index.html';
 		const f = listing?.files.find((x) => x.path === path);
-		if (!f) link = { says: words.unlisted(path) };
-		else if (!f.opens || f.opens === 'app') link = { says: words.untabbed(path) };
+		if (!f) give(words.unlisted, asked);
+		else if (!f.opens || f.opens === 'app') give(words.untabbed, asked);
 		else ui.choose(f, f.opens === 'widget' ? to.search + to.hash || null : decode(to.hash.slice(1)) || null);
 	}
 
@@ -152,7 +182,7 @@
 		timer = undefined;
 		dirty = waiting = false;
 		loads = [];
-		link = null;
+		dismiss();
 		again();
 	}
 
@@ -183,8 +213,8 @@
 		const heard = (e: MessageEvent) => {
 			if (!frame || e.source !== frame.contentWindow) return;
 			if (e.data === AGAIN) return clearTimeout(answer);
-			// its word for a link is taken only just after the person clicked or pressed a key in it, which the browser vouches for, and only to show a listed file or, with the internet on, a website in a tab: never to start an application
-			if (e.data?.loom === 'open' && inside && document.activeElement === frame && navigator.userActivation?.isActive) follow(String(e.data.href));
+			// its word for a link is taken only while the keyboard is in it and a click or key of the person's is fresh, which the browser vouches for without saying where it fell: in the page, or in loom just before the pointer came to rest on the page. So it is taken only to show a listed file or an address or, with the internet on, a website in a tab: never to start an application
+			if (e.data?.loom === 'open' && inside && document.activeElement === frame && navigator.userActivation?.isActive) follow(e.data.href);
 		};
 		const refused = (e: SecurityPolicyViolationEvent) => e.effectiveDirective === 'frame-src' && (left = /^\w+:\/\/[^/]+/.exec(e.blockedURI)?.[0] ?? MADE);
 		focused();
@@ -198,6 +228,7 @@
 		window.addEventListener('pagehide', leave);
 		return () => {
 			clearTimeout(settling);
+			clearTimeout(arming);
 			leave();
 			window.removeEventListener('pagehide', leave);
 			clearInterval(watch);
@@ -215,9 +246,16 @@
 
 <div class="one" data-tab={tab.path}>
 	<header bind:this={bar} tabindex="-1">
-		<span class="said" class:whole={link && said === link.says} role="status" use:hovercard={{ text: said, delay: QUICK, when: () => !!said && said !== link?.says }}>{said}</span>
-		{#if link?.href && said === link.says}
-			<a class="open" href={link.href} target="_blank" rel="noopener noreferrer" use:hovercard={{ text: words.openHint, delay: QUICK }} onclick={() => setTimeout(() => (link = null))}>{words.open}</a>
+		<span class="said" role="status" use:hovercard={{ text: said, delay: QUICK, when: () => !!said }}>
+			{#if shown}{shown.says} {#if shown.host}<b>{cut(shown.host, HOST)}</b>{' '}{/if}<code>{cut(shown.address, SHOWN)}</code>{:else}{said}{/if}
+		</span>
+		{#if shown?.href}
+			{#if ready}
+				<!-- a key held since before it was here repeats, and opens nothing -->
+				<a class="open" href={shown.href} target="_blank" rel="noopener noreferrer" use:hovercard={{ text: words.openHint, delay: QUICK }} onkeydown={(e) => e.repeat && e.preventDefault()} onclick={() => setTimeout(dismiss)}>{words.open}</a>
+			{:else}
+				<span class="open" role="link" aria-disabled="true">{words.open}</span>
+			{/if}
 		{/if}
 		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={asked}><Icon name="again" /></button>
 		<a class="icon-button" href={`/api/widget?${new URLSearchParams({ path: tab.path, state: tab.state ?? '' })}`} target="_blank" rel="noopener" aria-label={words.out} use:hovercard={{ text: words.outHint, delay: QUICK }}><Icon name="out" /></a>
@@ -238,7 +276,7 @@
 		gap: var(--gap-tight);
 		flex: none;
 		box-sizing: border-box;
-		min-height: 36px;
+		height: 36px;
 		padding: 0 var(--gap) 0 var(--gap-wide);
 		border-bottom: 1px solid var(--rule);
 		background: var(--paper);
@@ -253,15 +291,17 @@
 		font-size: 12.5px;
 		color: var(--state-stale);
 	}
-	/* a link's address is given whole, however long */
-	.whole {
-		max-height: 8em;
-		margin: 6px 0;
-		overflow: auto;
-		overflow-wrap: anywhere;
-		white-space: normal;
-		user-select: text;
+	/* the page's words, set apart from loom's */
+	.said b,
+	.said code {
+		font-family: var(--mono);
+		font-size: 12px;
 		color: var(--ink);
+	}
+	.said code {
+		padding: 2px 5px;
+		background: var(--neutral-wash);
+		border-radius: var(--rad-control);
 	}
 	.open {
 		flex: none;
@@ -272,7 +312,11 @@
 		border: 1px solid var(--rule);
 		border-radius: var(--rad-control);
 	}
-	.open:hover {
+	.open[aria-disabled] {
+		color: var(--ink-faint);
+		cursor: default;
+	}
+	a.open:hover {
 		background: var(--neutral-wash);
 	}
 	/* light and dark are the computer's, as in a browser tab, whichever the viewer shows: Safari tells the page this scheme, and a page that names none stands on white */

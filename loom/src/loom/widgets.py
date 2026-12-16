@@ -28,14 +28,14 @@ SUFFIXES = (".html", ".htm")
 SANDBOX = "allow-scripts allow-same-origin allow-forms"
 #: Seconds a look at the quilt's files is held, so a page of many files walks the quilt once.
 HELD = 1.0
-#: The most loads followed, files of one, sites named of one, and bytes of a browser's report.
-LOADS, FILES, SITES, REPORT = 64, 2000, 8, 1 << 16
-#: Appended to a page shown in a frame. At the viewer's word it says it heard and loads itself again, which keeps its scroll as no other page can; and a link the person clicks, where the page left the click alone, it hands to the viewer, as a frame may neither leave for a website nor open a tab. One within the page itself, its `?…` and `#…` aside, stays in place, as does one into a frame of the page's own; a link in a frame inside the page, or in a browser tab of its own, is left to the browser.
+#: The most loads followed, files of one, characters of a file's name, sites named of one, and bytes of a browser's report.
+LOADS, FILES, NAME, SITES, REPORT = 64, 2000, 1000, 8, 1 << 16
+#: Appended to a page shown in a frame. At the viewer's word it says it heard and loads itself again, which keeps its scroll as no other page can; and a link the person clicks, where the page left the click alone, it hands to the viewer, as a frame may neither leave for a website nor open a tab, and one to an address such as `mailto:` would leave it empty. One within the page itself, its `?…` and `#…` aside, stays in place, as does one into a frame of the page's own; a link in a frame inside the page, or in a browser tab of its own, is left to the browser.
 _BRIDGE = b"""<script>{document.currentScript.remove();
 addEventListener("message",e=>{if(e.source===parent&&e.data==="loom:again"){parent.postMessage(e.data,"*");location.reload()}});
 if(parent===top&&location.pathname.split("/")[2]!=="tab")addEventListener("click",e=>{const a=e.isTrusted&&!e.defaultPrevented&&e.composedPath().find(n=>n.matches?.("a[href],area[href]"));
 let to;try{to=new URL(a.getAttribute("href"),a.baseURI)}catch{return}const t=a.getAttribute("target");
-if(!/^https?:$/.test(to.protocol)||[...document.querySelectorAll("iframe,frame")].some(f=>t&&f.name===t))return;
+if(/^(javascript|blob|data|about):$/.test(to.protocol)||[...document.querySelectorAll("iframe,frame")].some(f=>t&&f.name===t))return;
 if(to.origin+to.pathname===location.origin+location.pathname){if(t){e.preventDefault();location.href=to}return}
 e.preventDefault();parent.postMessage({loom:"open",href:to.href},"*")})}</script>"""
 _LOAD = re.compile(r"/([a-z0-9]{1,16})(?:/(.*))?", re.S)
@@ -88,7 +88,9 @@ class Loads:
         self._held: dict[str, Load] = {}
 
     def asked(self, name: str, rel: str) -> None:
-        """Hold that load `name` asks for the file `rel`, before it is read; the page it began at, asked for again, begins it anew."""
+        """Hold that load `name` asks for the file `rel`, before it is read; the page it began at, asked for again, begins it anew. A name longer than any file's is not held, since a page may ask for thousands."""
+        if len(rel) > NAME:
+            return
         stamp = _stamp(self._quilt / rel)
         with self._lock:
             load = self._held.pop(name, None) or Load(page=rel)
