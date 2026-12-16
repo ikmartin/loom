@@ -330,11 +330,12 @@ def read(quilt: Path) -> Records:
     Returns
     -------
     Records
-        A line that does not read (unknown event or field, malformed id, an event on no record) and an id filed twice are problems; neither changes a record, and an id filed twice is left out, a reply's aside, whose first line stands. A blank line is none.
+        A line that does not read (unknown event or field, malformed id, an event on no record) and an id filed twice are problems; neither changes a record, and an id filed twice is left out, a reply's aside, whose first line stands. A blank line is none, nor is a reply's line a merge repeated.
     """
     out = Records({}, {}, [])
     twice: set[str] = set()
     became: dict[str, set[str]] = {}
+    lines_of: dict[tuple[str, str], Any] = {}  # each reply's line, by its record and its id
     for log, prefix in ((COMMENTS, "m"), (SUGGESTIONS, "s"), (TASKS, "t")):
         try:
             lines = door.lines(quilt / log)
@@ -382,8 +383,10 @@ def read(quilt: Path) -> Records:
                         raise ValueError(f"a malformed id {e[REPLY]!r}")
                     said = _said(e, str(e.get(REPLY, len(filed))))
                     if said.id in filed:
+                        if lines_of[rid, said.id] == e:
+                            continue
                         raise ValueError(f"reply {said.id} of {rid} filed twice; the first stands")
-                    filed[said.id] = said
+                    filed[said.id], lines_of[rid, said.id] = said, e
                     r, theirs = held[rid], FOR in e or e["by"] == PERSON
                     if log == COMMENTS and theirs and r.resolved and not r.deleted and r.closing.by != PERSON:
                         r = _opened(r)

@@ -486,9 +486,13 @@ def test_a_reply_sent_again_is_filed_once_and_answered_with_what_was_filed(q: Qu
     assert record(session, "/api/reply", asked)[0] == 409
     for bad in ("r-ABCDEFGH", "r-abc", "m-abcdefgh", 3, ["r-abcdefgh"]):
         assert record(session, "/api/reply", {**asked, "reply": bad})[0] == 400
-    # a merge that keeps one line twice leaves one reply, and says so
-    records.door.append(q.root / records.COMMENTS, {"id": rid, **_event(PERSON, "replied", body="Not yet.", reply="r-abcdefgh")})  # fmt: skip
-    assert "Not yet." not in [x.body for x in records.read(q.root).comments[rid].thread]
+    # a merge that keeps one line twice leaves one reply, and is no problem; another line of the same id is one
+    [line] = [e for e in logged(q, records.COMMENTS) if e["id"] == rid and e["event"] == "replied"]
+    thread = records.read(q.root).comments[rid].thread
+    records.door.append(q.root / records.COMMENTS, line)
+    assert records.read(q.root).comments[rid].thread == thread and records.read(q.root).problems == []
+    records.door.append(q.root / records.COMMENTS, {**line, "body": "Other."})
+    assert records.read(q.root).comments[rid].thread == thread
     assert records.read(q.root).problems[-1].endswith("filed twice; the first stands")
     # an agent's command draws its own
     run(q, "comment", "--reply", rid, "--says", "Then why?")
