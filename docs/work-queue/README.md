@@ -58,7 +58,8 @@ Several triggers below are numbers loom already prints. That is the property to 
 | [WQ-83](WQ-83-the-words-being-written-on-in-a-pdf.md) | the highlight of the words being written on, in a PDF | viewer | the author sees the highlight off its words while writing a comment on a PDF |
 | [WQ-84](WQ-84-role-files-loom-lost-track-of.md) | role files renamed, copied or linked, whose line of loom's it no longer knows | loom | the person says a role kept a line loom wrote, or lost one of their own, after they changed who starts with loom's orientation |
 | [WQ-85](WQ-85-what-a-text-or-image-tab-leaves-out.md) | a greyed row that goes stale, UTF-16, and an image at its own size | loom, viewer | the person says that a file they can read elsewhere is greyed or unreadable in loom, or that they can't make out an image |
+| [WQ-86](WQ-86-labels-named-wrongly.md) | a label called by the wrong name or number, and links that don't open | loom | the person sees a link named wrongly, or one that doesn't open |
 
-Thirty-eight active, seven slots of headroom.
+Thirty-nine active, six slots of headroom.
 
 Every item above has an observable trigger, which is the rule. The rule does not catch a second failure: **a trigger that is observable and will never be observed is a polite way of saying no.** Such an item looks like a plan and is actually a decline, which is worse than an empty queue because it suggests work is coming. So each review asks two questions, not one — is the trigger checkable, and will it ever fire? Five items failed the second on 2026-09-16 and were closed for it; their reasons are in [closed.md](closed.md), and their ids are retired rather than reused.
