@@ -132,7 +132,7 @@ def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) 
         if ref is not None and ref.id in theirs:
             other = None if _states(_entry(ref.body), e) or _alike(_entry(ref.body), e) else ref
         elif ref is not None and own and ref.id in first:
-            other = None if any(_still(x, e) for x in (first[ref.id], _entry(ref.body))) else ref
+            other = None if _still(first[ref.id], _entry(ref.body), e) else ref
         ref = None if other else ref
         hand = [ref] if ref else [w for i in bib.ids(e).items() for w in by_hand.get(i, ())] if by_hand else []
         at = next((w for w in hand if w.id in theirs and _states(_entry(w.body), e)), None)
@@ -195,11 +195,12 @@ def _alike(held: bib.Entry, e: bib.Entry) -> bool:
     return len(_versions(held, e)) < 2 and alike.same(held, e)
 
 
-def _still(was: bib.Entry, e: bib.Entry) -> bool:
-    """Whether `e` is still the paper `was` is: it states an identifier of it, in any version, or is alike."""
+def _still(first: bib.Entry, last: bib.Entry, e: bib.Entry) -> bool:
+    """Whether an entry is still of the work it took over, the person's own entry of which is `first` and its text as last gathered `last`: it states an identifier of either, in any version, or is alike, its title and first author alone enough against `last`, whose DOI or number it may correct."""
     from loom.library import alike
 
-    return bool(bib.ids(was).items() & bib.ids(e).items()) or alike.same(was, e)
+    states = any(bib.ids(x).items() & bib.ids(e).items() for x in (first, last))
+    return states or alike.same(first, e) or alike.same(last, e, followed=True)
 
 
 def _versions(*entries: bib.Entry) -> set[str]:

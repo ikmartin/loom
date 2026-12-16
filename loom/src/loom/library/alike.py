@@ -33,13 +33,13 @@ def title(text: str) -> str:
     return find.plain(re.sub(r"(?<!\\)[<>=+/|*^_]", lambda m: f" {SIGNS[m[0]]} ", text), commands=False)
 
 
-def same(a: bib.Entry, b: bib.Entry, *, named: bool = False) -> bool:
+def same(a: bib.Entry, b: bib.Entry, *, named: bool = False, followed: bool = False) -> bool:
     """Whether two entries have one title and first author, and neither a DOI nor an arXiv number that differs.
 
-    An entry naming no author, or no title, says nothing against the first author; with `named`, both must name one. An initial agrees with the name it begins, and a given name one of them leaves out says nothing.
+    An entry naming no author, or no title, says nothing against the first author; with `named`, both must name one. An initial agrees with the name it begins, and a given name one of them leaves out says nothing. With `followed`, the two are one entry of a `.bib` before and after an edit, where another DOI or number is a correction.
     """
     ids = bib.ids(b)
-    if any(ids.get(k, v) != v for k, v in bib.ids(a).items()):
+    if not followed and any(ids.get(k, v) != v for k, v in bib.ids(a).items()):
         return False
     one = title(a.fields.get("title", ""))
     if not one or one != title(b.fields.get("title", "")):

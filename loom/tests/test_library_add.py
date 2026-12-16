@@ -339,16 +339,19 @@ def test_a_work_taken_over_comes_back_when_its_key_is_another_paper_s(tmp_path: 
 def test_an_entry_still_of_the_paper_by_its_title_keeps_what_the_work_said(tmp_path: Path) -> None:
     quilt, out = _document(tmp_path, "@article{Kov, title={Towers}, author={Okafor, N.}, doi={10.1/x}}\n")
     _add(quilt, add.read(quilt, "@article{g, title={Towers}, author={Okafor, Ngozi}, journal={arXiv preprint arXiv:2401.07777}, doi={10.1/x}}")[0])  # fmt: skip
-    for doi in ("doi={10.1/x}", "", "doi={10.1/new}, eprint={2401.07777v2}"):
+    for doi in ("doi={10.1/x}", "", "doi={10.1/new}"):
         (quilt / "refs.bib").write_text(f"@article{{Kov, title={{{{T}}owers}}, author={{Okafor, N.}}, {doi}}}\n")
         gather.gather(quilt, {"main.tex": out})
         (work,) = store.load(quilt).works()
-        assert bib.ids(bib.read(work.body)[0])["arxiv"] == "2401.07777"
+        assert bib.arxiv(bib.read(work.body)[0]) == "2401.07777" and "eprint = {2401.07777}" in work.body
     assert add.read(quilt, "2401.07777")[0]["held"]["by"] == "arxiv"
-    # another DOI, and no number that says it is this paper, is another paper's
-    (quilt / "refs.bib").write_text("@article{Kov, title={Towers}, author={Okafor, N.}, doi={10.1/other}}\n")
+    # its number corrected is its own still, and another entry beside it with another DOI another work's
+    corrected = "@article{Kov, title={Towers}, author={Okafor, N.}, eprint={2401.08888}, doi={10.1/new}}\n"
+    (quilt / "refs.bib").write_text(corrected + "@article{Kov2, title={Towers}, author={Okafor, N.}, doi={10.1/x}}\n")
     gather.gather(quilt, {"main.tex": out})
-    assert sorted(k for _, k in _works(quilt)) == ["Kov", "g"]
+    lib = store.load(quilt)
+    assert lib.reference("Kov") == Node(work.id, "reference", corrected) and len(lib.works()) == 2
+    assert gather.gather(quilt, {"main.tex": out}) == []
 
 
 @pytest.mark.parametrize("taken", [True, False])
