@@ -131,13 +131,17 @@ def test_loom_resolve_answers_from_the_last_good_compile_and_the_source_as_it_st
     assert "Uses 1 result:\n  Lemma 1.2 (Key $|x|$ bound)  lem:b\nCites no work.\n" in out
     text = (quilt / "amsart.tex").read_text()
     (quilt / "amsart.tex").write_text(text.replace("A wrapped theorem", "A wrapped theorem, edited"))
-    code, out, _ = run(quilt, "thm:A")
-    assert code == 0 and "  changed since the last good compile, whose number it keeps\n" in out
+    code, out, _ = run(quilt, "thm:A")  # compiled again first
+    assert code == 0 and "  compiled: as the last good compile read it\n" in out
     assert "A wrapped theorem, edited" in out
     (quilt / "amsart.tex").write_text(text.replace("A wrapped theorem", "\\nosuchmacro A wrapped theorem"))
     assert not Build(quilt, "amsart.tex").compile().ok
     code, out, _ = run(quilt, "Theorem", "A")
-    assert code == 0 and "  changed since the last good compile" in out and "\\nosuchmacro A wrapped" in out
+    assert (
+        code == 0
+        and "  changed since the last good compile, whose number it keeps\n" in out
+        and "\\nosuchmacro A wrapped" in out
+    )
 
 
 @needs_tex
@@ -164,17 +168,14 @@ def test_loom_resolve_takes_the_head_a_paper_naming_its_theorems_by_macros_print
     assert "Uses 1 result:\n  Theorem 1.1  thm:main\n" in out
 
 
-def test_loom_resolve_without_a_compile_says_to_serve_the_quilt_and_writes_nothing(
-    tmp_path: Path, isolated_home: Path
-) -> None:
+@needs_tex
+def test_loom_resolve_without_a_compile_makes_one_and_writes_nothing_beside_the_paper(tmp_path: Path) -> None:
     q = fresh(DOCS / "amsart.tex", tmp_path / "q", "amsart")
-    code, _, err = run(q, "Theorem", "A")
+    code, out, err = run(q, "Theorem", "A")
     assert (
-        code == 1
-        and err
-        == "Error: no compile of amsart.tex has reported its results yet: loom serve compiles it while the person has it open in the viewer\n"
+        code == 0 and out.startswith("Theorem A, amsart.tex lines 41–43\n") and "\nloom: compiled amsart.tex in" in err
     )
-    assert not any(isolated_home.iterdir()) and sorted(p.name for p in q.iterdir()) == ["amsart.tex"]
+    assert sorted(p.name for p in q.iterdir()) == ["amsart.tex"]
 
 
 @needs_pdflatex

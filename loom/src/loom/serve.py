@@ -51,7 +51,7 @@ from loom import resolve as resolving
 from loom.library import api as library
 from loom.library import confirm as library_confirm
 from loom.library import gather, store
-from loom.tex import Build, Outcome
+from loom.tex import TEXS, Build, Outcome
 
 #: The port `loom serve` listens on unless told otherwise; apart from v0.1's.
 DEFAULT_PORT = 8930
@@ -104,8 +104,6 @@ QUOTED = 8000
 TABS, TABS_SIZE = "/api/tabs", 1 << 18
 #: The looks in a row at which an open document is missing, or begins no document, before loom says so: an editor may replace a file by taking it away first.
 MISSED = 3
-#: What TeX and BibTeX read, so that one added beside a document may change what it prints.
-TEXS = (".tex", ".sty", ".cls", ".bib", ".bst", ".bbl", ".def", ".cfg")
 #: The POST that compiles the review copy and answers with its PDF (`loom.review`).
 REVIEW = "/api/review"
 #: Who files and keeps through the viewer; their name goes beside it (`records.signed`).
@@ -156,6 +154,7 @@ class Doc:
         self.build = build
         self.last: Outcome | None = None
         self.compiling = self.halted = self.open = False
+        self.known: int | None = 0  # the PDF's version after this server's last compile, None for no PDF; 0 before one
         self.wanted = 0  # its place in the queue, 0 for none
         self.engine = ""
         self.reviewed = 1
@@ -276,7 +275,7 @@ class Viewer:
 class Session:
     """The quilt's documents, the compiles of those a viewer has open, and what the viewers are told.
 
-    A document is compiled when a viewer opens it (`attend`) and after a save of a file it reads, seen by a look at its folder every `poll` seconds; one nobody has open is not looked at. One compile runs at a time, that of a document on screen first, for which another's is stopped and asked again; one asked for while it runs runs once after it, however often it was asked. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change a viewer is told of raises `version`: a document's, a file or folder added to the quilt, removed or renamed, seen every `look` seconds, a markup file saved, a record written, a setting changed, which the session follows (`settle`).
+    A document is compiled when a viewer opens it (`attend`) and after a save of a file it reads, seen by a look at its folder every `poll` seconds; one nobody has open is not looked at. One compile runs at a time, that of a document on screen first, for which another's is stopped and asked again; one asked for while it runs runs once after it, however often it was asked; one a command is making is waited for (`tex.LOCK`), and one a command made of an open document is taken as this server's own. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change a viewer is told of raises `version`: a document's, a file or folder added to the quilt, removed or renamed, seen every `look` seconds, a markup file saved, a record written, a setting changed, which the session follows (`settle`).
 
     Parameters
     ----------
@@ -558,6 +557,8 @@ class Session:
                     self._changed()
                 continue
             self._missed[name] = 0
+            if not (doc.compiling or doc.wanted) and doc.version() != doc.known:  # a command compiled it
+                self.want(name)
             folder = PurePosixPath(name).parent
             now = looked[folder] = looked[folder] if folder in looked else doc.build.files()
             changed = {f for f in {*now, *doc.seen} if now.get(f) != doc.seen.get(f)}
@@ -626,11 +627,12 @@ class Session:
             build = doc.build
             doc.engine = quiltfile.engine(self.quilt, build.document)
             try:
-                outcome = build.compile()
+                foreign = doc.known != 0 and doc.version() != doc.known
+                outcome = build.compile(anew=False) if foreign else build.compile()
             except OSError as exc:
                 outcome = Outcome(False, 0.0, f"loom could not compile: {exc}")
             with self._cond:
-                self._running, doc.compiling = None, False
+                self._running, doc.compiling, doc.known = None, False, doc.version()
                 if spent := doc.halted and not outcome.ok:  # stopped for another, or closed
                     doc.wanted = doc.wanted or (next(self._asks) if doc.open else 0)
                 else:
@@ -1490,10 +1492,8 @@ def printed(path: Path, report: texreport.Report) -> dict[str, dict[str, str]]:
 def say(document: str, outcome: Outcome) -> None:
     """Print a document's compile's outcome for the person running the server: its time, or TeX's error where it failed."""
     if outcome.ok:
-        print(
-            f"{document}: compiled in {outcome.seconds:.1f} s" + ("" if outcome.new_pdf else ", nothing changed"),
-            file=sys.stderr,
-        )
+        took = f"in {outcome.seconds:.1f} s" + ("" if outcome.new_pdf else ", nothing changed")
+        print(f"{document}: compiled {'by another loom' if outcome.by_another else took}", file=sys.stderr)
         return
     where = f" ({outcome.file}, line {outcome.line})" if outcome.file and outcome.line else ""
     print(f"{document}: did not compile{where}:\n  " + outcome.message.replace("\n", "\n  "), file=sys.stderr)

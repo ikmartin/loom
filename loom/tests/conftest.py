@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from loom import quiltfile, tex
 from loom.cli import AGENT_MARKERS
 from loom.serve import Session, shown
 
@@ -31,6 +33,12 @@ def isolated_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.
         if name.endswith("INPUTS") or name in AGENT_MARKERS:
             monkeypatch.delenv(name)
     return home
+
+
+def stands(quilt: Path, document: str, out: Path) -> None:
+    """Say of the compile a test wrote by hand in `out` that it is of the document as it stands, as `tex.Build.compile` says of its own, so that no command compiles it again."""
+    (out / tex.ENGINE).write_text(quiltfile.engine(quilt, document))
+    (out / tex.MADE).write_text(json.dumps(tex.Build(quilt, document).files()))
 
 
 def serving(build: Any, *documents: str, **how: Any) -> Session:

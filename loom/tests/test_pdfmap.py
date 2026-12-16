@@ -251,7 +251,7 @@ class Served:
     def inputs(self) -> set[str]:
         return {"main.tex"}
 
-    def compile(self) -> Outcome:
+    def compile(self, **how: object) -> Outcome:
         return Outcome(True, 0.0)
 
     def stop(self) -> None:

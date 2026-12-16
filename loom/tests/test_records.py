@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import needs_tex, serving
+from conftest import needs_tex, serving, stands
 from loom import door, records
 from loom.records import Refused
 from loom.serve import listen
@@ -77,6 +77,7 @@ class Quilt:
             elif "\\end{lemma}" in line:
                 out.append(f"end|{n}|{i}")
         (run / self.document).with_suffix(".loom").write_text("\n".join(out) + "\n")
+        stands(self.root, self.document, run)
         records.carry(self.root, self.document)(self.out if self.out.is_dir() else None, run)
         shutil.rmtree(self.out, ignore_errors=True)
         run.rename(self.out)
@@ -523,7 +524,7 @@ class Served:
     def inputs(self) -> set[str]:
         return set()
 
-    def compile(self) -> Outcome:
+    def compile(self, **how: object) -> Outcome:
         return Outcome(True, 0.0)
 
     def stop(self) -> None:

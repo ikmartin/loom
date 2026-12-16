@@ -7,7 +7,7 @@ from pathlib import Path
 import click
 
 from loom import documents, records
-from loom.cli import AGENT, QUILT, _document, _Group, _quilt, _say
+from loom.cli import AGENT, QUILT, _compiled, _document, _Group, _quilt, _say
 from loom.library import confirm, find, node, store, tasks
 from loom.library.node import Node
 
@@ -118,7 +118,7 @@ def search(words: tuple[str, ...], work: str, taxon: str, proofs: bool, quilt: P
 @_QUILT
 @click.option("--document", metavar="FILE", help="One document, a .tex file of the quilt that begins one. Default: every document.")  # fmt: skip
 def rests(quilt: Path, document: str | None) -> None:
-    """What the quilt's documents rest on in the library, as the last good compile of each cites it: each work cited and each result a citation locates (\\cite[Lemma 2.1]{key}), with where, and which are stubs, whose text has not been read."""
+    """What the quilt's documents rest on in the library, as the last good compile of each cites it: each work cited and each result a citation locates (\\cite[Lemma 2.1]{key}), with where, and which are stubs, whose text has not been read. A document that has no compile here, or whose files changed since, is compiled first."""
     from loom import texreport
     from loom.tex import Build
 
@@ -129,9 +129,10 @@ def rests(quilt: Path, document: str | None) -> None:
         raise click.UsageError(f"no .tex file in {quilt} begins a document")
     lib = store.load(quilt)
     for d in asked:
-        build = Build(quilt, d)
+        build, why = Build(quilt, d), _compiled(quilt, d)
+        if why:
+            click.echo(why + ("\nThis answers from its last good compile." if build.report.is_file() else ""), err=True)
         if not build.report.is_file():
-            click.echo(f"No compile of {d} has reported its citations yet: loom serve compiles it while the person has it open.", err=True)  # fmt: skip
             continue
         got = find.rests(quilt, texreport.read(build.report), lib)
         if not got:

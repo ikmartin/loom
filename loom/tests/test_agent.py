@@ -18,7 +18,7 @@ from conftest import serving
 from loom import cli, confirmations, records, resolve
 from loom.cli import AGENT, AGENT_COMMANDS, main
 from loom.serve import listen
-from loom.tex import Build
+from loom.tex import Build, Outcome
 from test_formal import ran
 from test_lean import _project
 from test_records import LEMMA, PROSE, SOURCE, Quilt, Served
@@ -187,18 +187,23 @@ def test_a_result_named_by_none_or_by_several_is_refused_as_resolve_refuses_it(q
     assert said.splitlines()[1:] == ["  Remark  loom comment main.tex:8", "  Remark  loom comment main.tex:9"]
 
 
-def test_a_result_no_compile_has_read_and_a_quilt_never_compiled_are_refused(q: Quilt, tmp_path: Path) -> None:
+def test_what_changed_since_the_last_compile_or_never_compiled_is_refused_where_it_does_not_compile(
+    q: Quilt, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Build, "compile", lambda self, **how: Outcome(False, 0.1, "Undefined.\nl.3", "main.tex", 3))
+    said = "Error: main.tex did not compile (main.tex, line 3):\n  Undefined.\n  l.3\nNothing was filed; "
     q.edit("\\end{document}", "\\begin{lemma}\nA new lemma.\n\\end{lemma}\n\\end{document}")
     code, _, err = run(q, "comment", "main.tex:16", "--says", "x")
+    assert code == 1 and said in err
+    monkeypatch.setattr(Build, "current", lambda self: True)  # saved just after the compile
+    code, _, err = run(q, "comment", "main.tex:16", "--says", "x")
     assert code == 1 and "the lemma at main.tex:16 was written since the last good compile" in err
+    monkeypatch.undo()
+    monkeypatch.setattr(Build, "compile", lambda self, **how: Outcome(False, 0.1, "Undefined.\nl.3", "main.tex", 3))
     (tmp_path / "bare").mkdir()
     bare = Quilt(tmp_path / "bare", SOURCE)  # its compile is not where Build looks
     code, _, err = run(bare, "comment", "Lemma 1", "--says", "x")
-    assert (
-        code == 1
-        and err
-        == "Error: no compile of main.tex has reported its results yet: loom serve compiles it while the person has it open in the viewer\n"
-    )
+    assert code == 1 and said in err and not (bare.root / records.COMMENTS).exists()
 
 
 def test_only_one_text_is_read_from_stdin(q: Quilt) -> None:
@@ -352,7 +357,7 @@ def test_an_agent_cannot_confirm_a_result_s_lean_by_any_route_whatever_name_it_d
     assert not (q.root / confirmations.CONFIRMATIONS).exists()
     assert run(q, "resolve", "Lemma 1")[1].split("\n")[4].startswith("  the person's confirmation: none")
     assert (
-        _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 1, "result": lemma}).encode(), own)[0]
+        _post(port, "/api/confirm", json.dumps({"document": "main.tex", "v": 2, "result": lemma}).encode(), own)[0]
         == 201
     )  # the person
     (made,) = logged(q, confirmations.CONFIRMATIONS)

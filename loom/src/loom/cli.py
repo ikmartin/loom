@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import signal
 import sys
+import time
 import webbrowser
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
@@ -16,6 +18,7 @@ from loom import __version__
 
 if TYPE_CHECKING:
     from loom.records import Compiled, Unit
+    from loom.tex import Build
 
 #: What `--quilt` says, wherever a command takes it.
 QUILT = "The quilt's folder. Default: the one the current folder stands in, the nearest from it upward that holds quilt.toml or .loom/; where none does, the current folder."
@@ -175,7 +178,7 @@ def here_(quilt: Path) -> None:
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     r"""Show the result of a document that WHAT names, what it uses, what uses it and the person's notes that link to it; or the section or paragraph of prose it names; or one of the person's notes; or the library's node.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile, which loom serve makes on every save. Only the person confirms a result's Lean, in loom's viewer. Where several documents hold what WHAT names, as drafts of one paper do, the answer is the one's the person has open in loom's viewer, else a list of them, each to be named with --document. Where WHAT names nothing in any document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile: a document that has none here, or whose files changed since, is compiled first, and where it does not compile loom gives TeX's error and answers from the compile before. Only the person confirms a result's Lean, in loom's viewer. Where several documents hold what WHAT names, as drafts of one paper do, the answer is the one's the person has open in loom's viewer, else a list of them, each to be named with --document. Where WHAT names nothing in any document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
     """
     from loom import confirmations, documents, files, formal, notes, texreport, texsource
     from loom import resolve as resolving
@@ -190,11 +193,10 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
         _nowhere(quilt, query, "loom resolve")
     build = Build(quilt, document)
     folder = Path(document).parent.as_posix().removeprefix(".")
-    if not build.report.is_file() or not (build.sources / Path(document).name).is_file():
-        if query not in documents.labels(quilt, document):
-            _in_notes(quilt, query)
-            _in_library(quilt, query)
-        raise click.ClickException(_uncompiled(document))
+    if not build.current() and not documents.fitting(quilt, [document], query):  # a compile need not come first
+        _in_notes(quilt, query)
+        _in_library(quilt, query)
+    _readied(quilt, document)
     report = texreport.read(build.report)
     results = texsource.read(quilt / document, report, build.sources)
     named = resolving.find(results, report, query, folder)
@@ -257,7 +259,7 @@ def comment(
 ) -> None:
     """File an agent's comment on words of a document, or on a result, a proof or a paragraph whole; or, with --reply, reply in a comment's or a suggestion's thread.
 
-    WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile, which loom serve makes on every save. A reply goes in its record's flat thread, which the person reads on its card; the person's reply to an agent is a task for one, in .loom/tasks.jsonl.
+    WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile: a document that has none here, or whose files changed since, is compiled first, and nothing is filed on one that does not compile. A reply goes in its record's flat thread, which the person reads on its card; the person's reply to an agent is a task for one, in .loom/tasks.jsonl.
     """
     from loom import records
 
@@ -317,7 +319,7 @@ def suggest(
 ) -> None:
     """File an agent's suggestion on words of a document: its words OLD to become NEW.
 
-    WHAT is what loom resolve takes, as loom comment takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the suggestion or leaves it in loom's viewer; keeping, undoing and discarding are theirs alone, and no command does any of them.
+    WHAT is what loom resolve takes, as loom comment takes it: a result for words of its statement or its proofs, a section for words of its prose, FILE:LINE for words of the statement, proof or paragraph holding that line. OLD is LaTeX source, copied exactly. A text given as - is read from stdin. The person keeps the suggestion or leaves it in loom's viewer; keeping, undoing and discarding are theirs alone, and no command does any of them. The document is compiled first as for loom comment, and nothing is filed on one that does not compile.
     """
     from loom import records
 
@@ -370,7 +372,7 @@ def add_modes(quilt: Path) -> None:
 def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
     r"""Write a document's leanblueprint blueprint, OUT/blueprint/src, from its results and loom's records.
 
-    content.tex holds each result as the paper writes it, under the paper's sections, with its label, its \lean, and as \uses the results its statement and its proof use (by \uses or a reference); macros/common.tex holds the paper's environments and its own macros. Both are written afresh on each run, from the paper as it stands against its last good compile; the paper is never touched. \leanok is set from loom's records alone, never from the paper: on a statement once the person has confirmed that its Lean statement says what the paper says, and on its proof once, besides, Lean accepted every declaration its \lean names on Lean's standard axioms alone, in a check of lean/ as it stands. Beside them, the files leanblueprint web and leanblueprint pdf read (web.tex, print.tex, plastex.cfg, latexmkrc, macros/) are written where they are not there, loading the packages the paper loads, and are yours to change after. OUT is the folder that holds blueprint/, as a Lean project's root holds it for leanblueprint; default a folder in loom's cache, which the answer names. A blueprint inside the quilt adds two documents to it that hold the paper's labels, so a command may then ask which document you mean.
+    content.tex holds each result as the paper writes it, under the paper's sections, with its label, its \lean, and as \uses the results its statement and its proof use (by \uses or a reference); macros/common.tex holds the paper's environments and its own macros. Both are written afresh on each run, from the paper as it stands against its last good compile, made first where the paper has none here or changed since; the paper is never touched. \leanok is set from loom's records alone, never from the paper: on a statement once the person has confirmed that its Lean statement says what the paper says, and on its proof once, besides, Lean accepted every declaration its \lean names on Lean's standard axioms alone, in a check of lean/ as it stands. Beside them, the files leanblueprint web and leanblueprint pdf read (web.tex, print.tex, plastex.cfg, latexmkrc, macros/) are written where they are not there, loading the packages the paper loads, and are yours to change after. OUT is the folder that holds blueprint/, as a Lean project's root holds it for leanblueprint; default a folder in loom's cache, which the answer names. A blueprint inside the quilt adds two documents to it that hold the paper's labels, so a command may then ask which document you mean.
     """
     from loom import formal
 
@@ -378,6 +380,7 @@ def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
     document = _document(quilt, document, None, "loom blueprint")
     if document is None:
         raise click.UsageError(f"no .tex file in {quilt} begins a document")
+    _readied(quilt, document)
     try:
         done = formal.blueprint(quilt, document, out, agent=any(os.environ.get(m) for m in AGENT_MARKERS))
     except formal.Refused as no:
@@ -449,7 +452,6 @@ def lean_check(names: tuple[str, ...], record: bool, quilt: Path, as_json: bool)
     By default Lake builds incrementally, as your own lake build would, only the modules Lean last found each DECL in where they still hold it, and loom reads each declaration from the build: the axioms it rests on, naming sorryAx and any axiom beyond Lean's standard three (propext, Classical.choice, Quot.sound). With --record Lake builds lean/ from clean and Lean's kernel replays every declaration. Either way the result is one line of .loom/lean.jsonl, with the toolchain and a hash of what lean/ pins. The run reads lean/ and its toolchain, writes only Lake's own output in lean/.lake, never its packages, and loom's cache, and reaches no network: a dependency not fetched here is refused, and the person fetches it with loom lean fetch. Exit 0 when Lean built lean/ and accepted every declaration read on the standard axioms, 1 when it did not, 2 when loom refused and recorded nothing.
     """
     import json
-    import time
 
     from loom import lean as leaning
 
@@ -552,10 +554,10 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
     from loom.tex import Build
     from loom.texsource import Heading
 
+    if why := _compiled(quilt, document):
+        raise click.ClickException(f"{why}\nNothing was filed; a compile that makes its PDF comes first")
     build = Build(quilt, document)
-    at = records.compiled(build.out, document)
-    if at is None:
-        raise click.ClickException(_uncompiled(document))
+    at = _last(build)
     now = records.current(quilt, document, build.out, at)
     query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
     named = resolving.find(now.results, at.report, query, folder)
@@ -565,7 +567,7 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
         i = next((k for k, c in enumerate(at.results) if r.report is not None and c.report is r.report), None)
         if i is None:
             raise click.ClickException(
-                f"the {r.env} at {_where(r.file, r.begin, document)} was written since the last good compile, which has not numbered it: file on it once a compile has read the save"
+                f"the {r.env} at {_where(r.file, r.begin, document)} was written since the last good compile, which has not numbered it: ask again, and loom compiles the document first"
             )
         j, line = now.results.index(r), query.rpartition(":")[2]
         mine = [k for k, q in enumerate(r.proofs) if line.isdigit() and q.begin <= int(line) <= q.end][:1]
@@ -597,7 +599,7 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
     held = [u for u in units if u is not None]
     if not words:
         if units[0] is None:
-            _say(f"{head} has changed since the last good compile", "File once a compile has read the save")
+            _say(f"{head} has changed since the last good compile", "Ask again, and loom compiles it first")
         return at, units[0]
     count = sum(u.text.count(words) for u in held)
     if count == 1:
@@ -605,7 +607,7 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
     if count == 0 and any(u is not None and words in u.text for u in current):
         _say(
             f"{head} has changed since the last good compile, which does not hold those words",
-            "File once a compile has read the save",
+            "Ask again, and loom compiles it first",
         )
     if count == 0:
         shown = [f"{resolving.shown(u.file, folder)} lines {u.begin}–{u.end}" for u in current[:4] if u is not None]
@@ -668,8 +670,56 @@ def _stdin(**texts: str) -> tuple[str, ...]:
     return tuple(texts.values())
 
 
-def _uncompiled(document: str) -> str:
-    return f"no compile of {document} has reported its results yet: loom serve compiles it while the person has it open in the viewer"
+def _compiled(quilt: Path, document: str) -> str:
+    """Compile a document whose last good compile is not of it as it stands (`Build.current`), as the server does and never beside it, saying so and how long it took on stderr; why it did not compile, TeX's error, or '' once it has."""
+    from loom import records
+    from loom.tex import Build, Outcome
+
+    def say(said: str) -> None:
+        click.echo(f"loom: {said}", err=True)
+
+    build = Build(quilt, document, carry=records.carry(quilt, document))
+    if build.current():
+        return ""
+    say(
+        f"compiling {document}, changed since its last good compile or never compiled here; a long paper takes a minute"
+    )
+    with contextlib.suppress(ValueError):  # a client that gives up ends latexmk too; in a thread, none can ask
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    try:
+        done = build.compile(anew=False, waits=lambda: say("another loom is compiling it; waiting for that one"))
+    except OSError as exc:
+        done = Outcome(False, 0.0, f"loom could not compile it: {exc}")
+    if done.ok:
+        say(f"compiled {document} {'by another loom' if done.by_another else f'in {done.seconds:.0f} s'}")
+        return ""
+    where = f" ({done.file}, line {done.line})" if done.file and done.line else ""
+    return f"{document} did not compile{where}:\n  " + done.message.replace("\n", "\n  ")
+
+
+def _last(build: Build) -> Compiled:
+    """The last good compile, all of one: read again where the server replaced its folder meanwhile."""
+    from loom import records
+
+    for _ in range(20):
+        with contextlib.suppress(OSError):
+            folder = build.out.stat().st_ino
+            at = records.compiled(build.out, build.document)
+            if at is not None and build.out.stat().st_ino == folder:
+                return at
+        time.sleep(0.05)
+    raise click.ClickException(f"the last compile of {build.document} reported no results loom can read")
+
+
+def _readied(quilt: Path, document: str) -> None:
+    """Compile a document for a command that only reads (`_compiled`): where it does not compile, say why and leave the last good compile to answer; exit 1 where there is none."""
+    from loom.tex import Build
+
+    if not (why := _compiled(quilt, document)):
+        return
+    if not Build(quilt, document).report.is_file():
+        raise click.ClickException(why)
+    click.echo(f"{why}\nThis answers from its last good compile.", err=True)
 
 
 def _aimed(quilt: Path, document: str | None, what: tuple[str, ...], command: str) -> str:
@@ -694,7 +744,7 @@ def _nowhere(quilt: Path, query: str, command: str) -> NoReturn:
         click.echo(resolve.refusal(query, [], some(read, "or"), "", command), err=True)
     if fresh := [d for d in found if d not in done]:
         them = "they print are" if len(fresh) > 1 else "it prints are"
-        click.echo(f"{some(fresh, 'and')} {'have' if len(fresh) > 1 else 'has'} not compiled here, so the numbers {them} not known, and {query!r} may be among them. loom serve compiles a document when the person opens it in the viewer; until then, ask by a label or FILE:LINE.", err=True)  # fmt: skip
+        click.echo(f"{some(fresh, 'and')} {'have' if len(fresh) > 1 else 'has'} not compiled here, so the numbers {them} not known, and {query!r} may be among them. Ask by a label or FILE:LINE, or name one with --document, and loom compiles it.", err=True)  # fmt: skip
     sys.exit(2)
 
 

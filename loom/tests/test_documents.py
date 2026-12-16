@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner, Result
 
-from conftest import needs_tex
+from conftest import needs_tex, stands
 from loom import confirmations, documents, formal, here, notes, records, review, serve, texreport, texsource, waiting
 from loom.cli import main
 from loom.library import gather
@@ -104,7 +104,7 @@ def viewing() -> Iterator[Callable[..., Viewer]]:
 class Still(Build):
     """A build that compiles nothing: its last good compile stands."""
 
-    def compile(self) -> Outcome:
+    def compile(self, **how: object) -> Outcome:
         return Outcome(True, 0.0)
 
 
@@ -243,6 +243,7 @@ def test_a_command_on_words_of_a_file_several_documents_read_names_the_document_
         for f in (name, "cycles.tex"):
             shutil.copy(quilt / f, out / ".sources" / f)
         out.joinpath(name).with_suffix(".loom").write_text("loom|1\nenv|lemma\nbegin|1|0|./cycles.tex|1|lemma\nnumber|1|1\nname|1|Lemma\nhead|1|1|1\nlabel|1|./cycles.tex|1|cycle|1\nend|1|3\n")  # fmt: skip
+        stands(quilt, name, out)
     to = ["--document", "draft2.tex", "cycle"]
     assert run(quilt, "resolve", *to).output.startswith("Lemma 1, cycles.tex lines 1–3, in draft2.tex\n")
     assert run(quilt, "comment", *to, "--says", "Why?").output.startswith("Filed a comment on Lemma 1 (cycles.tex:1) in draft2.tex, ")  # fmt: skip
@@ -263,7 +264,7 @@ def test_a_printed_number_asked_before_a_compile_is_refused_naming_what_has_not_
     for asked in (["resolve", "Lemma 1"], ["comment", "Lemma 1", "--says", "Why?"]):
         got = run(root, *asked)
         assert got.exit_code == 2 and "names no" not in got.stderr
-        assert got.stderr.startswith("draft1.tex, draft2.tex have not compiled here") and "loom serve compiles" in got.stderr  # fmt: skip
+        assert got.stderr.startswith("draft1.tex, draft2.tex have not compiled here") and "name one with --document, and loom compiles it" in got.stderr  # fmt: skip
 
 
 def test_a_label_both_drafts_hold_is_refused_with_both_listed_where_neither_is_open_and_nothing_is_filed(
@@ -320,7 +321,7 @@ def test_a_printed_number_is_not_filed_on_one_draft_while_another_has_never_comp
     got = run(root, "comment", "cycle", "--says", "Why?")  # a label is read from the source of both
     assert got.exit_code == 2 and "draft2.tex  not compiled here yet" in got.stderr
     got = run(root, "resolve", "--document", "draft2.tex", "cycle")
-    assert got.exit_code == 1 and "no compile of draft2.tex" in got.stderr
+    assert got.exit_code == (0 if shutil.which("latexmk") else 1) and "loom: compiling draft2.tex, " in got.stderr
 
 
 def test_a_file_two_documents_read_is_refused_by_its_lines_and_one_that_one_reads_is_not(

@@ -1,0 +1,276 @@
+"""A command that needs a document's compile makes one, as the server does and never beside it: one compile of a document runs at a time across processes, whoever asked finds the other's, a process that died holds nothing, and a server that has the document open shows what a command compiled.
+
+The lock and what stands as it was compiled are tested against a stand-in for latexmk that the test lets end; the commands against the real one.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner, Result
+
+from conftest import drawn, needs_tex, serving
+from loom import records, tex
+from loom.cli import main
+from loom.serve import Session
+from loom.tex import Build, Outcome
+from test_serve import _until, loom_file
+
+PAPER = "\\documentclass{article}\n\\newtheorem{lemma}{Lemma}\n\\begin{document}\n\\begin{lemma}\\label{one}\nEvery tree has a leaf.\n\\end{lemma}\n\\end{document}\n"
+#: Writes a PDF and a report as latexmk and loom's hooks would, once the file `go` is there, and says when it begins.
+LATEXMK = """#!/bin/sh
+for a in "$@"; do case "$a" in -outdir=*) out="${a#-outdir=}";; -jobname=*) job="${a#-jobname=}";; esac; done
+echo began >> "$STAND_IN/log"
+while [ ! -e "$STAND_IN/go" ]; do sleep 0.02; done
+grep -q broken "$job.tex" && exit 1
+{ echo %PDF; cat "$job.tex"; } > "$out/$job.pdf"
+cp "$STAND_IN/report" "$out/$job.loom"
+"""
+
+
+class StandIn:
+    """A quilt of PAPER whose latexmk is LATEXMK: `go` lets its compiles end, and `began` counts them."""
+
+    def __init__(self, tmp: Path) -> None:
+        self.at, self.quilt = tmp / "bin", tmp / "quilt"
+        self.at.mkdir()
+        self.quilt.mkdir()
+        (self.at / "latexmk").write_text(LATEXMK)
+        (self.at / "latexmk").chmod(0o755)
+        (self.at / "report").write_text(loom_file(1))
+        (self.quilt / "main.tex").write_text(PAPER)
+
+    def go(self) -> None:
+        (self.at / "go").touch()
+
+    def hold(self) -> None:
+        (self.at / "go").unlink()
+
+    @property
+    def began(self) -> int:
+        return (self.at / "log").read_text().count("began") if (self.at / "log").is_file() else 0
+
+    def build(self) -> Build:
+        return Build(self.quilt, "main.tex", carry=records.carry(self.quilt, "main.tex"))
+
+
+@pytest.fixture
+def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StandIn:
+    made = StandIn(tmp_path)
+    monkeypatch.setenv("PATH", f"{made.at}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("STAND_IN", str(made.at))
+    monkeypatch.setattr(tex.fence, "state", lambda: "absent")
+    return made
+
+
+def until(test: Callable[[], object], seconds: float = 20) -> None:
+    end = time.monotonic() + seconds
+    while not test():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+
+
+class Asked(threading.Thread):
+    """A compile asked for in a thread, with its outcome and whether it waited for another."""
+
+    def __init__(self, build: Build, anew: bool = False) -> None:
+        super().__init__(daemon=True)
+        self.build, self.anew, self.waited, self.outcome = build, anew, False, Outcome(False, 0.0, "not ended")
+        self.start()
+
+    def run(self) -> None:
+        self.outcome = self.build.compile(anew=self.anew, waits=lambda: setattr(self, "waited", True))
+
+
+def test_a_compile_stands_until_a_file_it_read_or_tex_would_read_changes(stand_in: StandIn) -> None:
+    stand_in.go()
+    b, q = stand_in.build(), stand_in.quilt
+    assert not b.current()
+    assert b.compile().ok and b.current() and stand_in.build().current()
+    (q / "notes.md").write_text("x")
+    (q / "other.tex").write_text(PAPER)  # a document of its own
+    assert b.current() and b.compile(anew=False) == Outcome(True, 0.0, by_another=True) and stand_in.began == 1
+    (q / "own.sty").write_text("")
+    assert not b.current() and b.compile(anew=False).new_pdf is False and b.current()
+    (q / "main.tex").write_text(PAPER + "% broken\n")
+    assert not b.current() and not b.compile(anew=False).ok and not b.current()
+    (q / "main.tex").write_text(PAPER + "% mended\n")
+    assert b.compile(anew=False).ok and b.current()
+    (q / "quilt.toml").write_text('[tex]\nengine = "xelatex"\n')
+    assert not b.current()
+
+
+def test_two_compiles_asked_at_once_are_one_and_the_other_finds_it(stand_in: StandIn) -> None:
+    first = Asked(stand_in.build())
+    until(lambda: stand_in.began)
+    second, server = Asked(stand_in.build()), Asked(stand_in.build(), anew=True)
+    until(lambda: second.waited and server.waited)
+    stand_in.go()
+    for t in (first, second, server):
+        t.join(20)
+        assert t.outcome.ok
+    assert not first.outcome.by_another and second.outcome.by_another and server.outcome.by_another
+    assert stand_in.began == 1
+
+
+def test_a_save_while_another_compiles_is_compiled_after_it(stand_in: StandIn) -> None:
+    first = Asked(stand_in.build())
+    until(lambda: stand_in.began)
+    (stand_in.quilt / "main.tex").write_text(PAPER + "% saved since\n")
+    second = Asked(stand_in.build())
+    until(lambda: second.waited)
+    stand_in.go()
+    first.join(20)
+    second.join(20)
+    assert second.outcome.ok and not second.outcome.by_another and stand_in.began == 2
+    assert b"saved since" in second.build.pdf.read_bytes() and second.build.current()
+
+
+def test_a_wait_ends_when_it_is_stopped_or_has_lasted_too_long_and_says_so(stand_in: StandIn, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    first = Asked(stand_in.build())
+    until(lambda: stand_in.began)
+    second = Asked(stand_in.build())
+    until(lambda: second.waited)
+    second.build.stop()
+    second.join(5)
+    assert second.outcome.message == "the compile was stopped"
+    monkeypatch.setattr(tex, "PATIENCE", 0.2)
+    late = stand_in.build().compile()
+    assert not late.ok and late.message.startswith("another loom has been compiling main.tex for 0.2 s")
+    stand_in.go()
+    first.join(20)
+    assert first.outcome.ok and stand_in.began == 1
+
+
+def test_a_process_that_died_compiling_holds_nothing(stand_in: StandIn) -> None:
+    code = "import sys; from pathlib import Path; from loom import fence; from loom.tex import Build; fence.state = lambda: 'absent'; Build(Path(sys.argv[1]), 'main.tex').compile()"
+    for how in (signal.SIGKILL, signal.SIGINT):
+        began = stand_in.began
+        died = subprocess.Popen([sys.executable, "-c", code, str(stand_in.quilt)], stderr=subprocess.DEVNULL)
+        until(lambda began=began: stand_in.began > began)  # type: ignore[misc]
+        died.send_signal(how)
+        died.wait(20)
+    stand_in.go()
+    done = Asked(stand_in.build())
+    done.join(20)
+    assert done.outcome.ok and not done.waited
+
+
+def test_the_server_shows_a_compile_a_command_made_and_makes_none_of_its_own(stand_in: StandIn) -> None:
+    """Of a document open: its new PDF has a new version, with no save the server sees; and a command that fails what the server compiled leaves its PDF."""
+    stand_in.go()
+    session = serving(stand_in.build(), poll=0.02, look=0.05)
+    session.start()
+    try:
+        first = _until(session, lambda s: s.get("pdf") and not s["compiling"])
+        began = stand_in.began
+        # the source and its time as the server saw them, a file the server does not follow changed beside them
+        (stand_in.at / "report").write_text(loom_file(7))
+        stand_in.build().out.joinpath(tex.MADE).unlink()
+        (stand_in.at / "latexmk").write_text(LATEXMK.replace("echo %PDF;", "echo %PDF again;"))
+        assert stand_in.build().compile(anew=False).new_pdf
+        _until(session, lambda s: s["pdf"] != first["pdf"] and not s["compiling"] and s["last"]["ok"])
+        got = session.named("main.tex").pdf()
+        assert got is not None and got[0].startswith(b"%PDF again")
+        time.sleep(0.2)
+        assert stand_in.began == began + 1
+    finally:
+        session.stop()
+
+
+def test_a_command_s_compile_while_the_server_makes_one_waits_for_it(stand_in: StandIn) -> None:
+    session = serving(stand_in.build(), poll=0.02, look=0.05)
+    session.start()
+    try:
+        until(lambda: stand_in.began)
+        asked = Asked(stand_in.build())
+        until(lambda: asked.waited)
+        stand_in.go()
+        asked.join(20)
+        _until(session, lambda s: s.get("pdf") and not s["compiling"])
+        assert asked.outcome.by_another and stand_in.began == 1
+    finally:
+        session.stop()
+
+
+# ---------------------------------------------------------------- the commands, with the real latexmk
+
+
+def run(quilt: Path, *words: str) -> Result:
+    return CliRunner().invoke(main, [*words, "--quilt", str(quilt)])
+
+
+@pytest.fixture
+def unserved(tmp_path: Path) -> Path:
+    """A quilt of PAPER, never served nor compiled."""
+    (tmp_path / "quilt").mkdir()
+    (tmp_path / "quilt" / "main.tex").write_text(PAPER)
+    return tmp_path / "quilt"
+
+
+@needs_tex
+def test_an_agent_s_comment_on_a_paper_never_served_lands_and_shows_when_the_person_opens_it(unserved: Path) -> None:
+    """And a save no server saw is compiled by the next command, the comment carried with its words."""
+    said = run(unserved, "comment", "Lemma 1", "--quote", "has a leaf", "--says", "Two, in fact.")
+    assert said.exit_code == 0 and said.stdout == "Filed a comment on Lemma 1 (main.tex:4), on the words quoted.\n"
+    assert said.stderr.startswith("loom: compiling main.tex, ") and "\nloom: compiled main.tex in " in said.stderr
+    again = run(unserved, "suggest", "Lemma 1", "--old", "a leaf", "--new", "two leaves")
+    assert again.exit_code == 0 and again.stderr == ""
+    text = PAPER.replace("\\begin{lemma}", "\\begin{lemma}\nNew.\n\\end{lemma}\n\\begin{lemma}", 1)
+    (unserved / "main.tex").write_text(text.replace("Every tree", "Each tree"))
+    assert run(unserved, "resolve", "Lemma 2").stdout.startswith("Lemma 2, main.tex lines 7–9")
+    session = Session(unserved)
+    session.attend("viewer", ["main.tex"], ["main.tex"], 1)
+    session.start()
+    try:
+        _until(session, lambda s: s.get("pdf") and not s["compiling"], 60)
+        [comment] = drawn(session)["comments"]
+        assert (comment["state"], comment["result"], comment["now"]) == ("placed", 2, "has a leaf"), comment
+    finally:
+        session.stop()
+
+
+@needs_tex
+def test_a_compile_that_fails_gives_tex_s_error_files_nothing_and_leaves_reading_to_the_last(unserved: Path) -> None:
+    broken = PAPER.replace("Every tree", "\\nosuch tree")
+    (unserved / "main.tex").write_text(broken)
+    words = ["comment", "Lemma 1", "--says", "x"], ["suggest", "Lemma 1", "--old", "leaf", "--new", "root"]
+    for asked in (*words, ["resolve", "Lemma 1"], ["blueprint"], ["library", "rests"]):
+        got = run(unserved, *asked)
+        assert got.exit_code == 1 and "main.tex did not compile (main.tex, line 5):\n  Undefined control sequence." in got.stderr, asked  # fmt: skip
+    (unserved / "main.tex").write_text(PAPER)
+    assert run(unserved, "library", "rests").stdout == "main.tex cites no work the library holds.\n"
+    (unserved / "main.tex").write_text(broken)
+    for asked in words:
+        got = run(unserved, *asked)
+        assert got.exit_code == 1 and "Nothing was filed" in got.stderr and got.stdout == ""
+    got = run(unserved, "resolve", "Lemma 1")
+    assert got.exit_code == 0 and got.stdout.startswith("Lemma 1, main.tex") and "Undefined control" in got.stderr
+    assert "This answers from its last good compile." in got.stderr and not (unserved / records.COMMENTS).exists()
+
+
+@needs_tex
+def test_two_commands_at_once_make_one_compile_and_both_file(unserved: Path) -> None:
+    asked = [sys.executable, "-m", "loom", "comment", "Lemma 1", "--quilt", str(unserved), "--says"]
+    both = [subprocess.Popen([*asked, n], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for n in "ab"]
+    said = [p.communicate(timeout=120) for p in both]
+    assert [p.returncode for p in both] == [0, 0], said
+    assert sum(" main.tex in " in err for _, err in said) == 1, said
+    assert sorted(c.body for c in records.read(unserved).comments.values()) == ["a", "b"]
+
+
+@needs_tex
+def test_a_note_asked_for_and_where_the_person_reads_compile_nothing(unserved: Path) -> None:
+    (unserved / "notes").mkdir()
+    (unserved / "notes" / "todo.md").write_text("# Things to do\n")
+    got = run(unserved, "resolve", "Things to do")
+    assert got.exit_code == 0 and got.stderr == "" and not Build(unserved, "main.tex").out.exists()
+    assert run(unserved, "here").exit_code == 1 and not Build(unserved, "main.tex").out.exists()

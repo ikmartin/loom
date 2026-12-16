@@ -75,7 +75,7 @@ class FakeBuild:
     def saved(self) -> None:
         self._files["main.tex"] = (time.monotonic_ns(), 1)
 
-    def compile(self) -> Outcome:
+    def compile(self, **how: object) -> Outcome:
         self.running.set()
         self.gate.wait(10)
         self.running.clear()

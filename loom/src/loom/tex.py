@@ -1,13 +1,15 @@
 """Compile a document of a quilt with latexmk, fenced, in a staged copy of its folder, keeping the last good PDF.
 
-Every derived file sits in the document's build folder under loom's cache (`fence.cache_dir`): the stage, a mirror of the document's folder that latexmk runs in, so nothing is written beside the person's files and no editor's leftovers enter a compile; `out`, the last compile that made a PDF, with the `.tex` files it read (`sources`); and the document's own TeX cache. A run works in a copy of `out` and replaces it only when it made a PDF, so a failed save leaves the last good PDF, and its aux, as they were.
+Every derived file sits in the document's build folder under loom's cache (`fence.cache_dir`): the stage, a mirror of the document's folder that latexmk runs in, so nothing is written beside the person's files and no editor's leftovers enter a compile; `out`, the last compile that made a PDF, with the `.tex` files it read (`sources`); and the document's own TeX cache. A run works in a copy of `out` and replaces it only when it made a PDF, so a failed save leaves the last good PDF, and its aux, as they were. The server and the commands compile in the one folder, so a run holds its lock (`LOCK`) from staging to replacing `out`.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import functools
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -32,8 +34,16 @@ BUILD_PRODUCTS += (".synctex.gz", ".toc", ".lof", ".lot", ".nav", ".snm", ".idx"
 ENGINE = ".engine"
 #: Where luaotfload keeps its list of fonts in a TeX cache.
 FONT_NAMES = Path("luatex-cache") / "generic" / "names"
+#: The file in a build's output holding the times and sizes of the files it was made from (`Build.files`).
+MADE = ".made.json"
+#: What TeX and BibTeX read, so that one added beside a document may change what it prints.
+TEXS = (".tex", ".sty", ".cls", ".bib", ".bst", ".bbl", ".def", ".cfg")
 #: Seconds a compile may run before it is stopped.
 TIMEOUT = 300
+#: The file in a build's folder a compile holds locked; the lock goes with the process, however it ends.
+LOCK = "lock"
+#: Seconds a compile waits for another process's of the same document, longer than one may run.
+PATIENCE = TIMEOUT + 30
 #: A file TeX reads where this stands, and a label, in text without its comments.
 _READS = re.compile(r"\\(?:input|include|subfile)(?![A-Za-z@])\s*(?:\{([^{}]*)\}|([^\s{}\\%]+))")
 _LABEL = re.compile(r"\\label(?![A-Za-z@])\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}")
@@ -106,7 +116,7 @@ def begins(path: Path, top: Path) -> bool:
 
 @dataclass(frozen=True)
 class Outcome:
-    """How a compile ended: `ok` when it made a PDF; otherwise TeX's `message`, with the `file` (quilt-relative where it is the person's, else its name) and `line` it stopped at where TeX says them."""
+    """How a compile ended: `ok` when it made a PDF, or, with `by_another`, when another process made the one it was to make; otherwise TeX's `message`, with the `file` (quilt-relative where it is the person's, else its name) and `line` it stopped at where TeX says them."""
 
     ok: bool
     seconds: float
@@ -114,6 +124,7 @@ class Outcome:
     file: str | None = None
     line: int | None = None
     new_pdf: bool = False
+    by_another: bool = False
 
 
 class Build:
@@ -203,8 +214,8 @@ class Build:
             p.startswith(".") for p in real.relative_to(self.quilt).parts
         )
 
-    def sync(self) -> None:
-        """Make the stage a copy of the document's folder: copy each file whose time or size differs there, and remove what the folder no longer holds."""
+    def sync(self) -> dict[str, tuple[int, int]]:
+        """Make the stage a copy of the document's folder: copy each file whose time or size differs there, and remove what the folder no longer holds. Gives the files as they stood before it copied any (`files`)."""
         want = self.files()
         self.stage.mkdir(parents=True, exist_ok=True)
         for rel, (mtime, size) in want.items():
@@ -223,14 +234,69 @@ class Build:
                 path = Path(folder) / name
                 if path.relative_to(self.stage).as_posix() not in want:
                     path.unlink()
+        return want
 
-    def compile(self) -> Outcome:
+    def current(self) -> bool:
+        """Whether the last good compile is of the document as its files stand: none it read or the source names has changed, no file TeX reads was added beside them, and the engine is the same; False before one."""
+        try:
+            was = {f: tuple(s) for f, s in json.loads(_read(self.out / MADE) or "null").items()}
+        except (AttributeError, ValueError):
+            return False
+        if not self.report.is_file() or _read(self.out / ENGINE) != quiltfile.engine(self.quilt, self.document):
+            return False
+        now, base = self.files(), Path(self.document).parent
+        changed = {(base / f).as_posix() for f in {*now, *was} if now.get(f) != was.get(f)}
+        if not changed:
+            return True
+        inputs = self.inputs()
+        reads = inputs | set(follow(self.quilt, self.document, (f for f in inputs if f.endswith(".tex"))))
+        added = (self.source / f for f in now.keys() - was.keys() if f.endswith(TEXS))
+        return not changed & reads and all(p.suffix == ".tex" and begins(p, self.quilt) for p in added)
+
+    def compile(self, *, anew: bool = True, waits: Callable[[], None] = lambda: None) -> Outcome:
+        """Compile the document once no other process is compiling it (`_run`), or find that one has made what this was to make.
+
+        Parameters
+        ----------
+        anew : bool, default True
+            Whether to compile though the last good compile is of the document as it stands (`current`); one that waited for another's never does.
+        waits : callable, optional
+            Called once where another process is compiling the document, before waiting for it.
+
+        Returns
+        -------
+        Outcome
+            Failed where `stop` ended it, or another process held the document for `PATIENCE` seconds.
+        """
+        self._proc, self._stopped = None, False
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with open(self.folder / LOCK, "a") as f:
+            end, waited = time.monotonic() + PATIENCE, False
+            while True:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    pass
+                if not waited:
+                    waited = True
+                    waits()
+                if self._stopped:
+                    return Outcome(False, 0.0, "the compile was stopped")
+                if time.monotonic() > end:
+                    return Outcome(False, 0.0, f"another loom has been compiling {self.document} for {PATIENCE} s, so this one gave up waiting")  # fmt: skip
+                time.sleep(0.05)
+            if (waited or not anew) and self.current():
+                return Outcome(True, 0.0, by_another=True)
+            return self._run()
+
+    def _run(self) -> Outcome:
         """Stage the document's folder and run latexmk on it with loom's report hooks, fenced where the fence is up; the PDF and the report it makes replace the last good ones.
 
         A run works in `run`, a copy of `out`, so latexmk runs only the passes it needs, and the copy replaces `out` only when latexmk succeeded; a failed run leaves `out` as it was. `new_pdf` says whether the PDF differs from the last good one, which it does not when latexmk found nothing to do.
         """
         began = time.monotonic()
-        self.sync()
+        staged = self.sync()
         run, tmp = self.folder / "run", self.folder / "run" / ".tmp"
         shutil.rmtree(run, ignore_errors=True)
         engine = quiltfile.engine(self.quilt, self.document)
@@ -264,7 +330,8 @@ class Build:
             with contextlib.suppress(OSError):
                 shutil.copytree(made, names)
         argv = fence.fenced(argv, env, stage=self.stage, out=run, var=self.var, biber=Path(env["PAR_GLOBAL_TMPDIR"]))
-        self._stopped = False
+        if self._stopped:
+            return Outcome(False, time.monotonic() - began, "the compile was stopped")
         try:
             self._proc = subprocess.Popen(
                 argv,
@@ -284,6 +351,9 @@ class Build:
             self.stop()
             said, _ = self._proc.communicate()
             return Outcome(False, time.monotonic() - began, f"the compile ran for {TIMEOUT} s and was stopped")
+        except BaseException:  # the command was interrupted, and latexmk, in a session of its own, was not
+            self.stop()
+            raise
         if self._stopped:
             return Outcome(False, time.monotonic() - began, "the compile was stopped")
         stem = Path(self.document).stem
@@ -295,6 +365,7 @@ class Build:
         if self._proc.returncode == 0 and (run / f"{stem}.pdf").is_file():
             shutil.rmtree(tmp)
             (run / ENGINE).write_text(engine, encoding="utf-8")
+            (run / MADE).write_text(json.dumps(staged), encoding="utf-8")
             shutil.rmtree(run / self.sources.name, ignore_errors=True)
             shutil.copytree(self.stage, run / self.sources.name, ignore=_not_tex)
             if self.carry is not None:
@@ -314,11 +385,13 @@ class Build:
         return Outcome(False, time.monotonic() - began, outcome.message, outcome.file, outcome.line)
 
     def stop(self) -> None:
-        """End the compile under way with every program latexmk ran: TERM to its process group, then KILL after two seconds."""
+        """End the compile under way, or its wait for another process's, with every program latexmk ran: TERM to its process group, then KILL after two seconds."""
         proc = self._proc
-        if proc is None or proc.poll() is not None:
+        if proc is not None and proc.poll() is not None:
             return
         self._stopped = True
+        if proc is None:
+            return
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGTERM)
             try:

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from conftest import stands
 from loom.cli import main
 from loom.library import find, store
 from loom.library.node import Node
@@ -25,10 +26,12 @@ def quilt(tmp_path: Path) -> Path:
     (tmp_path / "main.tex").write_text("\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n")
     store.write(tmp_path, [REF, DEF, LEMMA, STUB], how="extracted", by="loom")
     build = Build(tmp_path, "main.tex")
-    build.out.mkdir(parents=True)
+    build.sources.mkdir(parents=True)
+    (build.sources / "main.tex").write_bytes((tmp_path / "main.tex").read_bytes())
     (build.out / "main.loom").write_text(
         "loom|1\ncite|0|./main.tex|3|Smi24|Prop.~2.10\ncite|0|./main.tex|4|Smi24|\ncite|0|./main.tex|4|Smi24|p.~3\n"
     )
+    stands(tmp_path, "main.tex", build.out)
     return tmp_path
 
 
@@ -56,7 +59,7 @@ def test_a_work_and_a_label_and_a_stub_are_resolved(quilt: Path) -> None:
     assert code == 0 and "Used by: Lemma 1.2 of Smi24 (q-0003)" in said
     code, said = _run(quilt, "resolve", "q-0004")
     assert "A stub: its text has not been read. loom library digest Smi24 reads it" in said
-    assert _run(quilt, "resolve", "Smi24 9.9")[0] == 1
+    assert _run(quilt, "resolve", "Smi24 9.9")[0] == 2
 
 
 def test_the_library_lists_its_works_searches_them_and_says_what_the_draft_rests_on(quilt: Path) -> None:
