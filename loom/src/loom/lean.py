@@ -7,17 +7,19 @@ Each check appends one line to `LOG`: the declarations read, each with its state
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +43,8 @@ OFFICIAL = re.compile(r"leanprover/lean4:v\d+\.\d+\.\d+(-rc\d+)?")
 CONFIG = ("lakefile.toml", "lakefile.lean", "lean-toolchain", "lake-manifest.json")
 #: The longest a step may run, in seconds: a rebuild of a project whose Mathlib is whole, on a loaded machine.
 TIMEOUT = 3600
+#: How many fetches git may have started for itself at once in one run of Lake: a partial clone fetches an object it lacks so, one at a time.
+NESTED = 5
 #: The most of Lean's errors, and of a failed replay's output, a record keeps.
 KEPT = 40
 _ERROR = re.compile(r"^error: (?:\./)?\S+\.lean:\d+:\d+: ")
@@ -371,7 +375,7 @@ def _fenceable() -> None:
         raise Refused(f"the sandbox Lean runs in cannot be put up here ({why}), and loom never runs Lean unfenced")
 
 
-@contextmanager
+@contextlib.contextmanager
 def _running(p: Project) -> Iterator[None]:
     """Hold loom's lock on running Lean for the project, its run folder's home and temporary folder made empty; refused while another run holds it."""
     p.run.mkdir(parents=True, exist_ok=True)
@@ -414,7 +418,7 @@ def _lake(p: Project, args: list[str], *, fetching: bool = False) -> subprocess.
 
 
 def _fenced(p: Project, argv: list[str], *, fetching: bool = False) -> subprocess.CompletedProcess[str]:
-    """Run one of Lean's tools in the project inside the fence, in its own process group, stopped whole past `TIMEOUT`; `fetching` opens the network, the packages and Mathlib's cache folder for a fetch."""
+    """Run one of Lean's tools in the project inside the fence, in its own process group, stopped whole past `TIMEOUT`, or where loom is stopped first; `fetching` opens the network, the packages and Mathlib's cache folder for a fetch, stopped too where git fetches from inside its own fetches without end (`_endless`)."""
     dev = fence.devdir()
     env = {
         "PATH": os.pathsep.join([str(p.tools / "bin"), f"{dev}/usr/bin", "/usr/bin", "/bin"]),
@@ -428,15 +432,41 @@ def _fenced(p: Project, argv: list[str], *, fetching: bool = False) -> subproces
         cache = Path(os.environ.get("MATHLIB_CACHE_DIR") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "mathlib")  # fmt: skip
         cache.mkdir(parents=True, exist_ok=True)
         env["MATHLIB_CACHE_DIR"] = str(cache)
+    else:
+        env["GIT_NO_LAZY_FETCH"] = "1"  # the network is shut, so git says what it lacks and never tries
     argv = fence.lean(argv, project=p.folder, packages=_packages(p.folder), toolchain=p.tools, run=p.run, probe=PROBE, fetch=cache)  # fmt: skip
     proc = subprocess.Popen(argv, cwd=p.folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)  # fmt: skip
+    end = time.monotonic() + TIMEOUT
     try:
-        out, err = proc.communicate(timeout=TIMEOUT)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, 9)
+        while True:
+            try:
+                out, err = proc.communicate(timeout=0.5 if fetching else TIMEOUT)
+                break
+            except subprocess.TimeoutExpired:
+                if fetching and (url := _endless(proc.pid)):
+                    raise Refused(
+                        f"{url} serves its repository as plain files, from which the partial clone Lake makes has git fetch without end, so loom stopped it; pin that dependency at a server that runs git"
+                    ) from None
+                if time.monotonic() >= end:
+                    raise Refused(f"a run of Lean went past {TIMEOUT // 60} minutes and was stopped") from None
+    except BaseException:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
-        raise Refused(f"a run of Lean went past {TIMEOUT // 60} minutes and was stopped") from None
+        raise
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def _endless(group: int) -> str | None:
+    """The address git is fetching from where more than `NESTED` of its own fetches run at once in the process group, each started by the one before; None where they do not.
+
+    Git's reader of a repository served as plain files looks each object up in the clone first, and in a partial clone that lookup is itself a fetch.
+    """
+    listed = subprocess.run(["/bin/ps", "-axo", "pgid=,command="], capture_output=True, text=True, errors="replace", check=False).stdout  # fmt: skip
+    own = [c for g, _, c in (x.strip().partition(" ") for x in listed.splitlines()) if g == str(group)]
+    if sum("fetch.negotiationAlgorithm=noop" in c for c in own) <= NESTED:
+        return None
+    return next((c.split()[-1] for c in own if "remote-http" in c), "a dependency's server")
 
 
 def _query(p: Project, targets: list[str], *, fetching: bool = False) -> list[list[str]]:

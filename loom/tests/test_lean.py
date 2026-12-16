@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.server
 import json
 import os
 import pwd
+import resource
 import shutil
 import socket
 import subprocess
@@ -40,6 +42,8 @@ WHY_NOT = (
     else ""
 )
 needs_lean = pytest.mark.skipif(bool(WHY_NOT), reason=WHY_NOT)
+#: How many processes more than run as it starts a test of fetching may come to.
+SPARE = 300
 SMALL = """theorem Small.plain : 1 + 1 = 2 := rfl
 theorem Small.gap : 2 + 2 = 4 := sorry
 axiom Small.wish : ∀ n : Nat, n = n + 0
@@ -242,23 +246,68 @@ def test_a_module_that_fails_is_named_and_what_built_is_still_read(tmp_path: Pat
     assert again["declarations"][0]["verdict"] == "accepted" and "building Small.Good, reusing what is built" in steps
 
 
-class _Served(http.server.SimpleHTTPRequestHandler):
-    """A folder served as git's dumb HTTP protocol reads it, each request kept."""
+@pytest.fixture
+def bounded(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Whatever the test starts can take at most `SPARE` more of the person's processes, and is stopped, its whole group, after two minutes."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NPROC)
+    running = len(subprocess.run(["ps", "-xo", "pid="], capture_output=True, text=True, check=True).stdout.split())
+    monkeypatch.setattr(lean, "TIMEOUT", 120)
+    resource.setrlimit(resource.RLIMIT_NPROC, (min(running + SPARE, soft), hard))
+    yield
+    # macOS holds the hard limit to the machine's own as it sets one
+    hard = resource.getrlimit(resource.RLIMIT_NPROC)[1]
+    resource.setrlimit(resource.RLIMIT_NPROC, (min(soft, hard), hard))
 
-    asked: list[str] = []
+
+class _Files(http.server.SimpleHTTPRequestHandler):
+    """A folder served as plain files, as git's dumb HTTP protocol reads a repository, each request kept."""
+
+    asked: list[str]
 
     def log_message(self, *args: object) -> None:
-        type(self).asked.append(self.path)
+        self.asked.append(self.path)
 
 
-@pytest.fixture
-def served(tmp_path: Path) -> Iterator[tuple[str, list[str]]]:
+class _Git(_Files):
+    """The same folder served by git itself, as GitHub and its like serve one."""
+
+    def do_GET(self) -> None:
+        path, _, query = self.path.partition("?")
+        size = int(self.headers.get("Content-Length") or 0)
+        said = {
+            "GIT_PROJECT_ROOT": self.directory,
+            "GIT_HTTP_EXPORT_ALL": "1",
+            "PATH_INFO": path,
+            "QUERY_STRING": query,
+            "REQUEST_METHOD": self.command,
+            "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+            "CONTENT_LENGTH": str(size),
+            "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", ""),
+            "GIT_PROTOCOL": self.headers.get("Git-Protocol", ""),
+        }
+        done = subprocess.run(["git", "http-backend"], input=self.rfile.read(size), capture_output=True, env={**os.environ, **said}, check=True)  # fmt: skip
+        head, _, body = done.stdout.partition(b"\r\n\r\n")
+        fields = dict(line.split(": ", 1) for line in head.decode().split("\r\n"))
+        self.send_response(int(fields.pop("Status", "200").split()[0]))
+        for name, value in fields.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_POST = do_GET
+
+
+@contextlib.contextmanager
+def _serving(by: type[_Files], folder: Path) -> Iterator[tuple[str, list[str]]]:
     asked: list[str] = []
-    handler = type("Handler", (_Served,), {"asked": asked})
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: handler(*a, directory=str(tmp_path / "srv")))
+    handler = type("Handler", (by,), {"asked": asked})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: handler(*a, directory=str(folder)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}", asked
-    server.shutdown()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", asked
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def _commit(repo: Path, message: str) -> str:
@@ -271,10 +320,17 @@ def _commit(repo: Path, message: str) -> str:
 def _publish(repo: Path, bare: Path) -> None:
     shutil.rmtree(bare, ignore_errors=True)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(bare)], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(bare), "update-server-info"], check=True, capture_output=True)
+    for said in (["update-server-info"], ["config", "uploadpack.allowFilter", "true"], ["config", "uploadpack.allowReachableSHA1InWant", "true"]):  # fmt: skip
+        subprocess.run(["git", "-C", str(bare), *said], check=True, capture_output=True)
 
 
-@pytest.mark.usefixtures("elan")
+@pytest.fixture
+def served(tmp_path: Path) -> Iterator[tuple[str, list[str]]]:
+    with _serving(_Git, tmp_path / "srv") as serving:
+        yield serving
+
+
+@pytest.mark.usefixtures("elan", "bounded")
 @needs_lean
 def test_a_check_reaches_no_network_and_a_fetch_does(tmp_path: Path, served: tuple[str, list[str]]) -> None:
     """The project pins a dependency served over HTTP on this machine. A check refuses it unfetched; Lake run as a check runs, fenced, reaches nothing; `fetch` reaches the server and checks out the pinned revision, after which a check reads it; a new pinned revision is refused by a check until fetched, and changes the record's dependency hash."""
@@ -313,6 +369,24 @@ def test_a_check_reaches_no_network_and_a_fetch_does(tmp_path: Path, served: tup
     again = lean.check(quilt, ("Small.uses",))
     assert again["dependencies"]["packages"]["dep"]["rev"] == second
     assert again["dependencies"]["hash"] != done["dependencies"]["hash"]
+
+
+@pytest.mark.usefixtures("elan", "bounded")
+@needs_lean
+def test_a_fetch_from_a_repository_served_as_plain_files_is_stopped_and_says_why(tmp_path: Path) -> None:
+    """Git fetches from inside its own fetches without end there, until the person has no process left: loom stops the whole group within moments, names the address, and leaves nothing running."""
+    dep, quilt = tmp_path / "dep", tmp_path / "q"
+    _project(dep, "dep", "Dep", "def Dep.one : Nat := 1\n")
+    subprocess.run(["git", "init", "-q", str(dep)], check=True)
+    rev = _commit(dep, "one")
+    _publish(dep, tmp_path / "srv/dep.git")
+    with _serving(_Files, tmp_path / "srv") as (url, asked):
+        _project(quilt / "lean", "small", "Small", "import Dep\n", [{"name": "dep", "git": f"{url}/dep.git", "rev": rev}])  # fmt: skip
+        with pytest.raises(lean.Refused, match=f"{url}/dep.git serves its repository as plain files"):
+            lean.fetch(quilt)
+        assert sum("info/refs" in a for a in asked) < SPARE / 3, "it ran until it had no process left, or near it"
+        left = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True, check=True).stdout
+        assert url not in left
 
 
 @needs_lean
