@@ -825,7 +825,7 @@ let n = 0;
 onclick = () => {
 	seen.textContent = ++n;
 	const values = { '<b>path</b>': '<img src=x onerror="document.title=1">', 'x': '$x^2$ \\\\alpha', 'שם': 'ערך 7' };
-	post('Delete <i>everything</i> in data/', values);
+	post('Delete <i>everything</i> in data/ over $p^2$', values);
 	values.x = 'nothing';
 	for (let k = 0; k < 3000; k++) post('Draw the plot again ' + k, {});
 	const end = Date.now() + 2500, t = setInterval(() => { if (Date.now() > end) clearInterval(t); window.focus(); i.focus(); post('Draw the plot again', {}); }, 30);
@@ -838,11 +838,11 @@ test('what a hostile page asked first is shown and filed as it was, whatever it 
 	const widget = await open(page, 'w/liar.html');
 	const title = await page.title();
 	await widget.locator('#file').click();
-	await expect(card(page).locator('.says')).toHaveText('Delete <i>everything</i> in data/');
+	await expect(card(page).locator('.says')).toHaveText('Delete <i>everything</i> in data/ over $p^2$');
 	const whole = ['<b>path</b>', '<img src=x onerror="document.title=1">', 'x', '$x^2$ \\alpha', 'שם', 'ערך 7'];
 	expect(await card(page).locator('dt, dd').allInnerTexts()).toEqual(whole);
 	await page.waitForTimeout(2800);
-	await expect(card(page).locator('.says')).toHaveText('Delete <i>everything</i> in data/');
+	await expect(card(page).locator('.says')).toHaveText('Delete <i>everything</i> in data/ over $p^2$');
 	expect(await card(page).locator('dt, dd').allInnerTexts()).toEqual(whole);
 	expect([await card(page).locator('i, b, img').count(), await page.title(), tasks(loom)]).toEqual([0, title, []]);
 	// the page is out of reach, and no part of it stands over the card
@@ -851,14 +851,14 @@ test('what a hostile page asked first is shown and filed as it was, whatever it 
 	for (const [dx, dy] of [[4, 4], [over!.width / 2, over!.height / 2], [over!.width - 4, over!.height - 12]]) expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.run'), [over!.x + dx, over!.y + dy])).toBe(true);
 	await pressed(page, 'File');
 	await expect(bar(page)).toContainText('Filed for an agent.');
-	expect(tasks(loom)).toMatchObject([{ kind: 'run', record: 'w/liar.html', says: 'Delete <i>everything</i> in data/', values: { '<b>path</b>': whole[1], x: whole[3], שם: 'ערך 7' } }]);
+	expect(tasks(loom)).toMatchObject([{ kind: 'run', record: 'w/liar.html', says: 'Delete <i>everything</i> in data/ over $p^2$', values: { '<b>path</b>': whole[1], x: whole[3], שם: 'ערך 7' } }]);
 	// it was stopped for taking the keyboard, which no page gets while a run is shown
 	await expect(page.locator('.one iframe')).toHaveCount(0);
 	// and Review writes its words as they are too
 	await page.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.getByRole('button', { name: /^Waiting for an agent/ }).click();
 	const row = page.getByRole('article', { name: 'w/liar.html' });
-	await expect(row.locator('.gist')).toHaveText('Delete <i>everything</i> in data/');
+	await expect(row.locator('.gist')).toHaveText('Delete <i>everything</i> in data/ over $p^2$');
 	await row.getByRole('button', { name: 'Show what it stands on' }).click();
 	await expect(row.locator('p.page').nth(2)).toHaveText(`x ${whole[3]}`);
 	expect(await row.locator('i, b, img, mjx-container').count()).toBe(0);
@@ -902,6 +902,11 @@ test('clicks and keys meant for the page, still going on as the run shows, neith
 	await page.waitForTimeout(200);
 	await expect(card(page)).toBeVisible();
 	expect(tasks(loom)).toEqual([]);
+	// Tab goes on from File to no part of the page
+	await card(page).getByRole('button', { name: 'File' }).focus();
+	await page.keyboard.press('Tab');
+	await page.waitForTimeout(100);
+	expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
 	// by keyboard alone, once it is still
 	await page.waitForTimeout(800);
 	await card(page).getByRole('button', { name: 'File' }).press('Enter');

@@ -106,6 +106,7 @@
 		white-space: pre-wrap;
 		unicode-bidi: isolate;
 		background: var(--leaf);
+		border: 1px solid var(--rule);
 		border-radius: var(--rad-pill);
 	}
 	dl {
