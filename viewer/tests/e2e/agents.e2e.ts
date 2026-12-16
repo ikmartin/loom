@@ -68,10 +68,10 @@ test('Review keeps the comments for agents out of what waits for the person, wit
 	await queues.getByRole('button', { name: /^Decided/ }).click();
 	const row = page.locator('.item[data-id="m-dddddddd"]');
 	await expect(row.locator('.gist')).toHaveText('The bound is off by one. Resolved by an agent calling itself “fixer”: Corrected the bound.');
-	await expect(page.locator('.only').first()).toHaveText('3 more comments were resolved by agents on cold.tex, not compiled here or no document of the quilt now, and not listed.');
-	await page.getByRole('button', { name: 'Leave out the 1 agents resolved' }).click();
+	await expect(page.locator('.only').first()).toHaveText('Not listed: 3 comments agents resolved on cold.tex, which is not compiled here or no longer in the quilt.');
+	await page.getByRole('button', { name: 'Show only what you decided' }).click();
 	await expect(row).toHaveCount(0);
-	await page.getByRole('button', { name: 'Show what agents resolved too' }).click();
+	await page.getByRole('button', { name: 'Show what agents resolved too (1)' }).click();
 	await row.getByRole('button', { name: 'Show what it stands on' }).click();
 	await expect(row.locator('.body')).toContainText('The bound is off by one.');
 	await expect(row.locator('.body')).toContainText('Resolved by an agent calling itself “fixer”: Corrected the bound.');

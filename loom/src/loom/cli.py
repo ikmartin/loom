@@ -331,7 +331,9 @@ def comment(
     note = _noted(quilt, document, "")
     if not what and not (quote and note):
         alone = f"; or --quote, words that stand once in {note}" if note else ""
-        raise click.UsageError(f"Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply, or --resolve ID{alone}")
+        raise click.UsageError(
+            f"Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply, or --resolve ID{alone}"
+        )
     document = _aimed(quilt, document, what, "loom comment")
     kept = _variant(quilt, "comment", variant)
     at, u = _target(quilt, document, what, quote, "loom comment")

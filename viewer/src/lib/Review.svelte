@@ -208,7 +208,7 @@
 		{#if ui.narrowed || (ui.queue !== 'all' && !deciding)}<p class="only">{words.only(ui.queue === 'all' || deciding ? '' : words.queues[ui.queue], ui.narrowed)}</p>{/if}
 		{#if unplaced.length && !deciding}<p class="only">{words.unplaced(unplaced)}</p>{/if}
 		{#if elsewhere.length && deciding}<p class="only">{words.elsewhere(elsewhere)}</p>{/if}
-		{#if theirs && deciding}<p class="only"><button class="own" onclick={() => (own = !own)}>{own ? words.every : words.own(theirs)}</button></p>{/if}
+		{#if theirs && deciding}<p class="only"><button class="own" onclick={() => (own = !own)}>{own ? words.every(theirs) : words.own}</button></p>{/if}
 		{#if gone.length && !deciding}<p class="only">{words.lost(gone)}</p>{/if}
 	</header>
 	<div class="list" role="presentation" onpointerenter={() => (over = true)} onpointerleave={() => ((over = false), incoming && (incoming = { ...incoming }))}>

@@ -95,9 +95,10 @@ export const review = {
 	lost: (of: [string, number, number][]) =>
 		`${joined(of.map(counted))} ${of.length === 1 ? 'is no document' : 'are no documents'} of this quilt now: renamed, moved or deleted. The comments and suggestions on ${of.length === 1 ? 'it' : 'them'} are kept, and are listed again once a document has that name.`,
 	/** Under Decided's sentence, how many comments agents resolved lately on documents it cannot list them of, not compiled here or no document now; and the switch between every decision and the person's own. */
-	elsewhere: (of: [string, number][]) => `${count(of.reduce((n, [, k]) => n + k, 0), 'more comment was', 'more comments were')} resolved by agents on ${joined(of.map(([d]) => d))}, not compiled here or no document of the quilt now, and not listed.`,
-	own: (n: number) => `Leave out the ${n} agents resolved`,
-	every: 'Show what agents resolved too',
+	elsewhere: (of: [string, number][]) =>
+		`Not listed: ${count(of.reduce((n, [, k]) => n + k, 0), 'comment', 'comments')} agents resolved on ${joined(of.map(([d]) => d))}, which ${of.length === 1 ? 'is' : 'are'} not compiled here or no longer in the quilt.`,
+	own: 'Show only what you decided',
+	every: (n: number) => `Show what agents resolved too (${n})`,
 	/** Where the chosen queue holds nothing now. */
 	none: 'Nothing here waits now.',
 	/** The view's accessible name, and what shows before loom serve has answered. */
