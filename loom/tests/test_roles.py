@@ -12,7 +12,7 @@ from click.testing import CliRunner
 
 from loom import door, modes, quiltfile, roles
 from loom.cli import main
-from loom.serve import Session, listen
+from loom.serve import Session, listen, quilted
 from test_serve import _get, _post
 
 ROLE = roles.AGENTS / "reader.md"
@@ -28,6 +28,7 @@ SHAPES = {
         ("model: haiku", "", "skills: [loom]"),
         ("skills: [a, 'b:c' ,]   # mine\nmodel: haiku", "skills: [a, 'b:c' ,]   # mine", "skills: [a, 'b:c', loom ,]   # mine"),
         ("skills: [ ]", "skills: [ ]", "skills: [ loom]"),
+        ("skills: [ ] # none yet", "skills: [ ] # none yet", "skills: [ loom] # none yet"),
         ("skills:  a,b # mine", "skills:  a,b # mine", "skills:  a,b, loom # mine"),
         ("skills: # mine\n  # these\n   -  a\n\n   -  \"b\" # second\n# done\nmodel: haiku", "", "   -  loom"),
         ("skills:\n- a\nmodel: haiku", "", "- loom"),
@@ -40,7 +41,9 @@ UNREAD = [
     ("No front matter.\n", "settings"),
     ("\n---\nname: r\n---\n", "settings"),
     ("---\nname: r\n", "settings"),
-    ("---\ndescription: nameless\n---\n", "name"),
+    ("---\ndescription: nameless\n---\n", "no name"),
+    ("---\nname: r\n---\n", "no description"),
+    ('---\nname: r\ndescription: ""  # none\nmodel: a\n---\n', "no description"),
     ("---\nname: r\ndescription: one --- two\n---\n", "---"),
     ("---\nname: r\nmodel: a\nmodel: b\n---\n", "twice"),
     ('---\nname: r\ndescription: "open\nmodel: x\n  closed"\n---\n', "quotation"),
@@ -57,13 +60,16 @@ UNREAD_FOR = [
     ("request", 'skills: "a"'),
     ("request", 'skills: "a, loom"'),
     ("request", "skills: a b"),
+    ("request", "skills: [loom, a, loom]"),
+    ("request", "skills:\n  - loom\n  - loom"),
     ("request", "skills:\n  - a\n    - b"),
     ("request", "skills:\n  - a: b"),
 ]
 
 
 def _quilt(tmp_path: Path, choice: str, front: str = "model: haiku") -> Path:
-    """A quilt with loom's orientation placed under `choice` and one role, `front` its front matter after its name."""
+    """A quilt with loom's orientation placed under `choice` and one role, `front` its front matter after its name and, where it gives none, a description."""
+    front = front if "description:" in front else f"description: Reads.\n{front}"
     (tmp_path / ROLE).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / ROLE).write_bytes(f"---\nname: reader\n{front}\n---\n\nYou read.\n".encode())
     _choose(tmp_path, choice)
@@ -177,7 +183,7 @@ def test_loom_knows_its_lines_in_a_clone_and_after_edits_elsewhere_in_the_file(t
     clone = tmp_path / "clone"
     (clone / ROLE).write_text((clone / ROLE).read_text().replace("model: haiku", "color: red\nmodel: opus") + "More.\n")
     _choose(clone, "every")
-    assert (clone / ROLE).read_text() == "---\nname: reader\nomitClaudeMd: false # why\ncolor: red\nmodel: opus\n---\n\nYou read.\nMore.\n"  # fmt: skip
+    assert (clone / ROLE).read_text() == "---\nname: reader\ndescription: Reads.\nomitClaudeMd: false # why\ncolor: red\nmodel: opus\n---\n\nYou read.\nMore.\n"  # fmt: skip
 
 
 def test_a_switch_stands_when_the_same_choice_is_made_again_or_the_variants_change(tmp_path: Path) -> None:
@@ -200,6 +206,78 @@ def test_a_line_loom_could_not_take_back_is_said_and_goes_with_the_next_choice(t
     (q / ROLE).chmod(0o644)
     _choose(q, "every")
     assert roles.listed(q)[0]["stale"] == "" and (q / ROLE).read_bytes() == data
+
+
+def test_a_role_loom_cannot_read_keeps_its_line_and_is_said_to_opt_out_whatever_the_choice(tmp_path: Path) -> None:
+    for turn in ("omitClaudeMd: true # I agree", "omitClaudeMd: true\nmodel: b"):  # a comment of theirs, a key twice
+        q = _quilt(tmp_path, "except")
+        _tick(q, False)
+        data = (q / ROLE).read_text().replace("omitClaudeMd: true", turn)
+        (q / ROLE).write_text(data)
+        for choice in ("every", "every", "request", "every"):
+            _choose(q, choice)
+            (role,) = roles.listed(q)
+            assert (
+                role["why"] and role["line"] == "omitClaudeMd: true" and role["out"] and (q / ROLE).read_text() == data
+            )
+        (q / roles.RECORD).unlink()
+    # a line of the person's own, and a file of whom nothing says so
+    for front, out in (("omitClaudeMd: yes", True), ("model: a\nmodel: b", False)):
+        q = _quilt(tmp_path, "every", front)
+        (role,) = roles.listed(q)
+        assert role["why"] and (role["line"], role["out"]) == ("", out)
+
+
+def test_a_comment_the_person_wrote_beside_loom_in_their_skills_stays(tmp_path: Path) -> None:
+    for front, left in (
+        ("skills: [loom]  # for drafts", "skills: []  # for drafts"),
+        ("skills: loom # for drafts", "skills:  # for drafts"),
+        ("skills:\n  - a\n  - loom # for drafts", "skills:\n  - a\n  # for drafts"),
+    ):
+        q = _quilt(tmp_path, "request", front)
+        _tick(q, False)
+        assert f"\n{left}\n---" in (q / ROLE).read_text() and roles.listed(q)[0]["on"] is False
+    q = _quilt(tmp_path, "request")
+    _tick(q, True)
+    (q / ROLE).write_text((q / ROLE).read_text().replace("skills: [loom]", "skills: [loom] # for drafts"))
+    _choose(q, "every")
+    assert "\nskills: [] # for drafts\n" in (q / ROLE).read_text()
+
+
+@pytest.mark.parametrize(
+    ("front", "mute"),
+    [("model: a", False), ("tools: Read, Grep", True), ("tools: Read, Skill", False), ("tools: [Read, Skill(loom)]", False), ("tools:\n  - Read # not Skill", True), ("tools:", True), ('tools: "*"', False), ("tools: Bash(git *)", True), ("tools: &t [Read]", False), ("disallowedTools: [Bash, Skill]", True), ("tools: Skill\ndisallowedTools: Skill", True), ("disallowedTools: Bash", False)],
+)  # fmt: skip
+def test_a_role_whose_tools_leave_out_skill_is_known(tmp_path: Path, front: str, mute: bool) -> None:
+    assert roles.listed(_quilt(tmp_path, "request", front))[0]["mute"] is mute
+
+
+def test_a_readme_a_folder_and_emacs_s_lock_are_passed_over(tmp_path: Path) -> None:
+    q = _quilt(tmp_path, "except")
+    (q / roles.AGENTS / "README.md").write_text("My roles.\n")
+    (q / roles.AGENTS / "old.md").mkdir()
+    (q / roles.AGENTS / ".#reader.md").symlink_to("me@here.1")
+    assert [r["name"] for r in roles.listed(q)] == ["reader"]
+
+
+def test_a_record_that_does_not_read_is_kept_and_nothing_is_changed_by_it(tmp_path: Path) -> None:
+    q = _quilt(tmp_path, "except")
+    for name in ("b", "a"):
+        (q / roles.AGENTS / f"{name}.md").write_text(f"---\nname: {name}\ndescription: d\n---\n")
+        rel = f"{roles.AGENTS}/{name}.md"
+        roles.tick(q, rel, door.digest((q / rel).read_bytes()), False)
+    lines = (q / roles.RECORD).read_text().splitlines()
+    assert len(lines) == 4 and "/a.md" in lines[1] and "/b.md" in lines[2]  # a role to a line, in order
+    torn = "<<<<<<< HEAD\n" + (q / roles.RECORD).read_text()
+    (q / roles.RECORD).write_text(torn)
+    was = {p: p.read_bytes() for p in (q / roles.AGENTS).iterdir()}
+    with pytest.raises(door.Refused, match="roles.json"):
+        _tick(q, False)
+    toml = quiltfile.path(q).read_bytes()
+    status, said = quilted(Session(q), "/api/quilt", {"agents": {"orientation": "every"}})
+    assert status == 409 and "roles.json" in said["message"] and quiltfile.path(q).read_bytes() == toml
+    assert (q / roles.RECORD).read_text() == torn and all(p.read_bytes() == b for p, b in was.items())
+    assert len(roles.listed(q)) == 3
 
 
 def test_a_file_saved_since_it_was_listed_or_that_is_no_role_is_refused(tmp_path: Path) -> None:
@@ -263,7 +341,7 @@ def test_an_edited_rule_skill_or_mode_is_kept_and_said_not_to_follow_the_choice(
 
 def test_settings_chooses_and_ticks_through_the_server_and_loom_places_nothing_unasked(tmp_path: Path) -> None:
     (tmp_path / ROLE).parent.mkdir(parents=True)
-    (tmp_path / ROLE).write_text("---\nname: reader\n---\n")
+    (tmp_path / ROLE).write_text("---\nname: reader\ndescription: Reads.\n---\n")
     (tmp_path / "quilt.toml").write_text("# mine\n[agents]\ndeny = []  # none\n")
     session = Session(tmp_path, look=0.05)
     session.start()
@@ -288,12 +366,12 @@ def test_settings_chooses_and_ticks_through_the_server_and_loom_places_nothing_u
         assert post("/api/role", {**asked, "on": 1})[0] == 400
         status, said = post("/api/role", asked)
         assert status == 200 and said["roles"][0]["on"] is True  # type: ignore[index]
-        assert (tmp_path / ROLE).read_text() == "---\nname: reader\nskills: [loom]\n---\n"
+        assert (tmp_path / ROLE).read_text() == "---\nname: reader\ndescription: Reads.\nskills: [loom]\n---\n"
         status, said = post("/api/role", {**asked, "on": False})  # asked on the file as it was before
         assert status == 409 and "changed" in str(said["message"])
         assert post("/api/quilt", {"agents": {"orientation": "some"}})[0] == 409
         status, said = post("/api/quilt", {"agents": {"orientation": "every"}})
-        assert status == 200 and (tmp_path / ROLE).read_text() == "---\nname: reader\n---\n"
+        assert status == 200 and (tmp_path / ROLE).read_text() == "---\nname: reader\ndescription: Reads.\n---\n"
         assert (tmp_path / modes.ORIENTATION).exists() and not (tmp_path / modes.ON_REQUEST).exists()
     finally:
         server.shutdown()

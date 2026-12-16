@@ -1175,10 +1175,14 @@ def quilted(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPSta
     bare = [d["path"] for d in files.bare(found, listed)]
     try:
         if path == QUILT:
+            chosen = isinstance(asked.get("agents"), dict) and "orientation" in asked["agents"]
+            if chosen:
+                roles.ready(session.quilt)
             _, session.lags = quiltfile.save(session.quilt, asked)
             with door.lock(session.quilt):  # the orientation lists the variants and is placed as the quilt has it
-                if "variants" in asked or "orientation" in asked.get("agents", {}):
+                if chosen or "variants" in asked:
                     modes.orient(session.quilt)
+                if chosen:
                     roles.back(session.quilt)
         elif path == ROLE:
             rel, was, on = asked.get("path"), asked.get("digest"), asked.get("on")

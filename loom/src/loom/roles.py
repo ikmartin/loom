@@ -2,7 +2,7 @@
 
 Where every agent but some is oriented, a role left out holds `omitClaudeMd: true`, with which Claude Code starts it without the rules and the person's own instructions; where it is read on request, a role that starts with it names `loom` in its `skills` (`KEYS`). Claude Code reads both from the file's front matter, the lines between its first two `---`, which loom reads line by line and only where it is certain to read them as Claude Code does (`_front`); any other file is listed with why and never written.
 
-Loom knows its own lines by a record committed with the quilt (`RECORD`), each with the line it stands in place of, and not by a mark in the file: where a description holds an unquoted `: `, Claude Code takes a comment after `omitClaudeMd: true` for part of the value. A line changed since is the person's, but for the `loom` in a list they went on editing, which alone is taken out.
+Loom knows its own lines by a record committed with the quilt (`RECORD`), each with the line it stands in place of, and not by a mark in the file: where a description holds an unquoted `: `, Claude Code takes a comment after `omitClaudeMd: true` for part of the value. A line changed since is the person's, but for the `loom` in a list they went on editing, which alone is taken out. Where the record does not read, loom changes nothing.
 """
 
 from __future__ import annotations
@@ -31,6 +31,10 @@ Splice = tuple[int, int, str]
 
 class Unread(Exception):
     """Why loom cannot read a role's file for certain, in the person's words."""
+
+
+class _NoRole(Unread):
+    """Why Claude Code takes a file for no role."""
 
 
 @dataclass(frozen=True)
@@ -62,26 +66,34 @@ def listed(quilt: Path) -> list[dict[str, Any]]:
     Returns
     -------
     list of dict
-        By path: `path`, `name`, the file's `digest`, which `tick` takes, whether the role starts with the orientation (`on`), the line that says so (`line`, '' for none) and what a click would make it (`click`), and `stale`, a line loom wrote for another choice and could not take back; or, for a file loom cannot read for certain, its `path`, its `name`, the file's, and `why`.
+        By path: `path`, `name`, the file's `digest`, which `tick` takes, whether the role starts with the orientation (`on`), the line that says so (`line`, '' for none) and what a click would make it (`click`), `stale`, a line loom wrote for another choice that still stands, and `mute`, where its tools leave out `Skill`, without which Claude Code shows a role no skill; or, for a file loom cannot read for certain, its `path`, its `name`, the file's, `why`, the `line` loom wrote that still heads one of its lines, and `out`, where it may opt out of the orientation. A README that is no role is passed over.
     """
-    choice, record = _choice(quilt), _record(quilt)
+    choice = _choice(quilt)
+    try:
+        record = _record(quilt)
+    except door.Refused:  # which refuses a switch, and says why
+        record = {}
     out: list[dict[str, Any]] = []
-    for path in sorted((quilt / AGENTS).rglob("*.md")):
+    for path in _files(quilt):
         rel = path.relative_to(quilt).as_posix()
+        wrote = record.get(rel, {})
         try:
             data, front = _read(quilt, rel)
-            wrote = record.get(rel, {})
             key = KEYS.get(choice, KEYS["except"])
             held, splice = _click(front, key, wrote.get(key))
             line, click = _lines(front.text, splice)
             others = [(k, _ours(front, k, wrote[k])) for k in wrote if k != KEYS.get(choice)]
         except Unread as no:
-            out.append({"path": rel, "name": path.stem, "why": str(no)})
+            if path.stem.lower() != "readme":
+                text = path.read_bytes().decode("utf-8", "replace") if path.is_file() else ""
+                left = [e["now"] for e in wrote.values() if any(x.startswith(e["now"]) for x in text.splitlines())]
+                may = bool(left) or (KEYS["except"] in text and not isinstance(no, _NoRole))
+                out.append({"path": rel, "name": path.stem, "why": str(no), "line": "".join(left[:1]), "out": may})
             continue
         stale = next((_lines(front.text, s)[0] for _, s in others if s), "")
         name = _plain(front.value("name")[1])
         on = held is (key == KEYS["request"])
-        out.append({"path": rel, "name": name, "digest": door.digest(data), "on": on, "line": line, "click": click, "stale": stale, "why": ""})  # fmt: skip
+        out.append({"path": rel, "name": name, "digest": door.digest(data), "on": on, "line": line, "click": click, "stale": stale, "mute": _mute(front), "why": ""})  # fmt: skip
     return out
 
 
@@ -104,13 +116,13 @@ def tick(quilt: Path, rel: str, was: str, on: bool) -> None:
     door.Changed
         Where the file is no longer the one `was` digests.
     door.Refused
-        Where `rel` is no role of the quilt, loom cannot read it for certain or write it, or the quilt orients every agent; nothing is written.
+        Where `rel` is no role of the quilt, loom cannot read it or its own record for certain or write it, or the quilt orients every agent; nothing is written.
     """
     with door.lock(quilt):
         key = KEYS.get(_choice(quilt))
         if key is None:
             raise door.Refused("every agent starts with loom's orientation here, so there is nothing to choose")
-        if quilt / rel not in (quilt / AGENTS).rglob("*.md"):
+        if quilt / rel not in _files(quilt):
             raise door.Refused(f"{rel} is not a role of this quilt")
         try:
             data, front = _read(quilt, rel)
@@ -142,6 +154,16 @@ def back(quilt: Path) -> None:
                     _write(quilt, rel, door.digest(data), _ours(front, key, entry), record)
                 except (Unread, door.Refused, OSError):
                     continue
+
+
+def ready(quilt: Path) -> None:
+    """Refuse, with `door.Refused`, where loom's record of its lines does not read, so that a change of the choice could not take them back."""
+    _record(quilt)
+
+
+def _files(quilt: Path) -> list[Path]:
+    """The files that may be the quilt's roles, by path, without Emacs's lock links."""
+    return sorted(p for p in (quilt / AGENTS).rglob("*.md") if not p.is_dir() and not p.name.startswith(".#"))
 
 
 def _choice(quilt: Path) -> str:
@@ -193,13 +215,28 @@ def _front(text: str) -> _Front:
             keys[last] = (keys[last][0], at)
     front = _Front(text, found[1], found.end(2), keys)
     if not keys.get("name") or not _plain(front.value("name")[1]):
-        raise Unread("it gives no name, so Claude Code takes it for no role")
+        raise _NoRole("it gives no name, so Claude Code takes it for no role")
+    at, stop = keys.get("description", (0, 0))
+    if not stop or not (_plain(front.value("description")[1]) + text[text.index("\n", at) : stop]).strip():
+        raise _NoRole("it gives no description, so Claude Code takes it for no role")
     return front
 
 
 def _plain(value: str) -> str:
     """A value without its quotes and the comment after it."""
     return re.sub(r"""^["']|["']?[ \t]*(?:(?:^|[ \t])#.*)?$""", "", value)
+
+
+def _mute(front: _Front) -> bool:
+    """Whether the role's tools certainly leave out `Skill`: `tools` names neither it nor every tool, or `disallowedTools` names it."""
+
+    def said(key: str) -> str:
+        at, stop = front.keys[key]
+        return re.sub(r"(?:^|(?<=\s))#.*", "", front.text[at:stop].split(":", 1)[1])
+
+    if "disallowedTools" in front.keys and re.search(r"\bSkill\b", said("disallowedTools")):
+        return True
+    return "tools" in front.keys and not re.search(r"\bSkill\b|(?<![^\s\[,\"'])\*(?![^\s\],\"'])|^\s*[&!|>{]", said("tools"))
 
 
 def _click(front: _Front, key: str, wrote: dict[str, str] | None) -> tuple[bool, Splice]:
@@ -209,15 +246,15 @@ def _click(front: _Front, key: str, wrote: dict[str, str] | None) -> tuple[bool,
 
 
 def _ours(front: _Front, key: str, wrote: dict[str, str]) -> Splice | None:
-    """The change that takes out what loom wrote for `key`, putting back the line it stands in place of; None where the person has changed or removed it since."""
+    """The change that takes out what loom wrote for `key`, putting back the line it stands in place of; None where the person has changed or removed it since, `Unread` where loom cannot tell."""
+    held, splice = (_omits if key == KEYS["except"] else _skills)(front)
     at, stop = front.keys.get(key, (0, 0))
     for whole in re.findall(r"[^\n]*\n", front.text[at:stop]):
         line = whole.rstrip("\r\n")
         if line == wrote["now"]:
             return at, at + len(line if wrote["was"] else whole), wrote["was"]
         at += len(whole)
-    held, splice = _skills(front) if key == KEYS["request"] else (False, None)
-    return splice if held else None
+    return splice if held and key == KEYS["request"] else None
 
 
 def _omits(front: _Front) -> tuple[bool, Splice]:
@@ -250,13 +287,17 @@ def _skills(front: _Front) -> tuple[bool, Splice]:
         for whole in re.findall(r"[^\n]*\n", beneath):
             item = re.fullmatch(rf"([ ]*-[ ]+)({_NAME}){_COMMENT}\r?\n", whole)
             if item:
-                spans.append((item[2].strip("\"'"), item[1], first, first + len(whole)))
+                note = whole.find("#")  # a comment after the skill stays, on a line of its own
+                span = (first, first + len(whole)) if note < 0 else (first + whole.index("-"), first + note)
+                spans.append((item[2].strip("\"'"), item[1], *span))
             elif whole.strip() and not whole.lstrip(" ").startswith("#"):
                 raise unread
             first += len(whole)
         if len({dash.index("-") for _, dash, _, _ in spans}) > 1:
             raise unread
         mine = [(a, b) for name, _, a, b in spans if name == "loom"]
+        if len(mine) > 1:
+            raise Unread("its skills name loom twice")
         dash = spans[-1][1] if spans else "  - "
         return bool(mine), (*mine[0], "") if mine else (stop, stop, f"{dash}loom{front.eol}")
     listed = re.fullmatch(rf"(\[[ \t]*)?((?:{_NAME}(?:[ \t]*,[ \t]*{_NAME})*)?)([ \t]*,?[ \t]*\])?{_COMMENT}", value)
@@ -269,8 +310,10 @@ def _skills(front: _Front) -> tuple[bool, Splice]:
         raise unread  # a quotation beside a comma is no list unless in brackets
     if i is None:
         return False, (names[-1][2], names[-1][2], ", loom") if names else (first, first, "loom")
+    if [n[0] for n in names].count("loom") > 1:
+        raise Unread("its skills name loom twice")
     if len(names) == 1:
-        return True, (at, stop, "")
+        return True, (names[0][1], names[0][2], "") if "#" in value else (at, stop, "")
     return True, (names[i - 1][2], names[i][2], "") if i else (names[0][1], names[1][1], "")
 
 
@@ -288,24 +331,27 @@ def _lines(text: str, splice: Splice) -> tuple[str, str]:
 
 
 def _record(quilt: Path) -> dict[str, dict[str, dict[str, str]]]:
-    """Loom's record: by role's file and key, the line loom wrote (`now`) and the one it stands in place of (`was`); empty where there is none or it does not read."""
+    """Loom's record: by role's file and key, the line loom wrote (`now`) and the one it stands in place of (`was`); empty where there is none, `door.Refused` where it does not read."""
     try:
         held = json.loads((quilt / RECORD).read_text(encoding="utf-8"))
         return {r: {k: {"was": str(e["was"]), "now": str(e["now"])} for k, e in w.items()} for r, w in held.items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as no:
+        raise door.Refused(f"{RECORD.as_posix()}, where loom keeps which lines it wrote in your roles' files, does not read ({no}); mend it, or take it back from git, and choose again") from None  # fmt: skip
 
 
 def _write(quilt: Path, rel: str, was: str, splice: Splice | None, record: dict[str, dict[str, dict[str, str]]]) -> None:  # fmt: skip
-    """Keep `record`, then change the role's file, the record put back where the door refuses; with no `splice`, the record alone."""
-    path, before = quilt / RECORD, json.dumps(_record(quilt), indent=2, ensure_ascii=False) + "\n"
-    after = json.dumps({r: w for r, w in record.items() if w}, indent=2, ensure_ascii=False) + "\n"
+    """Keep `record`, a role to a line, then change the role's file, the record put back where the door refuses; with no `splice`, the record alone."""
+    path = quilt / RECORD
+    before = path.read_text(encoding="utf-8") if path.exists() else ""
+    lines = [f"{json.dumps(r, ensure_ascii=False)}: {json.dumps(w, ensure_ascii=False)}" for r, w in sorted(record.items()) if w]  # fmt: skip
+    after = "{\n" + ",\n".join(lines) + "\n}\n"
     if after != before:
-        person.put(path, before if path.exists() else "", after)
+        person.put(path, before, after)
     try:
         if splice:
             door.change(quilt, rel, was, *splice, "role")
     except (door.Refused, OSError):
-        if after != before:
-            person.put(path, after, before)
+        person.put(path, after, before or "{}\n")
         raise
