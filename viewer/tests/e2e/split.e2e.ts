@@ -180,7 +180,7 @@ test('each pane zooms and turns its own pages, the leader in the pane in use, an
 	await page.mouse.up();
 	const [left, all] = [await box(reader(page, 'c.pdf')), await box(page.locator('.readers'))];
 	expect(Math.round(left.width)).toBe(340);
-	await expect.poll(async () => Math.round((await box(reader(page, 'd.pdf').locator('.page').first())).width)).toBeGreaterThan(780);
+	await expect.poll(async () => (await reader(page, 'd.pdf').locator('.page').first().boundingBox())?.width ?? 0).toBeGreaterThan(780); // none for a moment, as the pages are laid out anew
 	await expect(pageOf(page, 'd.pdf')).toHaveValue('4');
 	await line.dblclick();
 	await expect.poll(async () => Math.abs((await box(reader(page, 'c.pdf'))).width - all.width / 2)).toBeLessThan(2);
