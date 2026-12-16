@@ -7,15 +7,15 @@ from pathlib import Path
 import click
 
 from loom import documents, records
-from loom.cli import AGENT, _document, _Group, _say
+from loom.cli import AGENT, QUILT, _document, _Group, _quilt, _say
 from loom.library import confirm, find, node, store, tasks
 from loom.library.node import Node
 
 _QUILT = click.option(
     "--quilt",
-    default=".",
+    callback=_quilt,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder. Default: the current one.",
+    help=QUILT,
 )
 
 

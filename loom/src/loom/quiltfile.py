@@ -41,6 +41,20 @@ _PROGRAM = re.compile(r"^%\s*!\s*TEX\s+(?:TS-)?program\s*=\s*([A-Za-z]+)", re.I 
 _ACT = threading.RLock()
 
 
+def around(folder: Path) -> Path:
+    """The quilt `folder` stands in: the nearest folder from it upward that holds `quilt.toml` or `.loom/`, a git repository inside a quilt being the quilt's; `folder` itself where none does.
+
+    The search stops below the person's home folder and the filesystem's root, neither of which is taken for a quilt.
+    """
+    folder, home = folder.resolve(), Path.home().resolve()
+    for at in (folder, *folder.parents):
+        if at in (home, at.parent):
+            break
+        if (at / FILE).is_file() or (at / ".loom").is_dir():
+            return at
+    return folder
+
+
 @dataclass(frozen=True)
 class Pattern:
     """One entry of `[agents] deny`, as `.gitignore` reads it: the text as written, its `body` without the `/` at either end and the regex that is, from the quilt's top where `anchored` (a `/` before or inside it), else at any depth; `directory` where it ends in `/` and so names a folder alone."""

@@ -17,6 +17,8 @@ from loom import __version__
 if TYPE_CHECKING:
     from loom.records import Compiled, Unit
 
+#: What `--quilt` says, wherever a command takes it.
+QUILT = "The quilt's folder. Default: the one the current folder stands in, the nearest from it upward that holds quilt.toml or .loom/; where none does, the current folder."
 #: What `--document` says, wherever a command takes it.
 DOCUMENT = "The document meant, a .tex file of the quilt that begins one. Default: the one document it can be; where several fit, the one the person has open in loom's viewer, and where that does not settle it the command refuses and lists them."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
@@ -29,6 +31,22 @@ AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SAND
 AGENT = "agent"
 #: What `--variant` says, on `loom comment` and `loom suggest`.
 VARIANT = "One of the quilt's variants for {}, by its name, which only tells marks apart; the orientation lists them with when to use each. Default: none."
+
+
+def _quilt(ctx: click.Context, param: click.Parameter, given: Path | None) -> Path:
+    """The quilt a command acts on: the one given; else its group's, as `loom lean --quilt Q check` has it; else the one the current folder stands in (`quiltfile.around`).
+
+    Says which on stderr where the command runs in a folder of it, since every file is named from the quilt's own.
+    """
+    from loom import quiltfile
+
+    if given is None and ctx.parent is not None and "quilt" in ctx.parent.params:
+        return Path(ctx.parent.params["quilt"])
+    here = Path.cwd()
+    quilt = quiltfile.around(here) if given is None else given.resolve()
+    if quilt in here.parents and not ctx.resilient_parsing:
+        click.echo(f"loom: the quilt is {quilt}, and files are named from there", err=True)
+    return quilt
 
 
 class _Group(click.Group):
@@ -67,7 +85,7 @@ def main() -> None:
 
 
 @main.command()
-@click.argument("quilt", default=".", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.argument("quilt", required=False, callback=_quilt, type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option(
     "--port",
     type=click.IntRange(0, 65535),
@@ -126,9 +144,9 @@ def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None
 @main.command("here")
 @click.option(
     "--quilt",
-    default=".",
+    callback=_quilt,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder. Default: the current one.",
+    help=QUILT,
 )
 def here_(quilt: Path) -> None:
     """Say where the person is reading in loom's viewer: the page, each result and proof in view by the head the PDF prints, with its file and lines, the words they selected with the source those came from, and a crop of the region, a PNG outside the quilt. On a Markdown or Org file, or any file shown as its source, it says the file and the words they selected, with the file's lines those stand on, written out.
@@ -149,9 +167,9 @@ def here_(quilt: Path) -> None:
 @click.argument("what", nargs=-1, required=True)
 @click.option(
     "--quilt",
-    default=".",
+    callback=_quilt,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder. Default: the current one.",
+    help=QUILT,
 )
 @click.option("--document", metavar="FILE", help=DOCUMENT)
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
@@ -229,9 +247,9 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
 )
 @click.option(
     "--quilt",
-    default=".",
+    callback=_quilt,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder. Default: the current one.",
+    help=QUILT,
 )
 @click.option("--document", metavar="FILE", help=DOCUMENT)
 def comment(
@@ -289,9 +307,9 @@ def comment(
 @click.option("--variant", default="", metavar="NAME", help=VARIANT.format("suggestions"))
 @click.option(
     "--quilt",
-    default=".",
+    callback=_quilt,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder. Default: the current one.",
+    help=QUILT,
 )
 @click.option("--document", metavar="FILE", help=DOCUMENT)
 def suggest(
@@ -306,7 +324,7 @@ def suggest(
     old, new, why = _stdin(old=old, new=new, why=why)
     quilt = quilt.resolve()
     if document is None and (was := records.read(quilt).suggestions.get(redoes)) is not None:
-        document = was.document
+        document = str(quilt / was.document)
     document = _aimed(quilt, document, what, "loom suggest")
     words = old if new != old else ""  # an edit that says nothing goes on its unit whole, for the records to refuse
     kept = _variant(quilt, "suggestion", variant)
@@ -319,7 +337,7 @@ def suggest(
 
 
 @main.command("add-modes")
-@click.argument("quilt", default=".", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.argument("quilt", required=False, callback=_quilt, type=click.Path(exists=True, file_okay=False, path_type=Path))
 def add_modes(quilt: Path) -> None:
     """Place loom's modes in a quilt as skills its agents read, in .claude/skills, and its orientation, .claude/rules/loom.md, which Claude Code reads in every session there; or bring them up to date.
 
@@ -344,9 +362,9 @@ def add_modes(quilt: Path) -> None:
 @click.argument("out", required=False, type=click.Path(file_okay=False, path_type=Path))
 @click.option(
     "--quilt",
-    default=".",
+    callback=_quilt,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder. Default: the current one.",
+    help=QUILT,
 )
 @click.option("--document", metavar="FILE", help=DOCUMENT)
 def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
@@ -373,11 +391,11 @@ def blueprint(out: Path | None, quilt: Path, document: str | None) -> None:
 
 
 @main.command()
-@click.argument("quilt", default=".", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.argument("quilt", required=False, callback=_quilt, type=click.Path(exists=True, file_okay=False, path_type=Path))
 def mcp(quilt: Path) -> None:
-    """Offer an agent's client the agent's commands as MCP tools over stdio, for QUILT, until the client closes the connection.
+    """Offer an agent's client the agent's commands as MCP tools over stdio, for QUILT, by default the quilt the current folder stands in, until the client closes the connection.
 
-    Each tool is the command of its name, loom_comment for loom comment and loom_lean_check for loom lean check, its options its arguments; it runs in the quilt under an agent's marker, and loom here's crop comes back as an image. A client starts it where the person has told it of loom, as Claude Code does after claude mcp add loom -- loom mcp, run in the quilt's folder: its default scope keeps that to the folder, in Claude Code's own settings, and nothing in the quilt names it.
+    Each tool is the command of its name, loom_comment for loom comment and loom_lean_check for loom lean check, its options its arguments; it runs in the quilt under an agent's marker, and loom here's crop comes back as an image. A client starts it where the person has told it of loom, as Claude Code does after claude mcp add loom -- loom mcp, run in the quilt: its default scope keeps that to the folder it is run in, in Claude Code's own settings, and nothing in the quilt names it.
     """
     from loom import mcp as serving
 
@@ -386,27 +404,17 @@ def mcp(quilt: Path) -> None:
 
 _QUILT = click.option(
     "--quilt",
-    default=None,
+    callback=_quilt,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder. Default: the one given to loom lean, else the current one.",
+    help=QUILT,
 )
-
-
-def _lean_quilt(quilt: Path | None) -> Path:
-    """The quilt a `loom lean` command acts on: its own `--quilt`, else the group's, else the current folder."""
-    parent = click.get_current_context().parent
-    return Path(quilt or (parent.params.get("quilt") if parent else None) or ".").resolve()
 
 
 @main.group(cls=_Group, invoke_without_command=True)
-@click.option(
-    "--quilt",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The quilt's folder, for this command and loom lean check or fetch after it. Default: the current one.",
-)
+@_QUILT
 @click.option("--json", "as_json", is_flag=True, help="Print each declaration's latest row as JSON.")
 @click.pass_context
-def lean(ctx: click.Context, quilt: Path | None, as_json: bool) -> None:
+def lean(ctx: click.Context, quilt: Path, as_json: bool) -> None:
     """Show Lean's latest verdict on each declaration loom has read in the quilt's Lean project, lean/; check it again, or fetch what it pins.
 
     Each line gives Lean's verdict, the speed that gave it and when, and whether lean/ or what it pins has changed since. A verdict is Lean's, from a run loom made; whether a Lean statement says what the paper says is the person's to confirm.
@@ -417,7 +425,7 @@ def lean(ctx: click.Context, quilt: Path | None, as_json: bool) -> None:
 
     from loom import lean as leaning
 
-    rows = leaning.latest(_lean_quilt(quilt))
+    rows = leaning.latest(quilt)
     if as_json:
         return click.echo(json.dumps(rows, indent=1, ensure_ascii=False))
     if not rows:
@@ -435,7 +443,7 @@ def lean(ctx: click.Context, quilt: Path | None, as_json: bool) -> None:
 @click.option("--record", is_flag=True, help="Build lean/ from clean and replay every declaration in Lean's kernel, as loom keeps it for the record. Default: build incrementally, reusing what is built.")  # fmt: skip
 @_QUILT
 @click.option("--json", "as_json", is_flag=True, help="Print the record as appended, as JSON.")
-def lean_check(names: tuple[str, ...], record: bool, quilt: Path | None, as_json: bool) -> None:
+def lean_check(names: tuple[str, ...], record: bool, quilt: Path, as_json: bool) -> None:
     """Build the quilt's Lean project, lean/, inside the sandbox, and record Lean's verdict on each DECL, or on every declaration of the project where none is named.
 
     By default Lake builds incrementally, as your own lake build would, only the modules Lean last found each DECL in where they still hold it, and loom reads each declaration from the build: the axioms it rests on, naming sorryAx and any axiom beyond Lean's standard three (propext, Classical.choice, Quot.sound). With --record Lake builds lean/ from clean and Lean's kernel replays every declaration. Either way the result is one line of .loom/lean.jsonl, with the toolchain and a hash of what lean/ pins. The run reads lean/ and its toolchain, writes only Lake's own output in lean/.lake, never its packages, and loom's cache, and reaches no network: a dependency not fetched here is refused, and the person fetches it with loom lean fetch. Exit 0 when Lean built lean/ and accepted every declaration read on the standard axioms, 1 when it did not, 2 when loom refused and recorded nothing.
@@ -451,7 +459,7 @@ def lean_check(names: tuple[str, ...], record: bool, quilt: Path | None, as_json
         click.echo(f"loom lean: {step} ({time.monotonic() - began:.0f} s)", err=True)
 
     try:
-        done = leaning.check(_lean_quilt(quilt), names, record=record, say=say)
+        done = leaning.check(quilt, names, record=record, say=say)
     except leaning.Refused as no:
         _refused(no)
     rows = done["declarations"]
@@ -472,7 +480,7 @@ def lean_check(names: tuple[str, ...], record: bool, quilt: Path | None, as_json
 
 @lean.command("fetch")
 @_QUILT
-def lean_fetch(quilt: Path | None) -> None:
+def lean_fetch(quilt: Path) -> None:
     """Fetch what the quilt's Lean project pins, using the network: its toolchain through elan, each dependency at the revision lean/lake-manifest.json pins, Mathlib's build from Mathlib's cache, and the build of what lean/ imports from them.
 
     The person's command: the network is theirs to allow, so an agent asks them to run it, and under an agent's marker it refuses. Lake runs inside the sandbox with the network open for this act alone, writing only lean/.lake and Mathlib's cache folder; the manifest is never rewritten, so no revision it does not pin is fetched. loom lean check never fetches.
@@ -480,7 +488,7 @@ def lean_fetch(quilt: Path | None) -> None:
     from loom import lean as leaning
 
     try:
-        got = leaning.fetch(_lean_quilt(quilt), say=lambda step: click.echo(f"loom lean: {step}", err=True))
+        got = leaning.fetch(quilt, say=lambda step: click.echo(f"loom lean: {step}", err=True))
     except leaning.Refused as no:
         _refused(no)
     click.echo(f"Fetched what lean/ pins ({len(got)}):")
@@ -514,12 +522,24 @@ def _in_library(quilt: Path, query: str) -> None:
 
 
 def _query(quilt: Path, what: tuple[str, ...]) -> str:
-    """WHAT's words as one query; a FILE:LINE with the file's absolute path, as Claude Code's Grep gives it, made quilt-relative."""
+    """WHAT's words as one query, the file of a FILE:LINE, or a note's path, named from the quilt (`_from_quilt`)."""
+    from loom.markup import MARKUP
+
     query = " ".join(what)
     file, colon, line = query.rpartition(":")
-    if colon and line.isdigit() and Path(file).is_absolute() and Path(file).resolve().is_relative_to(quilt):
-        query = f"{Path(file).resolve().relative_to(quilt).as_posix()}:{line}"
-    return query
+    if colon and line.isdigit():
+        return f"{_from_quilt(quilt, file)}:{line}"
+    return _from_quilt(quilt, query) if Path(query).suffix.lower() in MARKUP else query
+
+
+def _from_quilt(quilt: Path, file: str) -> str:
+    """A path as an agent has it, named from the quilt: absolute, as Claude Code's Grep gives it, or from the current folder, where it names a file of the quilt there; any other as given, from the quilt already."""
+    at = Path(os.path.normpath(Path.cwd() / file))
+    if Path(file).is_absolute():
+        at = at if at.is_relative_to(quilt) else at.resolve()
+    elif not at.is_file():
+        return file
+    return at.relative_to(quilt).as_posix() if at.is_relative_to(quilt) else file
 
 
 def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, command: str) -> tuple[Compiled, Unit]:
@@ -683,7 +703,7 @@ def _document(quilt: Path, document: str | None, query: str | None, command: str
     from loom import documents, here
 
     if document is not None:
-        path = Path(os.path.normpath(quilt / document))
+        path = Path(os.path.normpath(quilt / _from_quilt(quilt, document)))
         rel = path.relative_to(quilt).as_posix() if path.is_relative_to(quilt) else document
         if not documents.holds(quilt, rel):
             raise click.BadParameter(f"{document} is no .tex file of {quilt} that begins a document", param_hint="--document")  # fmt: skip

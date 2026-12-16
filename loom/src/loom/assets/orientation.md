@@ -1,6 +1,6 @@
 # This folder is a loom quilt
 
-The person reads their documents in loom's viewer: each `.tex` document they open as its PDF, compiled again on each save, with comments and suggestions drawn on the words they concern. Every file is plain text; read and search it with your own tools. `loom` answers what they cannot:
+The person reads their documents in loom's viewer: each `.tex` document they open as its PDF, compiled again on each save, with comments and suggestions drawn on the words they concern. Every file is plain text; read and search it with your own tools. `loom` answers what they cannot, run in any folder of the quilt; it reads a path from that folder or the quilt's, and names files from the quilt's:
 
 - `loom resolve WHAT` finds a result by what you have in hand: the head the PDF prints (`'Lemma 3.2'`), a label or `FILE:LINE`. It gives its file and lines, source, what it uses and what uses it, and, with `\lean`, Lean's verdict and whether the person has confirmed it. Numbers are the last good compile's. It finds the person's notes too.
 - A folder may hold several documents, drafts with the same labels among them. A command takes the one WHAT can mean, else the one the person has open, else refuses and lists them: name one with `--document FILE`.

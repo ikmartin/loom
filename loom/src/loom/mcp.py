@@ -1,4 +1,4 @@
-"""`loom mcp`: an MCP server over stdio whose tools are the agent's commands (`cli.AGENT_COMMANDS`), each call run as the `loom` command it stands for, in the quilt's folder and under an agent marker, so the table and its guard stand behind every call.
+"""`loom mcp`: an MCP server over stdio whose tools are the agent's commands (`cli.AGENT_COMMANDS`), each call run as the `loom` command it stands for, in the quilt and under an agent marker, so the table and its guard stand behind every call.
 
 A tool keeps its command's name (`loom lean check` is `loom_lean_check`), its options are its arguments (`--says` is `says`), and its description is the command's help. The protocol is JSON-RPC, one message a line; the server answers `initialize`, `ping`, `tools/list` and `tools/call`, which is all a client needs of it, so no MCP library is used. A file a command hands the agent (`here.HANDOVER`), a crop, comes back as image content and is deleted.
 """
@@ -122,14 +122,14 @@ def argv(name: str, arguments: dict[str, Any], quilt: Path) -> list[str]:
 
 
 def call(name: str, arguments: dict[str, Any], quilt: Path) -> dict[str, Any]:
-    """`tools/call`: the command run in the quilt under an agent marker, its output as text, the files it handed over as images, and `isError` where it exited other than 0."""
+    """`tools/call`: the command run in the quilt under an agent marker, in the folder the client started loom in where that stands in the quilt, so a path means what it means to the client; its output as text, the files it handed over as images, and `isError` where it exited other than 0."""
     line = argv(name, arguments, quilt)
     handover = Path(tempfile.mkdtemp(prefix="loom-mcp-"))
     env = {**os.environ, "AI_AGENT": os.environ.get("AI_AGENT") or MARKER, here.HANDOVER: str(handover)}
     try:
         done = subprocess.run(
             [sys.executable, "-m", "loom", *line],
-            cwd=quilt,
+            cwd=folder if quilt in (folder := Path.cwd()).parents else quilt,
             env=env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
