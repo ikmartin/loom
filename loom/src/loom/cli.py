@@ -29,7 +29,7 @@ DOCUMENT = "The document meant, a .tex file of the quilt that begins one. Defaul
 #: The same where the command takes a Markdown or Org file too.
 ON_NOTES = DOCUMENT + " A Markdown or Org file of the quilt is named here too, or by WHAT as FILE:LINE."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "comment", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
+AGENT_COMMANDS = ("resolve", "comment", "comments", "suggest", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
@@ -255,7 +255,27 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     "--reply",
     default="",
     metavar="ID",
-    help="Reply in the thread of comment or suggestion ID (m-… or s-…, as .loom/comments.jsonl and .loom/suggestions.jsonl name them) with --says, in place of WHAT.",
+    help="Reply in the thread of comment or suggestion ID (m-… or s-…, as loom comments and .loom/suggestions.jsonl name them) with --says, in place of WHAT.",
+)
+@click.option(
+    "--resolve",
+    "done",
+    default="",
+    metavar="ID",
+    help="Resolve comment ID, one an agent filed for agents, with --says saying what was done, in place of WHAT. One for the person, or one they have written in, is theirs, and is refused.",
+)
+@click.option(
+    "--for",
+    "to",
+    type=click.Choice(["person", "agents"]),
+    help="Whom the comment is for: the person, who alone resolves it, or agents, for what one can settle without them. With --reply, person passes a comment filed for agents to the person. Default: person.",
+)
+@click.option(
+    "--as",
+    "called",
+    default="",
+    metavar="NAME",
+    help="What you call yourself, at most 40 characters, shown as your own word for yourself. Default: none.",
 )
 @click.option(
     "--quilt",
@@ -265,11 +285,22 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
 )
 @click.option("--document", metavar="FILE", help=ON_NOTES)
 def comment(
-    what: tuple[str, ...], says: str, quote: str, variant: str, reply: str, quilt: Path, document: str | None
+    what: tuple[str, ...],
+    says: str,
+    quote: str,
+    variant: str,
+    reply: str,
+    done: str,
+    to: str | None,
+    called: str,
+    quilt: Path,
+    document: str | None,
 ) -> None:
-    """File an agent's comment on words of a document, or on a result, a proof or a paragraph whole; or, with --reply, reply in a comment's or a suggestion's thread.
+    """File an agent's comment on words of a document, or on a result, a proof or a paragraph whole; or, with --reply, reply in a comment's or a suggestion's thread; or, with --resolve, resolve a comment filed for agents.
 
     WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile: a document that has none here, or whose files changed since, is compiled first, and nothing is filed on one that does not compile. A reply goes in its record's flat thread, which the person reads on its card; the person's reply to an agent is a task for one, in .loom/tasks.jsonl.
+
+    A comment is the person's to resolve, unless --for agents files it for agents, as what another agent, or you later, can settle without them; a finding they must judge is theirs. loom comments lists those open. An agent resolves one with --resolve, saying why, and the person reads that under Decided in Review, where they can reopen it. Once the person has written in its thread, or --reply with --for person has passed it to them, it is theirs.
 
     On a Markdown or Org file, named by --document, WHAT is one of its headings, by its title or its Org :ID:, or FILE:LINE, or is left out where the quote stands once in the file; the quote is the file's own source, copied exactly, and needs no compile.
     """
@@ -277,23 +308,32 @@ def comment(
 
     says, quote = _stdin(says=says, quote=quote)
     quilt = quilt.resolve()
-    if reply:
-        if what or quote or variant:
-            raise click.UsageError("--reply takes --says alone: a reply goes in its record's thread, not on words")
+    if reply or done:
+        flag = "--reply" if reply else "--resolve"
+        if what or quote or variant or (reply and done):
+            raise click.UsageError(f"{flag} takes --says alone, with --as{' and --for person' if reply else ''}: it goes in its record's thread, not on words")  # fmt: skip
+        if to == "agents" or (done and to):
+            raise click.UsageError("--for agents goes with a new comment alone: none is made one for agents after" if reply else "--resolve takes no --for")  # fmt: skip
         try:
-            records.reply(quilt, reply, says, by=AGENT)
+            if done:
+                records.resolve_own(quilt, done, says, by=AGENT, called=called)
+            else:
+                records.reply(quilt, reply, says, by=AGENT, to=to or "", called=called)
         except records.Refused as no:
-            _refused(no)
-        return click.echo(f"Replied in the thread of {reply}; the person reads it on its card in loom's viewer.")
+            _say(str(no), f"Leave it to them, and say what you have to with loom comment --reply {done}" if no.code == "not-yours" else "")  # fmt: skip
+        if done:
+            return click.echo(f"Resolved {done}; the person reads why under Decided in loom's viewer.")
+        click.echo(f"Replied in the thread of {reply}; the person reads it on its card in loom's viewer.")
+        return click.echo("It is theirs now, and waits for them in Review.") if to else None
     note = _noted(quilt, document, "")
     if not what and not (quote and note):
         alone = f"; or --quote, words that stand once in {note}" if note else ""
-        raise click.UsageError(f"Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply{alone}")
+        raise click.UsageError(f"Missing argument 'WHAT...': what the comment is on, or --reply ID for a reply, or --resolve ID{alone}")
     document = _aimed(quilt, document, what, "loom comment")
     kept = _variant(quilt, "comment", variant)
     at, u = _target(quilt, document, what, quote, "loom comment")
     try:
-        records.file_comment(quilt, document, at, u.key, says, quote=quote, variant=kept, by=AGENT)
+        made = records.file_comment(quilt, document, at, u.key, says, quote=quote, variant=kept, by=AGENT, to=to or records.PERSON, called=called)  # fmt: skip
     except records.Refused as no:
         _refused(no)
     on = (
@@ -301,7 +341,41 @@ def comment(
         if quote
         else f"on the whole {'paragraph' if u.result is None else 'proof' if u.proof is not None else 'result'}"
     )
-    click.echo(f"Filed a comment on {_head(u, document)}, {on}.")
+    whose = f", for agents, as {made.id}" if made.agents else ""
+    click.echo(f"Filed a comment on {_head(u, document)}, {on}{whose}.")
+
+
+@main.command()
+@click.option(
+    "--for",
+    "to",
+    type=click.Choice(["person", "agents"]),
+    default="agents",
+    help="Whose to list: those filed for agents, or the person's, their own among them. Default: agents.",
+)
+@click.option(
+    "--quilt",
+    callback=_quilt,
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help=QUILT,
+)
+@click.option("--document", metavar="FILE", help="One document, a .tex file of the quilt that begins one or a Markdown or Org file. Default: every one.")  # fmt: skip
+def comments(to: str, quilt: Path, document: str | None) -> None:
+    """List the open comments filed for agents, in the whole quilt or on one document: what is left for an agent to settle.
+
+    Each comes with its id, its file and place, the words it stands on as they are now, what it says and its replies. One that has lost its place, or whose document is gone or not compiled here, is listed and says so, so an empty list says that none is left. loom comment --resolve ID closes one, saying why, and --reply ID --for person passes it to the person. With --for person, the person's open comments instead, which only they resolve. It changes nothing.
+    """
+    from loom import comments as listing
+    from loom import records
+
+    quilt = quilt.resolve()
+    logs = records.read(quilt)
+    if document is not None and document not in {c.document for c in logs.comments.values()}:
+        document = _noted(quilt, document, "") or _document(quilt, document, None, "loom comments")
+    click.echo(listing.listed(quilt, to == "agents", document))
+    if lost := [p for p in logs.problems if p.startswith(records.COMMENTS.as_posix())]:
+        click.echo(f"{len(lost)} line{'s' if len(lost) > 1 else ''} of the log did not read, so a comment may be missing above:", err=True)  # fmt: skip
+        click.echo("\n".join(f"  {p}" for p in lost), err=True)
 
 
 @main.command()

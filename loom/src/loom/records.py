@@ -2,6 +2,8 @@
 
 Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its place among the record's replies (`withdraw`). A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`).
 
+A comment is for the person, or for agents (`FOR`, `Comment.agents`): an agent may file one for agents, and pass it to the person on a reply; once the person has written in its thread it is theirs. An agent resolves only one still for agents, saying why (`resolve`), judged under the lock against the logs as they stand then, and read by `by`, which no command lets an agent set; the name an agent gives itself (`AS`) decides nothing.
+
 A Markdown or Org note is a document too, with no compile: it is prose alone, headings and the blocks under them (`loom.blocks`), and each text it is found with stands for a compile (`seen`), so its records are filed, carried, kept and found again as a paper's are.
 """
 
@@ -37,7 +39,7 @@ SETTLED = 1.0
 RECENT = timedelta(days=7)
 #: The fields of an event that changes a record and says nothing more.
 _BARE = ("id", "event", "time", "by")
-#: Every event each log takes, with the fields it writes; written down here alone, with `REDOES`.
+#: Every event each log takes, with the fields it always writes; those it may add are in `ADDS`.
 EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
     COMMENTS: {
         "filed": ("id", "event", "time", "by", "document", "on", "quote", "span", "body"),
@@ -58,16 +60,29 @@ EVENTS: dict[Path, dict[str, tuple[str, ...]]] = {
     },
     TASKS: {"asked": ("id", "event", "time", "by", "document", "kind", "record"), "dropped": _BARE},
 }
-#: The one field an event may leave out: a suggestion filed to redo another names that one here.
+#: A suggestion filed to redo another names that one here.
 REDOES = "redoes"
 #: The field a comment or a suggestion filed with a variant adds: the variant's id in `quilt.toml` (`loom.variants`).
 VARIANT = "variant"
 #: Who the person is in an event's `by`, whatever their name.
 PERSON = "person"
+#: Who a comment is for, on its filing, where an agent files it for agents (`AGENTS`), and on an agent's reply that passes it to the person (`PERSON`); without it, the person.
+FOR, AGENTS = "for", "agents"
+#: The name an agent gives itself on what it files, at most `CALLED` characters: its own word, shown as that and deciding nothing, since loom can't tell one agent from another.
+AS, CALLED = "as", 40
 #: The field any event may add beside `by`: the person's name, where they have given one (`signed`).
 NAME = "name"
 #: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
 UNIT = "unit"
+#: The fields an event may add to those `EVENTS` gives it, beside `NAME`; an agent's `resolved` says why in `body`.
+ADDS: dict[tuple[Path, str], set[str]] = {
+    (COMMENTS, "filed"): {VARIANT, FOR, AS},
+    (COMMENTS, "replied"): {FOR, AS},
+    (COMMENTS, "resolved"): {"body", AS},
+    (SUGGESTIONS, "filed"): {VARIANT, REDOES},
+    (SUGGESTIONS, "replied"): {AS},
+    (SUGGESTIONS, "kept"): {UNIT},
+}
 #: What each event that changes a record sets on it; `reopened` sets `resolved` and `deleted` on a comment.
 _SETS: dict[str, dict[str, Any]] = {
     "undone": {"kept": ""},
@@ -111,18 +126,19 @@ class On:
 
 @dataclass(frozen=True)
 class Reply:
-    """One reply in a record's flat thread: who, when, what it says, the person's name where they had given one, and its place `n` among the record's replies, those withdrawn counted, which a `withdrawn` event names."""
+    """One reply in a record's flat thread: who, when, what it says, the person's name where they had given one, its place `n` among the record's replies, those withdrawn counted, which a `withdrawn` event names, and what an agent `called` itself; or a comment's resolution (`Comment.closing`), whose words are the reason an agent gave."""
 
     by: str
     time: str
     body: str
     name: str = ""
     n: int = 0
+    called: str = ""
 
 
 @dataclass(frozen=True)
 class Comment:
-    """A comment: `quote` the words chosen, as source, at `span` of the statement's text; '' and None for the statement whole. `decided` is when the person resolved or deleted it, '' while open; nothing shows a deleted one but the decisions Review lists. `thread` its replies, oldest first."""
+    """A comment: `quote` the words chosen, as source, at `span` of the statement's text; '' and None for the statement whole. `decided` is when the person resolved or deleted it, '' while open; nothing shows a deleted one but the decisions Review lists. `thread` its replies, oldest first; `to` whom it was filed for or passed to (`FOR`), `called` what the agent that filed it calls itself, and `closing` its last resolution, kept once it is reopened, None for none."""
 
     id: str
     time: str
@@ -138,6 +154,14 @@ class Comment:
     name: str = ""
     variant: str = ""
     thread: tuple[Reply, ...] = ()
+    to: str = PERSON
+    called: str = ""
+    closing: Reply | None = None
+
+    @property
+    def agents(self) -> bool:
+        """Whether it is for agents, who may resolve it: an agent filed it for them, none passed it to the person, and no reply in its thread is the person's. A reply the person took back counts for nothing, as elsewhere."""
+        return self.to == AGENTS and self.by != PERSON and all(x.by != PERSON for x in self.thread)
 
 
 @dataclass(frozen=True)
@@ -317,14 +341,10 @@ def read(quilt: Path) -> Records:
             try:
                 e = json.loads(line)
                 fields = EVENTS[log].get(str(e.get("event"))) if isinstance(e, dict) else None
-                extra = (
-                    {NAME, VARIANT} | ({REDOES} if log == SUGGESTIONS else set())
-                    if e.get("event") == "filed"
-                    else {NAME}
-                )
-                extra |= {UNIT} if log == SUGGESTIONS and e.get("event") == "kept" else set()
-                if fields is None or not set(fields) <= set(e) <= {*fields, *extra}:
+                if fields is None or not set(fields) <= set(e) <= {*fields, NAME, *ADDS.get((log, e["event"]), ())}:
                     raise ValueError("an unknown event or field")
+                if e.get(FOR, PERSON) != PERSON and (e[FOR] != AGENTS or e["event"] != "filed"):
+                    raise ValueError(f"a comment for {e[FOR]!r}, where only its filing makes one for agents")
                 if not re.fullmatch(prefix + r"-[a-z2-7]{8}", e["id"]):
                     raise ValueError(f"a malformed id {e['id']!r}")
                 rid, event = e["id"], e["event"]
@@ -341,7 +361,8 @@ def read(quilt: Path) -> Records:
                     if log == COMMENTS:
                         span = tuple(e["span"]) if e["span"] is not None else None
                         comment = Comment(rid, e["time"], e["by"], e["document"], on, e["quote"], span, e["body"])
-                        out.comments[rid] = replace(comment, name=str(e.get(NAME, "")), variant=str(e.get(VARIANT, "")))
+                        name, variant, to, called = (str(e.get(k, "")) for k in (NAME, VARIANT, FOR, AS))
+                        out.comments[rid] = replace(comment, name=name, variant=variant, to=to or PERSON, called=called)
                     else:
                         out.suggestions[rid] = Suggestion(
                             rid, e["time"], e["by"], e["document"], on, e["old"], e["new"], e["at"], e["body"]
@@ -349,14 +370,18 @@ def read(quilt: Path) -> Records:
                         redoes, name, variant = (str(e.get(k, "")) for k in (REDOES, NAME, VARIANT))
                         out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name, variant=variant)
                 elif rid in held and event == "replied":
-                    said = Reply(e["by"], e["time"], e["body"], str(e.get(NAME, "")), replies.get(rid, 0))
+                    said = _said(e, replies.get(rid, 0))
                     replies[rid] = said.n + 1
-                    held[rid] = replace(held[rid], thread=(*held[rid].thread, said))
+                    held[rid] = replace(
+                        held[rid], thread=(*held[rid].thread, said), **({"to": PERSON} if FOR in e else {})
+                    )
                 elif rid in held and event == "withdrawn":
                     if not any(x.n == e["reply"] for x in held[rid].thread):
                         raise ValueError(f"withdrawn reply {e['reply']!r} of {rid}, which stands in no thread")
                     held[rid] = replace(held[rid], thread=tuple(x for x in held[rid].thread if x.n != e["reply"]))
                 elif rid in held:
+                    if event == "resolved" and e["by"] != PERSON and not held[rid].agents:
+                        raise ValueError(f"{rid} is the person's, and an agent resolved it")
                     if UNIT in e:
                         if not (
                             isinstance(e[UNIT], list) and len(e[UNIT]) == 2 and all(isinstance(f, str) for f in e[UNIT])
@@ -366,6 +391,7 @@ def read(quilt: Path) -> Records:
                     sets = {"kept": e.get("act")} if event == "kept" else dict(_SETS[event])
                     sets = {"resolved": False, "deleted": False} if prefix + event == "mreopened" else sets
                     decided = {"decided": e["time"] if event in ("kept", "resolved", "deleted", "discarded") else ""}
+                    sets |= {"closing": _said(e)} if event == "resolved" else {}
                     held[rid] = replace(held[rid], **sets, **(decided if prefix != "t" else {}))
                 elif rid not in twice:
                     raise ValueError(f"{event} on {rid}, which was never filed")
@@ -388,6 +414,11 @@ def read(quilt: Path) -> Records:
     out.comments = {k: replace(n, on=since(n.on)) for k, n in out.comments.items()}
     out.suggestions = {k: replace(s, on=since(s.on)) for k, s in out.suggestions.items()}
     return out
+
+
+def _said(e: dict[str, Any], n: int = 0) -> Reply:
+    """A `replied` event, or a `resolved` one, as what it says; `n` a reply's place among its record's."""
+    return Reply(e["by"], e["time"], str(e.get("body", "")), str(e.get(NAME, "")), n, str(e.get(AS, "")))
 
 
 def compiled(out: Path, document: str) -> Compiled | None:
@@ -561,6 +592,8 @@ def file_comment(
     span: tuple[int, int] | None = None,
     variant: str = "",
     by: str,
+    to: str = PERSON,
+    called: str = "",
 ) -> Comment:
     """File a comment on a result, a proof or a paragraph of the last good compile.
 
@@ -584,6 +617,10 @@ def file_comment(
         The id of one of the quilt's variants for comments; '' for none.
     by : str
         Who files it.
+    to : str, default PERSON
+        Whom it is for: `PERSON`, or `AGENTS` for one an agent files for agents, which an agent may resolve.
+    called : str, default ''
+        What an agent calls itself (`AS`).
 
     Returns
     -------
@@ -593,9 +630,10 @@ def file_comment(
     Raises
     ------
     Refused
-        Where it says nothing, the unit does not hold the quote where it says, or holds it more than once and no span says which, or the quilt has no such variant for comments.
+        Where it says nothing, the unit does not hold the quote where it says, or holds it more than once and no span says which, the quilt has no such variant for comments, or `called` is no name of one line within `CALLED` characters.
     """
     text = _unit(at, unit).text
+    self_ = _called(called)
     _variant(quilt, "comment", variant)
     if not body.strip() and not quote.strip():
         raise Refused("says-nothing", "a comment with no words and no quote says nothing")
@@ -611,6 +649,8 @@ def file_comment(
         "span": list(span) if quote and span else None,
         "body": body,
         **({VARIANT: variant} if variant else {}),
+        **({FOR: AGENTS} if to == AGENTS else {}),
+        **self_,
     }
     filed = _file(quilt, COMMENTS, "m", document, at, unit, by, entry)
     return read(quilt).comments[filed]
@@ -709,6 +749,34 @@ def place(quilt: Path, document: str, out: Path) -> tuple[Compiled | None, dict[
         return None, {}
     carried = _load(out / PLACED, now.version)
     return now, {r.id: _spot(r, now, carried) for r in _open(read(quilt), document)}
+
+
+def found(quilt: Path, document: str, out: Path) -> tuple[Compiled | None, dict[str, Spot]]:
+    """Where each comment and each suggestion stands in the document's source as it is now, carried there from the last good compile.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str
+        The document, quilt-relative.
+    out : Path
+        The build's last good output (`tex.Build.out`).
+
+    Returns
+    -------
+    tuple of Compiled or None, and dict of str to Spot
+        The source read against that compile (`current`), None before one, and each record's spot there by its id.
+
+    See Also
+    --------
+    place : the same in the last good compile, as its PDF shows them.
+    """
+    now, spots = place(quilt, document, out)
+    if now is None:
+        return None, {}
+    later = current(quilt, document, out, now)
+    return later, _carry(_open(read(quilt), document), now, spots, later)
 
 
 def carry(quilt: Path, document: str) -> Callable[[Path | None, Path], None]:
@@ -885,7 +953,53 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
         door.append(quilt / log, _event(id, event, by))
 
 
-def reply(quilt: Path, id: str, body: str, *, by: str) -> str:
+def resolve_own(quilt: Path, id: str, why: str, *, by: str, called: str = "") -> None:
+    """Resolve, as an agent, a comment an agent filed for agents (`Comment.agents`), saying why; the person resolves any comment by `act`.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    id : str
+        The comment.
+    why : str
+        What was done about it, or why nothing need be, which the person reads in Review under Decided.
+    by : str
+        Who resolves it, an agent.
+    called : str, default ''
+        What the agent calls itself (`AS`).
+
+    Raises
+    ------
+    Refused
+        `says-nothing` with no reason; `no-such-record`; `not-now` where it is resolved or deleted already; `not-yours` where it is the person's, as the logs stand once the lock is held, so that a reply of theirs logged first wins.
+    """
+    if not why.strip():
+        raise Refused("says-nothing", "a resolution says why: the person reads it under Decided")
+    self_ = _called(called)
+    with door.lock(quilt):
+        logs = read(quilt)
+        r = logs.comments.get(id)
+        if r is None:
+            edit = id in logs.suggestions
+            raise Refused("no-such-record", f"{id} is a suggestion, which the person keeps or discards" if edit else "loom holds no such comment")  # fmt: skip
+        if not standing(r):
+            raise Refused("not-now", _not_now(r, logs, "resolved"))
+        if not r.agents:
+            whose = "the person filed it" if r.by == PERSON else "it is for the person" if r.to == PERSON else "the person has written in its thread"  # fmt: skip
+            raise Refused("not-yours", f"{id} is the person's to resolve, since {whose}")
+        door.append(quilt / COMMENTS, {**_event(id, "resolved", by), "body": why, **self_})
+
+
+def _called(name: str) -> dict[str, str]:
+    """What an agent calls itself as an event's field, nothing for ''; refused where it is no one line of printing characters within `CALLED`."""
+    name = name.strip()
+    if len(name) > CALLED or not name.isprintable():
+        raise Refused("bad-name", f"a name is one line of at most {CALLED} characters")
+    return {AS: name} if name else {}
+
+
+def reply(quilt: Path, id: str, body: str, *, by: str, to: str = "", called: str = "") -> str:
     """Reply in the flat thread of comment or suggestion `id`, while it is open; the person's reply in a thread an agent has spoken in asks an agent to answer it, a task of kind `reply` in `TASKS`, unless one waits already.
 
     Parameters
@@ -898,6 +1012,10 @@ def reply(quilt: Path, id: str, body: str, *, by: str) -> str:
         What the reply says.
     by : str
         Who replies.
+    to : str, default ''
+        `PERSON` to pass a comment filed for agents to the person with this reply; one that is theirs already stays so.
+    called : str, default ''
+        What an agent calls itself (`AS`).
 
     Returns
     -------
@@ -907,10 +1025,11 @@ def reply(quilt: Path, id: str, body: str, *, by: str) -> str:
     Raises
     ------
     Refused
-        `says-nothing` for a reply with no words; `no-such-record`; `not-now` where the record is resolved, deleted, kept, discarded or redone.
+        `says-nothing` for a reply with no words; `bad-name`; `no-such-record`; `not-now` where the record is resolved, deleted, kept, discarded or redone.
     """
     if not body.strip():
         raise Refused("says-nothing", "a reply with no words says nothing")
+    self_ = _called(called)
     with door.lock(quilt):
         logs = read(quilt)
         r: Comment | Suggestion | None = logs.comments.get(id) or logs.suggestions.get(id)
@@ -919,7 +1038,8 @@ def reply(quilt: Path, id: str, body: str, *, by: str) -> str:
         if not standing(r):
             kind, state = ("comment", "resolved" if r.resolved else "deleted") if isinstance(r, Comment) else ("suggestion", "kept" if r.kept else "discarded" if r.discarded else "redone")  # fmt: skip
             raise Refused("not-now", f"this {kind} is {state}, so no one would read a reply")
-        door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "replied", by), "body": body})  # fmt: skip
+        passes = {FOR: PERSON} if to == PERSON and isinstance(r, Comment) and r.agents else {}
+        door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "replied", by), "body": body, **passes, **self_})  # fmt: skip
         if by != PERSON or not spoken(r) or logs.answering(id) is not None:
             return ""
         made = door.draw("t", logs.tasks)

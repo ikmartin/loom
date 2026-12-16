@@ -1,0 +1,264 @@
+"""Comments filed for agents (V062): an agent files, lists, resolves and passes them on with `loom comment` and `loom comments`, on the shell and over MCP; every other comment is the person's, whoever asks and whatever it calls itself; and what an agent resolved stands in Decided with its reason, where the person reopens it."""
+
+# ruff: noqa: F811 -- q and quilt, fixtures, are imported and then named by the tests that take them
+from __future__ import annotations
+
+import json
+import multiprocessing
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+from click.testing import CliRunner
+
+from conftest import drawn, serving
+from loom import records, waiting
+from loom.cli import main
+from loom.records import AGENTS, PERSON, Refused
+from loom.tex import Build
+from test_agent import logged, q, run  # noqa: F401
+from test_blocks import quilt, save  # noqa: F401
+from test_mcp import calling, talk
+from test_records import PROSE, Quilt, Served
+
+
+def listed(q: Quilt) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    return waiting.listed(q.root, {"main.tex": q.out})
+
+
+def filed(q: Quilt, *more: str, what: str = "Lemma 1") -> str:
+    """An agent's comment, by its command; its id."""
+    code, said, err = run(q, "comment", what, "--says", "Check the bound.", *more)
+    assert code == 0, err
+    return list(records.read(q.root).comments)[-1]
+
+
+def test_an_agent_s_round_of_finding_fix_and_resolution_leaves_nothing_with_the_person_and_all_of_it_in_decided(
+    q: Quilt,
+) -> None:
+    code, said, _ = run(q, "comment", "Lemma 1", "--quote", "an even cycle", "--says", "Cite it.", "--for", "agents", "--as", "referee")  # fmt: skip
+    [rid] = records.read(q.root).comments
+    assert (code, said) == (0, f"Filed a comment on Lemma 1 (main.tex:4), on the words quoted, for agents, as {rid}.\n")
+    [item], _ = listed(q)
+    assert (item["id"], item["agents"], item["called"]) == (rid, True, "referee")
+    # a fresh agent finds it, its words and its place as the source stands now
+    q.edit("\\begin{lemma}\\label{cycle}", "A line above.\n\n\\begin{lemma}\\label{cycle}")
+    code, said, err = run(q, "comments")
+    day = time.strftime("%Y-%m-%d")
+    assert (code, err) == (0, "") and said.split("\n\n")[:2] == [
+        "1 open comment filed for agents:",
+        f"{rid}  Lemma 1, main.tex lines 6–8\n  on the words:\n    an even cycle\n  an agent calling itself 'referee', {day}:\n    Cite it.",
+    ]
+    assert run(q, "comment", "--reply", rid, "--says", "Diestel has it.")[0] == 0
+    assert "  an agent replied, " in run(q, "comments", "--document", "main.tex")[1]
+    code, said, _ = run(q, "comment", "--resolve", rid, "--says", "Cited Diestel.", "--as", "fixer")
+    assert (code, said) == (0, f"Resolved {rid}; the person reads why under Decided in loom's viewer.\n")
+    assert run(q, "comments") == (0, "No open comment is filed for agents.\n", "")
+    waits, [done] = listed(q)
+    assert waits == [] and drawn(serving(Served(q)))["comments"] == []
+    assert (done["id"], done["done"], done["agents"], [r["body"] for r in done["thread"]]) == (rid, "resolved", True, ["Diestel has it."])  # fmt: skip
+    assert {k: done["closing"][k] for k in ("by", "body", "called")} == {"by": "agent", "body": "Cited Diestel.", "called": "fixer"}  # fmt: skip
+    # the person reopens it: it is agents' again, and the one who finds it reads that it was resolved once
+    records.act(q.root, rid, "reopened", by=PERSON)
+    assert f"  reopened since an agent calling itself 'fixer' resolved it, {day}:\n    Cited Diestel." in run(q, "comments")[1]  # fmt: skip
+    assert [i["agents"] for i in listed(q)[0]] == [True]
+
+
+def test_a_comment_is_the_person_s_unless_it_is_filed_for_agents_and_one_from_before_is_too(q: Quilt) -> None:
+    rid = filed(q)
+    [event] = logged(q, records.COMMENTS)
+    assert "for" not in event and "as" not in event  # as every comment filed before this
+    assert not records.read(q.root).comments[rid].agents and listed(q)[0][0]["agents"] is False
+    assert run(q, "comments")[1] == "No open comment is filed for agents.\n"
+    said = run(q, "comments", "--for", "person")[1]
+    assert said.startswith("1 open comment for the person:") and rid in said
+    assert run(q, "comment", "--resolve", rid, "--says", "Done.")[0] == 2
+    assert logged(q, records.COMMENTS) == [event]
+
+
+def test_each_comment_that_is_the_person_s_refuses_an_agent_on_the_shell_and_over_mcp(q: Quilt) -> None:
+    theirs = filed(q)
+    own = q.comment()
+    written = filed(q, "--for", "agents")
+    records.reply(q.root, written, "Leave this to me.", by=PERSON)
+    passed = filed(q, "--for", "agents")
+    code, said, _ = run(q, "comment", "--reply", passed, "--says", "A choice of yours.", "--for", "person")
+    assert code == 0 and "It is theirs now" in said
+    closed = filed(q, "--for", "agents")
+    assert run(q, "comment", "--resolve", closed, "--says", "Done.")[0] == 0
+    bare = filed(q, "--for", "agents")
+    edit = q.suggest()
+    was = logged(q, records.COMMENTS), logged(q, records.SUGGESTIONS), logged(q, records.TASKS)
+    refusals = [
+        (theirs, "Done.", "is the person's to resolve, since it is for the person"),
+        (own, "Done.", "is the person's to resolve, since the person filed it"),
+        (written, "Done.", "is the person's to resolve, since the person has written in its thread"),
+        (passed, "Done.", "is the person's to resolve, since it is for the person"),
+        (closed, "Again.", "this comment is resolved already"),
+        (bare, " ", "a resolution says why"),
+        (edit, "Done.", "is a suggestion, which the person keeps or discards"),
+        ("m-aaaaaaaa", "Done.", "loom holds no such comment"),
+    ]
+    for rid, why, because in refusals:
+        # the name an agent gives decides nothing, the person's own word for themselves among them
+        code, _, err = run(q, "comment", "--resolve", rid, "--says", why, "--as", "person")
+        assert code == 2 and because in err, rid
+    calls = [calling(n, "loom_comment", **{"resolve": rid, "says": why, "as": "person"}) for n, (rid, why, _) in enumerate(refusals)]  # fmt: skip
+    for answer, (rid, _, because) in zip(talk(q.root, *calls), refusals, strict=True):
+        assert answer["result"]["isError"] and because in answer["result"]["content"][0]["text"], rid
+    # none is made one for agents, by a reply or by resolving it so
+    for words in (["--reply", theirs, "--for", "agents"], ["--reply", own, "--for", "agents"], ["--resolve", bare, "--for", "agents"], ["--resolve", bare, "--reply", bare], ["Lemma 1", "--resolve", bare]):  # fmt: skip
+        assert run(q, "comment", *words, "--says", "Mine.")[0] == 2
+    assert (logged(q, records.COMMENTS), logged(q, records.SUGGESTIONS), logged(q, records.TASKS)) == was
+    # over MCP an agent lists, replies and resolves what is for agents, as on the shell
+    done = talk(
+        q.root,
+        calling(1, "loom_comments"),
+        calling(2, "loom_comments", **{"for": "person", "document": "main.tex"}),
+        calling(3, "loom_comment", resolve=bare, says="Done.", **{"as": "fixer"}),
+        calling(4, "loom_comments"),
+    )
+    said = [a["result"]["content"][0]["text"] for a in done]
+    assert bare in said[0] and theirs not in said[0] and all(x in said[1] for x in (theirs, own, written, passed))
+    assert bare not in said[1] and said[3] == "No open comment is filed for agents."
+    assert records.read(q.root).comments[bare].closing == records.Reply("agent", str(logged(q, records.COMMENTS)[-1]["time"]), "Done.", called="fixer")  # fmt: skip
+
+
+def test_a_comment_passed_to_the_person_or_written_in_by_them_waits_in_their_list_with_its_whole_thread(
+    q: Quilt,
+) -> None:
+    rid = filed(q, "--for", "agents")
+    run(q, "comment", "--reply", rid, "--says", "First thought.")
+    run(q, "comment", "--reply", rid, "--says", "For you to judge.", "--for", "person", "--as", "referee")
+    [item], _ = listed(q)
+    assert (item["kind"], item["agents"], [r["body"] for r in item["thread"]]) == ("comment", False, ["First thought.", "For you to judge."])  # fmt: skip
+    assert [r["called"] for r in item["thread"]] == ["", "referee"]
+    # one the person writes in is theirs, an agent asked to answer it, and again once it has; a reply they take back gives it back
+    other = filed(q, "--for", "agents")
+    task = records.reply(q.root, other, "Why?", by=PERSON)
+    assert records.read(q.root).tasks[task].kind == "reply" and not records.read(q.root).comments[other].agents
+    records.withdraw(q.root, other, 0, by=PERSON)
+    assert records.read(q.root).comments[other].agents
+    records.reply(q.root, other, "Why?", by=PERSON)
+    run(q, "comment", "--reply", other, "--says", "As (2) gives.")
+    assert {i["id"]: i["agents"] for i in listed(q)[0]} == {rid: False, other: False}
+
+
+def test_a_name_an_agent_gives_is_one_short_line_kept_apart_from_the_person_s(q: Quilt) -> None:
+    for name in ("x" * 41, "two\nlines", "‮eeferer"):
+        code, _, err = run(q, "comment", "Lemma 1", "--says", "Why?", "--as", name)
+        assert code == 2 and "one line of at most 40 characters" in err
+    assert logged(q, records.COMMENTS) == []
+    rid = filed(q, "--as", " Ada ")
+    comment = records.read(q.root).comments[rid]
+    assert (comment.by, comment.name, comment.called) == ("agent", "", "Ada")
+    [shown] = drawn(serving(Served(q)))["comments"]
+    assert (shown["name"], shown["called"], shown["agents"]) == ("", "Ada", False)
+
+
+def test_a_log_line_that_would_take_a_comment_from_the_person_is_reported_and_changes_nothing(q: Quilt) -> None:
+    rid, mine = filed(q, "--for", "agents"), filed(q)
+    log = q.root / records.COMMENTS
+    at = {"time": "2026-12-15T10:00:00+00:00", "by": "agent", "body": "x"}
+    with log.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": mine, "event": "replied", **at, "for": "agents"}) + "\n")
+        f.write(json.dumps({"id": mine, "event": "resolved", **at}) + "\n")
+        f.write(json.dumps({"id": rid, "event": "replied", **at, "for": "everyone"}) + "\n")
+    logs = records.read(q.root)
+    assert len(logs.problems) == 3 and logs.comments[rid].agents and not logs.comments[rid].thread
+    assert not logs.comments[mine].agents and not logs.comments[mine].resolved
+    code, said, err = run(q, "comments")
+    assert code == 0 and rid in said and "3 lines of the log did not read" in err
+
+
+def _at(start: float, act: Any, *args: Any, **how: Any) -> None:
+    """In a process of its own: do `act` at `start`; a refusal is an answer like any other."""
+    time.sleep(max(0.0, start - time.time()))
+    try:
+        act(*args, **how)
+    except Refused:
+        pass
+
+
+def test_a_reply_of_the_person_s_and_an_agent_s_resolution_made_at_once_never_leave_both(q: Quilt) -> None:
+    """Each in a process of its own, over and over: whichever is logged first stands and the other is refused, judged by the log itself and not by its replay."""
+    spawn = multiprocessing.get_context("spawn")
+    ids = [records.file_comment(q.root, "main.tex", q.now(), "0", "Check.", by="agent", to=AGENTS).id for _ in range(12)]  # fmt: skip
+    start = time.time() + 2.5
+    both = []
+    for n, rid in enumerate(ids):
+        both.append(spawn.Process(target=_at, args=(start + n * 0.05, records.reply, q.root, rid, "Wait."), kwargs={"by": PERSON}))  # fmt: skip
+        both.append(spawn.Process(target=_at, args=(start + n * 0.05, records.resolve_own, q.root, rid, "Done."), kwargs={"by": "agent"}))  # fmt: skip
+    for p in both:
+        p.start()
+    for p in both:
+        p.join(60)
+        assert p.exitcode == 0
+    for rid in ids:
+        assert len([e for e in logged(q, records.COMMENTS) if e["id"] == rid and e["event"] != "filed"]) == 1, rid
+
+
+def _resolving(root: Path, rid: str, reached: Any, answered: Any) -> None:
+    """An agent's process: `reached` is set as it comes to the lock, and `answered` is told why it was refused, '' where it was not."""
+    real = records.door.lock
+
+    def lock(quilt: Path) -> Any:
+        reached.set()
+        return real(quilt)
+
+    records.door.lock = lock
+    try:
+        records.resolve_own(root, rid, "Done.", by="agent")
+    except Refused as no:
+        return answered.put(str(no))
+    answered.put("")
+
+
+def test_a_reply_logged_while_an_agent_s_process_waits_for_the_lock_wins(q: Quilt) -> None:
+    rid = filed(q, "--for", "agents")
+    spawn = multiprocessing.get_context("spawn")
+    reached, answered = spawn.Event(), spawn.Queue()
+    agent = spawn.Process(target=_resolving, args=(q.root, rid, reached, answered))
+    with records.door.lock(q.root):
+        agent.start()
+        assert reached.wait(60)
+        records.reply(q.root, rid, "Wait.", by=PERSON)
+    assert "the person has written in its thread" in answered.get(timeout=60)
+    agent.join(60)
+    assert [e["event"] for e in logged(q, records.COMMENTS)] == ["filed", "replied"]
+
+
+def test_the_list_gives_each_document_its_own_and_says_what_has_lost_its_place(tmp_path: Path) -> None:
+    q = Quilt(tmp_path, PROSE, out=Build(tmp_path / "quilt", "main.tex").out)
+    last = filed(q, "--for", "agents", "--quote", "has leaves", what="Trees")
+    first = filed(q, "--for", "agents", "--quote", "finite and simple", what="Graphs")
+    whole = filed(q, "--for", "agents", what="Lemma 1")
+    (q.root / "notes").mkdir()
+    save(
+        q.root, "notes/a.md", "# One\n\nA walk starts at the origin, one step at a time.\n\nA second paragraph of it.\n"
+    )
+    on = filed(q, "--for", "agents", "--document", "notes/a.md", "--quote", "one step", what="One")
+    said = run(q, "comments")[1]
+    assert said.startswith("4 open comments filed for agents:")
+    assert [said.index(x) for x in (first, whole, last, on)] == sorted(said.index(x) for x in (first, whole, last, on))
+    assert "  on the whole result\n" in said and f"{on}  Heading" not in said and "notes/a.md lines 3–3" in said
+    assert on in run(q, "comments", "--document", "notes/a.md")[1] and first not in run(q, "comments", "--document", "notes/a.md")[1]  # fmt: skip
+    save(q.root, "notes/a.md", "# One\n\nAll of it was written again, in other words.\n")
+    lost = run(q, "comments", "--document", "./notes/a.md")[1]
+    assert f"{on}  notes/a.md: it has lost its place, as what it stood on, a paragraph, is gone" in lost
+    assert "  filed on the words:\n    one step\n" in lost
+    (q.root / "notes/a.md").unlink()
+    assert f"{on}  notes/a.md, which is no document of the quilt now" in run(q, "comments", "--document", "notes/a.md")[1]  # fmt: skip
+    # a document another machine compiled, and not this one
+    os.rename(q.out, q.out.with_name("elsewhere"))
+    said = run(q, "comments", "--document", "main.tex")[1]
+    assert f"{whole}  a lemma (cycle) of main.tex, which is not compiled here, so its place is not known" in said
+    assert run(q, "comments", "--document", "nowhere.tex")[0] == 2
+
+
+def test_listing_writes_nothing_in_the_quilt(q: Quilt) -> None:
+    filed(q, "--for", "agents")
+    before = {p: p.read_bytes() for p in q.root.rglob("*") if p.is_file()}
+    assert CliRunner().invoke(main, ["comments", "--quilt", str(q.root)]).exit_code == 0
+    assert {p: p.read_bytes() for p in q.root.rglob("*") if p.is_file()} == before

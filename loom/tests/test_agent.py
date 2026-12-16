@@ -249,7 +249,7 @@ def test_under_an_agent_marker_a_command_outside_the_table_refuses_before_readin
     assert (
         done.exit_code == 2 and done.stdout == "" and "CURSOR_AGENT is set, as an agent's client sets it" in done.stderr
     )
-    assert f"Ask the person to run loom {path}; an agent runs loom resolve, comment, suggest" in done.stderr
+    assert f"Ask the person to run loom {path}; an agent runs loom resolve, comment, comments, suggest" in done.stderr
     for command in AGENT_COMMANDS:  # the table's own run, and fail on the missing quilt instead
         words = [*command.split(), "--quilt", "/no/such", "x"][: 4 if "lean" in command else 5]
         got = CliRunner().invoke(main, ["mcp", "/no/such"] if command == "mcp" else words)
@@ -308,8 +308,9 @@ def test_an_agent_cannot_keep_or_undo_by_any_route_whatever_name_it_declares(
         code, _, err = run(q, verb, sid)
         assert code == 2 and f"No such command '{verb}'" in err
     assert {c.split()[0] for c in AGENT_COMMANDS} <= set(main.commands) and not {"keep", "undo"} & set(main.commands)
-    for command in ("comment", "suggest"):
-        assert run(q, command, "Lemma 1", "--as", "person", "--says", "x")[0] == 2  # no name is taken
+    assert run(q, "suggest", "Lemma 1", "--as", "person", "--old", "x", "--new", "y")[0] == 2  # no name is taken
+    assert run(q, "comment", "Lemma 1", "--as", "person", "--says", "x")[0] == 0  # nor here: what it calls itself
+    assert [(c.by, c.name, c.called) for c in records.read(q.root).comments.values()] == [("agent", "", "person")]
 
     def tried(path: str) -> None:
         for how in FORGED:
