@@ -83,12 +83,16 @@
 	let outlined = $state.raw<Report | null>(null);
 	let geometry = $state.raw<Geometry | null>(null);
 	let recs = $state.raw<Records | null>(null);
-	/** Selected words on the PDF or a note: what they map to, or why they map to nothing (`why`), their page, their lines' boxes in the column's pixels, kept marked while the box that files on them has the focus, the words as the server is told of them (`sel`), and, on a note, as Quote copies them (`as`). */
-	type Words = { v: number | string; picked: Picked | null; why?: string; as?: string; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected };
+	/** Selected words on the PDF or a note: what they map to, or why they map to nothing (`why`), their page, their lines' boxes in the column's pixels, the words as the server is told of them (`sel`), and, on a note, as Quote copies them (`as`) and the characters `at` of the text of digest `text` they are written as. */
+	type Words = { v: number | string; picked: Picked | null; why?: string; as?: string; at?: [number, number]; text?: string; page: number; top: number; bottom: number; lines: Line[]; sel: Selected };
+	type Line = { left: number; top: number; width: number; height: number };
 	/** The selection offered its button and menu (`AtSelection`), until an act is chosen or the selection goes; `v` the PDF it was made on, and `picked` null until loom says where the words come from. */
 	let offered = $state.raw<(Words & { range: Range }) | null>(null);
 	/** The selection being filed on, as the act chosen from its menu. */
 	let composing = $state.raw<(Words & { picked: Picked; kind: 'comment' | 'suggestion' | 'note' }) | null>(null);
+	/** The lines of the words being filed on, kept marked while the box has the focus, and how far down the column it stands under them; on a note they follow the words, whose characters in the text last drawn are `stood`. */
+	let filing = $state.raw<{ lines: Line[]; foot: number }>({ lines: [], foot: 0 });
+	let stood = $state.raw<{ at: [number, number] | null; text: string } | null>(null);
 	/** Words selected on a `.tex` file's source, offered Quote alone: as quoted, and as selected (`raw`). */
 	let quoting = $state.raw<{ range: Range; text: string; raw: string; file: string } | null>(null);
 	/** Raised as the document scrolls, so where the person reads is told again. */
@@ -426,9 +430,13 @@
 		scroller = at as HTMLDivElement;
 		const sheet = at.querySelector<HTMLElement>('.body, pre');
 		const text = verbatim ? drawing.source : drawing.page;
-		const got = fetched;
-		if (!sheet || !got || got.digest !== text) return;
-		const again = () => lay(sheet, got);
+		const got = fetched?.digest === text ? fetched : null;
+		const words = stood?.text === text ? stood?.at : null;
+		if (!sheet || !(got || words)) return;
+		const again = () => {
+			if (got) lay(sheet, got);
+			if (words) filing = linesOf(words, untrack(() => filing.foot));
+		};
 		const watch = new ResizeObserver(again);
 		watch.observe(sheet);
 		watch.observe(at);
@@ -438,6 +446,26 @@
 			sheet.removeEventListener('scroll', again, { capture: true });
 		};
 	});
+
+	// the words being filed on are found again in each text of the note drawn since they were chosen, and unmarked until they are
+	$effect(() => {
+		const [words, text] = [note ? composing : null, verbatim ? drawing.source : drawing.page];
+		if (!words?.at || !text) return void (stood = null);
+		if (words.text === text) return void (stood = { at: words.at, text });
+		let past = false;
+		filing = { lines: [], foot: untrack(() => filing.foot) };
+		void send('/api/selection', { document: tab.path, digest: text, chosen: words.picked.chosen }).then((got) => {
+			if (!past) stood = { at: got.ok ? (got.body.at as [number, number]) : null, text };
+		});
+		return () => (past = true);
+	});
+
+	/** The lines on which characters `at` of a note stand, and the foot of the last, `foot` where none shows. */
+	function linesOf(at: [number, number], foot: number): typeof filing {
+		const lines = boxesOf(pieces(scroller), at, scroller).map((q) => ({ left: q.left, top: q.top, width: q.right - q.left, height: q.bottom - q.top }));
+		const last = lines.at(-1);
+		return { lines, foot: last ? last.top + last.height : foot };
+	}
 
 	/** Lay the records `got` of a note over its `sheet`, as one page whose points are pixels, measured down from the top: each one's words, or the first line of the block it stands on. */
 	function lay(sheet: HTMLElement, got: Records): void {
@@ -598,7 +626,7 @@
 	function composerStyle(c: NonNullable<typeof composing>): string {
 		const p = geometry?.pages[c.page - 1];
 		const width = Math.min(440, (p?.width ?? 480) - 48);
-		return `left:${(p?.left ?? 0) + 24}px; top:${c.bottom + 8}px; width:${width}px`;
+		return `left:${(p?.left ?? 0) + 24}px; top:${filing.foot + 8}px; width:${width}px`;
 	}
 
 	/** A selection on the document's text, or a note's, once the pointer is up or the selection settles: offered the button at once, then what loom says of where it came from in the source, which adds the acts that file on it. */
@@ -621,9 +649,9 @@
 			const at = got && written(scroller, range);
 			if (!got) return;
 			held = hovered = composing = null;
-			const asked = (offered = { ...stands, ...(Array.isArray(at) ? { lines: boxesOf(pieces(scroller), at, scroller).map((q) => ({ left: q.left, top: q.top, width: q.right - q.left, height: q.bottom - q.top })) } : {}), v: '', page: 1, as: got.text, sel: { page: 1, x: 0, y: 0, text, box: [0, 0, 0, 0] }, ...(at === 'away' || !at ? { why: at ?? 'no-place' } : {}) });
+			const asked = (offered = { ...stands, ...(Array.isArray(at) ? { lines: linesOf(at, 0).lines, at, text: verbatim ? drawing.source : drawing.page } : {}), v: '', page: 1, as: got.text, sel: { page: 1, x: 0, y: 0, text, box: [0, 0, 0, 0] }, ...(at === 'away' || !at ? { why: at ?? 'no-place' } : {}) });
 			if (asked.why) return;
-			const answer = await send('/api/selection', { document: tab.path, digest: (verbatim ? drawing.source : drawing.page) ?? '', at });
+			const answer = await send('/api/selection', { document: tab.path, digest: asked.text ?? '', at });
 			const picked = answer.ok ? (answer.body as unknown as Picked) : null;
 			if (offered === asked) offered = { ...asked, v: picked?.v ?? '', picked, ...(picked ? {} : { why: answer.body.error ?? '' }) };
 			return;
@@ -693,6 +721,7 @@
 	/** Open the box on the words offered, to file or make `kind`. */
 	function compose(kind: 'comment' | 'suggestion' | 'note'): void {
 		if (offered?.picked) composing = { ...offered, picked: offered.picked, kind };
+		if (composing) filing = { lines: composing.lines, foot: composing.bottom };
 		offered = null;
 	}
 
@@ -1081,7 +1110,7 @@
 			{/if}
 		{/if}
 		{#if composing}
-			{#each composing.lines as q, i (i)}
+			{#each filing.lines as q, i (i)}
 				<div class="picked" style={`left:${q.left}px; top:${q.top}px; width:${q.width}px; height:${q.height}px`}></div>
 			{/each}
 			{#key composing}

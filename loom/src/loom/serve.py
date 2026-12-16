@@ -1361,10 +1361,18 @@ DISPLAY = re.compile(r"\$\$.*\$\$|\\\[.*\\\]|\\begin\{.*\}", re.S)
 
 
 def chose(doc: Note, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """What words selected on a Markdown or Org file stand in, given the characters of the file they are written as (`asked["at"]`, which the page itself says, `loom.places`) in the text of digest `asked["digest"]`: as `selection` answers, with that text's version (`v`), each formula the words take part of taken whole. Refused where the file was saved since, or no one block holds the words."""
+    """What words selected on a Markdown or Org file stand in, given the characters of the file they are written as (`asked["at"]`, which the page itself says, `loom.places`) in the text of digest `asked["digest"]`: as `selection` answers, with that text's version (`v`), each formula the words take part of taken whole; given `asked["chosen"]`, an answer's own, where in that text the words chosen then stand now (`at`). Refused where the file was saved since, no one block holds the words, or those chosen are found no more."""
     now, v = doc.compiled()
     if now is None or asked.get("digest") != doc.digest():
         return HTTPStatus.CONFLICT, {"error": "changed", "message": "the file was saved since this page was drawn"}
+    if asked.get("chosen"):
+        try:
+            key, span = records.again(now, asked["chosen"])
+        except records.Refused as no:
+            return HTTPStatus.CONFLICT, {"error": no.code, "message": str(no)}
+        g = now.prose.paragraphs[int(key[1:])]
+        a, b = span or (0, len(g.text))
+        return HTTPStatus.OK, {"at": [g.span[0] + a, g.span[0] + b]}
     try:
         a, b = (int(x) for x in asked["at"])
     except (KeyError, TypeError, ValueError):

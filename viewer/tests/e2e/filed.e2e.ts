@@ -260,6 +260,40 @@ test('marks stay on their words as the text moves sideways without changing widt
 	await expect.poll(() => covers(page, marks, 'one step at a time')).toBe(true);
 });
 
+test('the words a comment is being written on stay marked as the window narrows, the column folds and a save moves them', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const { quilt, folder } = await course(page);
+	await open(page, folder, 'walks.md');
+	await select(page, 'a bijection');
+	await choose(page, 'Comment');
+	const box = page.locator('.composer');
+	await box.locator('textarea').fill('half writ');
+	const marked = shown(page).locator('.picked');
+	const under = async () => (await box.boundingBox())!.y - ((await marked.last().boundingBox()) ?? { y: 0 }).y;
+	await expect.poll(() => covers(page, marked, 'a bijection')).toBe(true);
+	for (const width of [1300, 800, 1440, null]) {
+		if (width) await page.setViewportSize({ width, height: 900 });
+		else await page.getByRole('button', { name: 'Hide the column' }).click();
+		await expect.poll(() => covers(page, marked, 'a bijection')).toBe(true);
+		expect(await under()).toBeLessThan(60);
+	}
+	writeFileSync(join(quilt, folder, 'walks.md'), LESSON.replace('A walk starts', 'New words.\n\nMore of them.\n\nA walk starts'));
+	await expect(shown(page).locator('.body')).toContainText('More of them', { timeout: 20_000 });
+	await expect.poll(() => covers(page, marked, 'a bijection')).toBe(true);
+	expect(await under()).toBeLessThan(60);
+	await expect(box.locator('textarea')).toHaveValue('half writ');
+	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await expect.poll(() => covers(page, shown(page).locator('.mark.comment'), 'a bijection')).toBe(true);
+	// words that leave the file are marked no more, and what was written stays to be copied
+	await select(page, 'one step at a time');
+	await choose(page, 'Comment');
+	await box.locator('textarea').fill('half writ');
+	writeFileSync(join(quilt, folder, 'walks.md'), LESSON.replace('one step at a time', 'by steps'));
+	await expect(shown(page).locator('.body')).toContainText('by steps', { timeout: 20_000 });
+	await expect(marked).toHaveCount(0);
+	await expect(box.locator('textarea')).toHaveValue('half writ');
+});
+
 test('marks in a wide code block scroll with it and are cut to its box, and the arrows bring them back into it', async ({ page }) => {
 	const { quilt, folder } = await course(page);
 	const wide = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');

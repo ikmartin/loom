@@ -97,10 +97,18 @@ def test_a_selection_takes_a_formula_whole_and_is_refused_where_its_place_is_not
     }.items():
         status, got = page.select(MD, words, LESSON)
         assert (status, got["error"]) == (409, why)
+    chosen = page.select(MD, "equal chance", LESSON)[1]["chosen"]
     (page.quilt / MD).write_text(LESSON + "\nMore.\n", encoding="utf-8")
     assert page.select(MD, "equal chance", LESSON)[1]["error"] == "changed"
     assert page.post("/api/selection", document="course/none.md", digest="", at=[0, 1])[0] == 404
     assert page.post("/api/selection", document=MD, digest=door.digest((LESSON + "\nMore.\n").encode()))[0] == 400
+    for after, where in (
+        (LESSON.replace("# Lesson 1", "New.\n\n# Lesson 1"), 200),
+        (LESSON.replace("equal", "even"), 409),
+    ):
+        (page.quilt / MD).write_text(after, encoding="utf-8")
+        status, got = page.post("/api/selection", document=MD, digest=door.digest(after.encode()), chosen=chosen)
+        assert status == where and (status == 409 or after[slice(*got["at"])] == "equal chance")
 
 
 def test_words_chosen_before_a_save_are_found_in_it_or_the_filing_is_refused(page: Page) -> None:
