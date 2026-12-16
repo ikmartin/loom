@@ -386,6 +386,10 @@ button.tab:focus-visible {
 .look-sample.look-strike {
 	--at: 55%;
 }
+/* a comment for agents: a dotted line under its words, in its look's colour, and no band */
+.reader .mark.quiet {
+	background: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 5px) 0 100% / 100% 1.5px no-repeat;
+}
 .look-sample {
 	padding: 1px 3px;
 	border-radius: 2px;

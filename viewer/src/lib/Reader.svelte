@@ -165,7 +165,10 @@
 	/** A note's link to a result that several documents hold and nothing settles: its label, and each of them with the head it prints there, to choose from. */
 	let choosing = $state.raw<{ label: string; holders: [string, string][] } | null>(null);
 	giveNames(() => (note ? { note } : (outlined?.printed ?? {})));
-	const order = $derived(ordered(marks));
+	/** Whether the stepper takes the comments for agents too; how many of them are marked; and the records it steps through. */
+	let every = $state(false);
+	const agents = $derived(ordered(marks.filter((m) => m.quiet)).length);
+	const order = $derived(ordered(marks.filter((m) => every || !m.quiet)));
 
 	// leaving the tab puts the paper back on screen
 	$effect(() => {
@@ -1137,7 +1140,7 @@
 	<div class="laid">
 		{#each marksOf(drawn, outlined, shared.settings.variants) as m, i (i)}
 			<!-- nothing where the block its words stand in is scrolled off them -->
-			{#if m.right - m.left > 2 * PAD}<div class="mark {m.kind} look-{m.look.style}" data-record={m.id} style={`${vars(m.look)}; left:${m.left}px; top:${-m.top}px; width:${m.right - m.left}px; height:${m.top - m.bottom}px`}></div>{/if}
+			{#if m.right - m.left > 2 * PAD}<div class="mark {m.kind} look-{m.look.style}" class:quiet={m.quiet} data-record={m.id} style={`${vars(m.look)}; left:${m.left}px; top:${-m.top}px; width:${m.right - m.left}px; height:${m.top - m.bottom}px`}></div>{/if}
 		{/each}
 	</div>
 	{@render standing()}
@@ -1154,7 +1157,8 @@
 		<ReaderBar
 			bind:this={bar}
 			view={barView}
-			steps={marked || kind === 'review' ? { at: held ? order.indexOf(held) + 1 : 0, count: order.length, off: !marked } : null}
+			steps={marked || kind === 'review' ? { at: held ? order.indexOf(held) + 1 : 0, count: order.length, agents, every, off: !marked } : null}
+			onevery={() => (every = !every)}
 			copy={kind === 'review' ? 'on' : paper ? (showing ? 'busy' : pending ? 'off' : 'none') : null}
 			beside={(paper || kind === 'review') && paneWidth >= BESIDE ? kind === 'review' : null}
 			onpage={(n) => onScreen?.pdf?.goToPage(n)}
@@ -1487,7 +1491,7 @@
 		border-radius: 2px;
 		mix-blend-mode: multiply;
 	}
-	.reader :global(.mark.whole) {
+	.reader :global(.mark.whole:not(.quiet)) {
 		background: linear-gradient(var(--line), var(--line)) 0 100% / 100% var(--bar) no-repeat;
 	}
 	.reader :global(.mark.stale) {

@@ -30,6 +30,12 @@ describe('records at rest', () => {
 		expect(ordered(marksOf(records, report))).toEqual(['m-2', 's-2', 'm-1', 's-1']);
 	});
 
+	it('a comment for agents is marked where any is, quieter, and a suggestion or a comment of the person’s never is', () => {
+		const words: Comment['boxes'] = [[2, 100, 590, 200, 600]];
+		const records: Records = { comments: [{ ...comment('m-1', 'placed', words), agents: true }, { ...comment('m-2', 'whole'), agents: true }, { ...comment('m-3', 'placed', words), agents: false }], suggestions: [suggestion('s-1', 'placed', words)], problems: [] };
+		expect(marksOf(records, report).map((m) => [m.id, !!m.quiet])).toEqual([['m-1', true], ['m-2', true], ['m-3', false], ['s-1', false]]);
+	});
+
 	it('anchor a card at its words, else at the head of what it stands on, else at its result’s head, else nowhere', () => {
 		expect(anchorOf({ boxes: [[2, 100, 590, 200, 600]], result: 3 }, report)).toEqual({ page: 2, y: 600 });
 		expect(anchorOf({ boxes: [], result: 3, at: { page: 3, y: 500 } }, report)).toEqual({ page: 3, y: 500 + HEAD.above });

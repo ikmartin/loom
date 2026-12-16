@@ -7,6 +7,9 @@ export function day(time: string): string {
 	return isNaN(d.getTime()) ? time.slice(0, 10) : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
+/** Who wrote something, as its card signs it: the person by their name, else “you”; an agent as that, with what it calls itself given as its own word, since loom can't tell one agent from another. */
+export const who = (by: string, name = '', called = '') => name || (by === 'person' ? 'you' : called ? `${by} calling itself “${called}”` : by);
+
 export const docs = {
 	tree: {
 		/** The head above the quilt's files in Docs' column, and the tree's accessible name. */
@@ -75,6 +78,9 @@ export const docs = {
 		/** The stepper over comments and suggestions in the paper's order, each held open in turn. */
 		previous: (keys: string) => `Previous comment or suggestion, its card held open (${keys})`,
 		next: (keys: string) => `Next comment or suggestion, its card held open (${keys})`,
+		/** Beside the stepper, how many comments for agents are marked here: the switch that steps through them too, by what it will do. */
+		agentsIn: (n: number) => `${n} more ${n === 1 ? 'comment' : 'comments'} here ${n === 1 ? 'is' : 'are'} for agents, marked by a dotted line. Step through ${n === 1 ? 'it' : 'them'} too.`,
+		agentsOut: (n: number) => `Step through yours alone, leaving out the ${n === 1 ? 'comment' : `${n} comments`} for agents`,
 		/** The review copy's toggle, by what it would show. */
 		copy: (keys: string) => `The review copy: the paper compiled with every pending suggestion in red, at the same place (${keys}). Your files are not changed.`,
 		paper: (keys: string) => `Back to the paper, at the same place (${keys})`,
@@ -213,6 +219,8 @@ export const docs = {
 		/** A card's ×, and its hover card. */
 		closeHint: 'Close this card (Escape)',
 		by: (who: string, when: string) => `${who} · ${day(when)}`,
+		/** On the card of a comment for agents, under its words. */
+		forAgents: 'Filed for an agent to settle. Reply, and it is yours.',
 		originally: 'Filed on',
 		close: 'Close',
 		/** A suggestion's card. */
@@ -245,7 +253,7 @@ export const docs = {
 		deleteHint: 'Delete this comment; it leaves the page and Review, and Review’s Decided brings it back for seven days.',
 		deleted: 'Deleted.',
 		undeleteHint: 'Bring the comment back, as it was before',
-		/** A record's thread of replies: its accessible name; Reply, which opens its field, the field and Send; Undo on a reply just sent; the fold over earlier replies; who the person is where they have given no name; and what it says while an agent is left to answer the person's last reply. */
+		/** A record's thread of replies: its accessible name; Reply, which opens its field, the field and Send; Undo on a reply just sent; the fold over earlier replies; and what it says while an agent is left to answer the person's last reply. */
 		thread: 'replies',
 		reply: 'Reply',
 		replyHint: 'Write a reply, kept in a thread under this. Where an agent has spoken here, your reply is left for an agent to answer.',
@@ -255,7 +263,6 @@ export const docs = {
 		unreplyHint: 'Take this reply back out of the thread, and from any agent it was left for',
 		earlier: (n: number) => `${n} earlier ${n === 1 ? 'reply' : 'replies'}`,
 		earlierHint: 'Show the earlier replies here, above the last two',
-		you: 'you',
 		answering: 'Left for an agent to answer. Tell one “do the tasks I left you in loom”.',
 		/** Taking back a Discard or a Resolve. */
 		reopen: 'Reopen',

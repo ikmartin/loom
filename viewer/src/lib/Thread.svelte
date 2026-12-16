@@ -5,7 +5,7 @@
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import { replies } from './replies.svelte';
 	import Tex from './Tex.svelte';
-	import { docs } from './words/docs';
+	import { docs, who } from './words/docs';
 
 	const words = docs.records;
 
@@ -57,7 +57,7 @@
 	/** The replies shown: those standing, the one just sent apart, as it stands in the field's place. */
 	const all = $derived(shown.filter((r) => r.n !== sent?.n && !gone.includes(r.n)));
 	const seen = $derived(unfolded || all.length <= 2 ? all : all.slice(-2));
-	const who = (r: Reply) => words.by(r.name || (r.by === 'person' ? words.you : r.by), r.time);
+	const signed = (r: Reply) => words.by(who(r.by, r.name, r.called), r.time);
 
 	async function send(): Promise<void> {
 		const text = replies.drafts[id] ?? '';
@@ -90,14 +90,14 @@
 		{/if}
 		<ol class="thread" aria-label={words.thread}>
 			{#each seen as r (r.n)}
-				<li><span class="who">{who(r)}</span><Tex tex={r.body} /></li>
+				<li><span class="who">{signed(r)}</span><Tex tex={r.body} /></li>
 			{/each}
 		</ol>
 	</div>
 {/if}
 {#if sent}
 	<div class="answer">
-		<div class="said"><span class="who">{who(sent)}</span><Tex tex={sent.body} /></div>
+		<div class="said"><span class="who">{signed(sent)}</span><Tex tex={sent.body} /></div>
 		<button use:hovercard={{ text: words.unreplyHint, place, delay: QUICK }} disabled={busy} onclick={() => void undo()}>{@render label(words.undo)}</button>
 	</div>
 {:else if takes && replies.open[id]}

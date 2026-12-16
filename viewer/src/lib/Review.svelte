@@ -23,7 +23,7 @@
 	let seeing = $state<{ document: string; at: { page: number; y: number } | number } | null>(null);
 	let section: HTMLElement;
 
-	const queueOf = (i: Item): Queue => (i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
+	const queueOf = (i: Item): Queue => (i.agents ? 'agents' : i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
 	/** Whether a queue stands under Waiting for you, and so in Everything. */
 	const mine = (q: Queue) => (QUEUES as readonly Queue[]).includes(q);
 	const deciding = $derived(ui.queue === 'decided');

@@ -1,4 +1,4 @@
-// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page, in its variant's look (`looks.ts`): each comment's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing.
+// What records draw on the page at rest, each a mark on the page whose card opens over it, never a tick beside the page, in its variant's look (`looks.ts`): each comment's words, or, on what it stands on whole (a result, a proof, a paragraph), that unit's first line; each pending suggestion's old words; a stale suggestion, its words gone, the first line of its unit; one kept, nothing. A comment for agents is drawn quieter than the person's (`quiet`).
 
 import type { Box, Report, Records } from './api';
 import { lookOf, type Look, type Variant } from './looks';
@@ -13,6 +13,8 @@ export type Mark = {
 	right: number;
 	top: number;
 	look: Look;
+	/** Whether it is a comment for agents, drawn quieter and stepped through only when asked. */
+	quiet?: boolean;
 };
 
 /** Points a mark reaches past its words' boxes. */
@@ -41,8 +43,8 @@ export function marksOf(records: Records | null, report: Report | null, variants
 	const out: Mark[] = [];
 	for (const n of records.comments) {
 		const look = lookOf('comment', n.variant, variants);
-		if (n.boxes.length) out.push(...n.boxes.map((b) => at(b, n.id, 'comment', look)));
-		else if (n.state === 'whole' || n.state === 'placed') out.push(...tab(n, 'whole', look));
+		const drawn = n.boxes.length ? n.boxes.map((b) => at(b, n.id, 'comment', look)) : n.state === 'whole' || n.state === 'placed' ? tab(n, 'whole', look) : [];
+		out.push(...(n.agents ? drawn.map((m) => ({ ...m, quiet: true })) : drawn));
 	}
 	for (const s of records.suggestions) {
 		const look = lookOf('suggestion', s.variant, variants);

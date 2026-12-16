@@ -1,9 +1,9 @@
 // Review's words: its column's queues and their hover cards, the sentence that states the whole list, each item's row and what it opens to, a stale confirmation's narrative, and the acts on each.
-import { day } from './docs';
+import { day, who as signed } from './docs';
 
-/** The person's queues in Review's column, under Waiting for you: Everything first, then the rest by name. Below a rule come the to-dos in the source and what waits for an agent (`BELOW`), and, at the column's foot, what was decided lately (`decided`). */
+/** The person's queues in Review's column, under Waiting for you: Everything first, then the rest by name. Below a rule come the to-dos in the source, what waits for an agent and the comments for agents (`BELOW`), and, at the column's foot, what was decided lately (`decided`). */
 export const QUEUES = ['all', 'suggestions', 'comments', 'confirmations', 'pdfs'] as const;
-export const BELOW = ['todos', 'tasks'] as const;
+export const BELOW = ['todos', 'tasks', 'agents'] as const;
 export type Queue = (typeof QUEUES)[number] | (typeof BELOW)[number] | 'decided';
 
 /** How many items, as the sentences count them. */
@@ -13,7 +13,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 const joined = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /** Who filed a record, as a row names them. */
-const who = (by: string) => (by === 'person' ? 'yours' : by);
+const who = (by: string, called = '') => (by === 'person' ? 'yours' : signed(by, '', called));
 
 export const review = {
 	/** Review's column: its label, each queue's name, saying what waits and what is done to it, and each one's hover card. */
@@ -26,6 +26,7 @@ export const review = {
 		pdfs: 'PDFs to copy',
 		todos: 'To-dos in the source',
 		tasks: 'Waiting for an agent',
+		agents: 'Comments for agents',
 		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
 	hovers: {
@@ -36,9 +37,10 @@ export const review = {
 		comments: 'Open comments an agent left, or replied to, unless your reply in one is left for an agent to answer. Reply to, resolve or delete each. A comment only you have written in never waits for you.',
 		todos: 'Results with a \\todo in their statement or a proof, which the source itself holds. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
-		decided: 'What you decided in the last seven days, newest first. Any of it can be taken back here.'
+		agents: 'Open comments an agent filed for agents to settle among themselves. Nothing here needs you; reply to one, and it is yours. You may resolve or delete any.',
+		decided: 'What you decided in the last seven days, and the comments agents resolved among themselves, each with why, newest first. Any of it can be taken back here.'
 	} as Record<Queue, string>,
-	/** The sentence atop the list, stating the whole before the list breaks it down; then, beside it, what waits for an agent, '' for nothing. */
+	/** The sentence atop the list, stating the whole before the list breaks it down; then, beside it, what waits for an agent and how many comments are for agents, '' for nothing. */
 	whole: (n: Partial<Record<Queue, number>>) => {
 		const mine = [
 			n.suggestions && count(n.suggestions, 'suggestion', 'suggestions'),
@@ -51,7 +53,7 @@ export const review = {
 	agents: (n: Partial<Record<Queue, number>>, works = 0, replies = 0) => {
 		const edits = (n.tasks ?? 0) - works - replies;
 		const all = [edits && count(edits, 'edit to redo', 'edits to redo'), replies && count(replies, 'reply to answer', 'replies to answer'), works && count(works, 'work to read', 'works to read')].filter((x): x is string => !!x);
-		return all.length ? `Waiting for an agent: ${joined(all)}.` : '';
+		return [all.length && `Waiting for an agent: ${joined(all)}.`, n.agents && `For agents: ${count(n.agents, 'comment', 'comments')}.`].filter(Boolean).join(' ');
 	},
 	/** A library's task, or a reply left for an agent to answer, by what it asks, in place of a row's kind; and what it says opened. */
 	asks: { digest: 'Left for an agent: digest this work', stubs: 'Left for an agent: read its cited results', reply: 'Left for an agent: answer your reply' },
@@ -68,7 +70,9 @@ export const review = {
 		what: 'Copy keeps a copy of the file in this quilt’s library, by its hash, as a PDF dropped on the work is kept; the file in your folder stays as it is. Not this sets it aside: no scan proposes it for this work again until Decided takes that back.'
 	},
 	/** Before the last reply in a row's gist, by who wrote it. */
-	replied: (by: string) => (by === 'person' ? 'You replied:' : 'An agent replied:'),
+	replied: (by: string, called = '') => (by === 'person' ? 'You replied:' : `An ${signed('agent', '', called)} replied:`),
+	/** Before the reason an agent gave for resolving a comment, under Decided. */
+	closed: (called = '') => `Resolved by an ${signed('agent', '', called)}:`,
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
 	/** Atop the decided queue. */
 	decided: (n: number) => (n ? `Decided in the last seven days: ${count(n, 'item', 'items')}, newest first. Any can be taken back.` : 'Nothing decided in the last seven days.'),
@@ -93,11 +97,11 @@ export const review = {
 	name: 'Review',
 	loading: 'reading what waits',
 	/** Each row's kind, before what it stands on; a comment's or a suggestion's first word its variant's name where it carries one (`name`). */
-	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null; name?: string } = {}) =>
+	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null; name?: string; called?: string } = {}) =>
 		({
 			suggestion: `${more.name ?? 'Suggestion'} · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
-			comment: `${more.name ?? 'Comment'} · ${who(by)}`,
+			comment: `${more.name ?? 'Comment'} · ${who(by, more.called)}`,
 			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Lean to confirm',
 			todo: 'To-do'
 		})[kind] ?? kind,
@@ -152,8 +156,8 @@ export const review = {
 		discard: 'Close it without changing the source',
 		resolve: 'Close the comment; its mark leaves the page',
 		delete: 'Delete the comment; Decided brings it back for seven days',
-		undo: 'Take it back: a kept edit comes back out of the source, and anything else waits for you again',
-		reopen: 'Open it again, to wait for you as before',
+		undo: 'Take it back: a kept edit comes back out of the source, and anything else waits again as it did',
+		reopen: 'Open it again, to wait as it did before',
 		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
 		dropReply: 'Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again',

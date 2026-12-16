@@ -11,7 +11,7 @@
 	import Tex from './Tex.svelte';
 	import Thread from './Thread.svelte';
 	import { namesHere } from './names';
-	import { docs } from './words/docs';
+	import { docs, who } from './words/docs';
 
 	const words = docs.records;
 	const names = namesHere();
@@ -82,8 +82,6 @@
 
 	const enter = () => ((inside = true), onpointerenter?.());
 	const leave = () => ((inside = false), onpointerleave?.());
-	/** Who filed a record or a reply, as its card signs them: the person's name, else "you". */
-	const who = (by: string, name?: string) => name || (by === 'person' ? words.you : by);
 </script>
 
 {#snippet head(kind: 'comment' | 'suggestion', id: string | undefined, text: string)}
@@ -117,8 +115,9 @@
 
 {#if comment}
 	<div class="card comment" role="dialog" tabindex="-1" aria-label={words.opened} data-record={comment.id} {style} bind:clientHeight={height} onpointerenter={enter} onpointerleave={leave}>
-		{@render head('comment', comment.variant, words.by(who(comment.by, comment.name), comment.time))}
+		{@render head('comment', comment.variant, words.by(who(comment.by, comment.name, comment.called), comment.time))}
 		{#if comment.body}<p><Tex tex={comment.body} /></p>{/if}
+		{#if comment.agents && !done}<p class="agents">{words.forAgents}</p>{/if}
 		{#if comment.quote && comment.quote !== comment.now}
 			<p class="was"><span class="label">{words.originally}</span> <Tex tex={comment.quote} /></p>
 		{/if}
@@ -177,6 +176,10 @@
 	.why,
 	.label,
 	.said {
+		color: var(--ink-soft);
+		font-size: 12px;
+	}
+	.agents {
 		color: var(--ink-soft);
 		font-size: 12px;
 	}

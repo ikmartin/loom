@@ -147,12 +147,13 @@ export async function openInApp(path: string, get: typeof fetch = fetch): Promis
 /** Where a record's words print: the page, then left, bottom, right and top in PDF points. */
 export type Box = [number, number, number, number, number];
 
-/** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, its words, and its place among the record's replies, those taken back counted (`n`), which names it to take it back. */
-export type Reply = { by: string; name?: string; time: string; body: string; n: number };
+/** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, its words, and its place among the record's replies, those taken back counted (`n`), which names it to take it back; an agent's, what it calls itself (`called`). A comment's resolution by an agent is given so too, its words the reason. */
+export type Reply = { by: string; name?: string; called?: string; time: string; body: string; n: number };
 
-/** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), the variant it carries by its id ('' for none), its `thread` of replies, oldest first, with the task left for an agent to answer the person's last (`answering`, null for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print; on a Markdown or Org file, where nothing prints, the characters of the file its block and its words stand at (`block`, `place`), null where they stand nowhere now. */
-type Spot = { block?: [number, number] | null; place?: [number, number] | null; id: string; by: string; name?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
-export type Comment = Spot & { quote: string };
+/** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one, or what an agent calls itself, `called`), the variant it carries by its id ('' for none), its `thread` of replies, oldest first, with the task left for an agent to answer the person's last (`answering`, null for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print; on a Markdown or Org file, where nothing prints, the characters of the file its block and its words stand at (`block`, `place`), null where they stand nowhere now. */
+type Spot = { block?: [number, number] | null; place?: [number, number] | null; id: string; by: string; name?: string; called?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
+/** A comment, and whether it is for agents to settle (`agents`), not the person. */
+export type Comment = Spot & { quote: string; agents?: boolean };
 /** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
 export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };
 /** A declaration a result's `\lean` names: Lean's latest verdict on it, in the Lean check's words; its statement as lean/ writes it ('' where lean/ does not hold it); and each of the project's own declarations that statement names. */
@@ -189,6 +190,10 @@ export type Item = {
 	file: string;
 	lines: [number, number] | null;
 	by?: string;
+	/** A comment: what the agent that filed it calls itself, whether it is for agents to settle, and, where an agent resolved it, that. */
+	called?: string;
+	agents?: boolean;
+	closing?: Reply;
 	variant?: string;
 	time?: string | null;
 	record?: string;

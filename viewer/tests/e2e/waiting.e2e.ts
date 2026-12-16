@@ -128,6 +128,7 @@ test('Review is one list stated whole first, filtered from a column laid out as 
 		'PDFs to copy0',
 		'To-dos in the source1',
 		'Waiting for an agent0',
+		'Comments for agents0',
 		'Decided0'
 	]);
 	await queues.getByRole('button', { name: /Waiting for an agent/ }).hover();

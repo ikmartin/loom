@@ -74,6 +74,8 @@
 	const hint = (a: string) => (a === 'drop' && item.asks === 'reply' ? words.hints.dropReply : words.hints[a]);
 	/** The last reply, which a comment's gist and a reply's task show in place of their words. */
 	const last = $derived(about === 'comment' || item.asks === 'reply' ? item.thread?.at(-1) : undefined);
+	/** An agent's resolution, whose reason a comment under Decided shows in place of its gist, and at the foot of what it opens to. */
+	const closing = $derived(item.closing);
 	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
 	/** A library's task dropped is asked again from its work in the Library, not from here. */
 	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
@@ -84,7 +86,7 @@
 	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name }));
+	const said = $derived(item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
@@ -124,8 +126,10 @@
 	</div>
 	{#if !open}
 		<div class="gist">
-			{#if last}
-				<span class="label">{words.replied(last.by)}</span> <Tex tex={last.body} />
+			{#if closing}
+				<span class="label">{words.closed(closing.called)}</span> <Tex tex={closing.body} />
+			{:else if last}
+				<span class="label">{words.replied(last.by, last.called)}</span> <Tex tex={last.body} />
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />
 			{:else if item.kind === 'pdf'}
@@ -150,6 +154,7 @@
 				<div class="said-whole"><Tex tex={item.body || ''} /></div>
 				{#if item.quote && item.quote !== item.now}<p><span class="label">{words.filedOn}</span> <Tex tex={alone(item.quote)} /></p>{/if}
 				{@render talk()}
+				{#if closing}<p><span class="label">{words.closed(closing.called)}</span> <Tex tex={closing.body} /></p>{/if}
 			{/if}
 			{#if confirming}
 				{#if item.state === 'stale'}
