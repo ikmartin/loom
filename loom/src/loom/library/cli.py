@@ -194,37 +194,45 @@ def add_(what: tuple[str, ...], another: bool, quilt: Path) -> None:
 
     An arXiv number is looked up at arXiv and a DOI at doi.org, each while Settings › Library allows it; a PDF by the number or DOI it states of itself, and otherwise its title and authors are read from it, for you to check. A PDF of a work the library holds without one is offered to it.
     """
-    from loom.library import add, fetch, pdfs
+    from loom.library import add, fetch, lookup, pdfs
 
     quilt, rows = quilt.resolve(), list[dict[str, Any]]()
     for w in what:
         path = Path(w).expanduser()
         try:
             data = path.read_bytes() if len(w) < 1000 and path.is_file() else None
-            if data is None and path.suffix.lower() in (".pdf", ".bib") and "://" not in w:
+            if data is None and path.suffix.lower() in (".pdf", ".bib") and "://" not in w and not lookup.recognise(w):
                 _say(f"there is no file {w}", "")
             if data is None or not data.startswith(b"%PDF-"):
-                rows += add.read(quilt, w if data is None else bib.decoded(data), file=data is not None)
+                got = add.read(quilt, w if data is None else bib.decoded(data), file=data is not None)
+                rows += [{**r, "in": f"{path.name}: "} if data is not None else r for r in got]
             elif len(data) > pdfs.LARGEST:
                 _say(f"{w} is over {pdfs.LARGEST >> 20} MB", "")
             else:
-                rows.append({**add.read_pdf(quilt, data), "file": path})
+                rows.append({**add.read_pdf(quilt, data), "file": path, "in": f"{path.name}: "})
         except (OSError, records.Refused) as no:
             _say(f"{w} could not be read: {no}", "")
     for kind in ("arxiv", "doi"):
         asking = [r for r in rows if r.get("lookup", [""])[0] == kind]
-        for r, got in zip(asking, add.look_up(quilt, kind, [r["lookup"][1] for r in asking]) if asking else [], strict=True):  # fmt: skip
-            r.update(got)
-            if got["state"] != "found":
+        for r, said_ in zip(asking, add.look_up(quilt, kind, [r["lookup"][1] for r in asking]) if asking else [], strict=True):  # fmt: skip
+            r.update(said_)
+            if said_["state"] != "found":
                 said = {"off": "looking it up is off in Settings › Library", "missing": f"{_SERVICE[kind]} knows no such {'number' if kind == 'arxiv' else 'DOI'}"}  # fmt: skip
-                click.echo(f"{r['lookup'][1]}: {said.get(got['state'], f'{_SERVICE[kind]} did not answer')}.")
+                click.echo(f"{r.get('in', '')}{r['lookup'][1]}: {said.get(said_['state'], f'{_SERVICE[kind]} gave no answer loom could read')}.")  # fmt: skip
     for r in rows:
         if "problem" in r:
-            why = {"entry": "is no BibTeX entry loom reads", "empty": "the file holds no entry"}.get(r["problem"], "is no arXiv number, DOI or BibTeX entry")  # fmt: skip
-            click.echo(f"Passed over: {r['text'] or 'a .bib file,'} {why}.")
+            why = {"entry": " is no BibTeX entry loom reads", "empty": "it holds no BibTeX entry"}.get(r["problem"], " is no arXiv number, DOI or BibTeX entry")  # fmt: skip
+            click.echo(f"Passed over: {r.get('in', '')}{r['text'].split(chr(10))[0][:80]}{why}.")
     rows = [r for r in rows if "problem" not in r]
+    for r in [r for r in rows if "file" in r]:  # given with its own number or entry, it is that work's PDF
+        ids = bib.ids(bib.read(r["entry"])[0]).items()
+        if own := next((o for o in rows if "file" not in o and ids & bib.ids(bib.read(o["entry"])[0]).items()), None):
+            own.update(file=r["file"])
+            rows.remove(r)
     for r in [r for r in rows if r["held"] and not another]:
-        click.echo(f"In the library already, as {r['held']['key']} ({r['held']['id']}), by its {_BY[r['held']['by']]}.")
+        click.echo(
+            f"{r.get('in', '')}In the library already, as {r['held']['key']} ({r['held']['id']}), by its {_BY[r['held']['by']]}."
+        )
         if "file" in r and not r["held"]["pdf"] and click.confirm(f"Keep {r['file'].name} as its PDF?"):
             fetch.attach(quilt, r["held"]["id"], r["file"].read_bytes(), ".pdf", by=records.PERSON)
             click.echo("Kept.")
@@ -240,12 +248,15 @@ def add_(what: tuple[str, ...], another: bool, quilt: Path) -> None:
         if answer == "no":
             return click.echo("Nothing was added.")
         if answer == "edit":
-            edited = click.edit("\n".join(shown), extension=".bib")
-            again = add.read(quilt, edited, file=True, origin="you") if edited else rows
-            if len(again) != len(rows) or any("problem" in g for g in again):
-                click.echo(f"The edit does not hold {len(rows)} entries loom reads, so it is set aside.", err=True)
-            elif edited:
-                rows = [{**r, **g} for r, g in zip(rows, again, strict=True)]
+            draft = "\n".join(shown)
+            while edited := click.edit(draft, extension=".bib"):
+                again = add.read(quilt, edited, file=True, origin="you")
+                if len(again) == len(rows) and not any("problem" in g for g in again):
+                    rows = [{**r, **g} for r, g in zip(rows, again, strict=True)]
+                    break
+                draft = edited
+                if not click.confirm(f"The edit does not hold {len(rows)} BibTeX {'entry' if len(rows) == 1 else 'entries'} loom reads. Edit it again?", default=True):  # fmt: skip
+                    break
             continue
         if blank:
             continue

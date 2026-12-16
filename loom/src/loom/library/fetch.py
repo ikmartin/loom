@@ -90,15 +90,19 @@ def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
 def attach(quilt: Path, work: str, data: bytes, suffix: str, *, by: str) -> str:
     """Keep a document of work `work` by its hash, a PDF (`.pdf`) or a source as `pack` makes it (`.tar`), and name it in the reference's `pdf` or `tex`; its hash."""
     made = store.keep(quilt, data, suffix)
+    name(quilt, work, "pdf" if suffix == ".pdf" else "tex", made, by=by)
+    return made
+
+
+def name(quilt: Path, work: str, key: str, made: str, *, by: str) -> None:
+    """Name the document of hash `made`, kept already, in work `work`'s reference as its `key`, `pdf` or `tex`; '' for none."""
     ref = _reference(quilt, work)
-    key = "pdf" if suffix == ".pdf" else "tex"
     if getattr(ref, key) != made:
         lib, mine = store.load(quilt), store.written(quilt)
         own = mine.get(work, ("", ""))
         how = own[1] if own[0] == lib.hashes.get(work) else "attached"
         fields: dict[str, Any] = {"pdf": ref.pdf, "tex": ref.tex, key: made}
         store.write(quilt, [Node(ref.id, "reference", ref.body, **fields)], how=how, by=by)
-    return made
 
 
 def source(path: Path) -> bytes:

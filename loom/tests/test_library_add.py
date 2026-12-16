@@ -387,9 +387,37 @@ def test_the_viewer_reads_looks_up_adds_and_removes_from_its_own_page_alone(serv
     assert _post(port, "/api/library/add", {"items": ["x"]})[0] in (400, 409)
 
 
+def test_a_pdf_given_to_a_work_that_had_none_is_taken_off_again(served: tuple[int, Path]) -> None:
+    port, quilt = served
+    made = _add(quilt, add.read(quilt, "@misc{a, title={A}}")[0])["id"]
+    assert _post(port, f"{api.DROP}?work={made}", b"%PDF-1.5 w")[1]["was"] is None
+    assert _post(port, "/api/library/restore", {"work": made, "pdf": ""})[0] == 200
+    assert store.load(quilt).nodes[made].pdf == "" and made in store.added(quilt)
+
+
 def _run(quilt: Path, *what: str, said: str = "") -> tuple[int, str]:
     got = CliRunner().invoke(main, ["library", "add", *what, "--quilt", str(quilt)], input=said)
     return got.exit_code, got.output
+
+
+def test_the_terminal_names_the_file_it_speaks_of_and_gives_a_pdf_to_the_number_given_with_it(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "refs.bib").write_text("@misc{a, title={A}\n@misc{b, title={B}}")
+    (tmp_path / "none.bib").write_text("x")
+    (tmp_path / "w.pdf").write_bytes(pdf(["Widgets", "arXiv:2401.01234v2 [math.AG] 3 Jan 2024"]))
+    code, said = _run(tmp_path, *(str(tmp_path / f) for f in ("refs.bib", "none.bib")), "2413.01234", said="no\n")
+    assert "refs.bib: @misc{a, title={A} is no BibTeX entry" in said and "none.bib: it holds no BibTeX entry." in said
+    assert "Passed over: 2413.01234 is no arXiv number" in said and "@misc{b," in said
+    code, said = _run(tmp_path, str(tmp_path / "w.pdf"), "arxiv.org/pdf/2401.01234.pdf", said="yes\n")
+    (work,) = store.load(tmp_path).works()
+    assert "Add this work?" in said and "with w.pdf" in said and work.pdf
+    edits = iter([lambda t: t.replace("{A}", "{A"), lambda t: t.replace("{A", "{A two}")])
+    opened: list[str] = []
+    monkeypatch.setattr("click.edit", lambda text, **_: opened.append(text) or next(edits)(text))
+    code, said = _run(tmp_path, "@misc{a, title={A}}", said="edit\ny\nyes\n")
+    assert "does not hold 1 BibTeX entry loom reads. Edit it again?" in said and opened[1] == opened[0].replace("{A}", "{A")  # fmt: skip
+    assert "A two" in store.load(tmp_path).reference("a").body  # type: ignore[union-attr]
 
 
 def test_the_person_adds_from_the_terminal_once_they_say_so_and_an_agent_never(
