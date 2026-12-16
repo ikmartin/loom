@@ -109,8 +109,10 @@ def free(key: str, taken: set[str]) -> str:
 
 
 def having(entry: str, fields: dict[str, str]) -> str:
-    """An entry's text with `fields` set at its end."""
+    """An entry's text with `fields`, which it leaves out or empty, set at its end."""
     text = entry.rstrip()
+    for name in fields:
+        text = re.sub(rf"(?i)(?<=,)\s*{name}\s*=\s*(?:\{{\s*\}}|\"\s*\")\s*,?", "", text, count=1)
     head = text[:-1].rstrip()
     said = "".join(f"\n  {name} = {{{value}}}," for name, value in fields.items())
     return f"{head}{'' if head.endswith(',') else ','}{said}\n{text[-1]}\n" if fields else entry

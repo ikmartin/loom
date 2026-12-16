@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import threading
 import time
 from collections.abc import Iterator
@@ -191,6 +192,11 @@ def test_an_answer_of_any_shape_is_bounded(tmp_path: Path, services: Services) -
         got = asked(issued={"date-parts": parts})
         assert (got["state"], got["year"], got["title"]) == ("found", "", "On gadget towers")
     assert len(asked(title="{}" * 40000)["title"]) == lookup.TITLE
+    # as a large collaboration's record is, its authors' affiliations and its references with it
+    many = [{"given": f"Georges{n}", "family": f"Aaboud{n}", "sequence": "additional", "affiliation": [{"name": "Department of Physics, University of Widgets, Widgetville"}]} for n in range(3000)]  # fmt: skip
+    refs = [{"key": f"r{n}", "doi-asserted-by": "publisher", "DOI": f"10.1/{n}", "unstructured": "x" * 300} for n in range(1500)]  # fmt: skip
+    large = asked(author=many, reference=refs)
+    assert large["state"] == "found" and large["entry"].count(" and ") == 2999 and "id" in _add(tmp_path, large)
     assert asked(abstract="x" * lookup.MOST) == {"state": "unanswered"}
     services.raw["10.1007/x"] = "[" * 100000 + "]" * 100000
     assert add.look_up(tmp_path, "doi", ["10.1007/x"]) == [{"state": "unanswered"}]
@@ -253,7 +259,7 @@ CITING = "loom|1\ncite|0|./main.tex|1|b|Lemma~2.1\n"
 def _document(tmp_path: Path, entries: str) -> tuple[Path, Path]:
     """A quilt whose one document reads `refs.bib`, holding `entries`, and the folder of its compile."""
     quilt, out = tmp_path / "q", tmp_path / "out"
-    quilt.mkdir(exist_ok=True)
+    quilt.mkdir(parents=True, exist_ok=True)
     out.mkdir(exist_ok=True)
     (quilt / "main.tex").write_text("\\documentclass{article}\n")
     (quilt / "refs.bib").write_text(entries)
@@ -301,6 +307,62 @@ def test_a_key_a_bibliography_gives_another_work_is_that_work_s_with_what_cites_
     assert gather.gather(quilt, {"main.tex": out}) == []
 
 
+@pytest.mark.parametrize("later", [False, True])
+def test_a_work_taken_over_comes_back_when_its_key_is_another_paper_s(tmp_path: Path, later: bool) -> None:
+    mine = "@misc{mine, title={Towers}, author={Okafor, N.}, eprint={2401.07777}, archiveprefix={arXiv}, doi={10.1/x}, note={my remark}}"  # fmt: skip
+    quilt, out = _document(tmp_path, "@article{Kov, title={Towers}, author={Okafor, N.}, doi={10.1/x}}\n")
+    made = _add(quilt, add.read(quilt, mine)[0])["id"]
+    (out / "main.loom").write_text(CITING.replace("|b|", "|Kov|"))
+    gather.gather(quilt, {"main.tex": out})
+    kept = fetch.attach(quilt, made, b"%PDF-1.5 w", ".pdf", by="person")
+    (stub,) = store.load(quilt).of(made)
+    store.write(quilt, [Node("q-000A", "lemma", "x\n", number="3", source=made)], how="extracted", by="loom")
+    documents, other = {"main.tex": out}, "@article{Kov, title={Quivers}, author={Ravel, B.}, doi={10.1/y}}\n"
+    if later:  # a second document's bibliography, saved last, has the key
+        (quilt / "two.tex").write_text("\\documentclass{article}\n")
+        (quilt / "refs2.bib").write_text(other)
+        os.utime(quilt / "refs.bib", (1, 1))
+        documents["two.tex"] = tmp_path / "out2"
+        documents["two.tex"].mkdir()
+        (documents["two.tex"] / "two.aux").write_text("\\bibdata{refs2}\n")
+    else:
+        (quilt / "refs.bib").write_text(other)
+    gather.gather(quilt, documents)
+    lib = store.load(quilt)
+    theirs = lib.reference("Kov")
+    assert theirs is not None and theirs.id != made and theirs.body == other and theirs.pdf == ""
+    assert (lib.nodes[made].body, lib.nodes[made].pdf) == (mine + "\n", kept) and made in store.added(quilt)
+    assert [n.id for n in lib.of(made)] == ["q-000A"] and [n.id for n in lib.of(theirs.id)] == [stub.id]
+    assert store.kept(quilt) == {} and gather.gather(quilt, documents) == []
+
+
+def test_an_entry_still_of_the_paper_by_its_title_keeps_what_the_work_said(tmp_path: Path) -> None:
+    quilt, out = _document(tmp_path, "@article{Kov, title={Towers}, author={Okafor, N.}, doi={10.1/x}}\n")
+    _add(quilt, add.read(quilt, "@article{g, title={Towers}, author={Okafor, Ngozi}, journal={arXiv preprint arXiv:2401.07777}, doi={10.1/x}}")[0])  # fmt: skip
+    for doi in ("doi={10.1/x}", "", "doi={10.1/new}"):
+        (quilt / "refs.bib").write_text(f"@article{{Kov, title={{{{T}}owers}}, author={{Okafor, N.}}, {doi}}}\n")
+        gather.gather(quilt, {"main.tex": out})
+        (work,) = store.load(quilt).works()
+        assert bib.arxiv(bib.read(work.body)[0]) == "2401.07777" and "eprint = {2401.07777}" in work.body
+    assert add.read(quilt, "2401.07777")[0]["held"]["by"] == "arxiv"
+
+
+def test_a_long_bibliography_with_nothing_due_is_read_once_an_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    asked, calls = list[int](), list[str]()
+    for n in (40, 80):
+        quilt, out = _document(tmp_path / str(n), "\n".join(f"@misc{{K{i}, title={{Widgets {i}}}, doi={{10.1/{i}}}}}" for i in range(n)))  # fmt: skip
+        _add(quilt, add.read(quilt, "@misc{mine, title={Widgets}, eprint={2401.07777}, doi={10.1/7}}")[0])
+        gather.gather(quilt, {"main.tex": out})
+        calls.clear()
+        with monkeypatch.context() as m:
+            m.setattr(bib, "_fields", lambda rest, real=bib._fields: calls.append("entry") or real(rest))
+            m.setattr(bib, "ids", lambda e, real=bib.ids: calls.append("ids") or real(e))
+            m.setattr(store, "entry_key", lambda body, real=store.entry_key: calls.append("key") or real(body))
+            assert gather.gather(quilt, {"main.tex": out}) == []
+        asked.append(len(calls))
+    assert asked[1] < 2.2 * asked[0]
+
+
 def test_a_key_shared_by_one_work_s_two_entries_leaves_one_work(tmp_path: Path) -> None:
     quilt, out = _document(tmp_path, "@article{Oka, title={Gadget towers}, author={Okafor, Ngozi}}\n")
     made = _add(
@@ -308,6 +370,10 @@ def test_a_key_shared_by_one_work_s_two_entries_leaves_one_work(tmp_path: Path) 
     )
     gather.gather(quilt, {"main.tex": out})
     assert _works(quilt) == [(made["id"], "oka")]
+    for n, (held, said) in enumerate([("Widgets and gadgets", "{W}idgets \\& Gadgets."), ("The Kov\\'a\\v{c} map", "The {Kováč} Map"), ("Gromov--Witten theory: I", "Gromov-Witten theory, {I}")]):  # fmt: skip
+        _add(quilt, add.read(quilt, f"@misc{{T{n}, title={{{held}}}, author={{Okafor, Ngozi}}}}")[0])
+        (quilt / "refs.bib").write_text(f"@misc{{T{n}, title={{{said}}}, author={{N. Okafor}}}}\n")
+        assert gather.gather(quilt, {"main.tex": out}) == []
 
 
 def test_what_a_bibliography_leaves_out_of_a_work_it_takes_over_is_kept_and_what_it_states_wins(tmp_path: Path) -> None:
@@ -323,7 +389,9 @@ def test_what_a_bibliography_leaves_out_of_a_work_it_takes_over_is_kept_and_what
     kept = {"eprint": "2209.04321v2", "archiveprefix": "arXiv", "note": "my remark"}
     assert after("@article{Oka22, title={Gadget towers}, doi={10.1007/s1}}") == {"title": "Gadget towers", "doi": "10.1007/s1", **kept}  # fmt: skip
     assert after("@article{Oka22, title={New}, doi={10.1007/s1}}") == {"title": "New", "doi": "10.1007/s1", **kept}
-    assert after("@article{Oka22, title={New}, doi={10.1007/s2}, eprint={2209.04322}, note={theirs}}") == {"title": "New", "doi": "10.1007/s2", "eprint": "2209.04322", "note": "theirs"}  # fmt: skip
+    assert after("@article{Oka22, title={New}, doi={10.1007/s2}, eprint={2209.04321v3}, note={theirs}}") == {"title": "New", "doi": "10.1007/s2", "eprint": "2209.04321v3", "note": "theirs"}  # fmt: skip
+    assert after("@article(Oka22, title={New}, doi={10.1007/s1}, note={ }, eprint={})") == {"title": "New", "doi": "10.1007/s1", **kept}  # fmt: skip
+    assert store.load(quilt).works()[0].body.count("note") == 1
     # a number another entry states is that entry's work's
     assert after("@article{Oka22, title={New}, doi={10.1007/s1}}\n@misc{Ax, title={Gadget towers}, eprint={2209.04321}}") == {"title": "New", "doi": "10.1007/s1", "note": "my remark"}  # fmt: skip
     assert len(_works(quilt)) == 2

@@ -118,9 +118,14 @@ def added(quilt: Path) -> set[str]:
     return out
 
 
-def kept(quilt: Path) -> dict[str, dict[str, str]]:
-    """What each work a bibliography took over keeps of the entry the person gave it, by field (`gather.KEPT`)."""
-    return {i: f for e in events(quilt) for i, f in e.get("kept", {}).items()}
+def kept(quilt: Path) -> dict[str, str]:
+    """The entry the person gave each work added by hand that a bibliography has taken over, while it has it."""
+    out: dict[str, str] = {}
+    for e in events(quilt):
+        if e.get("how") == "added":
+            out = {i: body for i, body in out.items() if i not in e.get("nodes", {})}
+        out.update(e.get("kept", {}))
+    return out
 
 
 def rekeyed(quilt: Path, lib: Library) -> list[dict[str, str]]:

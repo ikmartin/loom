@@ -385,8 +385,8 @@ def surname_of(authors: str) -> str:
 
 
 def words_of(text: str) -> list[str]:
-    """A text's words as a title or a name is compared by them."""
-    return find.plain(text, commands=False).split()
+    """A text's words as a title or a name is compared by them, `&` one of them."""
+    return find.plain(re.sub(r"\\?&", " and ", text), commands=False).split()
 
 
 def _arxiv(number: str) -> str:
