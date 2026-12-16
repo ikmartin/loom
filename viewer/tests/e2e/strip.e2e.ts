@@ -191,11 +191,11 @@ test('tabs have one width whatever their names: the standard for two, narrower f
 	await expect(tabs(page).last()).toBeInViewport({ ratio: 1 });
 });
 
-test('a narrow tab shows its × where it is the one shown, under the pointer or with the keyboard on it, its name staying where it was', async ({ page }) => {
+test('a narrow tab, the one shown too, shows its × under the pointer or with the keyboard on it, its name staying where it was', async ({ page }) => {
 	await stand(page, 15);
 	const cross = (name: string) => strip(page).getByRole('button', { name: `Close ${name}` });
 	await page.mouse.move(600, 500);
-	await expect(cross('note-15.md')).toHaveCSS('opacity', '1');
+	await expect(cross('note-15.md')).toHaveCSS('opacity', '0');
 	await expect(cross('note-05.md')).toHaveCSS('opacity', '0');
 	const was = await tab(page, 'note-05.md').boundingBox();
 	await tab(page, 'note-05.md').hover();
@@ -241,6 +241,37 @@ for (const [still, motion] of [[false, 'no-preference'], [true, 'reduce']] as co
 		await expect.poll(() => strip(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
 		expect(await strip(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 	});
+
+/** Each tab's name as far as its tab draws it, cut where its end is faded or, after its beginning, by an ellipsis. */
+const drawn = (page: Page) =>
+	tabs(page).evaluateAll((all) =>
+		all.map((b) => {
+			const end = b.getBoundingClientRect().right - 10;
+			const lead = b.querySelector<HTMLElement>('.lead')!;
+			const rest = lead.nextSibling!;
+			const seen = [...rest.textContent!].filter((_, i) => {
+				const r = document.createRange();
+				r.setStart(rest, i);
+				r.setEnd(rest, i + 1);
+				return r.getBoundingClientRect().right <= end + 0.5;
+			});
+			return (lead.scrollWidth > lead.clientWidth ? '…' : lead.textContent) + seen.join('');
+		})
+	);
+
+test('in the narrowest tabs, the one shown among them, what tells a name from the others is drawn, its beginning cut where the whole has no room', async ({ page }) => {
+	const days = Array.from({ length: 19 }, (_, i) => `day-${String(i + 1).padStart(2, '0')}.md`);
+	await stand(page, 23, [...days, 'maximal-inequality.md', 'maximal-inequality2.md', 'martingale-closed.md', 'martingale-open.md']);
+	await expect(tabs(page)).toHaveCount(24);
+	expect(Math.round(await width(page))).toBe(72);
+	await page.mouse.move(600, 500);
+	const names = await drawn(page);
+	for (const [i, d] of days.entries()) expect(names[i + 1]).toContain(d.slice(0, 6));
+	expect(names.slice(21).map((n) => n.slice(0, 5))).toEqual([expect.stringMatching(/^…2/), '…clos', '…open']);
+	await tab(page, 'day-12.md').click();
+	await page.mouse.move(600, 500);
+	expect((await drawn(page))[12]).toContain('day-12');
+});
 
 test('the last tab closed again and again keeps an × under the pointer, until the tabs reach the standard width', async ({ page }) => {
 	await stand(page, 20);

@@ -19,7 +19,7 @@ async function stand(page: Page, tabs: unknown = null, width = 1440) {
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/file?*', (route: Route) => route.fulfill({ body: pages('file'), contentType: 'application/pdf' }));
 	await page.route('**/api/records?*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [], problems: [] } }));
-	const server = await serve(page, { 1: pages('first'), 2: pages('second') }, { 1: report('v1.tex'), 2: report('v2.tex') }, new Set(), FILES, tabs);
+	const server = await serve(page, { 1: pages('first'), 2: pages('second'), 3: pages('second') }, { 1: report('v1.tex'), 2: report('v2.tex'), 3: report('v2.tex') }, new Set(), FILES, tabs);
 	const doc = (v: number) => ({ compiling: false, pdf: v, review: 1, gone: null, last: OK });
 	server.next({ docs: { 'v1.tex': doc(1), 'v2.tex': doc(2) } });
 	await page.setViewportSize({ width, height: 900 });
@@ -81,6 +81,19 @@ test('a tab dragged to the page’s side opens a second pane there, frames showi
 	expect(Math.abs(opened.x - frame.x)).toBeLessThan(2); // where its frame stood, as wide
 	expect(Math.abs(opened.width - frame.width)).toBeLessThan(2);
 
+	// with two, the pane a tab would go to is filled, whichever side it is on
+	for (const [from, name, to] of [['right', 'c.pdf', 'left'], ['left', 'a.md', 'right']] as const) {
+		const target = await box(reader(page, to === 'left' ? 'a.md' : 'c.pdf'));
+		await carry(page, pane(page, from), name, { x: target.x + 60, y: 500 });
+		await expect(sides).toHaveCount(1);
+		await expect(page.locator('.side.over')).toHaveAttribute('data-side', to);
+		const mark = await box(page.locator('.side.over'));
+		for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(mark[k] - target[k])).toBeLessThan(2);
+		await page.keyboard.press('Escape');
+		await page.mouse.up();
+	}
+	expect(await strips(page)).toEqual(['[a.md*]', 'c.pdf*']); // the one pressed last in use
+
 	// from one strip into a gap of the other, whose pane then closes with its last tab
 	const a = await box(pane(page, 'left').getByRole('tab', { name: 'a.md' }));
 	await carry(page, pane(page, 'right'), 'c.pdf', { x: a.x + 5, y: a.y + 10 });
@@ -107,6 +120,17 @@ test('the button at a strip’s end and the leader move a tab over with no drag,
 	await expect.poll(() => strips(page)).toEqual(['b.md*', '[a.md c.pdf*]']);
 	await lead(page, '\\'); // its file in both, at a place of its own in each
 	await expect.poll(() => strips(page)).toEqual(['[b.md c.pdf*]', 'a.md c.pdf*']);
+	// each pane's own tabs, the other's staying as they are
+	for (const [key, stands] of [['<', '[c.pdf* b.md]'], ['>', '[b.md c.pdf*]'], [',', '[b.md* c.pdf]'], ['.', '[b.md c.pdf*]']]) {
+		await lead(page, key);
+		await expect.poll(() => strips(page)).toEqual([stands, 'a.md c.pdf*']);
+	}
+	await lead(page, 'o');
+	for (const [key, stands] of [['<', '[c.pdf* a.md]'], ['.', '[c.pdf a.md*]'], [',', '[c.pdf* a.md]'], ['>', '[a.md c.pdf*]']]) {
+		await lead(page, key);
+		await expect.poll(() => strips(page)).toEqual(['b.md c.pdf*', stands]);
+	}
+	await lead(page, 'o');
 	// the arrows and Space scroll the pane the leader went to
 	await lead(page, 'o');
 	const at = (n: number) => page.locator('.one:not(.off) .file').nth(n).evaluate((el) => el.scrollTop);
@@ -134,7 +158,7 @@ test('what the tree opens opens in the pane last clicked in, or where it is open
 	await expect(reader(page, 'v1.tex').locator('.outline[data-result="1"]').first()).toHaveClass(/found/);
 	await expect(pageOf(page, 'v1.tex')).toHaveValue('3');
 	await expect.poll(() => strips(page)).toEqual(['a.md*', '[c.pdf v1.tex*]']);
-	await expect.poll(() => server.told.at(-1)).toEqual({ open: ['v1.tex'], shown: ['v1.tex'] });
+	await expect.poll(() => server.told.at(-1)).toEqual({ open: ['v1.tex'], shown: ['v1.tex'], beside: ['a.md'] });
 	// from a note to a note it goes on in the pane it is in
 	await reader(page, 'a.md').getByRole('link', { name: 'a part' }).click();
 	await expect(reader(page, 'b.md').getByRole('heading', { name: 'The part' })).toBeInViewport();
@@ -222,12 +246,18 @@ async function comment(page: Page, name: string, body: string): Promise<void> {
 	await reader(page, name).getByLabel('your comment').fill(body);
 }
 
-test('a comment is written in each pane at once, and neither is lost as its tab moves, its pane closes or the panes are drawn wider; Escape is the pane in use’s', async ({ page }) => {
+test('a comment is written in each pane at once, and neither is lost as its paper compiles, its tab moves, its pane closes or the panes are drawn wider; Escape is the pane in use’s', async ({ page }) => {
 	await page.route('**/api/selection', (route: Route) => route.fulfill({ json: { result: 1, proof: null, paragraph: null, head: 'Lemma 1', span: [0, 5], quote: 'first', display: false, chosen: { on: {} } } }));
-	await stand(page, kept('v1.tex', 'v2.tex'));
+	const server = await stand(page, kept('v1.tex', 'v2.tex'));
 	const writing = (name: string) => reader(page, name).getByLabel('your comment');
 	await comment(page, 'v1.tex', 'On the first');
-	await comment(page, 'v2.tex', 'On the second');
+	await comment(page, 'v2.tex', 'On second');
+	// a save compiles the paper meanwhile, and the next key goes where the caret was
+	for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+	server.next({ docs: { 'v2.tex': { compiling: false, pdf: 3, review: 1, gone: null, last: OK } } });
+	await expect(reader(page, 'v2.tex').locator('.sheet[data-pdf="3"]')).toBeAttached();
+	await page.keyboard.type('the ');
+	await expect(writing('v2.tex')).toHaveValue('On the second');
 	// how far each box stands under the words it is on, the same however wide the pages are drawn
 	const under = async (name: string) => {
 		const [words, form] = [await box(reader(page, name).locator('.page[data-page="1"] .textLayer span').first()), await box(reader(page, name).locator('.composer'))];
@@ -241,6 +271,10 @@ test('a comment is written in each pane at once, and neither is lost as its tab 
 	for (const [i, name] of ['v1.tex', 'v2.tex'].entries()) expect(Math.abs((await under(name)) - was[i])).toBeLessThan(5);
 	await pane(page, 'right').getByRole('button', { name: 'Close v2.tex' }).click();
 	await expect.poll(() => strips(page)).toEqual(['v1.tex*']);
+	// and nothing of the box out of sight is drawn over what is on screen
+	const unseen = page.locator('.one.off');
+	await expect(unseen.locator('.composer')).toBeAttached();
+	expect(await unseen.evaluateAll((all) => all.flatMap((o) => [...o.querySelectorAll('*')]).filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => e.textContent))).toEqual([]);
 	await expect(writing('v1.tex')).toHaveValue('On the first');
 	await file(page, 'v2.tex').click();
 	await expect(writing('v2.tex')).toHaveValue('On the second');

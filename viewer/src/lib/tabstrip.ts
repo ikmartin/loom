@@ -36,6 +36,14 @@ export function bar(node: HTMLElement, gap: number | null): void {
 	node.style.setProperty('--landing', `${at}px`);
 }
 
+/** A tab's name as a narrow tab cuts it: what it begins with as another of `names` does, cut first, and how many characters of the rest, the word or the number where they part, tell it from them. */
+export function parted(name: string, names: string[]): [string, number] {
+	const shares = (n: string) => [...n].findIndex((c, i) => c !== name[i]);
+	let at = Math.max(0, ...names.filter((n) => n !== name).map((n) => (shares(n) < 0 ? n.length : Math.min(shares(n), name.length))));
+	while (at && /\d/.test(name[at - 1])) at--;
+	return [name.slice(0, at), /^([^\p{L}\d]*[\p{L}\d]+)?/u.exec(name.slice(at))![0].length];
+}
+
 /** Where a tab under way is, by its place in its strip and the pointer's; `past`, told each move and null as the drag ends, answers whether the view takes it there, past the strip, and takes it where `dropped`. */
 export type Drag = { from: number; x: number; y: number };
 export type Past = (drag: Drag | null, dropped?: boolean) => boolean;

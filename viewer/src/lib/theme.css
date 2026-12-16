@@ -242,6 +242,15 @@ kbd {
 	outline: none;
 	cursor: pointer;
 }
+/* what a name shares with another tab's gives way first, to what tells them apart */
+.tab .lead {
+	display: inline-block;
+	max-width: max(0px, 100% - var(--tells));
+	overflow: hidden;
+	vertical-align: bottom;
+	white-space: pre;
+	text-overflow: ellipsis;
+}
 /* the ring stands on the tab, since the name's fade would cut its own */
 .tab:has([role='tab']:focus-visible),
 button.tab:focus-visible {
@@ -252,10 +261,10 @@ button.tab:focus-visible {
 	width: 24px;
 	height: 24px;
 }
-/* a narrow tab that is not the one shown gives its name the whole width, its × over the name's end under the pointer or the keyboard's focus */
+/* a narrow tab gives its name the whole width, its × over the name's end under the pointer or the keyboard's focus */
 @media (hover: hover) {
 	@container (width < 104px) {
-		.tab:not(.on) .icon-button {
+		.tab .icon-button {
 			position: absolute;
 			right: 4px;
 			opacity: 0;
@@ -263,7 +272,7 @@ button.tab:focus-visible {
 		.tab:is(:hover, :has(:focus-visible)) .icon-button {
 			opacity: 1;
 		}
-		.tab:not(.on):is(:hover, :has(:focus-visible)) [role='tab'] {
+		.tab:is(:hover, :has(:focus-visible)) [role='tab'] {
 			--covered: 24px;
 		}
 	}

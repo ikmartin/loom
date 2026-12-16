@@ -12,7 +12,7 @@
 	import { noted } from './notes.svelte';
 	import Reader from './Reader.svelte';
 	import { shelf } from './shelf.svelte';
-	import { bar, gapAt, reorder, strip, type Drag } from './tabstrip';
+	import { bar, gapAt, parted, reorder, strip, type Drag } from './tabstrip';
 	import { isWidget, LEAST, ui, type DocsTab } from './ui.svelte';
 	import Widget from './Widget.svelte';
 	import Works from './Works.svelte';
@@ -160,8 +160,9 @@
 						{#each pane.tabs as t, i (t.path)}
 							{@const w = t.work && shelf.work(t.work.id)}
 							{@const name = nameOf(t)}
+							{@const [lead, tells] = parted(name, pane.tabs.map(nameOf))}
 							<span class="tab" class:on={on === i}>
-								<button role="tab" aria-selected={on === i} use:hovercard={{ text: w ? `${decode(w.title)}. ${name}` : t.work ? name : t.path, delay: QUICK }} onclick={() => ui.show(i, p)}>{name}</button>
+								<button role="tab" aria-label={name} aria-selected={on === i} use:hovercard={{ text: w ? `${decode(w.title)}. ${name}` : t.work ? name : t.path, delay: QUICK }} onclick={() => ui.show(i, p)}><span class="lead" style={`--tells:${tells}ch`}>{lead}</span>{name.slice(lead.length)}</button>
 								<button class="icon-button" aria-label={words.pane.close(t.work ? name : t.path)} use:hovercard={{ text: words.tabs.closeHint(name, keys('close'), !!t.work), delay: QUICK }} onclick={() => ui.close(i, p)}><Icon name="close" /></button>
 							</span>
 						{/each}
@@ -210,7 +211,7 @@
 			<div class="cover" class:sizing>
 				{#if drag && ui.roomy}
 					{#each sides as side (side)}
-						<div class="side" class:over={drag.to === side} data-side={side} style={ui.two ? across(side === 'left' ? 0 : 1) : `${side}:0; width:${drag.to === side ? 50 : 100 * SIDE}%`}><span></span></div>
+						<div class="side" class:over={drag.to === side} data-side={side} style={ui.two ? across(side === 'left' ? 0 : 1) : `${side === 'left' ? 'right' : 'left'}:${drag.to === side ? 50 : 100 * (1 - SIDE)}%`}><span></span></div>
 					{/each}
 				{/if}
 			</div>
@@ -312,8 +313,7 @@
 	/* where a tab dragged can go: a dashed frame, filled once the pointer is over it, as wide then as the pane it opens */
 	.side {
 		position: absolute;
-		top: 0;
-		bottom: 0;
+		inset: 0;
 		box-sizing: border-box;
 		padding: 8px;
 	}
