@@ -510,7 +510,7 @@
 	const drawn = $derived(recs && { ...recs, comments: recs.comments.filter((n) => !decided.has(n.id)), suggestions: recs.suggestions.filter((x) => !decided.has(x.id)) });
 	/** What the bar says of a note's records with no mark on what is on screen: those Verbatim shows, and those whose words are gone from the file, which Review lists but for a comment only the person has written in. */
 	const unshown = $derived.by(() => {
-		const marked = new Set(order);
+		const marked = new Set(marks.map((m) => m.id));
 		const left = note && drawn ? [...drawn.comments, ...drawn.suggestions].filter((r) => r.state !== 'kept' && !marked.has(r.id)) : [];
 		const own = left.filter((r): r is Comment => !r.block && 'quote' in r && [r, ...(r.thread ?? [])].every((x) => x.by === 'person'));
 		const verbatim = left.filter((r) => r.block).length;

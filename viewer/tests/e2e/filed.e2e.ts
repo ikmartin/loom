@@ -366,10 +366,14 @@ test('the bar says how many comments and suggestions a note’s page does not sh
 	await comment(page, 'Where to?');
 	await expect(shown(page).locator('.mark.comment')).toHaveCount(1);
 	await expect(said).toHaveCount(0);
+	// nor is one filed for agents, marked too, though the arrows pass it by
+	agent(quilt, 'comment', '--document', `${folder}/hidden.md`, '--for', 'agents', '--quote', 'that stay', '--says', 'Settle this.');
+	await expect(shown(page).locator('.mark.comment')).toHaveCount(2);
+	await expect(said).toHaveCount(0);
 	await verbatim(true);
 	await select(page, 'inside a block');
 	await comment(page, 'Why raw HTML?');
-	await expect(shown(page).locator('.source .mark.comment')).toHaveCount(2);
+	await expect(shown(page).locator('.source .mark.comment')).toHaveCount(3);
 	await expect(said).toHaveCount(0);
 	await verbatim(false);
 	await expect(said).toHaveText('1 not shown: see Verbatim');
