@@ -13,7 +13,7 @@ The panel was built for a few works at a time and a `.bib` of about fifty; impor
 - Very large imports are slow to read and to add.
 - × on a row drops an entry the person corrected without asking.
 - The message that a bibliography took a key cannot be dismissed.
-- Copying an entry and removing a work are found under "digest…", and `add works…` is missing while the Library's column is folded.
+- Copying an entry and removing a work are found under "digest…".
 
 ## Rough design
 
@@ -21,7 +21,7 @@ Rows drawn as they come into view, and entries read and added in batches that re
 
 ## Blast radius
 
-`loom/src/loom/library/add.py`, the Library's column and its add panel in `viewer/src/lib/`.
+`loom/src/loom/library/add.py`, the Library's list and its add panel in `viewer/src/lib/`.
 
 ## Related
 

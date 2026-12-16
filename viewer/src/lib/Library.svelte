@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF, one alone; several, or any other file, dropped there or anywhere else in the view open the panel that adds works (`AddWorks.svelte`), as `add works…` does in the column and in an empty list. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
+	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF, one alone; several, or any other file, dropped there or anywhere else in the view open the panel that adds works (`AddWorks.svelte`), as `add works…` does beside the search and in an empty list. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import Acts from './Acts.svelte';
@@ -77,13 +77,14 @@
 		<div class="works" class:away={shelf.shown !== null}>
 			<header>
 				<input type="search" placeholder={words.list.search} aria-label={words.list.search} value={shelf.query} oninput={(e) => shelf.search(e.currentTarget.value)} />
+				{#if shelf.shelf?.works.length}<button class="adder" aria-expanded={adding.open} use:hovercard={{ text: words.add.buttonHint, delay: QUICK }} onclick={() => (adding.open = true)}>{words.add.button}</button>{/if}
 			</header>
 			{#if !shelf.shelf}
 				<p class="quiet">{words.loading}</p>
 			{:else if !shelf.shelf.works.length}
 				<div class="none" class:away={adding.open}>
 					<p>{words.list.empty}</p>
-					<button onclick={() => (adding.open = true)}>{words.add.button}</button>
+					<button class="adder" onclick={() => (adding.open = true)}>{words.add.button}</button>
 				</div>
 			{:else}
 				<table>
@@ -151,11 +152,13 @@
 		top: 0;
 		z-index: 2;
 		display: flex;
+		gap: var(--gap-tight);
 		padding: var(--gap) 0 var(--gap-tight);
 		background: var(--paper);
 	}
 	input {
-		width: min(340px, 100%);
+		flex: 0 1 340px;
+		min-width: 0;
 		height: 28px;
 		padding: 0 10px;
 		font: inherit;
@@ -305,18 +308,20 @@
 		line-height: 1.55;
 		color: var(--ink-soft);
 	}
-	.none button {
+	.adder {
+		flex: none;
 		height: 28px;
 		padding: 0 12px;
 		font: inherit;
 		font-size: 13px;
+		white-space: nowrap;
 		color: var(--link);
 		background: var(--sheet);
 		border: 1px solid var(--rule);
 		border-radius: var(--rad-control);
 		cursor: pointer;
 	}
-	.none button:hover {
+	.adder:hover {
 		border-color: var(--rule-strong);
 	}
 	.quiet {

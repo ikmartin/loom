@@ -1,9 +1,9 @@
 <script lang="ts">
-	// The panel `add works…` opens over the Library's list, and a file dropped there: a field for arXiv numbers, DOIs, links and BibTeX, read as it is pasted or on Enter, `choose files…`, and a row for each thing read (`adding`), which shows the entry loom would keep, where its details came from, the work the library holds that it is, and its BibTeX to correct. Add, on a row or on all that can be, is the one act that writes; × drops the rest, and Escape closes it while it holds nothing, the field neither, and nothing stands over it. What loom serve did not read goes back in the field.
-	import { adding, type Row } from './adding.svelte';
+	// The panel `add works…` opens over the Library's list, and a file dropped there: a field for arXiv numbers, DOIs, links and BibTeX, read as it is pasted or on Enter, `choose files…`, and a row for each thing read (`adding`), which shows the entry loom would keep, where its details came from, the work the library holds or the earlier row that it is, and its BibTeX to correct. Add, on a row or on all that can be, is the one act that writes; × drops the rest, and Escape closes it while it holds nothing, the field neither, and nothing stands over it. What loom serve did not read goes back in the field.
+	import { adding, named, type Row } from './adding.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
-	import { decode, short, surnames } from './library';
+	import { short, surnames } from './library';
 	import { shelf } from './shelf.svelte';
 	import { ui } from './ui.svelte';
 	import { library } from './words/library';
@@ -31,11 +31,9 @@
 		const under = ui.settings || ui.view !== 'library' || e.defaultPrevented || !!document.querySelector('[role="menu"]');
 		if (e.key === 'Escape' && !under && !adding.rows.length && !adding.reading && !text.trim()) adding.close();
 	}
-	/** A row's work as the list names it, or what there is to call it by. */
-	const named = (r: Row) => decode(r.title ?? '') || r.file?.name || r.lookup?.[1] || r.key || '';
 	/** The work a row is, as the library lists it. */
 	const work = (r: Row) => (shelf.work(r.held!.id) ? short(shelf.work(r.held!.id)!) : r.held!.key);
-	const meta = (r: Row) => [surnames(r.authors ?? '').join(', '), r.year, !r.untitled && !r.held && words.key(r.key ?? ''), !(r.busy === 'look') && words.from[r.from!], r.file?.name].filter(Boolean).join(' · ');
+	const meta = (r: Row) => [surnames(r.authors ?? '').join(', '), r.year, !r.untitled && !r.held && !r.like && words.key(r.key ?? ''), !(r.busy === 'look') && words.from[r.from!], r.file?.name].filter(Boolean).join(' · ');
 	/** Whether a row's service gave no answer, and its entry is as that left it. */
 	const again = (r: Row) => r.said === 'unanswered' && !!r.lookup && r.draft === r.entry;
 	const focus = (el: HTMLElement) => el.focus();
@@ -72,26 +70,29 @@
 					{#if r.problem}
 						<div class="about"><p class="note warn">{words.problem(r.problem, r.text ?? '')}</p></div>
 					{:else}
+						{@const unread = r.said === 'entry' || r.said === 'serve'}
 						<div class="about">
 							<p class="title" class:none={!r.title}>{named(r)}</p>
 							<p class="meta">{meta(r)}</p>
 							{#if r.busy === 'look'}
 								<p class="note">{words.looking[r.lookup![0]]}</p>
-							{:else if r.held}
+							{:else if r.held && !unread}
 								<p class="note">{words.held(work(r), r.held.by, !!r.file && r.held.pdf && r.held.by !== 'pdf')}</p>
+							{:else if r.like && !unread}
+								<p class="note">{words.like(r.like.name, r.like.by)}</p>
 							{:else if r.said || r.untitled || r.from === 'pdf'}
 								<p class="note" class:warn={r.said === 'entry'}>{words.note(r.said, r.lookup?.[0], !!r.untitled, r.from === 'pdf')}</p>
 							{/if}
 							{#if again(r)}<div class="acts"><button use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={() => adding.again(r)}>{words.again}</button></div>{/if}
-							{#if r.held && r.busy !== 'look' && ((r.file && !r.held.pdf) || !r.untitled)}
+							{#if (r.held || r.like) && r.busy !== 'look' && ((r.file && r.held && !r.held.pdf) || !r.untitled)}
 								<div class="acts">
-									{#if r.file && !r.held.pdf}<button disabled={!!r.busy} use:hovercard={{ text: words.giveHint(work(r)), delay: QUICK }} onclick={() => adding.give(r)}>{words.give}</button>{/if}
+									{#if r.file && r.held && !r.held.pdf}<button disabled={!!r.busy} use:hovercard={{ text: words.giveHint(work(r)), delay: QUICK }} onclick={() => adding.give(r)}>{words.give}</button>{/if}
 									{#if !r.untitled}<button disabled={!!r.busy} use:hovercard={{ text: words.anotherHint(r.free ?? ''), delay: QUICK }} onclick={() => adding.add([r], true)}>{words.another}</button>{/if}
 								</div>
 							{/if}
 						</div>
 						{#if r.busy !== 'look'}<button class="link" aria-expanded={r.open} use:hovercard={{ text: words.bibtexHint, delay: QUICK }} onclick={() => (r.open = !r.open)}>{r.open ? words.hide : words.bibtex}</button>{/if}
-						{#if !r.held}<button class="add" disabled={!adding.ready(r)} aria-label={words.addOne(named(r))} use:hovercard={{ text: r.untitled ? words.untitledHint : words.addHint, delay: QUICK }} onclick={() => adding.add([r])}>{words.one}</button>{/if}
+						{#if !r.held && !r.like}<button class="add" disabled={!adding.ready(r)} aria-label={words.addOne(named(r))} use:hovercard={{ text: r.untitled ? words.untitledHint : words.addHint, delay: QUICK }} onclick={() => adding.add([r])}>{words.one}</button>{/if}
 					{/if}
 					<button class="icon-button" aria-label={words.leave(r.problem ? words.first(r.text ?? '') : named(r))} use:hovercard={{ text: words.leaveHint, delay: QUICK }} onclick={() => adding.leave(r)}><Icon name="close" /></button>
 					{#if r.open}<textarea class="entry" rows={Math.min(14, r.draft.trimEnd().split('\n').length)} bind:value={r.draft} aria-label={words.entryOf(r.problem ? words.first(r.text ?? '') : named(r))} spellcheck="false" onchange={() => adding.correct(r)}></textarea>{/if}

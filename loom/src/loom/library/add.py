@@ -1,6 +1,6 @@
 """Works the person adds to the library by hand: what they paste or choose read into rows, each the entry loom would keep, for them to check; then the rows they choose written at once, `how` `added`, and a work so added taken out again.
 
-Nothing here is written before `add`. A row is read from a pasted text or a `.bib` (`read`), from a PDF (`read_pdf`), or from what a service answers for an identifier (`look_up`). Each says whether the library holds the work already, by its arXiv number or DOI, its whole title and first author (`alike.same`), or, for an entry whose key someone chose, its key; a work only a digested work's bibliography named, which the Library does not list, is the person's once they add it, and no reason to hold a row back.
+Nothing here is written before `add`. A row is read from a pasted text or a `.bib` (`read`), from a PDF (`read_pdf`), or from what a service answers for an identifier (`look_up`). Each says whether the library holds the work already, by its arXiv number or DOI, its whole title and first author (`alike.same`), or, for an entry whose key someone chose, its key; a work only a digested work's bibliography named, which the Library does not list, is the person's once they add it, and no reason to hold a row back. Rows not yet added are told from one another by the same rules (`compare`).
 """
 
 from __future__ import annotations
@@ -27,15 +27,16 @@ FUNCTION_WORDS = frozenset(
 
 
 class Shelf:
-    """The works a library holds, for telling whether an entry is one of them; `take` adds one a row is about to make, so the same work twice in one act is one."""
+    """The works a library holds, or with no `quilt` none yet, for telling whether an entry is one of them; `take` adds one a row is about to make, so the same work twice in one act is one."""
 
-    def __init__(self, quilt: Path) -> None:
-        self.lib, made = store.load(quilt), store.written(quilt)
+    def __init__(self, quilt: Path | None = None) -> None:
+        self.lib, made = (store.load(quilt), store.written(quilt)) if quilt else (store.Library({}, {}, []), {})
         self.copies = {w.id for w in self.lib.works() if made.get(w.id, ("", ""))[1] == "extracted" and not w.pdf}
         self.taken: set[str] = set()  #: keys given to rows not yet added
         self.ids: dict[tuple[str, str], Node] = {}
         self.titles: dict[str, list[tuple[Node, bib.Entry]]] = {}
         self.keys: dict[str, Node] = {}
+        self.pdfs: dict[str, Node] = {}
         for w in self.lib.works():
             self.take(w)
 
@@ -45,9 +46,13 @@ class Shelf:
             self.ids.setdefault(named, w)
         self.titles.setdefault(alike.title(e.fields.get("title", "")), []).append((w, e))
         self.keys[store.entry_key(w.body).casefold()] = w
+        if w.pdf:
+            self.pdfs.setdefault(w.pdf, w)
 
-    def same(self, e: bib.Entry, *, key: bool) -> tuple[Node, str] | None:
-        """The work `e` is, and how that shows (`arxiv`, `doi`, `title`, `key`); None for one the library lacks. Its key is read only where `key`."""
+    def same(self, e: bib.Entry, *, key: bool, pdf: str = "") -> tuple[Node, str] | None:
+        """The work `e` is, and how that shows (`pdf`, the hash of the PDF it came with, `arxiv`, `doi`, `title`, `key`); None for one the library lacks. Its key is read only where `key`."""
+        if pdf in self.pdfs:
+            return self.pdfs[pdf], "pdf"
         for named in bib.ids(e).items():
             if named in self.ids:
                 return self.ids[named], named[0]
@@ -93,18 +98,44 @@ def read(quilt: Path, text: str, *, file: bool = False, origin: str = "bibtex") 
 
 
 def read_pdf(quilt: Path, data: bytes) -> dict[str, Any]:
-    """The row a PDF makes: its title and authors as it gives them (`pdfs.printed`), and the arXiv number or DOI it states of itself to look up, where it states one; held by `pdf` where the library keeps these very bytes."""
+    """The row a PDF makes: its title and authors as it gives them (`pdfs.printed`), and the arXiv number or DOI it states of itself to look up, where it states one; held by `pdf` where the library keeps these very bytes, whose hash it says (`pdf`)."""
     told, held = pdfs.said(data), Shelf(quilt)
     stated = [tuple(i.split(":", 1)) for i in told["ids"]]
     own = {k: v[0] for k in ("arxiv", "doi") if len(v := [x for kind, x in stated if kind == k]) == 1}
     named = lookup.recognise(own["arxiv"] + told["version"] if "arxiv" in own else own.get("doi", ""))
     title, authors = (lookup.plain(x) for x in pdfs.printed(told))
     ids = {} if named is None else {"doi": named[1]} if named[0] == "doi" else {"eprint": named[1], "archiveprefix": "arXiv"}  # fmt: skip
-    row = _row(held, _blank({"author": authors, "title": title, **ids}), "pdf")
     made = node.digest(data)
-    if same := next((w for w in held.lib.works() if w.pdf == made), None):
-        return {**row, "held": _held(same, "pdf")}
-    return {**row, **({"lookup": list(named)} if named else {})}
+    row = {**_row(held, _blank({"author": authors, "title": title, **ids}), "pdf", made), "pdf": made}
+    return row if made in held.pdfs or not named else {**row, "lookup": list(named)}
+
+
+def compare(quilt: Path, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """How each of the rows not yet added stands beside the library and the rows before it, by the rules of `Shelf.same` for both.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    items : list of dict
+        The rows in their order, each its `entry`, where it came `from`, and the hash of its `pdf`, where it has one.
+
+    Returns
+    -------
+    list of dict
+        For each, `held` and `free` as `_row` says them now, and `like`, the place in `items` of an earlier row of the same work (`row`) and how that shows (`by`), or None.
+    """
+    held, before, out = Shelf(quilt), Shelf(), list[dict[str, Any]]()
+    for i, item in enumerate(items):
+        text, origin, pdf = (str(item.get(k) or "") for k in ("entry", "from", "pdf"))
+        like = None
+        row: dict[str, Any] = {"held": None, "free": ""}
+        for e in bib.read(text)[:1]:
+            row = _row(held, e, origin, pdf)
+            like = before.same(e, key=_own(e, origin), pdf=pdf)
+            before.take(Node(str(i), "reference", text, pdf=pdf))
+        out.append({"held": row["held"], "free": row["free"], "like": {"row": int(like[0].id), "by": like[1]} if like else None})  # fmt: skip
+    return out
 
 
 def look_up(quilt: Path, kind: str, values: list[str]) -> list[dict[str, Any]]:
@@ -212,10 +243,15 @@ def _held(w: Node, how: str) -> dict[str, Any]:
     return {"id": w.id, "key": e.key, "by": how, "pdf": bool(w.pdf), "title": e.fields.get("title", "")}
 
 
-def _row(held: Shelf, e: bib.Entry, origin: str) -> dict[str, Any]:
+def _own(e: bib.Entry, origin: str) -> bool:
+    """Whether someone chose the key of an entry that came from `origin`, rather than loom."""
+    return origin not in MADE and not re.fullmatch(UNNAMED + r"[a-z]?\d*", e.key)
+
+
+def _row(held: Shelf, e: bib.Entry, origin: str, pdf: str = "") -> dict[str, Any]:
     """What a row shows of an entry: its text (`entry`), where it came `from`, its key, title, authors and year, whether it names no work yet (`untitled`), the work the library holds that it is (`held`: its `id`, `key` and `title`, `by` what, and whether it has a `pdf`), the key `free` for it as another work, and the unlisted `copy` it would take the place of."""
-    own = origin not in MADE and not re.fullmatch(UNNAMED + r"[a-z]?\d*", e.key)
-    found = held.same(e, key=own)
+    own = _own(e, origin)
+    found = held.same(e, key=own, pdf=pdf)
     copy = found[0].id if found and found[0].id in held.copies else ""
     taken = {k for k, w in held.keys.items() if w.id != copy} | held.taken
     key: str = bib.free(e.key if own else key_for(e), taken)

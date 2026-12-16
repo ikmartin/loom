@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { SERVED } from '../../playwright.config';
 import { pdf } from './stand-in';
 
-// Works added by hand, against the real `loom serve` (`served.py`) on a quilt with no document: from the empty list and the column, each thing pasted, chosen or dropped is a row that writes nothing until Add; a row the library holds says which work and offers it the PDF; an entry is corrected as BibTeX; and a work added by hand is copied out and removed, asked first. A file dropped where nothing takes it, in any view, leaves the page as it was. What arXiv and doi.org say is answered here; the server's own requests go nowhere.
+// Works added by hand, against the real `loom serve` (`served.py`) on a quilt with no document: from the empty list and the list's head, each thing pasted, chosen or dropped is a row that writes nothing until Add; a row the library holds says which work and offers it the PDF; one that is the same work as an earlier row says so and is added only as another; an entry is corrected as BibTeX; and a work added by hand is copied out and removed, asked first. A file dropped where nothing takes it, in any view, leaves the page as it was. What arXiv and doi.org say is answered here; the server's own requests go nowhere.
 
 const ENTRY = '@misc{okaforGadgetBTowers2024,\n  author = {Okafor, Ngozi},\n  title = {Gadget <b>towers</b>},\n  year = {2024},\n  eprint = {2401.01234},\n  archiveprefix = {arXiv},\n}\n';
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Add works' });
@@ -11,7 +11,7 @@ const field = (page: Page) => panel(page).getByRole('textbox', { name: 'arXiv nu
 const rows = (page: Page) => panel(page).locator('li');
 const works = (page: Page) => page.locator('.works tbody tr');
 const said = (page: Page) => page.locator('.said[role="status"]');
-const open = (page: Page) => page.getByRole('region', { name: 'Works' }).getByRole('button', { name: 'add works…' }).click();
+const open = (page: Page) => page.locator('.works').getByRole('button', { name: 'add works…' }).click();
 
 async function drop(page: Page, onto: string, name: string, body: string, ...more: [string, string][]): Promise<void> {
 	const files = await page.evaluateHandle((all) => {
@@ -288,4 +288,73 @@ test('the removal question names each document that goes, and the list says whic
 	await page.getByRole('menuitem', { name: 'remove it from the library…' }).click();
 	await expect(said(page)).toContainText('Remove Ravel 2020 from the library, with the PDF and the TeX source loom keeps of it?');
 	await page.unrouteAll({ behavior: 'ignoreErrors' }); // the list may be asked for again as the test ends
+});
+
+test('a batch of PDFs with one twice names the copy’s original at once, adds each work once, and says afterwards what the library then holds', async ({ page }) => {
+	await library(page);
+	const before = await works(page).count();
+	const paper = (n: number, name = `paper ${n}.pdf`): [string, string] => [name, pdf([`Batched lattices ${'abcde'[n - 1]}`]).toString('latin1')];
+	await drop(page, '.works', ...paper(1), paper(2), paper(3), paper(4), paper(5), paper(2, 'download.pdf'));
+	await expect(rows(page)).toHaveCount(6);
+	const copy = rows(page).filter({ hasText: 'download.pdf' });
+	await expect(copy).toContainText('The same PDF as “paper 2.pdf” above.');
+	await expect(copy.getByRole('button', { name: /^Add/ })).toHaveCount(0);
+	await expect(copy.getByRole('button', { name: 'add as another work' })).toBeEnabled();
+	const all = panel(page).getByRole('button', { name: /^Add all/ });
+	await expect(all).toHaveText('Add all 5');
+
+	// the first left out, its copy is new; and the first dropped again, into the open panel, is then the copy
+	await panel(page).getByRole('button', { name: 'Leave out' }).nth(1).click();
+	await expect(copy.getByRole('button', { name: /^Add/ })).toBeEnabled();
+	await expect(copy).not.toContainText('The same');
+	await drop(page, '.works', ...paper(2));
+	await expect(rows(page).last()).toContainText('The same PDF as “download.pdf” above.');
+	await expect(all).toHaveText('Add all 5');
+
+	await all.click();
+	await expect(panel(page).getByRole('status')).toHaveText('Added 5 works to the library.');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText([/In the library already, as .*, with this very PDF\./]);
+	await expect(rows(page).getByRole('button', { name: 'give it this PDF' })).toHaveCount(0);
+	await expect(works(page)).toHaveCount(before + 5);
+	await expect(works(page).filter({ hasText: 'Batched lattices' }).filter({ hasText: 'PDF' })).toHaveCount(5);
+});
+
+test('a row whose details a look-up or a .bib gives is told from the rows before it by identifier, title and key, and is new again once they differ', async ({ page }) => {
+	let go = () => {};
+	const held = new Promise<void>((done) => (go = done));
+	const entry = '@article{found1,\n  author = {Ravel, Beth},\n  title = {Sieved widgets},\n  doi = {10.1007/sieve},\n  eprint = {2405.00001},\n  archiveprefix = {arXiv},\n}\n';
+	await page.route('**/api/library/lookup', async (route) => {
+		await held;
+		await route.fulfill({ json: { rows: [{ state: 'found', entry, from: 'arxiv', key: 'found1', title: 'Sieved widgets', authors: 'Ravel, Beth', year: '', untitled: false, held: null, free: 'found1' }] } });
+	});
+	await library(page);
+	const before = await works(page).count();
+	await field(page).fill('@article{sieve, author = {Ravel, B.}, title = {Widgets, sieved}, doi = {10.1007/SIEVE}}');
+	await field(page).press('Enter');
+	await expect(rows(page)).toHaveCount(1);
+	await panel(page).getByLabel('choose files…').last().setInputFiles({ name: 'sieve.pdf', mimeType: '', buffer: pdf(['arXiv:2405.00001v1 [math.AG] 3 May 2024']) });
+	const [first, second, third] = [0, 1, 2].map((n) => rows(page).nth(n));
+	await expect(second).toContainText('Looking it up at arXiv…');
+	go();
+	await expect(second).toContainText('The same work as “Widgets, sieved” above: the same DOI.');
+	await drop(page, '.works', 'more.bib', '@misc{third, author = {Beth Ravel}, title = {{S}ieved Widgets}}\n@misc{sieve, title = {Another altogether}}');
+	await expect(third).toContainText('The same work as “sieve.pdf” above: the same title and first author.');
+	await expect(rows(page).nth(3)).toContainText('The same work as “Widgets, sieved” above: the same key.');
+	await expect(panel(page).getByRole('button', { name: /^Add all/ })).toHaveCount(0);
+
+	// the first corrected, the second is its own work, and the third still the second's
+	await first.getByRole('button', { name: 'BibTeX' }).click();
+	const text = first.getByRole('textbox');
+	await text.fill((await text.inputValue()).replace('10.1007/SIEVE', '10.1007/other'));
+	await text.blur();
+	await expect(second.getByRole('button', { name: /^Add/ })).toBeEnabled();
+	await expect(third).toContainText('The same work as “sieve.pdf” above');
+	await expect(panel(page).getByRole('button', { name: /^Add all/ })).toHaveText('Add all 2');
+
+	// and a copy is added as a work of its own where the person says it is one
+	await third.getByRole('button', { name: 'add as another work' }).click();
+	await expect(rows(page)).toHaveCount(3);
+	await expect(second).toContainText('In the library already, as Ravel: the same title and first author.');
+	await expect(works(page)).toHaveCount(before + 1);
 });

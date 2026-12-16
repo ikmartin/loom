@@ -4,6 +4,9 @@ import { day } from './docs';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** How a work shows to be one there is already, by `loom serve`'s code. */
+const same: Record<string, string> = { arxiv: ': the same arXiv number', doi: ': the same DOI', title: ': the same title and first author', key: ': the same key' };
+
 export const library = {
 	/** The view's accessible name, and what shows before loom serve has answered. */
 	name: 'Library',
@@ -33,7 +36,7 @@ export const library = {
 		rekeyed: (title: string, was: string, key: string) => `A bibliography has another work under the key ${was}, so “${title}”, which you added, is now ${key}.`,
 		open: (work: string) => `Open ${work} in a tab of its own`
 	},
-	/** `add works…`, in the column and the empty list, and the panel it opens: its field and files, a row for each thing read, and what Add did. */
+	/** `add works…`, beside the list's search and in the empty list, and the panel it opens: its field and files, a row for each thing read, and what Add did. */
 	add: {
 		button: 'add works…',
 		buttonHint: 'Add works by arXiv number, DOI, BibTeX or PDF. A file dropped in the Library, anywhere but on a work, does the same.',
@@ -68,7 +71,9 @@ export const library = {
 		},
 		/** A row the library holds: which work, and how that shows; `has` where that work has a PDF already and the row brings another. */
 		held: (work: string, by: string, has: boolean) =>
-			`In the library already, as ${work}${{ arxiv: ': the same arXiv number', doi: ': the same DOI', title: ': the same title and first author', key: ': the same key', pdf: ', with this very PDF' }[by] ?? ''}.${has ? ' It has a PDF.' : ''}`,
+			`In the library already, as ${work}${by === 'pdf' ? ', with this very PDF' : (same[by] ?? '')}.${has ? ' It has a PDF.' : ''}`,
+		/** A row that is the same work as an earlier one, by that row's file or title, and how that shows. */
+		like: (name: string, by: string) => (by === 'pdf' ? `The same PDF as “${name}” above.` : `The same work as “${name}” above${same[by] ?? ''}.`),
 		again: 'try again',
 		againHint: 'Ask for its details again',
 		give: 'give it this PDF',
@@ -84,7 +89,7 @@ export const library = {
 		addHint: 'Add this work to the library',
 		untitledHint: 'It needs a title first',
 		all: (n: number) => (n > 1 ? `Add all ${n}` : 'Add all'),
-		allHint: 'Add every work here that the library lacks and that has a title',
+		allHint: 'Add every work here that the library lacks and that has a title, each once',
 		leave: (title: string) => `Leave out ${title}`,
 		leaveHint: 'Leave this one out',
 		/** A text as a row quotes it: its first line, cut where it is long. */

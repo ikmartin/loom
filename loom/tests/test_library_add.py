@@ -233,6 +233,30 @@ def test_the_same_things_again_add_nothing_twice_and_a_row_says_by_what_the_work
     assert ["id" in x for x in add.add(tmp_path, twice, by="person")] == [True, False]
 
 
+def test_a_row_is_told_from_the_rows_before_it_and_the_library_by_the_same_rules(tmp_path: Path) -> None:
+    def said(*items: dict[str, Any]) -> list[Any]:
+        return [r["held"]["by"] if r["held"] else r["like"] and (r["like"]["row"], r["like"]["by"]) for r in add.compare(tmp_path, list(items))]  # fmt: skip
+
+    def entry(text: str, origin: str = "bibtex") -> dict[str, Any]:
+        return {"entry": text, "from": origin}
+
+    paper, other = (add.read_pdf(tmp_path, pdf([x])) for x in ("Widgets and bounds", "Gadget towers"))
+    blank = add.read(tmp_path, "2401.01234")[0]
+    assert said(paper, other, paper, blank, {**blank, "pdf": other["pdf"]}) == [None, None, (0, "pdf"), None, (1, "pdf")]  # fmt: skip
+    assert said(blank, entry("@misc{a, title={A}, eprint={2401.01234v2}, archiveprefix={arXiv}}")) == [None, (0, "arxiv")]  # fmt: skip
+    one, two = entry("@misc{a, title={A}, author={Smith, J.}}"), entry("@misc{b, title={{A}}, author={Jane Smith}, doi={10.1007/x}}")  # fmt: skip
+    assert said(one, two, entry("@misc{A, title={C}}")) == [None, (0, "title"), (0, "key")]
+    assert said(one, entry("@misc{a, title={C}}", "doi"), entry("no entry")) == [None, None, None]  # a key loom made
+    assert said(entry("@misc{c, title={A}, author={Smith, J.}, doi={10.1007/y}}"), two) == [None, None]
+    assert not (tmp_path / ".loom").exists()
+
+    made = _add(tmp_path, paper)["id"]
+    assert said(paper, one) == [None, None]  # no author, so nothing but its bytes tells
+    fetch.attach(tmp_path, made, pdf(["Widgets and bounds"]), ".pdf", by="person")
+    (now,) = add.compare(tmp_path, [paper])
+    assert (now["held"]["id"], now["held"]["by"], now["held"]["pdf"]) == (made, "pdf", True)
+
+
 def test_an_entry_filled_in_by_hand_is_keyed_by_what_it_says_and_one_naming_no_work_is_refused(tmp_path: Path) -> None:
     (row,) = add.read(tmp_path, "10.1007/x")
     assert _add(tmp_path, row) == {"error": "no-title"}
@@ -521,6 +545,8 @@ def test_the_viewer_reads_looks_up_adds_and_removes_from_its_own_page_alone(serv
     _, got = _post(port, "/api/library/lookup", {"kind": "arxiv", "values": ["2401.01234v2"]})
     _, got = _post(port, "/api/library/add", {"items": [{"entry": got["rows"][0]["entry"], "from": "arxiv"}]})
     made = got["rows"][0]["id"]
+    _, got = _post(port, "/api/library/compare", {"items": [{"entry": "@misc{x, title={X}, eprint={2401.01234}, archiveprefix={arXiv}}", "from": "you"}]})  # fmt: skip
+    assert (got["rows"][0]["held"]["id"], got["rows"][0]["held"]["by"], got["rows"][0]["like"]) == (made, "arxiv", None)
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     conn.request("GET", "/api/library")
     (work,) = json.loads(conn.getresponse().read())["works"]

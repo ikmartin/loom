@@ -1,16 +1,21 @@
-// What the panel of `add works…` holds: a row for each thing pasted, chosen or dropped, as `loom serve` reads it (`/api/library/read` and `read-pdf`), its details then looked up at arXiv or doi.org (`lookup`), corrected as BibTeX by the person, and added to the library, its PDF with it, only once they choose so. The rows, their PDFs among them, are this page's alone and go when the panel closes.
+// What the panel of `add works…` holds: a row for each thing pasted, chosen or dropped, as `loom serve` reads it (`/api/library/read` and `read-pdf`), its details then looked up at arXiv or doi.org (`lookup`), corrected as BibTeX by the person, told from the library's works and from the rows before it whenever any of that changes (`compare`), and added to the library, its PDF with it, only once they choose so. The rows, their PDFs among them, are this page's alone and go when the panel closes.
 
 import { send, sendFile } from './api';
-import { short } from './library';
+import { decode, short } from './library';
 import { shelf } from './shelf.svelte';
 import { library as words } from './words/library';
 
 /** Where a row's entry came from: a service, a BibTeX text, the PDF itself, the person's corrections, or nowhere yet (`hand`, theirs to fill in). */
 export type From = 'arxiv' | 'doi' | 'bibtex' | 'pdf' | 'hand' | 'you';
-/** The entry loom would keep, as `loom.library.add` says it, and the work the library holds that it is (`held`). */
-type Read = { entry: string; from: From; key: string; title: string; authors: string; year: string; untitled: boolean; held: { id: string; key: string; title: string; by: 'arxiv' | 'doi' | 'title' | 'key' | 'pdf'; pdf: boolean } | null; free: string; lookup?: ['arxiv' | 'doi', string] };
-/** A row: its entry, or what could not be read (`problem`, about `text`, whole), an entry among them open as `draft` to correct; its PDF; its BibTeX as the person has it (`draft`), shown while `open`; what runs on it, and what the service or loom last said of it, by code. */
-export type Row = Partial<Read> & { n: number; problem?: string; text?: string; file?: File; draft: string; open: boolean; busy: '' | 'look' | 'add'; said: string };
+/** How a work shows to be one there is already. */
+type By = 'arxiv' | 'doi' | 'title' | 'key' | 'pdf';
+/** The entry loom would keep, as `loom.library.add` says it, with the hash of its PDF (`pdf`), and the work the library holds that it is (`held`). */
+type Read = { entry: string; from: From; key: string; title: string; authors: string; year: string; untitled: boolean; held: { id: string; key: string; title: string; by: By; pdf: boolean } | null; free: string; pdf?: string; lookup?: ['arxiv' | 'doi', string] };
+/** A row: its entry, or what could not be read (`problem`, about `text`, whole), an entry among them open as `draft` to correct; its PDF; its BibTeX as the person has it (`draft`), shown while `open`; the earlier row that is the same work (`like`), by what that one was called; what runs on it, and what the service or loom last said of it, by code. */
+export type Row = Partial<Read> & { n: number; problem?: string; text?: string; file?: File; draft: string; open: boolean; like?: { name: string; by: By } | null; busy: '' | 'look' | 'add'; said: string };
+
+/** A row's work as the panel names it, or what there is to call it by. */
+export const named = (r: Row) => decode(r.title ?? '') || r.file?.name || r.lookup?.[1] || r.key || '';
 
 /** DOIs asked for at once. */
 const ABREAST = 4;
@@ -25,9 +30,11 @@ class Adding {
 	#n = 0;
 	/** Counts the panel's closings, so that what was being read for one closed goes nowhere. */
 	#closed = 0;
+	/** Counts the comparings asked for, so that only the last is heard. */
+	#compared = 0;
 
-	/** Whether a row can be added as it stands: its entry names a work the library lacks, and nothing runs on it. */
-	ready = (r: Row) => !r.problem && !r.busy && !r.held && (!r.untitled || r.draft !== r.entry);
+	/** Whether a row can be added as it stands: its entry names a work that neither the library nor an earlier row is, and nothing runs on it. */
+	ready = (r: Row) => !r.problem && !r.busy && !r.held && !r.like && (!r.untitled || r.draft !== r.entry);
 
 	close(): void {
 		this.#closed += 1;
@@ -35,6 +42,22 @@ class Adding {
 	}
 	leave(r: Row): void {
 		this.rows = this.rows.filter((x) => x.n !== r.n);
+		void this.#compare();
+	}
+
+	/** Ask which rows are works the library holds, and which the same work as an earlier row. One without a title opens to be filled in once it is neither, and closes once it is one, unless the person has written in it. */
+	async #compare(): Promise<void> {
+		const turn = ++this.#compared;
+		const rows = this.rows.filter((r) => !r.problem);
+		if (!rows.length) return;
+		const got = await send('/api/library/compare', { items: rows.map((r) => ({ entry: r.entry, from: r.from, pdf: r.pdf })) });
+		if (turn !== this.#compared || !got.ok) return;
+		for (const [i, { held, free, like }] of (got.body.rows as (Pick<Read, 'held' | 'free'> & { like: { row: number; by: By } | null })[]).entries()) {
+			const r = rows[i];
+			const was = !!(r.held || r.like);
+			Object.assign(r, { held, free, like: like && { name: rows[like.row].file?.name ?? named(rows[like.row]), by: like.by } });
+			if (r.untitled && was !== !!(held || like) && r.draft === r.entry && !r.busy) r.open = was;
+		}
 	}
 
 	/** Read what was pasted or typed; false where it was not read, for the field to have it back. */
@@ -86,6 +109,7 @@ class Adding {
 		const from = instead ? this.rows.findIndex((r) => r.n === instead.n) : this.rows.length;
 		if (from < 0) return [];
 		this.rows.splice(from, instead ? 1 : 0, ...read.map((r) => ({ ...r, n: ++this.#n, draft: r.entry ?? r.text ?? '', open: r.problem === 'entry' || (!!r.untitled && !r.held && !r.lookup), busy: r.lookup ? ('look' as const) : ('' as const), said: '' })));
+		void this.#compare();
 		return this.rows.slice(from, from + read.length);
 	}
 
@@ -105,9 +129,10 @@ class Adding {
 			some.forEach((r, i) => {
 				const { state = 'unanswered', ...read } = said[i] ?? {};
 				if (state === 'found') Object.assign(r, read, { draft: read.entry, open: false });
-				else Object.assign(r, { said: state, open: !!r.untitled && !r.held });
+				else Object.assign(r, { said: state, open: !!r.untitled && !r.held && !r.like });
 				r.busy = '';
 			});
+			void this.#compare();
 		};
 		const dois = of('doi');
 		const asked = of('arxiv').length ? ask('arxiv', of('arxiv')) : null;
@@ -130,10 +155,11 @@ class Adding {
 		const ok = got.ok && rows.length === 1 && !rows[0].problem && !!rows[0].entry && !rows[0].lookup;
 		if (r.draft !== draft) return ok; // typed in meanwhile
 		Object.assign(r, ok ? { ...rows[0], draft: rows[0].entry, said: '' } : { said: got.status ? 'entry' : 'serve', open: true });
+		if (ok) void this.#compare();
 		return ok;
 	}
 
-	/** Add rows to the library in one write, each PDF kept as its work's after; a row added goes, and the panel with the last of them. `another` adds one the library looks to hold as a work of its own. */
+	/** Add rows to the library in one write, each PDF kept as its work's after; a row added goes, the panel with the last of them, and what is left is compared again once the PDFs are kept. `another` adds one that looks to be a work of the library or of an earlier row as a work of its own. */
 	async add(rows: Row[], another = false): Promise<void> {
 		rows = (await Promise.all(rows.map(async (r) => ((r.busy = 'add'), (await this.correct(r)) || (r.busy = ''), r)))).filter((r) => r.busy);
 		if (!rows.length) return;
@@ -147,11 +173,11 @@ class Adding {
 			if (d.id) {
 				ids.push(d.id);
 				if (r.file && !(await sendFile(`/api/library/drop?work=${encodeURIComponent(d.id)}`, r.file)).ok) lost += 1;
-				this.leave(r);
+				this.rows = this.rows.filter((x) => x.n !== r.n);
 			} else Object.assign(r, d.row ?? {}, { said: d.error === 'held' ? '' : d.error, open: d.error !== 'held' && d.error !== 'serve' });
 			r.busy = '';
 		}
-		await shelf.load();
+		await Promise.all([shelf.load(), this.#compare()]);
 		if (!ids.length) return;
 		shelf.reveal(ids);
 		const first = shelf.work(ids[0]);
