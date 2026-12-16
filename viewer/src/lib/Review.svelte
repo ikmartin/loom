@@ -20,7 +20,7 @@
 	let pins = $state.raw(new Map<string, Pin>());
 	let busy = $state<string | null>(null);
 	let refused = $state.raw<Record<string, string>>({});
-	let seeing = $state<{ document: string; page: number; y: number } | null>(null);
+	let seeing = $state<{ document: string; at: { page: number; y: number } | number } | null>(null);
 	let section: HTMLElement;
 
 	const queueOf = (i: Item): Queue => (i.kind === 'todo' ? 'todos' : i.kind === 'task' ? 'tasks' : (`${i.kind}s` as Queue));
@@ -206,13 +206,13 @@
 				onact={(what) => void act(item, what)}
 				onreply={async (said) => ((await act(item, 'reply', said))?.reply as Reply | undefined) ?? null}
 				onunreply={async (n) => !!(await act(pinOf(item.id)?.item ?? item, 'unreply', n))}
-				onsee={() => (seeing = item.at ? { document: item.document, ...item.at } : null)}
+				onsee={() => (seeing = { document: item.document, at: item.at ?? item.lines?.[0] ?? 1 })}
 			/>
 		{:else}
 			{#if list && (ui.queue !== 'all' || ui.narrowed)}<p class="none">{words.none}</p>{/if}
 		{/each}
 	</div>
-	{#if seeing && list?.pdfs[seeing.document]}<Glance document={seeing.document} pdf={list.pdfs[seeing.document].v} at={seeing} onclose={() => (seeing = null)} />{/if}
+	{#if seeing && (typeof seeing.at === 'number' || list?.pdfs[seeing.document])}<Glance document={seeing.document} pdf={list?.pdfs[seeing.document]?.v} at={seeing.at} onclose={() => (seeing = null)} />{/if}
 </section>
 
 <style>

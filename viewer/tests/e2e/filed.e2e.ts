@@ -383,7 +383,14 @@ test('a comment half written on a note is kept while another tab is on screen, a
 	const row = page.locator('article.item').filter({ has: page.locator(`.paper[title="${folder}/walks.md"]`) });
 	await expect(row).toContainText('at the origin');
 	await row.getByRole('button', { name: 'unfold' }).or(row.locator('.icon-button')).first().click();
-	await expect(row.locator('.where')).toContainText(`${folder}/walks.md`);
+	await expect(row.locator('.where')).toContainText(`${folder}/walks.md, line 3`);
+	// the file there, over Review, which it never leaves
+	const see = row.getByRole('button', { name: `see it in ${folder}/walks.md` });
+	await see.click();
+	const glance = page.getByRole('dialog', { name: `see it in ${folder}/walks.md` });
+	await expect(glance.locator('.rendered .body')).toContainText('A walk starts at the origin');
+	await page.keyboard.press('Escape');
+	await expect(glance).not.toBeAttached();
 	await row.getByRole('button', { name: 'Keep', exact: true }).click();
 	await expect(row).toContainText('Kept');
 	expect(readFileSync(join(quilt, folder, 'walks.md'), 'utf-8')).toBe(LESSON.replace('at the origin', 'at $0$'));

@@ -111,9 +111,9 @@ export const review = {
 	declared: (names: string[]) => `Its Lean: ${names.join(', ')}`,
 	todo: (g: { line: number; text: string }) => g.text || `a to-do with no words, at line ${g.line}`,
 	/** Opened: where it stands, the PDF at that place, a comment's own words, and what a stale edit, a task and a to-do ask. */
-	lines: (file: string, lines: [number, number]) => `${file}, lines ${lines[0]}–${lines[1]}`,
+	lines: (file: string, lines: [number, number]) => `${file}, ${lines[0] === lines[1] ? `line ${lines[0]}` : `lines ${lines[0]}–${lines[1]}`}`,
 	see: (document: string) => `see it in ${document}`,
-	seeHint: 'Show the PDF at this place, over Review',
+	seeHint: (note: boolean) => `Show the ${note ? 'file' : 'PDF'} at this place, over Review`,
 	close: 'Close',
 	filedOn: 'Filed on',
 	why: 'Why',

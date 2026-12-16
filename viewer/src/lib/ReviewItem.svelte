@@ -183,7 +183,7 @@
 			{#if item.kind === 'todo'}<p class="said">{words.fill}</p>{/if}
 			<p class="where">
 				{#if item.lines}{words.lines(item.file, item.lines)}{/if}
-				{#if item.at}<button class="see" title={words.seeHint} onclick={onsee}>{words.see(item.document)}</button>{/if}
+				{#if item.at || (names.note && item.lines)}<button class="see" title={words.seeHint(!!names.note)} onclick={onsee}>{words.see(item.document)}</button>{/if}
 			</p>
 		</div>
 	{/if}

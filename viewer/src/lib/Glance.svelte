@@ -1,20 +1,26 @@
 <script lang="ts">
-	// An item's document as its PDF over Review, at the place an item stands on, as a panel the person closes with its × or Escape; it never changes view.
-	import { onMount } from 'svelte';
+	// An item's document over Review, as its PDF, at the page and height an item stands at, or a Markdown or Org file as its page, at a line, or as its source where it does not render; a panel the person closes with its × or Escape. It never changes view, and the links of a file's page go nowhere in it.
+	import { onMount, tick } from 'svelte';
 	import { about } from './api';
+	import Page from './Page.svelte';
+	import Source from './Source.svelte';
 	import { review as words } from './words/review';
 
-	let { document: name, pdf, at, onclose }: { document: string; pdf: number; at: { page: number; y: number }; onclose: () => void } = $props();
+	let { document: name, pdf = 0, at, onclose }: { document: string; pdf?: number; at: { page: number; y: number } | number; onclose: () => void } = $props();
 	let scroller: HTMLDivElement;
+	let file = $state<Page | Source>();
+	let unrendered = $state(false);
 
 	onMount(() => {
+		if (typeof at === 'number') return file?.show(at);
+		const { page, y } = at;
 		let pages: { destroy: () => void } | null = null;
 		let gone = false;
 		void import('./pdf').then(async ({ PdfPages }) => {
 			if (gone) return;
 			const reader = new PdfPages(scroller);
 			pages = reader;
-			if (await reader.show(`/api/pdf?${about(name, { v: pdf })}`, pdf).catch(() => false)) reader.goTo(at.page, at.y);
+			if (await reader.show(`/api/pdf?${about(name, { v: pdf })}`, pdf).catch(() => false)) reader.goTo(page, y);
 		});
 		return () => {
 			gone = true;
@@ -30,7 +36,11 @@
 		<span>{words.see(name)}</span>
 		<button class="icon-button" title={words.close} aria-label={words.close} onclick={onclose}>×</button>
 	</header>
-	<div class="reader" bind:this={scroller}></div>
+	<div class="reader" bind:this={scroller}>
+		{#if typeof at === 'number'}
+			{#if unrendered}<Source bind:this={file} path={name} />{:else}<Page bind:this={file} path={name} onread={(p) => p?.html === null && ((unrendered = true), void tick().then(() => typeof at === 'number' && file?.show(at)))} />{/if}
+		{/if}
+	</div>
 </div>
 
 <style>
