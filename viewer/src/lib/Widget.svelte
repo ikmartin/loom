@@ -27,8 +27,6 @@
 	const WATCH = 200;
 	const GRABS = 2000;
 	const MADE = 'made';
-	/** Milliseconds a press counts in the browser as just made, at the most. */
-	const FRESH = 5000;
 	/** Milliseconds a page runs past its load before it counts as started. */
 	const SETTLED = 1000;
 	/** Milliseconds Open stays still once its address is there, so that no click or key already under way opens it; for how long after one address the page gives no other, longer than a browser holds a click to be fresh, so one click gives one address; and the longest address taken, in characters. */
@@ -222,7 +220,7 @@
 		bar?.focus();
 	}
 
-	/** Use up a press just made in the viewer, which the browser counts as the page's too, where the browser can (Safari can't): a message that delegates a right does so, here to the viewer itself. */
+	/** Use up a press just made in the viewer, which the browser counts as the page's too: as the pointer or Tab goes into the page, and after a key with the pointer over it. A message that delegates a right uses one up, here delegated to the viewer itself; Safari has no such thing. */
 	function spend(): void {
 		try {
 			window.postMessage(null, { targetOrigin: location.origin, delegate: 'fullscreen' } as WindowPostMessageOptions);
@@ -234,8 +232,6 @@
 	onMount(() => {
 		let last: HTMLElement | null = null;
 		let tabbed = 0;
-		/** When the person last pressed anything in the viewer; a press opened this tab. */
-		let pressedAt = Date.now();
 		/** Whether the person went into the page, by a click or Tab, and is there still. */
 		let inside = false;
 		const focused = () => {
@@ -244,13 +240,11 @@
 			inside = false;
 		};
 		const unfocused = () => setTimeout(focused);
-		const press = () => (pressedAt = Date.now());
 		const key = (e: KeyboardEvent) => {
-			press();
 			if (e.key === 'Tab') tabbed = Date.now();
 			if (frame?.matches(':hover')) setTimeout(spend);
 		};
-		const entered = (e: Event) => e.target === frame && Date.now() - pressedAt < FRESH && spend();
+		const entered = (e: Event) => e.target === frame && spend();
 		const taken = () => {
 			if (inside || !frame || document.activeElement !== frame) return;
 			if (Date.now() - tabbed < TABBED) spend(); // the Tab that went into it was pressed in the viewer
@@ -281,7 +275,6 @@
 		document.addEventListener('focusin', focused);
 		document.addEventListener('focusout', unfocused);
 		document.addEventListener('keydown', key, true);
-		document.addEventListener('pointerdown', press, true);
 		document.addEventListener('pointerenter', entered, true);
 		document.addEventListener('securitypolicyviolation', refused);
 		window.addEventListener('blur', gone);
@@ -299,7 +292,6 @@
 			document.removeEventListener('focusin', focused);
 			document.removeEventListener('focusout', unfocused);
 			document.removeEventListener('keydown', key, true);
-			document.removeEventListener('pointerdown', press, true);
 			document.removeEventListener('pointerenter', entered, true);
 			document.removeEventListener('securitypolicyviolation', refused);
 			window.removeEventListener('blur', gone);

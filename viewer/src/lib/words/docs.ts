@@ -94,8 +94,7 @@ export const docs = {
 			filed: 'Filed for an agent. Tell one “do the tasks I left you in loom”; until it is done, Review has it under Waiting for an agent, where Drop takes it back.',
 			wrong: {
 				words: `This page asked for a run without saying it in a text of 1 to ${WORDS} characters, so loom did not take it.`,
-				values: `This page asked for a run with a value loom does not take: each is a text, a number or true or false of at most ${VALUE} characters, by a name of at most ${NAME}.`,
-				many: `This page asked for a run with more than ${MOST} values, so loom did not take it.`,
+				values: `This page asked for a run with values loom does not take: there are at most ${MOST}, each a text, a number or true or false of at most ${VALUE} characters, its name at most ${NAME}.`,
 				unseen: 'This page asked for a run whose words, names or values hold a line break or a character that does not show, so loom did not take it.'
 			}
 		}

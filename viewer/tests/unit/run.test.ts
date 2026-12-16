@@ -14,7 +14,7 @@ describe('a run read from a page’s message', () => {
 	it('is refused where it says nothing, or more than the person is shown whole', () => {
 		for (const bad of [undefined, 7, '', '  ', 'x'.repeat(WORDS + 1)]) expect(asked({ says: bad })).toBe('words');
 		for (const values of ['ab', null, [1], new Map([['a', 1]]), { a: null }, { a: {} }, { a: [1] }, { '': 1 }, { ['n'.repeat(NAME + 1)]: 1 }, { a: 'x'.repeat(VALUE + 1) }]) expect(asked({ says, values })).toBe('values');
-		expect(asked({ says, values: Object.fromEntries([...Array(MOST + 1).keys()].map((n) => [`n${n}`, n])) })).toBe('many');
+		expect(asked({ says, values: Object.fromEntries([...Array(MOST + 1).keys()].map((n) => [`n${n}`, n])) })).toBe('values');
 	});
 
 	it('is refused where a text holds what does not show: a control, a line break, a bidirectional mark, a blank that is no space', () => {

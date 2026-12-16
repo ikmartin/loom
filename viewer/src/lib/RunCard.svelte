@@ -77,7 +77,7 @@
 		width: min(100% - 2 * var(--gap-wide), 40rem);
 		margin: 0 auto var(--gap-wide);
 		padding: 4px var(--gap-wide) var(--gap);
-		font-size: 13px;
+		font-size: 14px;
 		background: var(--sheet);
 		border: 1px solid var(--rule-strong);
 		border-top: 0;
@@ -89,11 +89,8 @@
 	p,
 	dl {
 		margin: var(--gap-tight) 0;
+		font-size: inherit;
 		overflow-wrap: anywhere;
-	}
-	h2,
-	.says {
-		font-size: 14px;
 	}
 	/* the page's texts, each in a box of its own that nothing in it reaches out of, its spaces as they are */
 	.says,

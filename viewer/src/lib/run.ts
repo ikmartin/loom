@@ -3,7 +3,7 @@
 /** The words, and each value by its name. */
 export type Run = { says: string; values: [string, string][] };
 /** What is wrong with a message that asks for one, in the bar's words. */
-export type Wrong = 'words' | 'values' | 'many' | 'unseen';
+export type Wrong = 'words' | 'values' | 'unseen';
 
 /** The bounds `loom.records` files within (`LONGEST`, `MOST`), which refuses what is past them. */
 export const WORDS = 500;
@@ -18,8 +18,7 @@ export function asked(said: { says?: unknown; values?: unknown }): Run | Wrong {
 	const { says, values = {} } = said;
 	if (typeof says !== 'string' || !says.trim() || says.length > WORDS) return 'words';
 	if (typeof values !== 'object' || values === null || Object.getPrototypeOf(values) !== Object.prototype) return 'values';
-	if (Object.keys(values).length > MOST) return 'many';
 	const named = Object.entries(values).map(([k, v]): [string, string] => [k, ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : '\n']);
-	if (named.some(([k, v]) => !k.trim() || k.length > NAME || v === '\n' || v.length > VALUE)) return 'values';
+	if (named.length > MOST || named.some(([k, v]) => !k.trim() || k.length > NAME || v === '\n' || v.length > VALUE)) return 'values';
 	return [says, ...named.flat()].some((x) => UNSEEN.test(x)) ? 'unseen' : { says, values: named };
 }
