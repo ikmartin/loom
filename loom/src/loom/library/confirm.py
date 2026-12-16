@@ -48,7 +48,7 @@ def read(quilt: Path) -> list[Confirmation]:
     """The confirmations standing, oldest first; a line that does not read, or withdraws none, is passed over."""
     out: dict[str, Confirmation] = {}
     try:
-        lines = (quilt / LOG).read_text(encoding="utf-8").splitlines()
+        lines = door.lines(quilt / LOG)
     except FileNotFoundError:
         lines = []
     for line in lines:

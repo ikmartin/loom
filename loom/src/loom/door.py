@@ -314,10 +314,10 @@ def _acts(quilt: Path) -> dict[str, Act]:
     """The journal replayed, by act id; a line that does not read, which only an append cut short leaves, is passed over."""
     out: dict[str, Act] = {}
     try:
-        lines = (quilt / JOURNAL).read_text(encoding="utf-8").splitlines()
+        held = lines(quilt / JOURNAL)
     except FileNotFoundError:
         return out
-    for line in lines:
+    for line in held:
         try:
             entry = json.loads(line)
             step, name = entry.pop("step"), entry["act"]
@@ -341,6 +341,15 @@ def append(path: Path, entry: dict[str, Any]) -> None:
         f.write((b"\n" if torn else b"") + json.dumps(entry, ensure_ascii=False).encode("utf-8") + b"\n")
         f.flush()
         os.fsync(f.fileno())
+
+
+def lines(path: Path) -> list[str]:
+    """The lines of a log `append` writes, or of the journal, broken at line feeds alone; FileNotFoundError where there is none.
+
+    Not `splitlines`, which breaks at U+2028, U+0085 and their like, which a person's or an agent's words may hold and JSON writes as they are.
+    """
+    held = path.read_bytes().decode("utf-8").split("\n")
+    return held if held[-1] else held[:-1]
 
 
 def _write(path: Path, was: bytes, data: bytes, rel: str) -> None:

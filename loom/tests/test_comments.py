@@ -10,10 +10,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from click.testing import CliRunner
 
 from conftest import drawn, serving
-from loom import records, waiting
+from loom import confirmations, lean, records, waiting
 from loom.cli import main
 from loom.records import AGENTS, PERSON, Refused
 from loom.tex import Build
@@ -146,7 +147,7 @@ def test_a_comment_passed_to_the_person_or_written_in_by_them_waits_in_their_lis
 
 
 def test_a_name_an_agent_gives_is_one_short_line_kept_apart_from_the_person_s(q: Quilt) -> None:
-    for name in ("x" * 41, "two\nlines", "‮eeferer"):
+    for name in ("x" * 41, "two\nlines", "\u202eeeferer"):
         code, _, err = run(q, "comment", "Lemma 1", "--says", "Why?", "--as", name)
         assert code == 2 and "one line of at most 40 characters" in err
     assert logged(q, records.COMMENTS) == []
@@ -262,3 +263,28 @@ def test_listing_writes_nothing_in_the_quilt(q: Quilt) -> None:
     before = {p: p.read_bytes() for p in q.root.rglob("*") if p.is_file()}
     assert CliRunner().invoke(main, ["comments", "--quilt", str(q.root)]).exit_code == 0
     assert {p: p.read_bytes() for p in q.root.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029", "\x85", "\x0c", "\x1e", "\r"])
+def test_words_that_hold_a_line_break_of_another_kind_are_read_back_as_they_were_filed(q: Quilt, sep: str) -> None:
+    """Characters `str.splitlines` breaks at, JSON writing some as they are, stand in a log's line like any other."""
+    words = f"one{sep}two"
+    ids = [records.file_comment(q.root, "main.tex", q.now(), "0", words, by="agent", to=AGENTS).id for _ in range(2)]
+    records.reply(q.root, ids[0], words, by="agent", to=PERSON)
+    records.resolve_own(q.root, ids[1], words, by="agent")
+    edit = q.suggest(new=f"an even{sep}cycle")
+    records.keep(q.root, "main.tex", q.out, edit, by=PERSON)
+    records.undo(q.root, edit, by=PERSON)  # which reads the journal's line
+    logs = records.read(q.root)
+    assert logs.problems == [] and logs.suggestions[edit].pending
+    passed, done = (logs.comments[i] for i in ids)
+    assert (passed.body, passed.thread[0].body, passed.agents) == (words, words, False)
+    assert done.resolved and done.closing is not None and done.closing.body == words
+
+
+@pytest.mark.parametrize("log", [".loom/comments.jsonl", ".loom/confirmations.jsonl", ".loom/lean.jsonl"])
+def test_each_log_s_line_ends_at_a_line_feed_alone(tmp_path: Path, log: str) -> None:
+    (tmp_path / ".loom").mkdir()
+    records.door.append(tmp_path / log, {"event": "one\u2028two\x85three"})
+    problems = [*records.read(tmp_path).problems, *confirmations.read(tmp_path)[1], *lean.read(tmp_path)[1]]
+    assert [p.split(":")[0] for p in problems] == [f"{log} line 1"]

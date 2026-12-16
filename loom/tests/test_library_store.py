@@ -95,3 +95,9 @@ def test_an_id_written_down_anywhere_is_never_given_again(tmp_path: Path) -> Non
     assert store.mint_proof(tmp_path, lib, "q-0003", taken="q-0003-proof00 q-0003-proof07") == "q-0003-proof08"
     (tmp_path / "quilt.toml").write_text('[library]\nprefix = "rl"\n')
     assert store.mint(tmp_path, lib) == ["rl-0001"]
+
+
+def test_the_library_s_log_is_broken_at_line_feeds_alone(tmp_path: Path) -> None:
+    (tmp_path / store.LOG).parent.mkdir(parents=True)
+    store.log(tmp_path, "asked", "agent", words="one\u2028two\x85three")
+    assert [e["words"] for e in store.events(tmp_path)] == ["one\u2028two\x85three"]

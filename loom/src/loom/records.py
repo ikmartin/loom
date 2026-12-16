@@ -332,7 +332,7 @@ def read(quilt: Path) -> Records:
     replies: dict[str, int] = {}  # each record's replies made, withdrawn ones counted
     for log, prefix in ((COMMENTS, "m"), (SUGGESTIONS, "s"), (TASKS, "t")):
         try:
-            lines = (quilt / log).read_text(encoding="utf-8").splitlines()
+            lines = door.lines(quilt / log)
         except FileNotFoundError:
             continue
         held: dict[str, Any] = out.comments if prefix == "m" else out.suggestions if prefix == "s" else out.tasks

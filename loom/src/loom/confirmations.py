@@ -104,7 +104,7 @@ def read(quilt: Path) -> tuple[list[Confirmation], list[str]]:
     problems: list[str] = []
     twice: set[str] = set()
     try:
-        lines = (quilt / CONFIRMATIONS).read_text(encoding="utf-8").splitlines()
+        lines = door.lines(quilt / CONFIRMATIONS)
     except FileNotFoundError:
         lines = []
     for n, line in enumerate(lines, 1):

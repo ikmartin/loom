@@ -93,7 +93,7 @@ def events(quilt: Path) -> list[dict[str, Any]]:
     """The library's log, each line that reads as a JSON object, in order."""
     out = []
     with contextlib.suppress(FileNotFoundError):
-        for line in (quilt / LOG).read_text(encoding="utf-8").splitlines():
+        for line in door.lines(quilt / LOG):
             with contextlib.suppress(ValueError):
                 if isinstance(e := json.loads(line), dict):
                     out.append(e)

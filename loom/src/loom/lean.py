@@ -156,7 +156,7 @@ def read(quilt: Path) -> tuple[list[dict[str, Any]], list[str]]:
     out: dict[str, dict[str, Any]] = {}
     problems: list[str] = []
     try:
-        lines = (quilt / LOG).read_text(encoding="utf-8").splitlines()
+        lines = door.lines(quilt / LOG)
     except FileNotFoundError:
         lines = []
     for n, line in enumerate(lines, 1):
