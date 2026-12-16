@@ -458,6 +458,14 @@
 
 	/** The records drawn on the page: all but those acted on from a card still on screen. */
 	const drawn = $derived(recs && { ...recs, comments: recs.comments.filter((n) => !decided.has(n.id)), suggestions: recs.suggestions.filter((x) => !decided.has(x.id)) });
+	/** What the bar says of a note's records with no mark on what is on screen: those Verbatim shows, and those whose words are gone from the file, which Review lists but for a comment only the person has written in. */
+	const unshown = $derived.by(() => {
+		const marked = new Set(order);
+		const left = note && drawn ? [...drawn.comments, ...drawn.suggestions].filter((r) => r.state !== 'kept' && !marked.has(r.id)) : [];
+		const own = left.filter((r): r is Comment => !r.block && 'quote' in r && [r, ...(r.thread ?? [])].every((x) => x.by === 'person'));
+		const verbatim = left.filter((r) => r.block).length;
+		return left.length ? words.unshown(verbatim, left.length - verbatim - own.length, own.map((r) => r.body || r.quote)) : null;
+	});
 	/** How many of the person's notes link to each result, by its id, read again as the quilt's notes change. */
 	const linked = $derived(new Map(results.map((r) => [r.id, noted.linking(r.labels).length] as const).filter(([, n]) => n)));
 	$effect(() => pages?.mark(drawn, shared.settings.variants, linked));
@@ -1108,10 +1116,11 @@
 
 <div class="one" class:off={!on} inert={!on} data-tab={tab.path}>
 	<header>
-		<span class="what">
+		<span class="what" class:note>
 			<!-- the file's name only where it is not the tab's: the review copy, or a .tex file the document reads shown as its source -->
 			{#if kind === 'review' || (kind === 'document' && verbatim && sourceFile !== tab.path)}<span class="name">{kind === 'review' ? words.review.name(tab.path) : sourceFile}</span>{/if}
 			{#if (kind === 'document' || kind === 'review') && (said || (showing && copying))}<span class="status" data-tone={status.tone} title={said || undefined}>{showing && copying ? words.review.building : said}</span>{/if}
+			{#if unshown}<span class="status" title={unshown.whole}>{unshown.short}</span>{/if}
 		</span>
 		<ReaderBar
 			bind:this={bar}
@@ -1238,6 +1247,11 @@
 		width: clamp(48px, 15%, 240px);
 		min-width: 0;
 		line-height: 1.25;
+	}
+	/* a note has no compile to speak of: what is said there takes the room it needs */
+	.what.note {
+		flex-shrink: 1;
+		width: auto;
 	}
 	.name,
 	.status {

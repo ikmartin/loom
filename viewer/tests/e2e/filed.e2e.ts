@@ -318,6 +318,34 @@ test('a suggestion on words that stand twice in their paragraph is refused, sayi
 	await expect(page.locator('.composer textarea')).toHaveValue('count');
 });
 
+test('the bar says how many comments and suggestions a note’s page does not show, and where they are', async ({ page }) => {
+	const { quilt, folder } = await course(page);
+	const file = join(quilt, folder, 'hidden.md');
+	writeFileSync(file, '# Hidden\n\nA formula $x$.\n\n<div>\nwords inside a block\n</div>\n\nWords that go.\n\nWords that stay.\n');
+	await open(page, folder, 'hidden.md');
+	const said = shown(page).locator('header .status');
+	const verbatim = async (on: boolean) => {
+		await page.getByRole('button', { name: /^View/ }).click();
+		await page.getByRole('menuitemradio', { name: on ? /Verbatim/ : /Rendered/ }).click();
+	};
+	await select(page, 'that go');
+	await comment(page, 'Where to?');
+	await expect(shown(page).locator('.mark.comment')).toHaveCount(1);
+	await expect(said).toHaveCount(0);
+	await verbatim(true);
+	await select(page, 'inside a block');
+	await comment(page, 'Why raw HTML?');
+	await expect(shown(page).locator('.source .mark.comment')).toHaveCount(2);
+	await expect(said).toHaveCount(0);
+	await verbatim(false);
+	await expect(said).toHaveText('1 not shown: see Verbatim');
+	agent(quilt, 'suggest', '--document', `${folder}/hidden.md`, '--old', 'Words that go', '--new', 'Words that leave');
+	await expect(shown(page).locator('.mark.suggestion')).toHaveCount(1);
+	writeFileSync(file, readFileSync(file, 'utf-8').replace('Words that go.\n\n', ''));
+	await expect(said).toHaveText('3 not shown: see Verbatim and Review');
+	await expect(said).toHaveAttribute('title', 'Comments and suggestions not shown on this page: 1 shows in Verbatim; 1 is on words no longer in the file: Review lists it; 1 is on words no longer in the file, a comment of yours: “Where to?”.');
+});
+
 test('a Keep of words changed on disk meanwhile writes nothing, and the edit made there stands', async ({ page }) => {
 	const { quilt, folder } = await course(page);
 	const file = join(quilt, folder, 'walks.md');
