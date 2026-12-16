@@ -173,3 +173,38 @@ test('no Library stands in Docs’ column until the library holds a work', async
 	server.next({ compiling: false, records: 2 });
 	await expect(button(page)).toBeVisible();
 });
+
+test('the tree does not move as the works come, Library drawn at once as this browser last knew the quilt’s library, and gone once it holds none', async ({ page }) => {
+	const { shelf } = await stand(page);
+	await expect(button(page)).toBeVisible();
+	const head = page.getByRole('region', { name: 'Files' });
+	const top = async () => (await head.boundingBox())!.y;
+	const was = await top();
+
+	// the works held back after a reload: the button and the tree already stand where they will
+	let give = () => {};
+	let held = new Promise<void>((done) => (give = done));
+	await page.route('**/api/library', async (route) => (await held, route.fallback()));
+	await page.reload();
+	await expect(head).toBeVisible();
+	expect(await top()).toBe(was);
+	await button(page).click();
+	await expect(list(page)).toContainText('reading the library');
+	await expect(list(page)).not.toContainText('No work matches.');
+	give();
+	await expect(rows(page)).toHaveCount(3);
+	expect(await top()).toBe(was);
+
+	// emptied, the next reload starts without it
+	shelf.works = [];
+	await page.reload();
+	await expect(button(page)).toHaveCount(0);
+	const bare = await top();
+	expect(bare).toBeLessThan(was);
+	held = new Promise<void>((done) => (give = done));
+	await page.reload();
+	await expect(head).toBeVisible();
+	expect(await top()).toBe(bare);
+	await expect(button(page)).toHaveCount(0);
+	give();
+});

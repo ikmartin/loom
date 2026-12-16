@@ -9,7 +9,7 @@
 	import LibraryColumn from './LibraryColumn.svelte';
 	import Settings from './Settings.svelte';
 	import { shelf } from './shelf.svelte';
-	import { ui } from './ui.svelte';
+	import { keep, kept, ui } from './ui.svelte';
 	import { named } from './documents';
 	import { docs } from './words/docs';
 	import { frame as words, VIEWS } from './words/frame';
@@ -23,6 +23,12 @@
 		e.preventDefault();
 		if (e.type === 'drop') void adding.files([...e.dataTransfer!.files]);
 	}
+	/** Whether the library holds a work to open in Docs: as last read, and until it is read as this browser last knew it for the quilt, so the tree below Library does not move as the works come. */
+	const WORKS = 'loom.works';
+	const holds = $derived(shelf.shelf ? shelf.shelf.works.some(listed) : !!listing && kept(`${WORKS} ${listing.quilt}`) === 'some');
+	$effect(() => {
+		if (shelf.shelf && listing) keep(`${WORKS} ${listing.quilt}`, holds ? 'some' : 'none');
+	});
 	const keys = $derived(`${describe(ui.leader)} ${KEYS.tree}`);
 </script>
 
@@ -71,7 +77,7 @@
 		{@render names('below')}
 		<div class="part">
 			{#if ui.view === 'docs' && listing}
-				{#if shelf.shelf?.works.some(listed)}
+				{#if holds}
 					<button class="works" class:on={ui.picking} aria-haspopup="dialog" aria-expanded={ui.picking} aria-controls="docs-works" use:hovercard={{ text: docs.works.hint, place: 'beside', delay: QUICK }} onclick={() => (ui.picking = !ui.picking)}>{docs.works.open}</button>
 				{/if}
 				<FileTree {listing} />

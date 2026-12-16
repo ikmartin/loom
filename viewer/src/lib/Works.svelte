@@ -5,6 +5,7 @@
 	import { byline, decode, found, short, type Work } from './library';
 	import { shelf } from './shelf.svelte';
 	import { docs as words } from './words/docs';
+	import { library } from './words/library';
 
 	let { onopen, onclose }: { onopen: (w: Work) => void; onclose: () => void } = $props();
 	let query = $state('');
@@ -87,7 +88,7 @@
 				</button>
 			{/each}
 		</div>
-		{#if !works.length}<p>{words.works.none}</p>{/if}
+		{#if !works.length}<p>{shelf.shelf ? words.works.none : library.loading}</p>{/if}
 	</div>
 </div>
 
