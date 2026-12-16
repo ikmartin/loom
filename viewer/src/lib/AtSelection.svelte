@@ -78,6 +78,12 @@
 		return out;
 	});
 
+	$effect(() => {
+		const sized = new ResizeObserver(() => moved++);
+		for (const c of clips) sized.observe(c);
+		return () => sized.disconnect();
+	});
+
 	/** Where the button stands: just below the end of the last line, its right edge at the words' end; null while that end is out of view. */
 	const place = $derived.by(() => {
 		void moved;

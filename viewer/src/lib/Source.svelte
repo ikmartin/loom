@@ -2,7 +2,7 @@
 	// A file of the quilt as it is written (Verbatim): each line numbered and marked with its number, so Rendered and Verbatim scroll to one place, and each line's words with the character of the file they start at (`passages.ts`), and words selected are said with the lines they stand on (`onselect`). What marks it and stands over it scrolls with it (`children`). Read again whenever the quilt's markup is saved (`version`), keeping the line at the view's place. Of a file too long to draw whole, its beginning, which `oncut` says; in place of one loom serve gives no text of, why, until it does.
 	import { tick, type Snippet } from 'svelte';
 	import { source } from './api';
-	import { lineOf, scrollToLine, watchSelected, type Passage } from './lines';
+	import { holdsLine, lineOf, scrollToLine, watchSelected, type Passage } from './lines';
 	import { docs as words } from './words/docs';
 
 	let { path, version = 0, onselect = () => {}, ondrawn = () => {}, oncut = () => {}, children }: { path: string; version?: number | string; onselect?: (p: Passage | null) => void; /** The digest of the text on screen, each time it is drawn. */ ondrawn?: (digest: string) => void; /** How much of the file is shown, '' for all of it. */ oncut?: (said: string) => void; children?: Snippet } = $props();
@@ -14,6 +14,7 @@
 	let scroller: HTMLDivElement;
 	let wanted: number | null = null;
 	$effect(() => watchSelected(scroller, () => path, (p) => onselect(p)));
+	$effect(() => holdsLine(scroller));
 
 	$effect(() => {
 		const file = path;

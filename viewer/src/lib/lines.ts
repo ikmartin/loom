@@ -45,6 +45,32 @@ export function scrollToLine(scroller: HTMLElement, line: number): void {
 	scroller.scrollTop = Math.max(0, heightOf(marksIn(scroller), line) - MARGIN);
 }
 
+/** Milliseconds a scroll rests before its place is read. */
+const REST = 100;
+
+/** Keep the line at `scroller`'s place there as its width changes, which breaks its lines anew; what stops it. */
+export function holdsLine(scroller: HTMLElement): () => void {
+	let [width, line, own] = [scroller.clientWidth, null as number | null, -1];
+	let resting: ReturnType<typeof setTimeout> | undefined;
+	const read = () => (line = scroller.scrollTop ? lineOf(scroller) : null);
+	// a scroll of this one's own leaves the line as it was read, or many widths would carry it away
+	const scrolled = () => (clearTimeout(resting), scroller.scrollTop !== own && (resting = setTimeout(read, REST)));
+	const sized = new ResizeObserver(() => {
+		if (scroller.clientWidth === width) return;
+		width = scroller.clientWidth;
+		if (line === null) return;
+		scrollToLine(scroller, line);
+		own = scroller.scrollTop;
+	});
+	sized.observe(scroller);
+	scroller.addEventListener('scroll', scrolled, { passive: true });
+	return () => {
+		clearTimeout(resting);
+		sized.disconnect();
+		scroller.removeEventListener('scroll', scrolled);
+	};
+}
+
 /** Words selected in `scroller`, a typeset formula among them as its TeX, with the lines of its file they stand on: from the line the block holding the first begins on to the line before the block after the last's, `null` where that block is the last. Null where nothing is selected among its blocks. */
 export function selectedIn(scroller: HTMLElement): { text: string; lines: [number, number | null] } | null {
 	const sel = getSelection();
