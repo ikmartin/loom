@@ -114,7 +114,7 @@ def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None
 
     Beside it are the quilt's files: a PDF opens in the same reader and a Markdown or Org file as its page, rendered again on every save, and an HTML file runs, loaded again when it or a file it loaded is saved, each in a tab of its own beside the documents', and a notebook, spreadsheet or office document in its own application when you click it. Org renders through Emacs, run with -Q and with no code block run; a file shows as its source where Emacs is not installed. Ctrl-l, then one key, runs a command, and Ctrl-l v switches between a file's rendered page, or the PDF, and its source at the same place; the keys are listed after Ctrl-l, which the viewer's Settings can change.
 
-    The scripts of an HTML file fetch the quilt's files by relative path, such as ../data/rows.json, those the file tree lists and so none git ignores, and reach no website unless Settings › Library lets them. It starts again each time its tab is shown, so what it should keep belongs in its address, as ?k=1#top, which a link from a note can give it. A link in it to a file of the quilt opens that file's tab; one to a website opens in the browser. A button in it may ask for a run: loom shows what it asks outside the page, and you leave it for an agent or dismiss it, as loom itself runs nothing.
+    The scripts of an HTML file fetch the quilt's files by relative path, such as ../data/rows.json, those the file tree lists and so none git ignores, and reach no website unless Settings › Library lets them. It starts again each time its tab is shown, so what it should keep belongs in its address, as ?k=1#top, which a link from a note can give it. A link in it to a file of the quilt opens that file's tab; one to a website opens in the browser. A button in it may ask for a run: the bar over the page says so, Show there gives what it asks, and you leave it for an agent or dismiss it, as loom itself runs nothing.
     """
     from loom import documents, here
     from loom.serve import DEFAULT_PORT, VIEWER, Session, listen, say, unbuilt
@@ -556,7 +556,7 @@ def tasks(ctx: click.Context, quilt: Path) -> None:
 
     button.onclick = () => parent.postMessage({loom: "run", says, values}, "*")
 
-    The viewer shows the person the words and the values, outside the page, and files them only if they choose Leave for an agent. The words are one line of at most 500 characters; there are at most 12 values, each a text, a number or true or false of at most 200 characters, its name at most 40. The page is told nothing back, but loads again once the run writes a file it fetched.
+    The bar over the page says that it asks for a run. Show, there, gives the person the words and the values in place of the page, and they are filed only if the person chooses Leave for an agent; until they settle it, the page can ask for no other. The words are one line of at most 300 characters; there are at most 12 values, each a text, a number or true or false of at most 80 characters, its name at most 30. The file's path is held to one line too. The page is told nothing back, but loads again once the run writes a file it fetched.
     """
     from loom import asked
 

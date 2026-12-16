@@ -83,8 +83,8 @@ NAME = "name"
 UNIT = "unit"
 #: The kind of task an HTML file of the quilt asks for, and the fields its `asked` adds: its words, and its values by their names, all text.
 RUN, SAYS, VALUES = "run", "says", "values"
-#: The most characters of a run's words, of a value's name and of a value; and the most values.
-LONGEST, MOST = {"words": 500, "name": 40, "value": 200}, 12
+#: The most characters of a run's words, of its file's path, of a value's name and of a value; and the most values.
+LONGEST, MOST = {"words": 300, "file": 300, "name": 30, "value": 80}, 12
 #: Characters that print as nothing though Python calls them printable, in which a page could hide words from the person who files them.
 _UNSEEN = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
@@ -383,10 +383,14 @@ def read(quilt: Path) -> Records:
                     twice.add(rid)
                     held.pop(rid, None)
                     raise ValueError(f"{rid} filed twice; neither is placed or kept")
+                if log == TASKS:
+                    datetime.fromisoformat(e["time"])
                 if event == "asked":
+                    if e["by"] != PERSON:
+                        raise ValueError(f"a task asked by {e['by']!r}, where the person alone asks one")
                     if e["kind"] != RUN and {SAYS, VALUES} & set(e):
                         raise ValueError("an unknown event or field")
-                    asked = (_asked(e[SAYS], e[VALUES]), e[VALUES]) if e["kind"] == RUN else ("", {})
+                    asked = (_asked(e["record"], e[SAYS], e[VALUES]), e[VALUES]) if e["kind"] == RUN else ("", {})
                     out.tasks[rid] = Task(rid, e["time"], e["by"], e["document"], e["kind"], e["record"], False, *asked)
                 elif event == "filed":
                     if {*e["on"]} - {ALIKE} not in ({*ON}, {*ON, *ON_PROOF}, {*ON, *ON_PROSE}):
@@ -1254,10 +1258,10 @@ def run(quilt: Path, file: str, says: str, values: dict[str, str], *, by: str) -
     Raises
     ------
     Refused
-        `bad-run` where it says nothing, or a text is longer than `LONGEST` or holds what does not show, or there are more values than `MOST`.
+        `bad-run` where it says nothing, or a text, the file's path among them, is longer than `LONGEST` or holds what does not show, or there are more values than `MOST`.
     """
     try:
-        _asked(says, values)
+        _asked(file, says, values)
     except ValueError as no:
         raise Refused("bad-run", str(no)) from None
     with door.lock(quilt):
@@ -1266,15 +1270,20 @@ def run(quilt: Path, file: str, says: str, values: dict[str, str], *, by: str) -
         return made
 
 
-def _asked(says: Any, values: Any) -> str:
-    """A run's words, where they and its values are what one may hold; ValueError, saying what is wrong, where they are not."""
+def _asked(file: Any, says: Any, values: Any) -> str:
+    """A run's words, where they, its file's path and its values are what one may hold; ValueError, saying what is wrong, where they are not."""
     if not isinstance(values, dict) or len(values) > MOST:
         raise ValueError(f"a run names at most {MOST} values")
-    for what, text in (("words", says), *(("name", k) for k in values), *(("value", v) for v in values.values())):
+    for what, text in (
+        ("file", file),
+        ("words", says),
+        *(("name", k) for k in values),
+        *(("value", v) for v in values.values()),
+    ):
         if not isinstance(text, str) or len(text) > LONGEST[what] or (what != "value" and not text.strip()):
             raise ValueError(f"a run's {what} {'are' if what == 'words' else 'is'} text of at most {LONGEST[what]} characters")  # fmt: skip
         if not text.isprintable() or _UNSEEN.search(text):
-            raise ValueError("a run's words, names and values are each one line of characters that show")
+            raise ValueError("a run's file, words, names and values are each one line of characters that show")
     return str(says)
 
 
