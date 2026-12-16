@@ -81,6 +81,9 @@ class FakeBuild:
             past = self._looks + 2
             assert self._look.wait_for(lambda: self._looks >= past, 10)
 
+    def numbers(self) -> dict[str, str]:
+        return {}
+
     def inputs(self) -> set[str]:
         return {"main.tex"}
 

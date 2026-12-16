@@ -114,7 +114,7 @@ def _build(main: Build, budget: int) -> Review:
     plain = {
         a.record for a in chosen if not _markable(texts[a.file][: a.at], a.new, texts[a.file][a.at + len(a.old) :])
     }
-    copy = Build(snap, main.document, folder=root)
+    copy = Build(snap, main.document, folder=root, among=main.quilt)
     if main.out.is_dir():
         # latexmk's record names the run's folder, the copy's in place of the document's; where the document's own compile swaps its output meanwhile, the copy runs every pass
         with contextlib.suppress(OSError):

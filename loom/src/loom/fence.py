@@ -1,4 +1,4 @@
-"""The fence around a TeX compile and an Org export on macOS: Apple's `sandbox-exec` with the profile `assets/fence/tex.sb`, so a document loom compiles, one the person did not write among them, reads only its staged sources, its own output and the TeX in use, writes only its own folders, and reaches no network; and with `assets/fence/emacs.sb`, so Emacs exporting a note reads only the quilt, loom's `export.el`, its own installation and the empty home it is given, and writes only its run's folder.
+"""The fence around a TeX compile and an Org export on macOS: Apple's `sandbox-exec` with the profile `assets/fence/tex.sb`, so a document loom compiles, one the person did not write among them, reads only its staged sources, with loom's copies of the `.aux` files it names of the quilt's other documents, its own output and the TeX in use, writes only its own folders, and reaches no network; and with `assets/fence/emacs.sb`, so Emacs exporting a note reads only the quilt, loom's `export.el`, its own installation and the empty home it is given, and writes only its run's folder.
 
 Where the fence is not up (`state`) a compile or an export runs as it would without it. A fenced run that fails is never tried again unfenced, since a document could fail on purpose to get the unfenced run. Lean's tools run under `assets/fence/lean.sb` (`lean`), reading the Lake project, its toolchain and loom's probe, writing only Lake's output for the project and loom's folder for the run, and reaching no network but in a fetch; they run fenced or not at all (`lean_state`).
 """
@@ -130,7 +130,7 @@ def fenced(argv: list[str], env: dict[str, str], *, stage: Path, out: Path, var:
     env : dict of str to str
         The environment it runs in, whose PATH, HOME and TEXMFHOME say which TeX it reads.
     stage : Path
-        The folder of staged sources the run reads, and may write.
+        The folder of staged sources, and of copies of other documents' `.aux` files, the run reads, and may write.
     out : Path
         The folder the run writes its output into.
     var : Path

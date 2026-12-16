@@ -248,6 +248,9 @@ class Served:
     def files(self) -> dict[str, tuple[int, int]]:
         return {}
 
+    def numbers(self) -> dict[str, str]:
+        return {}
+
     def inputs(self) -> set[str]:
         return {"main.tex"}
 

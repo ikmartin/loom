@@ -109,6 +109,8 @@ SELECTION = "/api/selection"
 QUOTED = 8000
 #: What the viewer kept of its tabs, read and written, and the most bytes of it.
 TABS, TABS_SIZE = "/api/tabs", 1 << 18
+#: How many compiles in a row one document's new numbers may set off, each for those of the one before, until a save: two documents that print each other's settle in one or two, and a pair that never would stops.
+ROUNDS = 3
 #: The looks in a row at which an open document is missing, or begins no document, before loom says so: an editor may replace a file by taking it away first.
 MISSED = 3
 #: The POST that compiles the review copy and answers with its PDF (`loom.review`).
@@ -182,6 +184,9 @@ class Doc:
         self.known: int | None = 0  # the PDF's version after this server's last compile, None for no PDF; 0 before one
         self.wanted = 0  # its place in the queue, 0 for none
         self.engine = ""
+        # the numbers of other documents as its last compile began (`Build.numbers`), and how many compiles, each for the numbers of the one before, led to it (`Session._reread`)
+        self.given: dict[str, str] = {}
+        self.rounds = 0
         self.reviewed = 1
         self.seen: dict[str, tuple[int, int]] = {}
         # its folder's files as its last compile began, until the next look compares them
@@ -325,7 +330,7 @@ class Viewer:
 class Session:
     """The quilt's documents, the compiles of those a viewer has open, and what the viewers are told.
 
-    A document is compiled when a viewer opens it (`attend`) and after a save of a file it reads, seen by a look at its folder every `poll` seconds; one nobody has open is not looked at. One compile runs at a time, that of a document on screen first, for which another's is stopped and asked again; one asked for while it runs runs once after it, however often it was asked; a save during it of a file it was the first to read asks for one more once it ends; one a command is making is waited for (`tex.LOCK`), and one a command made of an open document is taken as this server's own. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change a viewer is told of raises `version`: a document's, a file or folder added to the quilt, removed or renamed, seen every `look` seconds, a markup file saved, a record written, a setting changed, which the session follows (`settle`).
+    A document is compiled when a viewer opens it (`attend`) and after a save of a file it reads, seen by a look at its folder every `poll` seconds, and where the numbers it prints of another document changed (`_reread`); one nobody has open is not looked at, but for one whose numbers an open one prints, compiled where it never was. One compile runs at a time, that of a document on screen first, for which another's is stopped and asked again; one asked for while it runs runs once after it, however often it was asked; a save during it of a file it was the first to read asks for one more once it ends; one a command is making is waited for (`tex.LOCK`), and one a command made of an open document is taken as this server's own. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change a viewer is told of raises `version`: a document's, a file or folder added to the quilt, removed or renamed, seen every `look` seconds, a markup file saved, a record written, a setting changed, which the session follows (`settle`).
 
     Parameters
     ----------
@@ -540,11 +545,11 @@ class Session:
             if doc.open and doc.engine != quiltfile.engine(self.quilt, name):
                 self.want(name)
 
-    def want(self, document: str) -> None:
-        """Ask for an open document's compile: now, or after those before it."""
+    def want(self, document: str, rounds: int = 0) -> None:
+        """Ask for a document's compile: now, or after those before it; `rounds` as `Doc` holds it, 0 but where another's numbers ask."""
         with self._cond:
             doc = self._docs[document]
-            doc.wanted = doc.wanted or next(self._asks)
+            doc.wanted, doc.rounds = doc.wanted or next(self._asks), rounds
             self._changed()
         self._prefer()
 
@@ -640,6 +645,27 @@ class Session:
             if missed >= MISSED or (changed and self._concerns(doc, changed, added)):
                 doc.reviewed += 1  # the review copy the viewer shows may no longer stand for the source
                 self.want(name)
+            if doc.given:
+                self._reread(doc)
+
+    def _reread(self, doc: Doc) -> None:
+        """Compile an open document again where the numbers it prints of others are no longer those its last compile was given, once none of those others waits or compiles.
+
+        One of them with no good compile here is compiled first, open or not, and again only once its files change. Two documents whose numbers keep changing each other's stop `ROUNDS` compiles after the save that set them off.
+        """
+        given = doc.given
+        others = {rel: o for rel in given if (o := self.doc(rel)) is not None}
+        for rel, o in others.items():
+            untried = o.last is None or o.build.files() != o.began
+            if not (o.open or o.wanted or o.compiling) and o.version() is None and untried:
+                self.want(rel)
+        if any(d.wanted or d.compiling for d in (doc, *others.values())):
+            return
+        if (now := doc.build.numbers()) != given:
+            led = (o.rounds for rel, o in others.items() if now.get(rel) != given[rel] and o.version() == o.known)
+            if (rounds := max(led, default=0) + 1) <= ROUNDS:
+                doc.reviewed += 1
+                self.want(doc.build.document, rounds)
 
     def _concerns(self, doc: Doc, changed: set[str], added: set[str]) -> bool:
         """Whether files saved in a document's folder may change what it prints: one its last good compile read, one its source names, or one TeX reads `added` there; before a good compile and after a failed one, whose reads are not known whole, any but another document."""
@@ -709,6 +735,7 @@ class Session:
                 continue
             build = doc.build
             doc.engine, began = quiltfile.engine(self.quilt, build.document), build.files()
+            doc.given = build.numbers()
             try:
                 foreign = doc.known != 0 and doc.version() != doc.known
                 outcome = build.compile(anew=False) if foreign else build.compile()
@@ -720,7 +747,7 @@ class Session:
                     doc.wanted = doc.wanted or (next(self._asks) if doc.open else 0)
                 else:
                     doc.last = outcome
-                doc.began = None if doc.wanted else began
+                doc.began = None if doc.wanted or spent else began
                 self._changed()
             if not spent:
                 self._told(build.document, outcome)
