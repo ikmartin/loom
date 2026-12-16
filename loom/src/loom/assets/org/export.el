@@ -157,6 +157,10 @@ Emacs loads some of its own lisp on first use, as a Unicode table `capitalize' n
            (let ((id (downcase (string-trim path))))
              (format "<a class=\"idlink\" data-id=\"%s\" href=\"__IDREF__%s\">%s</a>" (loom--attr id) (loom--attr id) (or desc "__IDDESC__")))))
 
+;; a link to a line of a file, [[file:run.py::12]], as Markdown writes one, run.py#L12
+(advice-add 'org-publish-resolve-external-link :before-until
+            (lambda (search &rest _) (and (string-match-p "\\`[0-9]+\\'" search) (concat "L" search))))
+
 ;; a link to a result by its label, as Markdown writes one; loom's `notes.links' resolves both
 (org-link-set-parameters
  "loom"

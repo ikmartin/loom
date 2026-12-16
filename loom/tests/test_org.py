@@ -92,6 +92,13 @@ def test_a_link_to_an_html_file_keeps_its_query_and_fragment(quilt: Path) -> Non
 
 
 @needs_emacs
+def test_a_link_to_a_line_of_a_file_names_the_line(quilt: Path) -> None:
+    (quilt / "notes/run.py").write_text("a\nb\n", encoding="utf-8")
+    (quilt / "notes/d.org").write_text("[[file:run.py::2][two]]\n", encoding="utf-8")
+    assert 'data-path="notes/run.py" data-fragment="L2"' in (render(quilt, "notes/d.org").html or "")
+
+
+@needs_emacs
 def test_a_note_renders_with_its_blocks_links_citations_and_transclusions_resolved_from_the_quilt(quilt: Path) -> None:
     page = render(quilt)
     assert page.why is None and page.html is not None, page.message
