@@ -92,15 +92,16 @@ def ask(quilt: Path, crop: bool = False) -> dict[str, Any] | None:
 
 
 def has_open(quilt: Path) -> tuple[list[str], str | None]:
-    """The documents the person has open in tabs, and the one on screen, None for none; nothing open where nothing serves the quilt."""
+    """The documents the person has open in tabs, and the one on screen, the pane last used before the one beside it, None for none; nothing open where nothing serves the quilt."""
     got = ask(quilt) or {}
-    return got.get("open", []), got.get("document") if (got.get("place") or {}).get("view") == "docs" else None
+    docs = (got.get("place") or {}).get("view") == "docs"
+    return got.get("open", []), (got.get("document") or got.get("beside")) if docs else None
 
 
 def place(asked: dict[str, Any]) -> dict[str, Any]:
     """The place a viewer posted, keeping only what loom reads, each of its kind.
 
-    `view` is the view on screen, `opened` the file of Docs' tab shown, a document or another, or the library's work it holds, by its name and id (None for no tab open), `verbatim` whether its source shows, `v` the version of the document's PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top), and `passage` words selected on a file's page or source, with the file and its first and last lines (the last None for the file's end). Raises ValueError or TypeError on a field of the wrong kind.
+    `view` is the view on screen, `opened` the file of Docs' tab shown, in the pane last used where two stand side by side, a document or another, or the library's work it holds, by its name and id (None for no tab open), `verbatim` whether its source shows, `v` the version of the document's PDF on screen, `top` and `bottom` the points at the edges of the view (page, and height in PDF points from the page's foot), `selection` selected words on that PDF with a point in them and their box (left, bottom, right, top), and `passage` words selected on a file's page or source, with the file and its first and last lines (the last None for the file's end). Raises ValueError or TypeError on a field of the wrong kind.
     """
 
     def point(p: Any) -> dict[str, Any] | None:

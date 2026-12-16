@@ -310,10 +310,11 @@ class Note:
 
 @dataclass(frozen=True)
 class Viewer:
-    """What one viewer has open: its documents in tabs, those on screen, when it said so by its own clock, when it was last heard from by this one's, whether its page has gone (`left`), and where the person was last reading in it (`here.place`) and when it said that."""
+    """What one viewer has open: its documents in tabs, the one on screen in the pane in use (`shown`), the one in a second pane (`beside`), when it said so by its own clock, when it was last heard from by this one's, whether its page has gone (`left`), and where the person was last reading in it (`here.place`) and when it said that."""
 
     open: tuple[str, ...] = ()
     shown: tuple[str, ...] = ()
+    beside: tuple[str, ...] = ()
     said: int = 0
     heard: float = 0.0
     left: bool = False
@@ -445,7 +446,9 @@ class Session:
             raise Unnamed(HTTPStatus.NOT_FOUND, "no-such-file", f"{document} is no file of this quilt")
         return self.named(document)
 
-    def attend(self, viewer: str, opened: Sequence[str], shown: Sequence[str], said: int) -> None:
+    def attend(
+        self, viewer: str, opened: Sequence[str], shown: Sequence[str], said: int, beside: Sequence[str] = ()
+    ) -> None:
         """Hold what a viewer has open: compile each document it opened, and let go of each no viewer has open now.
 
         Parameters
@@ -455,16 +458,18 @@ class Session:
         opened : sequence of str
             The documents in its tabs.
         shown : sequence of str
-            Those of them on screen.
+            The one of them on screen, in the pane in use where two stand side by side.
         said : int
             When it said so, by its own clock: one older than what is held only says the viewer is there.
+        beside : sequence of str, default ()
+            The one of them on screen in the other pane.
         """
         with self._cond:
             held = self._viewers.get(viewer)
             if held is not None and held.said > said:
                 self._viewers[viewer] = replace(held, heard=time.monotonic())
                 return
-            self._viewers[viewer] = replace(held or Viewer(), open=tuple(opened), shown=tuple(shown), said=said, heard=time.monotonic(), left=False)  # fmt: skip
+            self._viewers[viewer] = replace(held or Viewer(), open=tuple(opened), shown=tuple(shown), beside=tuple(beside), said=said, heard=time.monotonic(), left=False)  # fmt: skip
         self._follow()
 
     def heard(self, viewer: str) -> None:
@@ -517,14 +522,14 @@ class Session:
         """Stop the running compile of a document not on screen where one on screen waits; it is asked for again."""
         with self._cond:
             running, waits = self._running, self._next()
-            shown = {d for v in self._viewers.values() for d in v.shown}
+            shown = {d for v in self._viewers.values() for d in v.shown + v.beside}
         if running is not None and waits is not None and waits.build.document in shown:
             if running.build.document not in shown:
                 self._halt(running)
 
     def _next(self) -> Doc | None:
         """The document to compile next: one on screen before any other, then the one asked for first."""
-        shown = {d for v in self._viewers.values() for d in v.shown}
+        shown = {d for v in self._viewers.values() for d in v.shown + v.beside}
         waits = [d for name, d in self._docs.items() if d.wanted and self._missed.get(name, 0) < MISSED]
         return min(waits, key=lambda d: (d.build.document not in shown, d.wanted), default=None)
 
@@ -789,7 +794,7 @@ def listen(
             if url.path == "/api/state":
                 who, since, at = query.get("viewer", "")[:64], query.get("since", ""), query.get("said", "")
                 if who and site == "same-origin":  # a browser's own word, so no other page has loom compile
-                    session.attend(who, many.get("open", []), many.get("shown", []), int(at) if at.isdigit() else 0)  # fmt: skip
+                    session.attend(who, many.get("open", []), many.get("shown", []), int(at) if at.isdigit() else 0, many.get("beside", []))  # fmt: skip
                 body = session.state(int(since) if since.isdigit() else None)
                 body["widgets"]["at"] = beside.under(host).removesuffix("/")
                 session.heard(who)
@@ -1516,11 +1521,12 @@ def chose(doc: Note, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]
 def looking(session: Session, crop: bool = False) -> dict[str, Any]:
     """`/api/here`: where the person is reading, as the viewer they last moved in said (`Session.reading`), read against the last good compile of the document on screen.
 
-    `document` is the one in the tab that viewer's Docs shows or, in another view, last showed, None where that tab holds another file or there is none, and `open` every document the viewers have open. `place` is None before a viewer has said; else it holds the view, the file of Docs' tab shown, None for no tab open, whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
+    `document` is the one in the tab that viewer's Docs shows, in the pane last used where two stand side by side, or, in another view, last showed, None where that tab holds another file or there is none, `beside` the one in the other pane, and `open` every document the viewers have open. `place` is None before a viewer has said; else it holds the view, the file of Docs' tab shown, None for no tab open, whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
     """
     viewer, opened = session.reading()
     doc = session.doc(viewer.shown[0]) if viewer is not None and viewer.shown else None
     out: dict[str, Any] = {"quilt": str(session.quilt), "document": doc.build.document if doc else None, "place": None}
+    out["beside"] = viewer.beside[0] if viewer is not None and viewer.beside else None
     out["open"] = [d for d in opened if documents.holds(session.quilt, d)]
     if viewer is None or viewer.place is None:
         return out

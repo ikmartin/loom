@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import shutil
@@ -221,6 +222,33 @@ def test_a_window_or_a_tab_the_person_closed_settles_nothing_and_is_not_said_to_
     v.session._viewers["w3"] = replace(v.session._viewers["w3"], heard=time.monotonic() - serve.LAPSE)  # went silent
     assert "its page is not open" in run(root, "here").output
     assert run(root, "comment", *filed).exit_code == 2 and len(records.read(root).comments) == 1
+
+
+def test_of_two_side_by_side_loom_here_says_the_one_last_used_and_the_other_settles_what_it_does_not(
+    drafts: list[Quilt], viewing: Callable[..., Viewer]
+) -> None:
+    root, (one, two) = drafts[0].root, DRAFTS
+    v = viewing(root, make=still(root))
+    filed = ["cycle", "--quote", "an even cycle", "--says"]
+
+    def attend(said: int, on_screen: str) -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", v.port, timeout=10)
+        query = f"viewer=v&said={said}&open={one}&open={two}&{on_screen}"
+        conn.request("GET", f"/api/state?{query}", headers={"Sec-Fetch-Site": "same-origin"})
+        assert conn.getresponse().status == 200
+        conn.close()
+
+    v.session.tell("v", here.place({"view": "docs", "opened": "notes/a.md"}))
+    attend(1, f"beside={two}")  # a note in use, a draft beside it
+    assert run(root, "here").output.splitlines() == [
+        "The person has notes/a.md open in loom's viewer.",
+        f"Also open in tabs: {one}, {two}.",
+    ]
+    assert run(root, "comment", *filed, "One.").exit_code == 0
+    attend(2, f"shown={one}&beside={two}")  # both drafts, the first in use
+    assert one in run(root, "here").output.splitlines()[0]
+    assert run(root, "comment", *filed, "Two.").exit_code == 0
+    assert [r.document for r in records.read(root).comments.values()] == [two, one]
 
 
 def test_loom_here_names_the_document_last_on_screen_as_open_while_another_view_shows(
@@ -910,8 +938,6 @@ def test_only_a_page_of_the_viewer_s_own_opens_documents_through_the_state(
     tmp_path: Path, viewing: Callable[..., Viewer], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A state asked for by another site's page is refused, and one asked for by a command compiles nothing; a viewer not heard from for `LAPSE` has nothing open."""
-    import http.client
-
     q = Queue(tmp_path / "q", "a.tex")
     q.gate.set()
     v = viewing(q.root, make=q.make)
