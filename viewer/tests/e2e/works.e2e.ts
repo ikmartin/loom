@@ -22,7 +22,7 @@ async function stand(page: Page, works = [SMITH, KOVAC, OKAFOR, REMOTE]) {
 	const keep = (id: string) => void (shelf.works = shelf.works.map((w) => (w.id === id ? { ...w, pdf: `sha256:${'c'.repeat(64)}` } : w)));
 	await page.route('**/api/library/attach', (route: Route) => (posted.push(route.request().postDataJSON()), keep('q2'), route.fulfill({ json: { hash: '', was: null } })));
 	await page.route('**/api/library/drop?*', (route: Route) => route.fulfill({ status: 409, json: { error: 'not-pdf', message: 'this file is no PDF' } }));
-	const server = await serve(page, { 1: pdf(['one', 'two', 'three']) }, {}, new Set(), LISTING);
+	const server = await serve(page, { 1: pdf(['one', 'two', 'three']), 2: pdf(['one', 'two', 'three']) }, {}, new Set(), LISTING);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/');
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
@@ -179,14 +179,16 @@ test('no Library stands in Docs’ column until the library holds a work', async
 	expect(shelf.read).toBe(3);
 	// as the Library view hears of it too, once it has been shown
 	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library' }).click();
-	await expect(page.locator('tbody tr')).toHaveCount(2);
-	const read = shelf.read;
+	await expect.poll(() => shelf.read).toBe(4);
 	server.next({ compiling: true, records: 3 });
 	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Docs' }).click();
 	await expect(page.getByText('compiling', { exact: true })).toBeVisible();
-	expect(shelf.read).toBe(read);
+	expect(shelf.read).toBe(4);
 	server.next({ library: 3 });
-	await expect.poll(() => shelf.read).toBe(read + 1);
+	await expect.poll(() => shelf.read).toBe(5);
+	// and of a compile, after which a document may cite other works
+	server.next({ compiling: false, pdf: 2 });
+	await expect.poll(() => shelf.read).toBe(6);
 });
 
 test('the tree does not move as the works come, Library drawn at once as this browser last knew the quilt’s library, and gone once it holds none', async ({ page }) => {

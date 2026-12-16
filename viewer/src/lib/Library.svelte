@@ -21,8 +21,10 @@
 	/** Whether a file is dragged over the view and not over a work, so a drop adds it. */
 	let adds = $state(false);
 
+	/** What the works' answers rest on: the library, and what each document cites as last compiled. */
+	const basis = $derived([now?.library, ...Object.entries(now?.docs ?? {}).map(([d, s]) => `${d} ${s.pdf}`)].join('\n'));
 	$effect(() => {
-		void now?.library;
+		void basis;
 		if (connected) void shelf.load();
 	});
 	$effect(() => {
