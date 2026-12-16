@@ -138,8 +138,8 @@
 		return out;
 	});
 
-	/** Do `what` to `item` as its POST asks (a `reply` saying `said`, an `unreply` taking back reply `said`), then pin its row where it stood, saying what was done; the POST's answer where done, null where refused. A comment's reply that leaves an agent to answer it pins its row as replied; any other reply, or one taken back, pins it waiting still, its thread as it now stands, until the list is read again. */
-	async function act(item: Item, what: string, said: string | number = ''): Promise<Answer['body'] | null> {
+	/** Do `what` to `item` as its POST asks (a `reply` saying `said`, or an `unreply` taking one back, the reply `key`), then pin its row where it stood, saying what was done; the POST's answer where done, null where refused. A comment's reply that leaves an agent to answer it pins its row as replied; any other reply, or one taken back, pins it waiting still, its thread as it now stands, until the list is read again. */
+	async function act(item: Item, what: string, key = '', said = ''): Promise<Answer['body'] | null> {
 		const { id, document } = item;
 		const record = item.record ?? id;
 		const done = doneOf(item);
@@ -156,8 +156,8 @@
 			redo: ['/api/redo', { document, id: record }],
 			drop: ['/api/drop', { id }],
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
-			reply: ['/api/reply', { id: record, body: said, ...(done === 'closed' ? { reopen: true } : {}) }],
-			unreply: ['/api/unreply', { id: record, reply: said }],
+			reply: ['/api/reply', { id: record, body: said, reply: key, ...(done === 'closed' ? { reopen: true } : {}) }],
+			unreply: ['/api/unreply', { id: record, reply: key }],
 			confirm: ['/api/confirm', { document, v: list?.pdfs[document]?.v, result: item.result }],
 			copy: ['/api/library/copy', { work: item.work?.id, pdf: item.pdf }],
 			aside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf }],
@@ -172,7 +172,7 @@
 		const now = what === 'reopen' && (item.agents || item.closing) ? 'yours' : deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
-		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.n !== said) } : item;
+		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []).filter((r) => r.id !== key), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.id !== key) } : item;
 		const held = was?.done ? was : { pressed: what, trail: shown.includes(what) ? shown.slice(shown.indexOf(what) + 1) : [] };
 		const near = { before: was?.before ?? all[at - 1]?.id ?? null, after: was?.after ?? all[at + 1]?.id ?? null };
 		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made, queue: was?.queue ?? ui.queue });
@@ -226,8 +226,8 @@
 				names={isNote(item.document) ? { note: true } : list?.pdfs[item.document]?.printed}
 				ontoggle={() => void toggle(item)}
 				onact={(what) => void act(item, what)}
-				onreply={async (said) => ((await act(item, 'reply', said))?.reply as Reply | undefined) ?? null}
-				onunreply={async (n) => !!(await act(pinOf(item.id)?.item ?? item, 'unreply', n))}
+				onreply={async (said, key) => ((await act(item, 'reply', key, said))?.reply as Reply | undefined) ?? null}
+				onunreply={async (key) => !!(await act(pinOf(item.id)?.item ?? item, 'unreply', key))}
 				onsee={() => (seeing = { document: item.document, at: item.at ?? item.lines?.[0] ?? 1 })}
 			/>
 		{:else}

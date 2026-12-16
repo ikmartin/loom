@@ -60,9 +60,9 @@
 		ontoggle: () => void;
 		onact: (act: string) => void;
 		/** Reply in the row's record's thread; the reply as filed, null where refused. */
-		onreply?: (text: string) => Promise<Reply | null>;
+		onreply?: (text: string, key: string) => Promise<Reply | null>;
 		/** Take reply `n` of the row's record's thread back; true once loom has. */
-		onunreply?: (n: number) => Promise<boolean>;
+		onunreply?: (key: string) => Promise<boolean>;
 		onsee: () => void;
 	} = $props();
 

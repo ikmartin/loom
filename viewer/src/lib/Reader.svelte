@@ -408,8 +408,10 @@
 		};
 	}
 
-	/** Keep the card held open on a comment an agent resolved, as `got` says, so that what the person was reading or writing on it stays, with who resolved it and why. */
+	/** Keep the card held open on a comment an agent resolved, as `got` says, so that what the person was reading or writing on it stays, with who resolved it and why; and let it go once `got` has the comment open again, as after a reply whose answer was lost. */
 	function closedUnder(got: Records): void {
+		const back = [...decided].filter(([d, x]) => x.done === 'closed' && got.comments.some((n) => n.id === d)).map(([d]) => d);
+		if (back.length) decided = new Map([...decided].filter(([d]) => !back.includes(d)));
 		const id = held;
 		const closing = id && got.closed?.[id];
 		const comment = closing && !decided.has(id) ? recs?.comments.find((n) => n.id === id) : undefined;
@@ -843,10 +845,10 @@
 		if (previewing === id) previewing = null;
 	}
 
-	/** Reply in record `id`'s thread from its card, reopening the comment in the same act where an agent resolved it under the person; the reply as filed, null where refused. */
-	async function reply(id: string, body: string): Promise<Reply | null> {
+	/** Reply in record `id`'s thread from its card, as the reply `key`, reopening the comment in the same act where an agent resolved it under the person; the reply as filed, null where refused. */
+	async function reply(id: string, body: string, key: string): Promise<Reply | null> {
 		busy = id;
-		const answer = await send('/api/reply', { id, body, ...(decided.get(id)?.done === 'closed' ? { reopen: true } : {}) });
+		const answer = await send('/api/reply', { id, body, reply: key, ...(decided.get(id)?.done === 'closed' ? { reopen: true } : {}) });
 		busy = null;
 		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 		if (answer.ok) await refresh();
@@ -854,10 +856,10 @@
 		return answer.ok ? (answer.body.reply as Reply) : null;
 	}
 
-	/** Take reply `n` of record `id`'s thread back, from its card; true once done. */
-	async function unreply(id: string, n: number): Promise<boolean> {
+	/** Take the reply `key` of record `id`'s thread back, from its card; true once done. */
+	async function unreply(id: string, key: string): Promise<boolean> {
 		busy = id;
-		const answer = await send('/api/unreply', { id, reply: n });
+		const answer = await send('/api/unreply', { id, reply: key });
 		busy = null;
 		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 		if (answer.ok) await refresh();
@@ -1108,8 +1110,8 @@
 					ondelete={() => act(id, '/api/delete', 'deleted')}
 					onreopen={() => act(id, '/api/reopen', null)}
 					onredo={() => act(id, '/api/redo', null)}
-					onreply={(text) => reply(id, text)}
-					onunreply={(n) => unreply(id, n)}
+					onreply={(text, key) => reply(id, text, key)}
+					onunreply={(key) => unreply(id, key)}
 					{note}
 					onpreview={() => {
 						previewing = previewing === id ? null : id;

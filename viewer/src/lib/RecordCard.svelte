@@ -66,9 +66,9 @@
 		onreopen?: () => void;
 		onpreview?: () => void;
 		/** Send a reply in the record's thread; the reply as filed, null where refused. */
-		onreply?: (text: string) => Promise<Reply | null>;
+		onreply?: (text: string, key: string) => Promise<Reply | null>;
 		/** Take reply `n` of its thread back; true once loom has. */
-		onunreply?: (n: number) => Promise<boolean>;
+		onunreply?: (key: string) => Promise<boolean>;
 		onclose?: () => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;

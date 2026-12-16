@@ -196,7 +196,9 @@ def test_a_reply_is_one_line_in_its_record_s_log_its_thread_replayed_in_order_an
     assert (records.read(q.root).tasks[asked].kind, records.read(q.root).tasks[asked].record) == ("reply", n)
     e = json.loads((q.root / records.COMMENTS).read_text().splitlines()[1])
     assert (e["id"], e["event"], e["by"], e["body"]) == (n, "replied", "agent", "Because $G$ is bipartite.")
-    assert tuple(e) == records.EVENTS[records.COMMENTS]["replied"]
+    assert tuple(e) == (*records.EVENTS[records.COMMENTS]["replied"], records.REPLY) and records.REPLY_ID.fullmatch(
+        e["reply"]
+    )
     read = records.read(q.root)
     assert [(r.by, r.body) for r in read.comments[n].thread] == [("agent", "Because $G$ is bipartite."), ("person", "Why bipartite?")]  # fmt: skip
     assert [r.body for r in read.suggestions[s].thread] == ["Is it even?"] and records.last(

@@ -1,6 +1,6 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its place among the record's replies (`withdraw`). A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`).
+Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`).
 
 A comment is for the person, or for agents (`FOR`, `Comment.agents`): an agent may file one for agents, and pass it to the person on a reply; once the person has written in its thread, or reopened it, it is theirs. An agent resolves only one still for agents, saying why (`resolve`), judged under the lock against the logs as they stand then, and read by `by`, which no command lets an agent set; the name an agent gives itself (`AS`) decides nothing. Where two branches of a quilt are merged, the order of their lines never decides against the person: a resolution of an agent's that meets their reply, or a pass to them, on either side of it leaves the comment open and theirs, and stands in its thread as what that agent said.
 
@@ -70,6 +70,8 @@ PERSON = "person"
 FOR, AGENTS = "for", "agents"
 #: The name an agent gives itself on what it files, at most `CALLED` characters: its own word, shown as that and deciding nothing, since loom can't tell one agent from another.
 AS, CALLED = "as", 40
+#: The field a reply's own id stands in, on its `replied` event and on the `withdrawn` one that takes it back; and the form of that id.
+REPLY, REPLY_ID = "reply", re.compile(r"r-[a-z2-7]{8}")
 #: The field any event may add beside `by`: the person's name, where they have given one (`signed`).
 NAME = "name"
 #: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
@@ -77,10 +79,10 @@ UNIT = "unit"
 #: The fields an event may add to those `EVENTS` gives it, beside `NAME`; an agent's `resolved` says why in `body`.
 ADDS: dict[tuple[Path, str], set[str]] = {
     (COMMENTS, "filed"): {VARIANT, FOR, AS},
-    (COMMENTS, "replied"): {FOR, AS},
+    (COMMENTS, "replied"): {REPLY, FOR, AS},
     (COMMENTS, "resolved"): {"body", AS},
     (SUGGESTIONS, "filed"): {VARIANT, REDOES},
-    (SUGGESTIONS, "replied"): {AS},
+    (SUGGESTIONS, "replied"): {REPLY, AS},
     (SUGGESTIONS, "kept"): {UNIT},
 }
 #: What each event that changes a record sets on it; `reopened` sets `resolved` and `deleted` on a comment.
@@ -126,13 +128,13 @@ class On:
 
 @dataclass(frozen=True)
 class Reply:
-    """One reply in a record's flat thread: who, when, what it says, the person's name where they had given one, its place `n` among the record's replies, those withdrawn counted, which a `withdrawn` event names, and what an agent `called` itself; or a comment's resolution (`Comment.closing`), whose words are the reason an agent gave, in the thread once the comment is open in spite of it (`closed`, its `n` below zero)."""
+    """One reply in a record's flat thread: who, when, what it says, the person's name where they had given one, its own `id`, which a `withdrawn` event names, for one from before replies had ids its place among the record's replies, those withdrawn counted, and what an agent `called` itself; or a comment's resolution (`Comment.closing`), whose words are the reason an agent gave, in the thread once the comment is open in spite of it (`closed`)."""
 
     by: str
     time: str
     body: str
     name: str = ""
-    n: int = 0
+    id: str = ""
     called: str = ""
     closed: bool = False
 
@@ -220,6 +222,8 @@ class Records:
     suggestions: dict[str, Suggestion]
     problems: list[str]
     tasks: dict[str, Task] = field(default_factory=dict)
+    #: Every reply filed, by its record and its own id, those withdrawn among them.
+    replies: dict[str, dict[str, Reply]] = field(default_factory=dict)
 
     def asked(self, sid: str) -> Task | None:
         """The task still open to redo suggestion `sid`: not dropped, its suggestion still pending; None for none."""
@@ -326,12 +330,11 @@ def read(quilt: Path) -> Records:
     Returns
     -------
     Records
-        A line that does not read (unknown event or field, malformed id, an event on no record) and an id filed twice are problems; neither changes a record, and an id filed twice is left out.
+        A line that does not read (unknown event or field, malformed id, an event on no record) and an id filed twice are problems; neither changes a record, and an id filed twice is left out, a reply's aside, whose first line stands.
     """
     out = Records({}, {}, [])
     twice: set[str] = set()
     became: dict[str, set[str]] = {}
-    replies: dict[str, int] = {}  # each record's replies made, withdrawn ones counted
     for log, prefix in ((COMMENTS, "m"), (SUGGESTIONS, "s"), (TASKS, "t")):
         try:
             lines = door.lines(quilt / log)
@@ -372,16 +375,24 @@ def read(quilt: Path) -> Records:
                         redoes, name, variant = (str(e.get(k, "")) for k in (REDOES, NAME, VARIANT))
                         out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name, variant=variant)
                 elif rid in held and event == "replied":
-                    said = _said(e, replies.get(rid, 0))
-                    replies[rid] = said.n + 1
+                    filed = out.replies.setdefault(rid, {})
+                    if REPLY in e and not REPLY_ID.fullmatch(e[REPLY]):
+                        raise ValueError(f"a malformed id {e[REPLY]!r}")
+                    said = _said(e, str(e.get(REPLY, len(filed))))
+                    if said.id in filed:
+                        raise ValueError(f"reply {said.id} of {rid} filed twice; the first stands")
+                    filed[said.id] = said
                     r, theirs = held[rid], FOR in e or e["by"] == PERSON
                     if log == COMMENTS and theirs and r.resolved and not r.deleted and r.closing.by != PERSON:
                         r = _opened(r)
                     held[rid] = replace(r, thread=(*r.thread, said), **({"to": PERSON} if FOR in e else {}))
                 elif rid in held and event == "withdrawn":
-                    if not any(x.n == e["reply"] for x in held[rid].thread):
-                        raise ValueError(f"withdrawn reply {e['reply']!r} of {rid}, which stands in no thread")
-                    held[rid] = replace(held[rid], thread=tuple(x for x in held[rid].thread if x.n != e["reply"]))
+                    back = out.replies.get(rid, {}).get(str(e[REPLY]))
+                    if back is None:
+                        raise ValueError(f"withdrawn reply {e[REPLY]!r} of {rid}, which stands in no thread")
+                    if back.by != e["by"] or (back.name != e.get(NAME, "") and not REPLY_ID.fullmatch(back.id)):
+                        raise ValueError(f"withdrawn reply {e[REPLY]!r} of {rid}, which is another's, so it stands")
+                    held[rid] = replace(held[rid], thread=tuple(x for x in held[rid].thread if x.id != back.id))
                 elif rid in held:
                     if log == COMMENTS and event == "resolved" and e["by"] != PERSON:
                         if not held[rid].agents:
@@ -429,15 +440,15 @@ def read(quilt: Path) -> Records:
 
 def _opened(r: Comment, by: Reply | None = None) -> Comment:
     """A comment open again, by the person's reopening (`by`) or by a word of theirs that a merge put after an agent's resolution: that resolution in its thread, and, reopened once resolved, the person's from then on."""
-    n = -1 - sum(x.closed for x in r.thread)
-    end = (replace(r.closing, n=n, closed=True),) if r.closing is not None and r.closing.by != PERSON else ()
+    id = f"closed-{sum(x.closed for x in r.thread)}"
+    end = (replace(r.closing, id=id, closed=True),) if r.closing is not None and r.closing.by != PERSON else ()
     to = PERSON if by is not None and r.resolved else r.to
     return replace(r, resolved=False, deleted=False, decided="", closing=None, thread=(*r.thread, *end), to=to, reopened=by or r.reopened)  # fmt: skip
 
 
-def _said(e: dict[str, Any], n: int = 0) -> Reply:
-    """A `replied` event, or a `resolved` one, as what it says; `n` a reply's place among its record's."""
-    return Reply(e["by"], e["time"], str(e.get("body", "")), str(e.get(NAME, "")), n, str(e.get(AS, "")))
+def _said(e: dict[str, Any], id: str = "") -> Reply:
+    """A `replied` event, or a `resolved` one, as what it says; `id` a reply's own."""
+    return Reply(e["by"], e["time"], str(e.get("body", "")), str(e.get(NAME, "")), id, str(e.get(AS, "")))
 
 
 def compiled(out: Path, document: str) -> Compiled | None:
@@ -1018,7 +1029,9 @@ def _called(name: str) -> dict[str, str]:
     return {AS: name} if name else {}
 
 
-def reply(quilt: Path, id: str, body: str, *, by: str, to: str = "", called: str = "", reopen: bool = False) -> str:
+def reply(
+    quilt: Path, id: str, body: str, *, by: str, to: str = "", called: str = "", reopen: bool = False, key: str = ""
+) -> str:
     """Reply in the flat thread of comment or suggestion `id`, while it is open; the person's reply in a thread an agent has spoken in asks an agent to answer it, a task of kind `reply` in `TASKS`, unless one waits already.
 
     Parameters
@@ -1037,17 +1050,23 @@ def reply(quilt: Path, id: str, body: str, *, by: str, to: str = "", called: str
         What an agent calls itself (`AS`).
     reopen : bool, default False
         Whether to reopen a resolved comment first, as the person who was writing while an agent resolved it does.
+    key : str, default ''
+        The reply's own id (`REPLY_ID`), the same each time one reply is sent again, so that it is filed once; '' draws one.
 
     Returns
     -------
     str
-        The task's id, '' where none was asked.
+        The task's id, '' where none was asked; of a reply filed already, that of the task waiting on it.
 
     Raises
     ------
     Refused
-        `says-nothing` for a reply with no words; `bad-name`; `no-such-record`; `not-now` where the record is resolved, deleted, kept, discarded or redone.
+        `says-nothing` for a reply with no words; `bad-name`; `no-such-record`; `not-now` where the record is resolved, deleted, kept, discarded or redone, or the reply was filed and taken back.
+    ValueError
+        Where `key` is no reply's id.
     """
+    if key and not REPLY_ID.fullmatch(key):
+        raise ValueError(f"a malformed id {key!r}")
     if not body.strip():
         raise Refused("says-nothing", "a reply with no words says nothing")
     self_ = _called(called)
@@ -1056,6 +1075,11 @@ def reply(quilt: Path, id: str, body: str, *, by: str, to: str = "", called: str
         r: Comment | Suggestion | None = logs.comments.get(id) or logs.suggestions.get(id)
         if r is None:
             raise Refused("no-such-record", "loom holds no such comment or suggestion")
+        filed = logs.replies.get(id, {})
+        if key in filed:
+            if not any(x.id == key for x in r.thread):
+                raise Refused("not-now", "this reply was sent and taken back already")
+            return task.id if (task := logs.answering(id)) else ""
         if reopen and isinstance(r, Comment) and r.resolved and not r.deleted:
             door.append(quilt / COMMENTS, _event(id, "reopened", by))
             r = read(quilt).comments[id]
@@ -1063,7 +1087,7 @@ def reply(quilt: Path, id: str, body: str, *, by: str, to: str = "", called: str
             kind, state = ("comment", "resolved" if r.resolved else "deleted") if isinstance(r, Comment) else ("suggestion", "kept" if r.kept else "discarded" if r.discarded else "redone")  # fmt: skip
             raise Refused("not-now", f"this {kind} is {state}, so no one would read a reply")
         passes = {FOR: PERSON} if to == PERSON and isinstance(r, Comment) else {}
-        door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "replied", by), "body": body, **passes, **self_})  # fmt: skip
+        door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "replied", by), "body": body, REPLY: key or door.draw("r", filed), **passes, **self_})  # fmt: skip
         if by != PERSON or not spoken(r) or logs.answering(id) is not None:
             return ""
         made = door.draw("t", logs.tasks)
@@ -1071,8 +1095,8 @@ def reply(quilt: Path, id: str, body: str, *, by: str, to: str = "", called: str
         return made
 
 
-def withdraw(quilt: Path, id: str, n: int, *, by: str) -> None:
-    """Take back reply `n` of record `id`'s thread, a `withdrawn` event; the task it asked of an agent, where no reply of theirs is left waiting for an answer, is dropped with it.
+def withdraw(quilt: Path, id: str, key: str, *, by: str) -> None:
+    """Take back reply `key` of record `id`'s thread, a `withdrawn` event; the task it asked of an agent, where no reply of theirs is left waiting for an answer, is dropped with it. One taken back already stays so, and nothing is written.
 
     Parameters
     ----------
@@ -1080,23 +1104,26 @@ def withdraw(quilt: Path, id: str, n: int, *, by: str) -> None:
         The quilt's folder.
     id : str
         The comment or the suggestion.
-    n : int
-        The reply's place among the record's replies (`Reply.n`).
+    key : str
+        The reply's own id (`Reply.id`).
     by : str
         Who takes it back, who must have written it.
 
     Raises
     ------
     Refused
-        `no-such-record` where the record holds no such reply standing, or it is not `by`'s.
+        `no-such-record` where the record holds no reply of that id, or it is not `by`'s.
     """
     with door.lock(quilt):
         logs = read(quilt)
         r: Comment | Suggestion | None = logs.comments.get(id) or logs.suggestions.get(id)
-        if r is None or not any(x.n == n and x.by == by for x in r.thread):
+        filed = logs.replies.get(id, {}).get(key) if REPLY_ID.fullmatch(key) else None
+        if r is None or filed is None or filed.by != by:
             raise Refused("no-such-record", "this thread holds no such reply of yours")
+        if not any(x.id == key for x in r.thread):
+            return
         task = logs.answering(id)
-        door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "withdrawn", by), "reply": n})  # fmt: skip
+        door.append(quilt / (COMMENTS if isinstance(r, Comment) else SUGGESTIONS), {**_event(id, "withdrawn", by), REPLY: key})  # fmt: skip
         if task is not None and read(quilt).answering(id) is None:
             door.append(quilt / TASKS, _event(task.id, "dropped", by))
 

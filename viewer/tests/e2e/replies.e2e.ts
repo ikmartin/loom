@@ -8,7 +8,7 @@ const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
 const T = '2026-12-05T10:00:00+00:00';
 const TEXT = 'Let \\(X\\) be a stack over a field.';
-type Reply = { by: string; name?: string; time: string; body: string; n: number };
+type Reply = { by: string; name?: string; time: string; body: string; id: string };
 type Box = [number, number, number, number, number];
 type Rec = { id: string; kind: 'comment' | 'suggestion'; by: string; thread: Reply[]; boxes: Box[]; dropped?: boolean };
 
@@ -16,6 +16,8 @@ type Rec = { id: string; kind: 'comment' | 'suggestion'; by: string; thread: Rep
 async function threaded(page: Page, next: (change: object) => void, held: Rec[]) {
 	const state = { records: 1 };
 	const sent: Record<string, Record<string, unknown>[]> = {};
+	/** Whether the next reply is filed and its answer lost, the page not told that the records changed. */
+	const lost = { next: false };
 	const spoken = (r: Rec) => r.by !== 'person' || r.thread.some((x) => x.by !== 'person');
 	const task = (r: Rec) => (r.thread.at(-1)?.by === 'person' && spoken(r) && !r.dropped ? `t-${r.id.slice(2)}` : null);
 	const spot = (r: Rec) => ({ id: r.id, by: r.by, time: T, body: 'Which stack?', state: 'placed', result: 1, span: [11, 18], now: 'a stack', boxes: r.boxes, thread: r.thread, answering: task(r) });
@@ -41,16 +43,21 @@ async function threaded(page: Page, next: (change: object) => void, held: Rec[])
 	});
 	await page.route('**/api/{reply,unreply,resolve,drop}', (route: Route) => {
 		const path = new URL(route.request().url()).pathname;
-		const body = route.request().postDataJSON() as { id: string; body?: string; reply?: number };
+		const body = route.request().postDataJSON() as { id: string; body?: string; reply: string };
 		(sent[path] ??= []).push(body);
 		const r = held.find((x) => x.id === body.id || task(x) === body.id)!;
 		let answer: object = {};
 		if (path === '/api/reply') {
-			const reply = { by: 'person', time: T, body: String(body.body), n: r.thread.length ? Math.max(...r.thread.map((x) => x.n)) + 1 : 0 };
-			r.thread.push(reply);
+			const was = r.thread.find((x) => x.id === body.reply);
+			const reply = was ?? { by: 'person', time: T, body: String(body.body), id: body.reply };
+			if (!was) r.thread.push(reply);
 			r.dropped = false;
 			answer = { task: task(r), reply };
-		} else if (path === '/api/unreply') r.thread = r.thread.filter((x) => x.n !== body.reply);
+			if (lost.next) {
+				lost.next = false;
+				return route.abort();
+			}
+		} else if (path === '/api/unreply') r.thread = r.thread.filter((x) => x.id !== body.reply);
 		else if (path === '/api/drop') r.dropped = true;
 		next({ records: ++state.records });
 		return route.fulfill({ status: path === '/api/reply' ? 201 : 200, json: answer });
@@ -58,10 +65,10 @@ async function threaded(page: Page, next: (change: object) => void, held: Rec[])
 	/** An agent answers in record `id`'s thread, as `loom comment --reply` does, heard by the page as the records' version moving on. */
 	const answers = (id: string, body: string) => {
 		const r = held.find((x) => x.id === id)!;
-		r.thread.push({ by: 'agent', time: T, body, n: r.thread.length });
+		r.thread.push({ by: 'agent', time: T, body, id: `r-agent${r.thread.length}` });
 		next({ records: ++state.records });
 	};
-	return { sent, answers };
+	return { sent, answers, lost, tells: () => next({ records: ++state.records }) };
 }
 
 async function open(page: Page, held: Rec[], size = { width: 1440, height: 900 }) {
@@ -126,7 +133,7 @@ test('a card no one has replied to gains only Reply among its acts, whose field 
 	await first.getByRole('button', { name: 'Send' }).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Send this reply (⌘Enter)');
 	await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
-	await expect.poll(() => sent['/api/reply']).toEqual([{ id: 'm-aaaaaaaa', body: 'Meant for the first only' }]);
+	await expect.poll(() => sent['/api/reply']).toEqual([{ id: 'm-aaaaaaaa', body: 'Meant for the first only', reply: expect.stringMatching(/^r-[a-z2-7]{8}$/) }]);
 	await expect(first.locator('.answer')).toContainText('you · 2026-12-05');
 	await expect(first.locator('.answer')).toContainText('Meant for the first only');
 	await expect(first.getByRole('button', { name: 'Undo' })).toBeVisible();
@@ -135,7 +142,7 @@ test('a card no one has replied to gains only Reply among its acts, whose field 
 	expect(await box(page, '.card[data-record="m-aaaaaaaa"] .actions button:has-text("Resolve")')).toEqual(held);
 	// Undo takes it back and puts its words in the field again, Send where Undo was
 	await first.getByRole('button', { name: 'Undo' }).click();
-	await expect.poll(() => sent['/api/unreply']).toEqual([{ id: 'm-aaaaaaaa', reply: 0 }]);
+	await expect.poll(() => sent['/api/unreply']).toEqual([{ id: 'm-aaaaaaaa', reply: sent['/api/reply'][0].reply }]);
 	await expect(first.getByRole('textbox', { name: 'your reply' })).toHaveValue('Meant for the first only');
 	expect(await box(page, '.card[data-record="m-aaaaaaaa"] .answer button')).toEqual(send);
 	await expect(first).not.toContainText('Left for an agent to answer.');
@@ -143,7 +150,7 @@ test('a card no one has replied to gains only Reply among its acts, whose field 
 });
 
 test('an agent’s answer waits while the pointer rests on the card, and shows once it leaves', async ({ page }) => {
-	const { errors, answers } = await open(page, [comment('m-aaaaaaaa', 640, [{ by: 'person', time: T, body: 'Which one?', n: 0 }])]);
+	const { errors, answers } = await open(page, [comment('m-aaaaaaaa', 640, [{ by: 'person', time: T, body: 'Which one?', id: 'r-aaaaaaaa' }])]);
 	const card = page.locator('.card[data-record="m-aaaaaaaa"]');
 	const mark = await box(page, '.mark[data-record="m-aaaaaaaa"]');
 	await page.mouse.click(mark.x + 20, mark.y + mark.height / 2);
@@ -169,7 +176,7 @@ for (const size of [
 	{ width: 720, height: 900 }
 ]) {
 	test(`a long thread shows its last two replies, unfolds the rest in place, and keeps the card inside the window at ${size.width}`, async ({ page }) => {
-		const thread = Array.from({ length: 8 }, (_, n) => ({ by: n % 2 ? 'agent' : 'person', time: T, body: `Reply ${n + 1}: ${'a longer line of words to fill the card, '.repeat(3)}`, n }));
+		const thread = Array.from({ length: 8 }, (_, n) => ({ by: n % 2 ? 'agent' : 'person', time: T, body: `Reply ${n + 1}: ${'a longer line of words to fill the card, '.repeat(3)}`, id: `r-aaaaaaa${'abcdefgh'[n]}` }));
 		const { errors } = await open(page, [comment('m-aaaaaaaa', 200, thread)], size);
 		// the window's foot just under the words
 		const scroller = page.locator('.reader.pages');
@@ -204,7 +211,7 @@ for (const size of [
 
 test('Review keeps a suggestion replied to under Waiting for you, with Keep and Discard, its task beside it, and a comment replied to under Waiting for an agent', async ({ page }) => {
 	const edit: Rec = { id: 's-aaaaaaaa', kind: 'suggestion', by: 'agent', thread: [], boxes: [[1, 72, 590, 300, 640]] };
-	const { errors, sent } = await open(page, [edit, comment('m-cccccccc', 440, [{ by: 'person', time: T, body: 'Which one?', n: 0 }, { by: 'agent', time: T, body: 'Then say so.', n: 1 }])]);
+	const { errors, sent } = await open(page, [edit, comment('m-cccccccc', 440, [{ by: 'person', time: T, body: 'Which one?', id: 'r-aaaaaaaa' }, { by: 'agent', time: T, body: 'Then say so.', id: 'r-bbbbbbbb' }])]);
 	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
 	const note = page.locator('.item[data-id="m-cccccccc"]');
 	await expect(note.locator('.gist')).toHaveText('An agent replied: Then say so.');
@@ -214,7 +221,7 @@ test('Review keeps a suggestion replied to under Waiting for you, with Keep and 
 	await row.getByRole('button', { name: 'Reply', exact: true }).click();
 	await row.getByRole('textbox', { name: 'your reply' }).fill('Why name it?');
 	await row.getByRole('button', { name: 'Send' }).click();
-	await expect.poll(() => sent['/api/reply']).toEqual([{ id: 's-aaaaaaaa', body: 'Why name it?' }]);
+	await expect.poll(() => sent['/api/reply']).toEqual([{ id: 's-aaaaaaaa', body: 'Why name it?', reply: expect.stringMatching(/^r-[a-z2-7]{8}$/) }]);
 	await expect(row.getByRole('button', { name: 'Undo' })).toBeVisible();
 	await expect(row.locator('.acts button')).toHaveText(['Keep', 'Discard']);
 	await page.mouse.move(5, 5);
@@ -238,5 +245,52 @@ test('Review keeps a suggestion replied to under Waiting for you, with Keep and 
 	await expect(task.locator('.gist')).toHaveText('You replied: Done; resolve it?');
 	await task.getByRole('button', { name: 'Drop' }).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again');
+	expect(errors).toEqual([]);
+});
+
+test('a reply whose answer is lost is filed once: sent again under the same id, or shown as sent once the page hears of it; and words changed since go as a reply of their own', async ({ page }) => {
+	const held = [comment('m-aaaaaaaa', 640)];
+	const { errors, sent, lost, tells } = await open(page, held);
+	const at = await box(page, '.mark[data-record="m-aaaaaaaa"]');
+	await page.mouse.click(at.x + 20, at.y + at.height / 2);
+	const card = page.locator('.card[data-record="m-aaaaaaaa"]');
+	const field = card.getByRole('textbox', { name: 'your reply' });
+	const said = () => held[0].thread.map((x) => x.body);
+	/** Open the field, type `words` and Send, the answer lost. */
+	const loses = async (words: string) => {
+		await card.getByRole('button', { name: 'Reply' }).click();
+		await page.keyboard.type(words);
+		lost.next = true;
+		await card.getByRole('button', { name: 'Send' }).click();
+		await expect(card).toContainText('loom serve did not answer.');
+		await expect(field).toHaveValue(words);
+	};
+	await loses('One');
+	await card.getByRole('button', { name: 'Send' }).click();
+	await expect(field).toHaveCount(0);
+	expect(said()).toEqual(['One']);
+	expect(new Set(sent['/api/reply'].map((x) => x.reply)).size).toBe(1);
+	// taken back and sent again, it is another reply
+	await card.getByRole('button', { name: 'Undo' }).click();
+	await card.getByRole('button', { name: 'Send' }).click();
+	await expect(field).toHaveCount(0);
+	expect(said()).toEqual(['One']);
+
+	await page.keyboard.press('Escape');
+	await page.mouse.click(at.x + 20, at.y + at.height / 2);
+	await loses('Two');
+	tells();
+	await expect(card.locator('.answer')).toContainText('Two');
+	await expect(field).toHaveCount(0);
+	expect(said()).toEqual(['One', 'Two']);
+
+	await page.keyboard.press('Escape');
+	await page.mouse.click(at.x + 20, at.y + at.height / 2);
+	await loses('Three');
+	await field.press('End');
+	await page.keyboard.type(' and four');
+	await card.getByRole('button', { name: 'Send' }).click();
+	await expect(card.locator('.answer')).toContainText('Three and four');
+	expect(said()).toEqual(['One', 'Two', 'Three', 'Three and four']);
 	expect(errors).toEqual([]);
 });

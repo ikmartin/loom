@@ -368,24 +368,29 @@ def test_the_person_takes_a_reply_back_which_leaves_the_thread_and_drops_the_tas
     ids = q.ids  # type: ignore[attr-defined]
     first = records.reply(q.root, ids["agent"], "Why three?", by="person")
     assert records.reply(q.root, ids["agent"], "Or four?", by="person") == ""
-    records.withdraw(q.root, ids["agent"], 1, by="person")  # the second: the first still waits for an answer
+    one, two = (r.id for r in records.read(q.root).comments[ids["agent"]].thread)
+    records.withdraw(q.root, ids["agent"], two, by="person")  # the second: the first still waits for an answer
     read = records.read(q.root)
-    assert [(r.n, r.body) for r in read.comments[ids["agent"]].thread] == [(0, "Why three?")]
+    assert [(r.id, r.body) for r in read.comments[ids["agent"]].thread] == [(one, "Why three?")]
     assert read.answering(ids["agent"]) is read.tasks[first]
     records.withdraw(
-        q.root, ids["agent"], 0, by="person"
+        q.root, ids["agent"], one, by="person"
     )  # the one that asked: its task is dropped, the comment back with the person
     read = records.read(q.root)
     assert read.comments[ids["agent"]].thread == () and read.tasks[first].dropped
     assert [i["kind"] for i in q.listed() if ids["agent"] in (i["id"], i.get("record"))] == ["comment"]
-    for n, by in ((0, "person"), (5, "person")):  # withdrawn already, and never made
+    before = (q.root / records.COMMENTS).read_bytes()
+    records.withdraw(q.root, ids["agent"], one, by="person")  # asked again, its answer lost: taken back already
+    assert (q.root / records.COMMENTS).read_bytes() == before
+    for key in ("r-aaaaaaaa", "0"):  # never made, and no reply's id
         with pytest.raises(Refused, match="no such reply of yours"):
-            records.withdraw(q.root, ids["agent"], n, by=by)
+            records.withdraw(q.root, ids["agent"], key, by="person")
     records.reply(q.root, ids["agent"], "Three.", by="agent")
+    [theirs] = records.read(q.root).comments[ids["agent"]].thread
     with pytest.raises(Refused, match="no such reply of yours"):
-        records.withdraw(q.root, ids["agent"], 2, by="person")  # an agent's
+        records.withdraw(q.root, ids["agent"], theirs.id, by="person")  # an agent's
     again = records.reply(q.root, ids["agent"], "Thanks.", by="person")
-    assert [r.n for r in records.read(q.root).comments[ids["agent"]].thread] == [2, 3] and again
+    assert [r.body for r in records.read(q.root).comments[ids["agent"]].thread] == ["Three.", "Thanks."] and again
     with open(q.root / records.COMMENTS, "a") as log:
         log.write(
             json.dumps({"id": ids["agent"], "event": "withdrawn", "time": "t", "by": "person", "reply": 9}) + "\n"
@@ -420,14 +425,14 @@ def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and
         )
         assert post({"id": ids["agent"], "body": " "})[1]["error"] == "says-nothing"
         assert post({"id": ids["agent"]})[0] == 400 and post({"id": "m-aaaaaaaa", "body": "?"})[0] == 404
-        assert said["reply"]["n"] == 0
+        key = said["reply"]["id"]
         back = _post(
-            port, "/api/unreply", json.dumps({"id": ids["mine"], "reply": 0}).encode(), f"http://127.0.0.1:{port}"
+            port, "/api/unreply", json.dumps({"id": ids["mine"], "reply": key}).encode(), f"http://127.0.0.1:{port}"
         )
         assert back[0] == 200 and records.read(q.root).comments[ids["mine"]].thread == ()
         shown = {n["id"]: n for n in json.loads(_get(port, "/api/records?document=main.tex")[2])["comments"]}
         said = shown[ids["agent"]]["thread"]
-        assert [(r["by"], r["body"]) for r in said] == [("person", "Why three?")] and set(said[0]) == {"by", "time", "body", "name", "n", "called", "closed"}  # fmt: skip
+        assert [(r["by"], r["body"]) for r in said] == [("person", "Why three?")] and set(said[0]) == {"by", "time", "body", "name", "id", "called", "closed"}  # fmt: skip
         assert shown[ids["agent"]]["answering"] == made["task"] and shown[ids["mine"]]["answering"] is None
     finally:
         server.shutdown()

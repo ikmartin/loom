@@ -3,7 +3,7 @@
 	import { untrack } from 'svelte';
 	import type { Reply } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
-	import { replies } from './replies.svelte';
+	import { replies, replyId } from './replies.svelte';
 	import Tex from './Tex.svelte';
 	import { docs, who } from './words/docs';
 
@@ -38,14 +38,14 @@
 		/** Whether the thread offers Reply itself, under the replies, where no row of acts holds it. */
 		toggle?: boolean;
 		/** Send a reply; the reply as filed, null where loom refused it. */
-		onreply?: (text: string) => Promise<Reply | null>;
-		/** Take reply `n` back; true once loom has. */
-		onundo?: (n: number) => Promise<boolean>;
+		onreply?: (text: string, key: string) => Promise<Reply | null>;
+		/** Take the reply `key` back; true once loom has. */
+		onundo?: (key: string) => Promise<boolean>;
 	} = $props();
 
 	let shown = $state.raw<Reply[]>(untrack(() => thread));
 	let sent = $state<Reply | null>(null);
-	let gone = $state<number[]>([]);
+	let gone = $state<string[]>([]);
 	let unfolded = $state(false);
 	let field: HTMLTextAreaElement | undefined = $state();
 
@@ -58,7 +58,7 @@
 	});
 
 	/** The replies shown: those standing, the one just sent apart, as it stands in the field's place. */
-	const all = $derived(shown.filter((r) => r.n !== sent?.n && !gone.includes(r.n)));
+	const all = $derived(shown.filter((r) => r.id !== sent?.id && !gone.includes(r.id)));
 	const seen = $derived(unfolded || all.length <= 2 ? all : all.slice(-2));
 	const signed = (r: Reply) => words.by(`${who(r.by, r.name, r.called)}${r.closed ? ` ${words.closed}` : ''}`, r.time);
 	const sends = $derived(closed ? words.sendAgain : words.send);
@@ -66,17 +66,30 @@
 	async function send(): Promise<void> {
 		const text = replies.drafts[id] ?? '';
 		if (!text.trim() || busy || !onreply) return;
-		const got = await onreply(text);
-		if (!got) return;
-		sent = got;
+		let got = await onreply(text, (replies.keys[id] ??= replyId()));
+		// an earlier Send of this draft was filed, its answer lost and its words changed since: what stands in the field goes as a reply of its own
+		if (got && got.body !== text) got = await onreply(text, (replies.keys[id] = replyId()));
+		if (got) filed(got);
+	}
+
+	/** Loom has filed the draft as `r`: it stands in the field's place, or, where more was typed since, in the thread, what stands in the field a draft of its own. */
+	function filed(r: Reply): void {
+		delete replies.keys[id];
+		if ((replies.drafts[id] ?? '') !== r.body) return;
+		sent = r;
 		delete replies.drafts[id];
 		replies.open[id] = false;
 	}
+	// a reply whose answer was lost is in the thread loom gives next
+	$effect(() => {
+		const mine = thread.find((r) => r.id === replies.keys[id]);
+		if (mine && !busy) untrack(() => filed(mine));
+	});
 
 	async function undo(): Promise<void> {
 		const was = sent;
-		if (!was || busy || !onundo || !(await onundo(was.n))) return;
-		gone = [...gone, was.n];
+		if (!was || busy || !onundo || !(await onundo(was.id))) return;
+		gone = [...gone, was.id];
 		sent = null;
 		replies.drafts[id] = was.body;
 		replies.open[id] = true;
@@ -93,7 +106,7 @@
 			<button class="earlier" use:hovercard={{ text: words.earlierHint, place, delay: QUICK }} onclick={() => (unfolded = true)}>{words.earlier(all.length - seen.length)}</button>
 		{/if}
 		<ol class="thread" aria-label={words.thread}>
-			{#each seen as r (r.n)}
+			{#each seen as r (r.id)}
 				<li><span class="who">{signed(r)}</span><Tex tex={r.body} /></li>
 			{/each}
 		</ol>

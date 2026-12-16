@@ -13,26 +13,28 @@ const comments = () => [
 	{ kind: 'comment', id: 'm-bbbbbbbb', by: 'agent', called: 'referee', agents: true, body: 'Cite the source.', thread: [], boxes: [] as number[][], ...where, state: 'whole', at: { page: 1, y: 400 } },
 	{ kind: 'comment', id: 'm-cccccccc', by: 'agent', called: '', agents: true, body: 'A comma is missing.', thread: [] as object[], boxes: [[1, 260, 590, 330, 640]], ...where }
 ];
-const closed = { ...comments()[1], id: 'm-dddddddd', body: 'The bound is off by one.', done: 'resolved', decided: T, closing: { by: 'agent', called: 'fixer', name: '', time: T, body: 'Corrected the bound.', n: 0 } };
+const closed = { ...comments()[1], id: 'm-dddddddd', body: 'The bound is off by one.', done: 'resolved', decided: T, closing: { by: 'agent', called: 'fixer', name: '', time: T, body: 'Corrected the bound.', id: '' } };
 
 async function open(page: Page) {
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
 	let list = comments();
 	let decided: object[] = [closed];
 	let version = 1;
+	let lost = false;
 	const sent: object[] = [];
 	const unlisted = { 'cold.tex': { agents: 2, resolved: 3 } };
 	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { ...waits(list, decided), unplaced: { 'cold.tex': 5 }, unlisted } }));
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: list, closed: Object.fromEntries(decided.map((d) => [(d as { id: string }).id, (d as { closing: object }).closing])), suggestions: [], problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/{reply,reopen}', (route: Route) => {
-		const { id, body } = route.request().postDataJSON() as { id: string; body: string };
+		const { id, body, reply } = route.request().postDataJSON() as { id: string; body: string; reply: string };
 		sent.push(route.request().postDataJSON() as object);
-		const said = { by: 'person', name: '', called: '', time: T, body, n: 0 };
+		const said = { by: 'person', name: '', called: '', time: T, body, id: reply };
 		const back = decided.find((d) => (d as { id: string }).id === id) as typeof closed | undefined;
-		if (back) (decided = decided.filter((d) => d !== back)), (list = [...list, { ...back, agents: false, closing: undefined, thread: [{ ...back.closing, closed: true, n: -1 }, ...(body ? [said] : [])] } as never]);
+		if (back) (decided = decided.filter((d) => d !== back)), (list = [...list, { ...back, agents: false, closing: undefined, thread: [{ ...back.closing, closed: true, id: 'closed-0' }, ...(body ? [said] : [])] } as never]);
 		else list = list.map((c) => (c.id === id ? { ...c, agents: false, thread: [said] } : c));
 		server.next({ records: ++version });
+		if (lost) return (lost = false), route.abort();
 		return route.fulfill({ status: 201, json: { reply: said } });
 	});
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -47,7 +49,9 @@ async function open(page: Page) {
 	};
 	/** An agent files one more for agents, on the same words as the person's and filed after it. */
 	const files = () => ((list = [...list, { ...comments()[0], id: 'm-eeeeeeee', agents: true, body: 'A smaller matter.', boxes: [[1, 80, 592, 120, 630]] }]), server.next({ records: ++version }));
-	return { sent, resolves, files };
+	/** The answer to the next reply never reaches the page. */
+	const loses = () => (lost = true);
+	return { sent, resolves, files, loses };
 }
 const ids = (page: Page) => page.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id));
 
@@ -153,7 +157,7 @@ test('a comment an agent resolves while the person writes on it keeps its card a
 	await expect(card.getByRole('textbox')).toHaveValue('Leave it out.');
 	await page.mouse.move(5, 5);
 	await card.getByRole('button', { name: 'Reopen and send' }).click();
-	expect(sent).toEqual([{ id: 'm-cccccccc', body: 'Leave it out.', reopen: true }]);
+	expect(sent).toEqual([{ id: 'm-cccccccc', body: 'Leave it out.', reply: expect.stringMatching(/^r-[a-z2-7]{8}$/), reopen: true }]);
 	await expect(card).not.toContainText('while you had it open');
 	await page.mouse.move(5, 5); // a thread waits while the pointer is on its card
 	await expect(card).toContainText('agent calling itself “fixer” resolved it · 2026-12-15');
@@ -177,6 +181,24 @@ test('a row of Review the person writes on stays, their words with it, once an a
 		await expect(row.getByRole('textbox')).toHaveValue('Leave it out.');
 		await row.getByRole('button', { name: 'Reopen and send' }).click();
 		await expect(row.getByRole('textbox')).toHaveCount(0);
-		expect(sent.pop()).toEqual({ id, body: 'Leave it out.', reopen: true });
+		expect(sent.pop()).toEqual({ id, body: 'Leave it out.', reply: expect.stringMatching(/^r-[a-z2-7]{8}$/), reopen: true });
 	}
+});
+
+test('a reply that reopened a comment, its answer lost, shows as sent once the page hears of it, and is sent once', async ({ page }) => {
+	const { resolves, sent, loses } = await open(page);
+	const at = (await page.locator('.mark[data-record="m-cccccccc"]').boundingBox())!;
+	await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+	const card = page.getByRole('dialog', { name: 'comment' });
+	await card.getByRole('button', { name: 'Reply' }).click();
+	await page.keyboard.type('Leave it out.');
+	resolves('m-cccccccc');
+	await expect(card).toContainText('while you had it open');
+	loses();
+	await card.getByRole('button', { name: 'Reopen and send' }).click();
+	await expect(card.locator('.answer')).toContainText('Leave it out.');
+	await expect(card.getByRole('button', { name: 'Undo' })).toBeVisible();
+	await expect(card.getByRole('textbox')).toHaveCount(0);
+	await expect(card).not.toContainText('while you had it open');
+	expect(sent.length).toBe(1);
 });

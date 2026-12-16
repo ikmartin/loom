@@ -1252,20 +1252,17 @@ def dressed(page: bytes) -> bytes:
 
 
 def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """A POST to one of `RECORDS`, as the person: a comment or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]` of `asked["document"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result's Lean confirmed as both stand, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`), kept and asked in the document named; a reply `asked["body"]` in the thread of the record `asked["id"]` (`/api/reply`), a resolved comment reopened in the same act where `asked["reopen"]`, answered with the reply as filed and the task it asked of an agent (`task`, None for none), or the reply `asked["reply"]` taken back (`/api/unreply`); or one of `ACTS` on the record, task or confirmation `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
+    """A POST to one of `RECORDS`, as the person: a comment or suggestion filed on the result `asked["result"]` (an id in `/api/report` of the PDF version `asked["v"]` of `asked["document"]`), on its proof `asked["proof"]` where given, or on paragraph `asked["paragraph"]` of that PDF's prose; or that result's Lean confirmed as both stand, unless it changed since that PDF; or a suggestion `asked["id"]` kept or undone, or asked of an agent to redo (`/api/redo`), kept and asked in the document named; a reply `asked["body"]` in the thread of the record `asked["id"]` (`/api/reply`), a resolved comment reopened in the same act where `asked["reopen"]`, filed once under its own id `asked["reply"]`, which the page makes and sends again with each try, and answered with the reply as filed and the task it asked of an agent (`task`, None for none), or the reply `asked["reply"]` taken back (`/api/unreply`); or one of `ACTS` on the record, task or confirmation `asked["id"]`; the status and the answer, `{"error": code, "message": why}` where refused."""
     quilt = session.quilt
     try:
         if path == "/api/undo":
             return HTTPStatus.OK, {"act": records.undo(quilt, str(asked["id"]), by=PERSON)}
         if path == "/api/reply":
-            task = records.reply(
-                quilt, str(asked["id"]), str(asked["body"]), by=PERSON, reopen=asked.get("reopen") is True
-            )
-            logs = records.read(quilt)
-            r = logs.comments.get(str(asked["id"])) or logs.suggestions[str(asked["id"])]
-            return HTTPStatus.CREATED, {"task": task or None, "reply": asdict(r.thread[-1])}
+            key, rid = str(asked.get("reply") or door.draw("r", set())), str(asked["id"])
+            task = records.reply(quilt, rid, str(asked["body"]), by=PERSON, reopen=asked.get("reopen") is True, key=key)
+            return HTTPStatus.CREATED, {"task": task or None, "reply": asdict(records.read(quilt).replies[rid][key])}
         if path == "/api/unreply":
-            records.withdraw(quilt, str(asked["id"]), int(asked["reply"]), by=PERSON)
+            records.withdraw(quilt, str(asked["id"]), str(asked["reply"]), by=PERSON)
             return HTTPStatus.OK, {}
         if path == "/api/withdraw":
             confirmations.withdraw(quilt, str(asked["id"]), by=PERSON)
