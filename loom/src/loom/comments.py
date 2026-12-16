@@ -63,7 +63,7 @@ def _order(now: Compiled | None, spot: Spot | None) -> tuple[bool, int, int, int
 
 
 def _one(c: Comment, now: Compiled | None, spot: Spot | None, there: bool) -> str:
-    """One comment: its id and place, the words it stands on, what it says, its replies, and whether the person reopened it."""
+    """One comment: its id and place, the words it stands on, what it says, its thread, and who reopened it."""
     u = now.unit(spot.statement) if now is not None and spot is not None else None
     was = "a paragraph" if c.on.env == "prose" else f"a {c.on.env}{f' ({c.on.label})' if c.on.label else ''}"
     quote = _block("filed on the words", c.quote) if c.quote else []
@@ -89,11 +89,11 @@ def _one(c: Comment, now: Compiled | None, spot: Spot | None, there: bool) -> st
         head, lines = f"{c.document}: it has lost its place, as what it stood on, {was}, {why}", quote
     lines += _block(f"{_who(c.by, c.name, c.called)}, {day(c.time)}", c.body or "(no words, a highlight)")
     for r in c.thread:
-        lines += _block(f"{_who(r.by, r.name, r.called)} replied, {day(r.time)}", r.body)
-    if past := c.closing:
         lines += _block(
-            f"reopened since {_who(past.by, past.name, past.called)} resolved it, {day(past.time)}", past.body
+            f"{_who(r.by, r.name, r.called)} {'resolved it' if r.closed else 'replied'}, {day(r.time)}", r.body
         )
+    if c.reopened is not None:
+        lines += _block(f"reopened by {_who(c.reopened.by, c.reopened.name, '')}, {day(c.reopened.time)}", "")
     return "\n".join([f"{c.id}  {head}", *lines])
 
 
