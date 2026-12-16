@@ -209,17 +209,17 @@ def test_a_line_loom_could_not_take_back_is_said_and_goes_with_the_next_choice(t
 
 
 def test_a_role_loom_cannot_read_keeps_its_line_and_is_said_to_opt_out_whatever_the_choice(tmp_path: Path) -> None:
-    for turn in ("omitClaudeMd: true # I agree", "omitClaudeMd: true\nmodel: b"):  # a comment of theirs, a key twice
+    line = "omitClaudeMd: true"
+    # a comment of theirs after it, a key twice, the description gone
+    for was, turn in ((line, f"{line} # I agree"), (line, f"{line}\nmodel: b"), ("description: Reads.\n", "")):
         q = _quilt(tmp_path, "except")
         _tick(q, False)
-        data = (q / ROLE).read_text().replace("omitClaudeMd: true", turn)
+        data = (q / ROLE).read_text().replace(was, turn)
         (q / ROLE).write_text(data)
         for choice in ("every", "every", "request", "every"):
             _choose(q, choice)
             (role,) = roles.listed(q)
-            assert (
-                role["why"] and role["line"] == "omitClaudeMd: true" and role["out"] and (q / ROLE).read_text() == data
-            )
+            assert role["why"] and role["line"] == line and role["out"] and (q / ROLE).read_text() == data
         (q / roles.RECORD).unlink()
     # a line of the person's own, and a file of whom nothing says so
     for front, out in (("omitClaudeMd: yes", True), ("model: a\nmodel: b", False)):

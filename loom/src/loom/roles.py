@@ -236,7 +236,9 @@ def _mute(front: _Front) -> bool:
 
     if "disallowedTools" in front.keys and re.search(r"\bSkill\b", said("disallowedTools")):
         return True
-    return "tools" in front.keys and not re.search(r"\bSkill\b|(?<![^\s\[,\"'])\*(?![^\s\],\"'])|^\s*[&!|>{]", said("tools"))
+    return "tools" in front.keys and not re.search(
+        r"\bSkill\b|(?<![^\s\[,\"'])\*(?![^\s\],\"'])|^\s*[&!|>{]", said("tools")
+    )
 
 
 def _click(front: _Front, key: str, wrote: dict[str, str] | None) -> tuple[bool, Splice]:
@@ -346,7 +348,7 @@ def _write(quilt: Path, rel: str, was: str, splice: Splice | None, record: dict[
     path = quilt / RECORD
     before = path.read_text(encoding="utf-8") if path.exists() else ""
     lines = [f"{json.dumps(r, ensure_ascii=False)}: {json.dumps(w, ensure_ascii=False)}" for r, w in sorted(record.items()) if w]  # fmt: skip
-    after = "{\n" + ",\n".join(lines) + "\n}\n"
+    after = "{\n" + ",\n".join(lines) + "\n}\n" if lines else "{}\n"
     if after != before:
         person.put(path, before, after)
     try:
