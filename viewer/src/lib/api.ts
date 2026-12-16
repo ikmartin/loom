@@ -147,8 +147,8 @@ export async function openInApp(path: string, get: typeof fetch = fetch): Promis
 /** Where a record's words print: the page, then left, bottom, right and top in PDF points. */
 export type Box = [number, number, number, number, number];
 
-/** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, its words, and its place among the record's replies, those taken back counted (`n`), which names it to take it back; an agent's, what it calls itself (`called`). A comment's resolution by an agent is given so too, its words the reason. */
-export type Reply = { by: string; name?: string; called?: string; time: string; body: string; n: number };
+/** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, its words, and its place among the record's replies, those taken back counted (`n`), which names it to take it back; an agent's, what it calls itself (`called`). A comment's resolution by an agent is given so too, its words the reason, and stands in the thread so once the comment is open in spite of it (`closed`, its `n` below zero). */
+export type Reply = { by: string; name?: string; called?: string; time: string; body: string; n: number; closed?: boolean };
 
 /** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one, or what an agent calls itself, `called`), the variant it carries by its id ('' for none), its `thread` of replies, oldest first, with the task left for an agent to answer the person's last (`answering`, null for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print; on a Markdown or Org file, where nothing prints, the characters of the file its block and its words stand at (`block`, `place`), null where they stand nowhere now. */
 type Spot = { block?: [number, number] | null; place?: [number, number] | null; id: string; by: string; name?: string; called?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
@@ -165,8 +165,8 @@ export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' 
 /** A result a statement uses: its head and its source. */
 export type Used = { head: string; text: string };
 
-/** `/api/records`: the document's comments and suggestions on one PDF, and each result whose `\lean` names its Lean. */
-export type Records = { comments: Comment[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[]; digest?: string };
+/** `/api/records`: the document's comments and suggestions on one PDF, each comment an agent resolved by its id with that resolution (`closed`), and each result whose `\lean` names its Lean. */
+export type Records = { comments: Comment[]; closed?: Record<string, Reply>; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[]; digest?: string };
 
 /** The records of PDF `version` of `document`, throwing once a newer compile has replaced it; or, with no version, those of a Markdown or Org file as it stands, its `digest` saying of which text. */
 export async function records(document: string, version: number | null = null, get: typeof fetch = fetch): Promise<Records> {
@@ -234,8 +234,8 @@ export type Item = {
 	decided?: string;
 };
 
-/** Everything that waits for the person on every document, what they decided in the last seven days, the version of each document's PDF they were read against with what it prints for each label and citation key (`pdfs`), and how many records stand on each document no compile here has placed (`unplaced`). */
-export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; unplaced?: Record<string, number>; gone?: Record<string, number> };
+/** Everything that waits for the person on every document, what they decided in the last seven days, the version of each document's PDF they were read against with what it prints for each label and citation key (`pdfs`), and how many records stand on each document no compile here has placed (`unplaced`) and on each the quilt no longer has (`gone`), with how many of those are for agents and how many comments agents resolved there lately (`unlisted`). */
+export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; unplaced?: Record<string, number>; gone?: Record<string, number>; unlisted?: Record<string, { agents: number; resolved: number }> };
 
 /** What waits, as `loom serve` lists it now. */
 export async function waiting(get: typeof fetch = fetch): Promise<Waiting> {

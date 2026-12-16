@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve, waits } from './stand-in';
 
-// Comments filed for agents (V062), against a stand-in for `loom serve` (`stand-in.ts`): Review keeps them out of what waits for the person, counts them beside it and lists them apart; what an agent resolved stands in Decided with who and why; on the page they are marked quieter, counted beside the stepper, which takes them in when asked, and one the person replies to is theirs
+// Comments filed for agents (V062), against a stand-in for `loom serve` (`stand-in.ts`): Review keeps them out of what waits for the person, counts them beside it and lists them apart; what an agent resolved stands in Decided with who and why; on the page they are marked quieter, counted beside the stepper, which takes them in when asked, a click on words both kinds stand on opens the person's, one the person replies to is theirs, and one an agent resolves while they write on it keeps what they wrote
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -19,20 +19,35 @@ async function open(page: Page) {
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
 	let list = comments();
 	let decided: object[] = [closed];
-	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: waits(list, decided) }));
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: list, suggestions: [], problems: [] } }));
+	let version = 1;
+	const sent: object[] = [];
+	const unlisted = { 'cold.tex': { agents: 2, resolved: 3 } };
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { ...waits(list, decided), unplaced: { 'cold.tex': 5 }, unlisted } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: list, closed: Object.fromEntries(decided.map((d) => [(d as { id: string }).id, (d as { closing: object }).closing])), suggestions: [], problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/{reply,reopen}', (route: Route) => {
 		const { id, body } = route.request().postDataJSON() as { id: string; body: string };
+		sent.push(route.request().postDataJSON() as object);
 		const said = { by: 'person', name: '', called: '', time: T, body, n: 0 };
-		if (route.request().url().endsWith('/reopen')) (decided = []), (list = [...list, { ...closed, kind: 'comment' } as never]);
+		const back = decided.find((d) => (d as { id: string }).id === id) as typeof closed | undefined;
+		if (back) (decided = decided.filter((d) => d !== back)), (list = [...list, { ...back, agents: false, closing: undefined, thread: [{ ...back.closing, closed: true, n: -1 }, ...(body ? [said] : [])] } as never]);
 		else list = list.map((c) => (c.id === id ? { ...c, agents: false, thread: [said] } : c));
-		server.next({ records: list.length + decided.length + 10 });
+		server.next({ records: ++version });
 		return route.fulfill({ status: 201, json: { reply: said } });
 	});
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/');
 	await expect(page.locator('.page[data-page="1"] .mark')).toHaveCount(3);
+	/** An agent resolves comment `id` meanwhile. */
+	const resolves = (id: string) => {
+		const c = list.find((x) => x.id === id)!;
+		list = list.filter((x) => x !== c);
+		decided = [{ ...c, done: 'resolved', decided: T, closing: { ...closed.closing, body: 'Nothing to do.' } }, ...decided];
+		server.next({ records: ++version });
+	};
+	/** An agent files one more for agents, on the same words as the person's and filed after it. */
+	const files = () => ((list = [...list, { ...comments()[0], id: 'm-eeeeeeee', agents: true, body: 'A smaller matter.', boxes: [[1, 80, 592, 120, 630]] }]), server.next({ records: ++version }));
+	return { sent, resolves, files };
 }
 const ids = (page: Page) => page.locator('.item').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id));
 
@@ -52,21 +67,30 @@ test('Review keeps the comments for agents out of what waits for the person, wit
 
 	await queues.getByRole('button', { name: /^Decided/ }).click();
 	const row = page.locator('.item[data-id="m-dddddddd"]');
-	await expect(row.locator('.gist')).toHaveText('Resolved by an agent calling itself “fixer”: Corrected the bound.');
+	await expect(row.locator('.gist')).toHaveText('The bound is off by one. Resolved by an agent calling itself “fixer”: Corrected the bound.');
+	await expect(page.locator('.only').first()).toHaveText('3 more comments were resolved by agents on cold.tex, not compiled here or no document of the quilt now, and not listed.');
+	await page.getByRole('button', { name: 'Leave out the 1 agents resolved' }).click();
+	await expect(row).toHaveCount(0);
+	await page.getByRole('button', { name: 'Show what agents resolved too' }).click();
 	await row.getByRole('button', { name: 'Show what it stands on' }).click();
 	await expect(row.locator('.body')).toContainText('The bound is off by one.');
 	await expect(row.locator('.body')).toContainText('Resolved by an agent calling itself “fixer”: Corrected the bound.');
 	await row.getByRole('button', { name: 'Reopen' }).click();
-	await expect(theirs).toHaveText('Comments for agents3');
+	await expect(row).toContainText('Reopened. It is yours now: no agent resolves it.');
+	await expect(theirs).toHaveText('Comments for agents2');
+	await queues.getByRole('button', { name: /^Comments to answer/ }).click();
+	expect(await ids(page)).toEqual(['m-aaaaaaaa', 'm-dddddddd']);
+	await expect(row.locator('.thread')).toContainText('agent calling itself “fixer” resolved it · 2026-12-15Corrected the bound.');
+	await expect(page.locator('.only').last()).toContainText('cold.tex (5, 2 for agents) has comments or suggestions loom has not placed');
 });
 
 test('on the page a comment for agents is marked quieter, counted beside the stepper, which takes it in when asked, and is the person’s once they reply', async ({ page }) => {
 	await open(page);
 	const marks = page.locator('.page[data-page="1"] .mark');
 	await expect(page.locator('.mark.quiet')).toHaveCount(2);
-	const drawn = (id: string) => page.locator(`.mark[data-record="${id}"]`).evaluate((el) => getComputedStyle(el).background);
-	expect(await drawn('m-aaaaaaaa')).not.toContain('repeating-linear-gradient');
-	for (const id of ['m-bbbbbbbb', 'm-cccccccc']) expect(await drawn(id)).toContain('repeating-linear-gradient'); // on its statement whole, and on words
+	const drawn = (id: string) => page.locator(`.mark[data-record="${id}"]`).evaluate((el) => getComputedStyle(el).borderBottom);
+	expect(await drawn('m-aaaaaaaa')).not.toContain('dotted');
+	for (const id of ['m-bbbbbbbb', 'm-cccccccc']) expect(await drawn(id)).toContain('2px dotted'); // on its statement whole, and on words
 
 	const bar = page.getByRole('toolbar', { name: 'reader' });
 	const card = page.getByRole('dialog', { name: 'comment' });
@@ -105,4 +129,54 @@ test('on the page a comment for agents is marked quieter, counted beside the ste
 	await expect(page.locator('.mark.quiet')).toHaveCount(1);
 	await expect(bar.getByRole('button', { name: /^1 more comment here is for agents/ })).toHaveText('+1');
 	await expect(card).not.toContainText('Filed for an agent to settle');
+});
+
+test('a click on words the person’s comment and one for agents both stand on opens the person’s', async ({ page }) => {
+	const { files } = await open(page);
+	files();
+	await expect(page.locator('.page[data-page="1"] .mark')).toHaveCount(4);
+	const at = (await page.locator('.mark[data-record="m-eeeeeeee"]').boundingBox())!;
+	await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+	await expect(page.getByRole('dialog', { name: 'comment' })).toContainText('Is this true?');
+});
+
+test('a comment an agent resolves while the person writes on it keeps its card and their words, says who resolved it and why, and Reopen and send does both at once', async ({ page }) => {
+	const { resolves, sent } = await open(page);
+	const at = (await page.locator('.mark[data-record="m-cccccccc"]').boundingBox())!;
+	await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+	const card = page.getByRole('dialog', { name: 'comment' });
+	await card.getByRole('button', { name: 'Reply' }).click();
+	await page.keyboard.type('Leave it');
+	resolves('m-cccccccc');
+	await expect(card).toContainText('Agent calling itself “fixer” resolved this while you had it open: Nothing to do.');
+	await page.keyboard.type(' out.');
+	await expect(card.getByRole('textbox')).toHaveValue('Leave it out.');
+	await page.mouse.move(5, 5);
+	await card.getByRole('button', { name: 'Reopen and send' }).click();
+	expect(sent).toEqual([{ id: 'm-cccccccc', body: 'Leave it out.', reopen: true }]);
+	await expect(card).not.toContainText('while you had it open');
+	await page.mouse.move(5, 5); // a thread waits while the pointer is on its card
+	await expect(card).toContainText('agent calling itself “fixer” resolved it · 2026-12-15');
+	await expect(card).toContainText('Leave it out.');
+	await expect(page.locator('.mark[data-record="m-cccccccc"]:not(.quiet)')).toHaveCount(1);
+});
+
+test('a row of Review the person writes on stays, their words with it, once an agent resolves its comment, the pointer on it or off', async ({ page }) => {
+	const { resolves, sent } = await open(page);
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
+	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /^Comments for agents/ }).click();
+	for (const [id, off] of [['m-cccccccc', false], ['m-bbbbbbbb', true]] as const) {
+		const row = page.locator(`.item[data-id="${id}"]`);
+		await row.getByRole('button', { name: 'Show what it stands on' }).click();
+		await row.getByRole('button', { name: 'Reply' }).click();
+		await page.keyboard.type('Leave it');
+		if (off) await page.mouse.move(5, 5);
+		resolves(id);
+		await expect(row).toContainText('Resolved by an agent calling itself “fixer”: Nothing to do.');
+		await page.keyboard.type(' out.');
+		await expect(row.getByRole('textbox')).toHaveValue('Leave it out.');
+		await row.getByRole('button', { name: 'Reopen and send' }).click();
+		await expect(row.getByRole('textbox')).toHaveCount(0);
+		expect(sent.pop()).toEqual({ id, body: 'Leave it out.', reopen: true });
+	}
 });

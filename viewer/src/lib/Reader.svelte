@@ -39,7 +39,7 @@
 	import { boxesOf, pieces, reveal, written } from './passages';
 	import { describe, KEYS } from './leader';
 	import Jump from './Jump.svelte';
-	import { anchorOf, HEAD, marksOf, ordered, PAD, type Mark } from './marks';
+	import { anchorOf, classes, HEAD, marksOf, ordered, PAD, type Mark } from './marks';
 	import { vars } from './looks';
 	import { boxes } from './outline';
 	import Page from './Page.svelte';
@@ -73,7 +73,7 @@
 	/** The narrowest pane, in pixels, the review copy stands beside the paper in. */
 	const BESIDE = 900;
 
-	type Done = 'kept' | 'discarded' | 'resolved' | 'deleted' | 'undone';
+	type Done = 'kept' | 'discarded' | 'resolved' | 'deleted' | 'undone' | 'closed';
 
 	let { tab, on, now, connected, listing = null }: { tab: DocsTab; on: boolean; now: State | null; connected: boolean; listing?: Listing | null } = $props();
 	/** How the document stands, as `loom serve` says it; null before it has, and for any other file. */
@@ -105,7 +105,7 @@
 	let over = $state<number | null>(null);
 	let leaving: ReturnType<typeof setTimeout> | undefined;
 	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it, or a note's page drawn after it, places it again. */
-	let decided = $state.raw(new Map<string, { done: Done; comment?: Comment; suggestion?: Suggestion; marks: Mark[]; on: number | null }>());
+	let decided = $state.raw(new Map<string, { done: Done; comment?: Comment; suggestion?: Suggestion; marks: Mark[]; on: number | null; closing?: Reply }>());
 	let previewing = $state<string | null>(null);
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
@@ -408,6 +408,14 @@
 		};
 	}
 
+	/** Keep the card held open on a comment an agent resolved, as `got` says, so that what the person was reading or writing on it stays, with who resolved it and why. */
+	function closedUnder(got: Records): void {
+		const id = held;
+		const closing = id && got.closed?.[id];
+		const comment = closing && !decided.has(id) ? recs?.comments.find((n) => n.id === id) : undefined;
+		if (id && closing && comment) decided = new Map(decided).set(id, { done: 'closed', comment, marks: marks.filter((m) => m.id === id), on: shown, closing });
+	}
+
 	/** The records of the PDF on screen, marked on it. */
 	async function refresh(version = shown): Promise<void> {
 		if (note) {
@@ -419,6 +427,7 @@
 		if (version === null || (doc?.pdf != null && version !== doc.pdf)) return;
 		const got = await recordsOf(tab.path, version).catch(() => null);
 		if (!got || version !== shown) return;
+		closedUnder(got);
 		recs = got;
 		if (got.comments.length || got.suggestions.length) preload();
 		// an undone Keep is placed again by the compile after it: from then on its card is the edit as it stands
@@ -478,6 +487,7 @@
 			const words = r.place ? boxesOf(all, r.place, scroller) : [];
 			return { ...r, boxes: (words.length || !r.place || !head ? words : [head]).map((q) => [1, q.left, -q.bottom, q.right, -q.top]), at: head ? { page: 1, y: -head.bottom + HEAD.below + 1 } : null };
 		};
+		closedUnder(got);
 		recs = { ...got, comments: got.comments.map(spot), suggestions: got.suggestions.map(spot) };
 		const [view, box, column] = [scroller.getBoundingClientRect(), sheet.getBoundingClientRect(), sheet.querySelector('.line > [data-at]') ?? sheet];
 		const [inner, pad] = [column.getBoundingClientRect(), Number.parseFloat(getComputedStyle(column).paddingLeft)];
@@ -507,7 +517,7 @@
 		if (!id) return null;
 		if (id.startsWith('lean:')) return { id, confirming: Number(id.slice(5)) };
 		const was = decided.get(id);
-		if (was) return { id, comment: was.comment ?? null, suggestion: was.suggestion ?? null, done: was.done };
+		if (was) return { id, comment: was.comment ?? null, suggestion: was.suggestion ?? null, done: was.done, closing: was.closing };
 		const comment = recs?.comments.find((n) => n.id === id);
 		const suggestion = recs?.suggestions.find((s) => s.id === id && (s.state === 'placed' || s.state === 'stale'));
 		return comment || suggestion ? { id, comment: comment ?? null, suggestion: suggestion ?? null, done: null } : null;
@@ -559,12 +569,13 @@
 		if (tab.document && card?.suggestion?.state === 'placed' && !card.done && connected) untrack(() => void ensureCopy());
 	});
 
-	/** The smallest of the elements `selector` finds on the pointer's page that the pointer is in, hidden ones aside. */
+	/** The smallest of the elements `selector` finds on the pointer's page that the pointer is in, hidden ones aside; a comment for agents only where nothing else is, so it never keeps the person from one of theirs. */
 	function under(e: PointerEvent, selector: string): HTMLElement | null {
 		const hits = [...((note ? scroller : (e.target as HTMLElement).closest('.page'))?.querySelectorAll<HTMLElement>(selector) ?? [])]
 			.map((el) => ({ el, r: el.getBoundingClientRect() }))
 			.filter(({ r }) => r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
-		hits.sort((a, b) => a.r.width * a.r.height - b.r.width * b.r.height);
+		const quiet = (x: { el: HTMLElement }) => Number(x.el.classList.contains('quiet'));
+		hits.sort((a, b) => quiet(a) - quiet(b) || a.r.width * a.r.height - b.r.width * b.r.height);
 		return hits[0]?.el ?? null;
 	}
 
@@ -832,13 +843,14 @@
 		if (previewing === id) previewing = null;
 	}
 
-	/** Reply in record `id`'s thread from its card; the reply as filed, null where refused. */
+	/** Reply in record `id`'s thread from its card, reopening the comment in the same act where an agent resolved it under the person; the reply as filed, null where refused. */
 	async function reply(id: string, body: string): Promise<Reply | null> {
 		busy = id;
-		const answer = await send('/api/reply', { id, body });
+		const answer = await send('/api/reply', { id, body, ...(decided.get(id)?.done === 'closed' ? { reopen: true } : {}) });
 		busy = null;
 		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 		if (answer.ok) await refresh();
+		if (answer.ok && decided.has(id)) decided = new Map([...decided].filter(([d]) => d !== id));
 		return answer.ok ? (answer.body.reply as Reply) : null;
 	}
 
@@ -1082,6 +1094,7 @@
 					comment={card.comment}
 					suggestion={card.suggestion}
 					done={card.done}
+					closing={card.closing}
 					busy={busy === id}
 					refused={refusals[id] || null}
 					previewing={previewing === id}
@@ -1140,7 +1153,7 @@
 	<div class="laid">
 		{#each marksOf(drawn, outlined, shared.settings.variants) as m, i (i)}
 			<!-- nothing where the block its words stand in is scrolled off them -->
-			{#if m.right - m.left > 2 * PAD}<div class="mark {m.kind} look-{m.look.style}" class:quiet={m.quiet} data-record={m.id} style={`${vars(m.look)}; left:${m.left}px; top:${-m.top}px; width:${m.right - m.left}px; height:${m.top - m.bottom}px`}></div>{/if}
+			{#if m.right - m.left > 2 * PAD}<div class={classes(m)} data-record={m.id} style={`${vars(m.look)}; left:${m.left}px; top:${-m.top}px; width:${m.right - m.left}px; height:${m.top - m.bottom}px`}></div>{/if}
 		{/each}
 	</div>
 	{@render standing()}

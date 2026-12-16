@@ -20,6 +20,7 @@
 		comment = null,
 		suggestion = null,
 		done = null,
+		closing = null,
 		refused = null,
 		busy = false,
 		previewing = false,
@@ -44,8 +45,9 @@
 	}: {
 		comment?: Comment | null;
 		suggestion?: Suggestion | null;
-		/** What the person did on this card, still on screen: `kept`, `discarded`, `resolved`, `deleted`, or `undone` until the compile places the edit again. */
-		done?: 'kept' | 'discarded' | 'resolved' | 'deleted' | 'undone' | null;
+		/** What the person did on this card, still on screen: `kept`, `discarded`, `resolved`, `deleted`, `undone` until the compile places the edit again, or `closed`, what an agent did under it: resolved the comment, as `closing` says. */
+		done?: 'kept' | 'discarded' | 'resolved' | 'deleted' | 'undone' | 'closed' | null;
+		closing?: Reply | null;
 		refused?: string | null;
 		busy?: boolean;
 		previewing?: boolean;
@@ -106,7 +108,7 @@
 {/snippet}
 
 {#snippet talk(r: Comment | Suggestion)}
-	{#key r.id}<Thread id={r.id} thread={r.thread} waiting={!!r.answering} {busy} {place} hold={inside} takes={!done} onreply={onreply} onundo={onunreply} />{/key}
+	{#key r.id}<Thread id={r.id} thread={r.thread} waiting={!!r.answering} {busy} {place} hold={inside} takes={!done || done === 'closed'} closed={done === 'closed'} onreply={onreply} onundo={onunreply} />{/key}
 {/snippet}
 
 {#snippet act(label: string, hint: string, onclick: (() => void) | undefined, primary = false)}
@@ -123,11 +125,12 @@
 		{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
 		<div class="actions">
-			{#if done}<span class="said">{done === 'deleted' ? words.deleted : words.resolved}</span>{:else}<span class="lead">{@render reply(comment.id)}</span>{/if}
-			{@render slot([words.resolve, words.reopen], done === 'resolved' ? [words.reopen, words.reopenHint, onreopen] : done ? null : [words.resolve, words.resolveHint, onresolve])}
+			{#if done && done !== 'closed'}<span class="said">{done === 'deleted' ? words.deleted : words.resolved}</span>{:else}<span class="lead">{@render reply(comment.id)}</span>{/if}
+			{@render slot([words.resolve, words.reopen], done === 'resolved' || done === 'closed' ? [words.reopen, comment.agents ? words.reopenMineHint : words.reopenHint, onreopen] : done ? null : [words.resolve, words.resolveHint, onresolve])}
 			{@render slot([words.delete, words.undo], done === 'deleted' ? [words.undo, words.undeleteHint, onreopen] : done ? null : [words.delete, words.deleteHint, ondelete])}
 		</div>
 		{@render talk(comment)}
+		{#if done === 'closed' && closing}<p class="agents" role="status">{words.closedBy(who(closing.by, closing.name, closing.called))} <Tex tex={closing.body} /></p>{/if}
 	</div>
 {:else if suggestion}
 	{@const stale = !done && suggestion.state === 'stale'}

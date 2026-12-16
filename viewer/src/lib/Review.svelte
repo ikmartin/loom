@@ -5,6 +5,7 @@
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
 	import { isNote, named } from './documents';
+	import { replies } from './replies.svelte';
 	import { scan } from './scan.svelte';
 	import { ui } from './ui.svelte';
 	import { QUEUES, review as words, type Queue } from './words/review';
@@ -38,7 +39,15 @@
 	async function load(): Promise<void> {
 		const got = await waiting().catch(() => null);
 		if (!got) return;
+		keep(got);
 		incoming = got;
+	}
+
+	/** Keep the row the person is writing a reply on, and their words with it, where `got` says an agent resolved its comment, the pointer over the list or not: pinned before the list is read, so its field never goes. */
+	function keep(got: Waiting): void {
+		const at = deciding ? -1 : all.findIndex((i) => i.id === opened);
+		const closing = at >= 0 && replies.open[all[at].id] && !pinOf(all[at].id)?.done ? got.decided.find((i) => i.id === opened)?.closing : undefined;
+		if (closing) pins = new Map(pins).set(key(all[at].id), { item: { ...all[at], closing }, before: all[at - 1]?.id ?? null, after: all[at + 1]?.id ?? null, done: 'closed', pressed: '', trail: [], queue: ui.queue });
 	}
 
 	/** Whether an item stands in the document the list is narrowed to, or the list is not. */
@@ -46,7 +55,7 @@
 	const waits = $derived((incoming?.items ?? []).filter(within));
 	/** How many of the tasks waiting for an agent are the library's, and how many answer a reply of the person's. */
 	const works = $derived(waits.filter((i) => i.asks && i.asks !== 'reply').length);
-	const replies = $derived(waits.filter((i) => i.asks === 'reply').length);
+	const answers = $derived(waits.filter((i) => i.asks === 'reply').length);
 	// what the column counts: each queue's items, and each document's among what waits for the person
 	$effect(() => {
 		if (!incoming) return;
@@ -59,7 +68,12 @@
 	});
 	const several = $derived(ui.papers.length > 1);
 	const titles = $derived(named(ui.papers.map((p) => p.path)));
-	const left = (of: Record<string, number> = {}) => Object.entries(of).filter(([d]) => !ui.narrowed || d === ui.narrowed);
+	const left = (of: Record<string, number> = {}) => Object.entries(of).filter(([d]) => !ui.narrowed || d === ui.narrowed).map(([d, n]): [string, number, number] => [d, n, incoming?.unlisted?.[d]?.agents ?? 0]);
+	/** Each document Decided can list none of, with how many comments agents resolved there lately. */
+	const elsewhere = $derived(Object.entries(incoming?.unlisted ?? {}).filter(([d, n]) => n.resolved && (!ui.narrowed || d === ui.narrowed)).map(([d, n]): [string, number] => [d, n.resolved]));
+	/** Whether Decided leaves out what agents resolved; and how many of those it holds. */
+	let own = $state(false);
+	const theirs = $derived((incoming?.decided ?? []).filter((i) => i.closing && within(i)).length);
 	const unplaced = $derived(left(incoming?.unplaced));
 	const gone = $derived(left(incoming?.gone));
 
@@ -77,6 +91,12 @@
 			if (k.startsWith('all:') && (live(pin) || (pin.done === 'undone' && placed))) next.delete(k);
 		}
 		pins = next;
+	});
+
+	// one reopened so stands in its own list, as the person's, once another is chosen
+	$effect(() => {
+		void ui.queue;
+		untrack(() => (pins = new Map([...pins].filter(([k, p]) => deciding || p.done !== 'yours' || !k.startsWith('all:')))));
 	});
 
 	/** A row's pin, by the list it stands in: what waits, or what was decided. */
@@ -99,7 +119,7 @@
 		}
 		return out;
 	});
-	const rows = $derived(all.filter((i) => within(i) && (deciding || pinOf(i.id)?.queue === ui.queue || (ui.queue === 'all' ? mine(queueOf(i)) : queueOf(i) === ui.queue))));
+	const rows = $derived(all.filter((i) => within(i) && (deciding ? !(own && i.closing) : pinOf(i.id)?.queue === ui.queue || (ui.queue === 'all' ? mine(queueOf(i)) : queueOf(i) === ui.queue))));
 	/** The key of the pin showing a row, by the row's id; its own key where none does. */
 	const keyOf = (id: string) => (pins.has(key(id)) ? key(id) : ([...pins].find(([k, p]) => k.startsWith(key('')) && p.item.id === id)?.[0] ?? key(id)));
 	const pinOf = (id: string) => pins.get(keyOf(id));
@@ -136,7 +156,7 @@
 			redo: ['/api/redo', { document, id: record }],
 			drop: ['/api/drop', { id }],
 			withdraw: ['/api/withdraw', { id: was?.made ?? id }],
-			reply: ['/api/reply', { id: record, body: said }],
+			reply: ['/api/reply', { id: record, body: said, ...(done === 'closed' ? { reopen: true } : {}) }],
 			unreply: ['/api/unreply', { id: record, reply: said }],
 			confirm: ['/api/confirm', { document, v: list?.pdfs[document]?.v, result: item.result }],
 			copy: ['/api/library/copy', { work: item.work?.id, pdf: item.pdf }],
@@ -149,7 +169,7 @@
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return null;
 		const at = all.findIndex((i) => i.id === id);
-		const now = deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = what === 'reopen' && (item.agents || item.closing) ? 'yours' : deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
 		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.n !== said) } : item;
@@ -183,10 +203,12 @@
 	<header>
 		<p class="whole">
 			<span class="yours">{!list ? words.loading : deciding ? words.decided(ui.counts.decided ?? 0) : words.whole(ui.counts)}</span>
-			{#if list && !deciding && words.agents(ui.counts, works, replies)}{' '}<span class="agents">{words.agents(ui.counts, works, replies)}</span>{/if}
+			{#if list && !deciding && words.agents(ui.counts, works, answers)}{' '}<span class="agents">{words.agents(ui.counts, works, answers)}</span>{/if}
 		</p>
 		{#if ui.narrowed || (ui.queue !== 'all' && !deciding)}<p class="only">{words.only(ui.queue === 'all' || deciding ? '' : words.queues[ui.queue], ui.narrowed)}</p>{/if}
 		{#if unplaced.length && !deciding}<p class="only">{words.unplaced(unplaced)}</p>{/if}
+		{#if elsewhere.length && deciding}<p class="only">{words.elsewhere(elsewhere)}</p>{/if}
+		{#if theirs && deciding}<p class="only"><button class="own" onclick={() => (own = !own)}>{own ? words.every : words.own(theirs)}</button></p>{/if}
 		{#if gone.length && !deciding}<p class="only">{words.lost(gone)}</p>{/if}
 	</header>
 	<div class="list" role="presentation" onpointerenter={() => (over = true)} onpointerleave={() => ((over = false), incoming && (incoming = { ...incoming }))}>
@@ -250,6 +272,14 @@
 	.agents {
 		color: var(--ink-soft);
 		font-size: 12.5px;
+	}
+	.own {
+		padding: 0;
+		font: inherit;
+		color: var(--link);
+		background: none;
+		border: 0;
+		cursor: pointer;
 	}
 	.only,
 	.none {

@@ -17,6 +17,7 @@
 		place = 'below',
 		hold = false,
 		takes = false,
+		closed = false,
 		toggle = false,
 		onreply,
 		onundo
@@ -32,6 +33,8 @@
 		hold?: boolean;
 		/** Whether the record takes a reply now. */
 		takes?: boolean;
+		/** Whether an agent resolved the comment while the person was on it, so that sending reopens it too. */
+		closed?: boolean;
 		/** Whether the thread offers Reply itself, under the replies, where no row of acts holds it. */
 		toggle?: boolean;
 		/** Send a reply; the reply as filed, null where loom refused it. */
@@ -57,7 +60,8 @@
 	/** The replies shown: those standing, the one just sent apart, as it stands in the field's place. */
 	const all = $derived(shown.filter((r) => r.n !== sent?.n && !gone.includes(r.n)));
 	const seen = $derived(unfolded || all.length <= 2 ? all : all.slice(-2));
-	const signed = (r: Reply) => words.by(who(r.by, r.name, r.called), r.time);
+	const signed = (r: Reply) => words.by(`${who(r.by, r.name, r.called)}${r.closed ? ` ${words.closed}` : ''}`, r.time);
+	const sends = $derived(closed ? words.sendAgain : words.send);
 
 	async function send(): Promise<void> {
 		const text = replies.drafts[id] ?? '';
@@ -80,7 +84,7 @@
 </script>
 
 {#snippet label(said: string)}
-	<span class="sizer" aria-hidden="true">{words.send}</span><span class="sizer" aria-hidden="true">{words.undo}</span><span>{said}</span>
+	<span class="sizer" aria-hidden="true">{sends}</span><span class="sizer" aria-hidden="true">{words.undo}</span><span>{said}</span>
 {/snippet}
 
 {#if all.length}
@@ -115,7 +119,7 @@
 				void send();
 			}}
 		></textarea>
-		<button use:hovercard={{ text: words.sendHint, place, delay: QUICK }} disabled={busy || !(replies.drafts[id] ?? '').trim()} onclick={() => void send()}>{@render label(words.send)}</button>
+		<button use:hovercard={{ text: closed ? words.sendAgainHint : words.sendHint, place, delay: QUICK }} disabled={busy || !(replies.drafts[id] ?? '').trim()} onclick={() => void send()}>{@render label(sends)}</button>
 	</div>
 {:else if takes && toggle}
 	<button class="quiet" use:hovercard={{ text: words.replyHint, place, delay: QUICK }} onclick={() => (replies.open[id] = true)}>{words.reply}</button>

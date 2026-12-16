@@ -261,12 +261,19 @@ export const docs = {
 		send: 'Send',
 		sendHint: 'Send this reply (⌘Enter)',
 		unreplyHint: 'Take this reply back out of the thread, and from any agent it was left for',
+		/** Beside its author, a resolution of an agent's the comment stands open in spite of. */
+		closed: 'resolved it',
+		/** On a card an agent resolved the comment of while the person was on it: who did, before why; and Send, which reopens it. */
+		closedBy: (who: string) => `${who[0].toUpperCase()}${who.slice(1)} resolved this while you had it open:`,
+		sendAgain: 'Reopen and send',
+		sendAgainHint: 'Reopen the comment, as yours, and send this reply (⌘Enter)',
 		earlier: (n: number) => `${n} earlier ${n === 1 ? 'reply' : 'replies'}`,
 		earlierHint: 'Show the earlier replies here, above the last two',
 		answering: 'Left for an agent to answer. Tell one “do the tasks I left you in loom”.',
 		/** Taking back a Discard or a Resolve. */
 		reopen: 'Reopen',
 		reopenHint: 'Bring it back, as it was before',
+		reopenMineHint: 'Bring it back as yours, which no agent resolves',
 		/** Why loom refused, by its code; the server's own message otherwise. */
 		refused: (code: string | undefined, message: string | undefined) =>
 			({

@@ -12,7 +12,7 @@
 	}
 
 	/** What takes each act back, by what was done. */
-	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', deleted: 'undo', resolved: 'reopen', confirmed: 'withdraw', asked: 'drop', dropped: 'redo', aside: 'unaside' };
+	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', deleted: 'undo', resolved: 'reopen', closed: 'reopen', confirmed: 'withdraw', asked: 'drop', dropped: 'redo', aside: 'unaside' };
 </script>
 
 <script lang="ts">
@@ -74,7 +74,7 @@
 	const hint = (a: string) => (a === 'drop' && item.asks === 'reply' ? words.hints.dropReply : words.hints[a]);
 	/** The last reply, which a comment's gist and a reply's task show in place of their words. */
 	const last = $derived(about === 'comment' || item.asks === 'reply' ? item.thread?.at(-1) : undefined);
-	/** An agent's resolution, whose reason a comment under Decided shows in place of its gist, and at the foot of what it opens to. */
+	/** An agent's resolution, whose reason a comment under Decided shows after its words, and at the foot of what it opens to. */
 	const closing = $derived(item.closing);
 	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
 	/** A library's task dropped is asked again from its work in the Library, not from here. */
@@ -93,14 +93,14 @@
 
 {#snippet talk()}
 	{@const mine = item.kind === 'comment' || item.kind === 'suggestion'}
-	<div class="talk"><Thread id={item.record ?? item.id} thread={item.thread ?? []} {busy} toggle takes={mine && !done && !moved} {onreply} onundo={onunreply} /></div>
+	<div class="talk"><Thread id={item.record ?? item.id} thread={item.thread ?? []} {busy} toggle takes={mine && (!done || done === 'closed') && !moved} closed={done === 'closed'} {onreply} onundo={onunreply} /></div>
 {/snippet}
 
 {#snippet undo(a: string)}
 	<button use:hovercard={{ text: hint(a), delay: QUICK }} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
 {/snippet}
 
-<article class="item" class:open class:done={!!done && done !== 'asked' && done !== 'dropped'} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
+<article class="item" class:open class:done={!!done && done !== 'asked' && done !== 'dropped' && done !== 'closed'} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
 	<div class="row">
 		<button class="icon-button" aria-expanded={open} title={open ? words.fold : words.unfold} aria-label={open ? words.fold : words.unfold} onclick={ontoggle}>
 			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
@@ -127,9 +127,10 @@
 	{#if !open}
 		<div class="gist">
 			{#if closing}
+				<Tex tex={item.body || item.quote || ''} /><br />
 				<span class="label">{words.closed(closing.called)}</span> <Tex tex={closing.body} />
 			{:else if last}
-				<span class="label">{words.replied(last.by, last.called)}</span> <Tex tex={last.body} />
+				<span class="label">{last.closed ? words.closed(last.called) : words.replied(last.by, last.called)}</span> <Tex tex={last.body} />
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />
 			{:else if item.kind === 'pdf'}

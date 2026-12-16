@@ -12,6 +12,9 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 /** Words joined as a sentence joins them: `a`, `a and b`, `a, b and c`. */
 const joined = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
+/** A document with how many open comments and suggestions stand on it, and how many of those are for agents. */
+const counted = ([d, n, agents]: [string, number, number]) => `${d} (${n}${agents ? `, ${agents === n ? '' : `${agents} `}for agents` : ''})`;
+
 /** Who filed a record, as a row names them. */
 const who = (by: string, called = '') => (by === 'person' ? 'yours' : signed(by, '', called));
 
@@ -37,7 +40,7 @@ export const review = {
 		comments: 'Open comments an agent left, or replied to, unless your reply in one is left for an agent to answer. Reply to, resolve or delete each. A comment only you have written in never waits for you.',
 		todos: 'Results with a \\todo in their statement or a proof, which the source itself holds. Finish each in the source.',
 		tasks: 'Work you asked of an agent that none has finished. Nothing here needs you.',
-		agents: 'Open comments an agent filed for agents to settle among themselves. Nothing here needs you; reply to one, and it is yours. You may resolve or delete any.',
+		agents: 'Open comments an agent filed for agents to settle. None waits for you, unless an agent misjudged whose it is: look them over, and reply to one to make it yours. You may resolve or delete any.',
 		decided: 'What you decided in the last seven days, and the comments agents resolved among themselves, each with why, newest first. Any of it can be taken back here.'
 	} as Record<Queue, string>,
 	/** The sentence atop the list, stating the whole before the list breaks it down; then, beside it, what waits for an agent and how many comments are for agents, '' for nothing. */
@@ -85,12 +88,16 @@ export const review = {
 	},
 	/** Under the sentence, while a queue other than Everything is chosen, named as the column names it, or one document; '' for neither. */
 	only: (queue: string, document = '') => (queue ? `Showing ${queue}${document ? ` in ${document} alone` : ''}.` : `Showing only ${document}.`),
-	/** Beside it, the documents whose records no compile here has placed, each with how many stand on it: they are listed once it is opened. */
-	unplaced: (of: [string, number][]) =>
-		`${joined(of.map(([d, n]) => `${d} (${n})`))} ${of.length === 1 ? 'has' : 'have'} comments or suggestions loom has not placed, as it has not compiled ${of.length === 1 ? 'it' : 'them'} here. Open ${of.length === 1 ? 'it' : 'each'} in Docs once to list them.`,
+	/** Beside it, the documents whose records no compile here has placed, each with how many stand on it and how many of those are for agents: they are listed once it is opened. */
+	unplaced: (of: [string, number, number][]) =>
+		`${joined(of.map(counted))} ${of.length === 1 ? 'has' : 'have'} comments or suggestions loom has not placed, as it has not compiled ${of.length === 1 ? 'it' : 'them'} here. Open ${of.length === 1 ? 'it' : 'each'} in Docs once to list them.`,
 	/** Beside it, the names records stand on that no document of the quilt has now, each with how many. */
-	lost: (of: [string, number][]) =>
-		`${joined(of.map(([d, n]) => `${d} (${n})`))} ${of.length === 1 ? 'is no document' : 'are no documents'} of this quilt now: renamed, moved or deleted. The comments and suggestions on ${of.length === 1 ? 'it' : 'them'} are kept, and are listed again once a document has that name.`,
+	lost: (of: [string, number, number][]) =>
+		`${joined(of.map(counted))} ${of.length === 1 ? 'is no document' : 'are no documents'} of this quilt now: renamed, moved or deleted. The comments and suggestions on ${of.length === 1 ? 'it' : 'them'} are kept, and are listed again once a document has that name.`,
+	/** Under Decided's sentence, how many comments agents resolved lately on documents it cannot list them of, not compiled here or no document now; and the switch between every decision and the person's own. */
+	elsewhere: (of: [string, number][]) => `${count(of.reduce((n, [, k]) => n + k, 0), 'more comment was', 'more comments were')} resolved by agents on ${joined(of.map(([d]) => d))}, not compiled here or no document of the quilt now, and not listed.`,
+	own: (n: number) => `Leave out the ${n} agents resolved`,
+	every: 'Show what agents resolved too',
 	/** Where the chosen queue holds nothing now. */
 	none: 'Nothing here waits now.',
 	/** The view's accessible name, and what shows before loom serve has answered. */
@@ -157,7 +164,7 @@ export const review = {
 		resolve: 'Close the comment; its mark leaves the page',
 		delete: 'Delete the comment; Decided brings it back for seven days',
 		undo: 'Take it back: a kept edit comes back out of the source, and anything else waits again as it did',
-		reopen: 'Open it again, to wait as it did before',
+		reopen: 'Open it again; a comment is yours from then on, and no agent resolves it',
 		redo: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”.',
 		drop: 'Take the task back; the stale edit waits for you again',
 		dropReply: 'Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again',
@@ -177,6 +184,8 @@ export const review = {
 		confirmed: 'Confirmed.',
 		undone: 'Undone. It stands here again once the source compiles.',
 		back: 'Taken back.',
+		closed: 'Resolved by an agent.',
+		yours: 'Reopened. It is yours now: no agent resolves it.',
 		asked: '',
 		dropped: 'Taken back from the agent.',
 		replied: 'Replied; left for an agent to answer.',
