@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import contextlib
 import os
+import posixpath
 import re
 import subprocess
 import sys
 from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple, NotRequired, TypedDict
+from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 from loom.markup import MARKUP
 from loom.widgets import SUFFIXES
@@ -47,6 +48,13 @@ class Bare(TypedDict):
 
     path: str
     empty: bool
+
+
+class Landing(TypedDict):
+    """The file a quilt is set to open on: its quilt-relative `path`, and `why` no tab shows it, None where one does: it is `missing`, `outside` the quilt, `hidden` from the file tree, or of a `kind` no tab shows."""
+
+    path: str
+    why: Literal["missing", "outside", "hidden", "kind"] | None
 
 
 class Refused(Exception):
@@ -202,6 +210,24 @@ def listing(
         if f["opens"] == "part":
             f["read_by"] = [d for d, read in documents.items() if f["path"] in read]
     return out
+
+
+def landing(quilt: Path, named: str, listed: Collection[Listed]) -> Landing | None:
+    """The file `named` by `[viewer] open_on`, against the files the viewer lists; None where it names none.
+
+    Only the page reads it, to choose the tab a quilt opens on: no command, count or search does.
+    """
+    if not named.strip():
+        return None
+    rel, opens = posixpath.normpath(named.strip()), {f["path"]: f["opens"] for f in listed}
+    if opens.get(rel) not in (None, "app"):
+        return Landing(path=rel, why=None)
+    path, root = quilt / rel, os.path.realpath(quilt)
+    if rel.startswith(("/", "~/")) or not Path(os.path.realpath(path)).is_relative_to(root):
+        return Landing(path=rel, why="outside")
+    if not path.exists():
+        return Landing(path=rel, why="missing")
+    return Landing(path=rel, why="kind" if rel in opens or path.is_dir() else "hidden")
 
 
 def open_command(quilt: Path, rel: str, listed: Collection[str], platform: str = sys.platform) -> list[str]:

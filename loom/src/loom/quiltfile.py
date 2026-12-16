@@ -1,6 +1,6 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
@@ -21,10 +21,11 @@ from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
-#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`.
+#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`.
 DEFAULTS: dict[str, dict[str, Any]] = {
     "tex": {"engine": "pdflatex"},
     "notes": {"folder": "notes"},
+    "viewer": {"open_on": ""},
     "library": {"prefix": ""},
     "agents": {"deny": []},
 }

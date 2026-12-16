@@ -618,6 +618,8 @@ def test_tabs_are_kept_for_the_quilt_and_a_page_another_quilt_s_server_left_open
     assert a.post("/api/tabs", quilt=mine, tabs="x" * serve.TABS_SIZE)[0] == 413
     again = viewing(tmp_path / "a")  # served again, on another port
     assert again.get("/api/tabs") == (200, {"docs": ["x.md"]})
+    (tmp_path / "a/quilt.toml").write_text('[viewer]\nopen_on = "x.md"\n', encoding="utf-8")
+    assert again.get("/api/tabs") == (200, {"docs": ["x.md"], "lands": True})
 
 
 # ---------------------------------------------------------------- the queue

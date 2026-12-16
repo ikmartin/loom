@@ -275,6 +275,34 @@ def test_a_file_opens_in_its_application_only_when_listed_and_inert(tmp_path: Pa
     assert refused.value.code == code
 
 
+@pytest.mark.parametrize(
+    ("named", "path", "why"),
+    [
+        ("page.html", "page.html", None),
+        (" ./notes//ideas.md ", "notes/ideas.md", None),
+        ("draft.tex", "draft.tex", None),
+        ("figures/plot.pdf", "figures/plot.pdf", None),
+        ("gone.html", "gone.html", "missing"),
+        ("../outside.html", "../outside.html", "outside"),
+        ("/page.html", "/page.html", "outside"),
+        ("out.html", "out.html", "outside"),
+        (".loom/state", ".loom/state", "hidden"),
+        ("draft.aux", "draft.aux", "hidden"),
+        ("data/table.xlsx", "data/table.xlsx", "kind"),
+        ("notes", "notes", "kind"),
+    ],
+)
+def test_the_file_a_quilt_opens_on_is_one_a_tab_shows_or_says_why_not(
+    tmp_path: Path, named: str, path: str, why: str | None
+) -> None:
+    q = quilt(tmp_path)
+    (tmp_path / "outside.html").write_text("x", encoding="utf-8")
+    (q / "out.html").symlink_to(tmp_path / "outside.html")
+    listed = files.listing(files.shown(q), DRAFT)
+    assert files.landing(q, named, listed) == {"path": path, "why": why}
+    assert files.landing(q, " ", listed) is None
+
+
 def test_the_command_is_open_on_a_mac_xdg_open_on_linux_and_none_elsewhere(tmp_path: Path) -> None:
     q = quilt(tmp_path)
     listed = [f["path"] for f in files.listing(files.shown(q), DRAFT)]

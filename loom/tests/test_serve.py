@@ -609,6 +609,34 @@ def test_serve_serves_a_quilt_without_a_document_and_resolve_refuses_one(
     assert result.exit_code == 2 and "no .tex file in" in result.output
 
 
+def test_the_list_of_files_says_what_the_quilt_opens_on_and_each_run_of_the_server_is_told_from_another(
+    tmp_path: Path, started: Any
+) -> None:
+    """A file set through `/api/quilt` is in `/api/files`' `open_on`, with why no tab shows it once it is gone, and raises the settings' version; `/api/state`'s `run` is one session's own."""
+    session, build = started([GOOD])
+    (build.quilt / "home.html").write_text("<h1>Home</h1>", encoding="utf-8")
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert json.loads(_get(port, "/api/files")[2])["open_on"] is None
+        before = json.loads(_get(port, "/api/state")[2])
+        asked = b'{"viewer": {"open_on": "home.html"}}'
+        status, body = _post(port, "/api/quilt", asked, f"http://127.0.0.1:{port}")
+        assert status == 200 and json.loads(body)["settings"]["viewer"] == {"open_on": "home.html"}
+        assert json.loads(_get(port, "/api/files")[2])["open_on"] == {"path": "home.html", "why": None}
+        deadline = time.monotonic() + 5
+        while session.state()["settings"] == before["settings"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert session.state()["settings"] > before["settings"]
+        (build.quilt / "home.html").unlink()
+        assert json.loads(_get(port, "/api/files")[2])["open_on"] == {"path": "home.html", "why": "missing"}
+        assert session.state()["run"] == before["run"] != serving(build).run
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_a_mark_in_the_tree_denies_a_folder_in_claude_code_s_file_and_compiles_nothing(
     tmp_path: Path, started: Any
 ) -> None:

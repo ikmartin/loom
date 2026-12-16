@@ -208,3 +208,17 @@ def test_without_a_claude_folder_only_a_change_through_loom_makes_the_file(tmp_p
     assert quiltfile.claude(q) == "" and not (q / ".claude").exists()
     quiltfile.save(q, {"tex": {"engine": "xelatex"}})
     assert _claude(q) == ["Edit(/quilt.toml)", "Edit(/.loom/**)", "Edit(/notes/**)"]
+
+
+def test_the_file_the_quilt_opens_on_is_none_until_the_person_names_one_and_no_agent_may(tmp_path: Path) -> None:
+    q = _quilt(tmp_path, "# ours\n[viewer] # what shows first\n")
+    assert quiltfile.read(q).settings["viewer"] == {"open_on": ""}
+    read, _ = quiltfile.save(q, {"viewer": {"open_on": "README.md"}})
+    assert read == person.Read({**quiltfile.DEFAULTS, "viewer": {"open_on": "README.md"}, "variants": variants.DEFAULTS}, [])  # fmt: skip
+    assert (
+        quiltfile.path(q).read_text(encoding="utf-8") == '# ours\n[viewer] # what shows first\nopen_on = "README.md"\n'
+    )
+    assert quiltfile.save(q, {"viewer": {"open_on": ""}})[0].settings["viewer"] == {"open_on": ""}
+    quiltfile.path(q).write_text("[viewer]\nopen_on = 3\n", encoding="utf-8")
+    assert quiltfile.read(q).problems == [("viewer", "viewer.open_on is a string on one line; ignored")]
+    assert quiltfile.keeps(q, quiltfile.path(q)) == "quilt.toml" and "Edit(/quilt.toml)" in _claude(q)
