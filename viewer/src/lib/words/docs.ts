@@ -64,7 +64,7 @@ export const docs = {
 		left: (site: string) => `This page tried to go to ${site}, which a widget’s tab never does. Load it again to bring it back.`,
 		stopped: 'This page kept taking the keyboard from loom, so it was stopped. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page waits for them to rest before it loads again.',
-		moved: 'loom serve started again at another address. Reload this browser tab to run this page.'
+		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.'
 	},
 	pane: {
 		/** A tab's ×, by the file it holds. */

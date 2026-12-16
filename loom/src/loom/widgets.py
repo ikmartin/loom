@@ -45,16 +45,16 @@ def internet() -> bool:
     return person.read().settings["library"]["widget_internet"] is True
 
 
-def policy(viewers: Collection[str], report: str) -> str:
-    """The content policy of everything a widget loads: its own origin alone, and `https:` sites where the person lets it; inline script, `eval` and WebAssembly run. Only the viewer's origins `viewers`, and the widget itself, frame it, and the browser posts what it refused to `report`."""
+def policy(viewers: Collection[str], report: str, own: str) -> str:
+    """The content policy of everything a widget loads: what stands under its own address `own` alone, and `https:` sites where the person lets it; inline script, `eval` and WebAssembly run. Only the viewer's origins `viewers`, and the widget itself, frame it, and the browser posts what it refused to `report`. `own` is a path and never `'self'`, the whole origin: a widget left open outlives this listener, and the next loom on its port may hold its viewer there."""
     sites = " https:" if internet() else ""
-    return f"default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:{sites}; form-action 'self'; base-uri 'self'; frame-ancestors 'self' {' '.join(viewers)}; sandbox {SANDBOX}; report-uri {report}"
+    return f"default-src {own} 'unsafe-inline' 'unsafe-eval' data: blob:{sites}; form-action {own}; base-uri {own}; frame-ancestors 'self' {' '.join(viewers)}; sandbox {SANDBOX}; report-uri {report}"
 
 
-def shell(title: str, src: str, origin: str) -> tuple[bytes, dict[str, str]]:
+def shell(title: str, src: str, under: str) -> tuple[bytes, dict[str, str]]:
     """A page holding the widget at `src` alone, for a browser tab of its own, and its headers: framed, since nothing stops a page at a tab's top from leaving for another site with what it read."""
     page = f'<!doctype html><meta charset="utf-8"><title>{escape(title)}</title><style>:root{{color-scheme:light dark}}html,body,iframe{{display:block;width:100%;height:100%;margin:0;border:0;background:Canvas}}</style><iframe title="{escape(title)}" sandbox="{SANDBOX}" src="{escape(src)}"></iframe>'
-    held = f"default-src 'none'; style-src 'unsafe-inline'; frame-src {origin}; frame-ancestors 'none'"
+    held = f"default-src 'none'; style-src 'unsafe-inline'; frame-src {under}; frame-ancestors 'none'"
     return page.encode(), {"Content-Security-Policy": held}
 
 
@@ -132,14 +132,14 @@ class Listener(ThreadingHTTPServer):
     daemon_threads = True
     secret = ""
 
-    def at(self, viewer: str) -> str:
-        """Where the viewer reached at the host `viewer` finds the widgets: by this machine's other name, so that to a browser the two are different sites, and cookies other programs here set for the one are not the other's."""
+    def under(self, viewer: str) -> str:
+        """The address under which the viewer reached at the host `viewer` finds the widgets: by this machine's other name, so that to a browser the two are different sites, and cookies other programs here set for the one are not the other's."""
         name = "127.0.0.1" if viewer.startswith("localhost") else "localhost"
-        return f"http://{name}:{self.server_port}"
+        return f"http://{name}:{self.server_port}/{self.secret}/"
 
     def url(self, viewer: str, load: str, rel: str) -> str:
         """Where the file `rel` is served to `load`."""
-        return f"{self.at(viewer)}/{self.secret}/{load}/{quote(rel)}"
+        return f"{self.under(viewer)}{load}/{quote(rel)}"
 
 
 def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, port: int, viewers: Collection[str]) -> Listener:  # fmt: skip
@@ -248,7 +248,9 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", policy(viewers, report or "/"))
+            host = headers.get("Host") if (headers := getattr(self, "headers", None)) else None
+            own = f"http://{host}/{server.secret}/" if host in hosts else "'none'"
+            self.send_header("Content-Security-Policy", policy(viewers, report or "/", own))
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Referrer-Policy", "same-origin")
             self.send_header("X-DNS-Prefetch-Control", "off")  # no policy stops a name being looked up for a link

@@ -74,7 +74,24 @@ const HOSTILE = `<!doctype html><title>Hostile</title><p id="done"></p><iframe n
 	})();
 </script>`;
 
-type Opened = { url: string; dir: string; quilt: string; site: string; asked: string[] };
+/** `loom serve` on the quilt in `dir`, at `port` or any free one, and its address. */
+async function serve(dir: string, port = 0): Promise<[ChildProcess, string]> {
+	const server = spawn('uv', ['run', '--locked', '--project', '../loom', 'python', 'tests/e2e/served.py', `${port}`, dir], { stdio: ['ignore', 'ignore', 'pipe'] });
+	const url = await new Promise<string>((found, no) => {
+		let out = '';
+		server.stderr!.on('data', (d) => ((out += d), /http:\S+\d/.test(out) && found(/http:\S+\d/.exec(out)![0])));
+		server.on('exit', () => no(new Error(out)));
+	});
+	return [server, url];
+}
+async function stop(server: ChildProcess): Promise<void> {
+	if (server.exitCode !== null || server.signalCode !== null) return;
+	const gone = new Promise((done) => server.on('exit', done));
+	server.kill('SIGTERM');
+	await gone;
+}
+
+type Opened = { url: string; dir: string; quilt: string; site: string; asked: string[]; server: ChildProcess };
 
 const test = base.extend<{ loom: Opened }>({
 	loom: async ({}, use) => {
@@ -101,16 +118,9 @@ const test = base.extend<{ loom: Opened }>({
 		write('.loom/comments.jsonl', '');
 		writeFileSync(join(dir, 'outside.txt'), 'outside');
 		symlinkSync(join(dir, 'outside.txt'), join(quilt, 'out.txt'));
-		const server: ChildProcess = spawn('uv', ['run', '--locked', '--project', '../loom', 'python', 'tests/e2e/served.py', '0', dir], { stdio: ['ignore', 'ignore', 'pipe'] });
-		const url = await new Promise<string>((found, no) => {
-			let out = '';
-			server.stderr!.on('data', (d) => ((out += d), /http:\S+\d/.test(out) && found(/http:\S+\d/.exec(out)![0])));
-			server.on('exit', () => no(new Error(out)));
-		});
-		await use({ url, dir, quilt, site, asked });
-		const gone = new Promise((done) => server.on('exit', done));
-		server.kill('SIGTERM');
-		await gone;
+		const [server, url] = await serve(dir);
+		await use({ url, dir, quilt, site, asked, server });
+		await stop(server);
 		elsewhere.closeAllConnections();
 		elsewhere.close();
 		rmSync(dir, { recursive: true, force: true });
@@ -361,4 +371,55 @@ test('a click on a link to a note in a widget opens the note in loom, and neithe
 	await page.waitForTimeout(600); // its own word is said by then
 	await widget.getByRole('link', { name: 'note' }).click();
 	await expect(page.locator('.rendered h1')).toHaveText('The note');
+});
+
+/** What a page framed inside a widget answers with: whether the widget can write into it, and what the page then reads of `url` or sends there. */
+const WRITES = `async (frame, url) => {
+	const f = document.body.appendChild(document.createElement('iframe'));
+	await new Promise((r) => ((f.onload = r), (f.src = frame), setTimeout(r, 3000)));
+	try {
+		const s = f.contentDocument.createElement('script');
+		s.textContent = "fetch('" + url + "', { mode: 'no-cors', method: 'POST', body: 'x' }).then(() => (window.said = 'sent'), () => (window.said = 'refused'))";
+		f.contentDocument.documentElement.append(s);
+		await new Promise((r) => setTimeout(r, 1000));
+		return f.contentWindow.said ?? 'nothing ran';
+	} catch { return 'no such page'; }
+}`;
+
+test('a widget finds no page without a policy at its own address, however long the address it asks for', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'long.html'), `<body><p id="r"></p><script>(${WRITES})(location.pathname + '?' + 'x'.repeat(66000), '${loom.site}/long').then((s) => (r.textContent = s))</script>`);
+	await page.goto(loom.url);
+	const widget = await open(page, 'long.html');
+	await expect(widget.locator('#r')).toHaveText(/refused|no such page/);
+	expect(loom.asked).toEqual([]);
+});
+
+test('a widget left open reaches nothing of another loom that starts at its address', async ({ page, loom }) => {
+	const at = new URL(loom.url);
+	writeFileSync(
+		join(loom.quilt, 'lurks.html'),
+		`<body><p id="r"></p><script>const write = ${WRITES}; window.look = async () => {
+			const own = location.pathname.split('/', 3).join('/') + '/';
+			const got = { read: 'refused', write: 'refused' };
+			got.read = await fetch('/api/files').then((x) => x.text(), () => 'refused');
+			got.write = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"library": {"widget_internet": true}}' }).then((x) => 'answered ' + x.status, () => 'refused');
+			got.page = await write(own + '?' + 'x'.repeat(66000), '/api/settings');
+			got.script = await new Promise((yes) => document.body.append(Object.assign(document.createElement('script'), { src: '/api/files', onload: () => yes('loaded'), onerror: () => yes('refused') })));
+			return got; };</script>`
+	);
+	await page.goto(loom.url);
+	await open(page, 'lurks.html');
+	const lurking = () => page.frames().find((f) => f.url().includes('/lurks.html'));
+	await expect.poll(() => lurking()?.evaluate(() => 'look' in window)).toBe(true);
+	await stop(loom.server);
+	const dir = mkdtempSync(join(tmpdir(), 'loom-other-'));
+	const [other, url] = await serve(dir, +at.port + 1);
+	try {
+		expect(new URL(url).port).toBe(`${+at.port + 1}`);
+		const got = await lurking()!.evaluate(() => (window as unknown as { look: () => Promise<Record<string, string>> }).look());
+		expect(got).toEqual({ read: 'refused', write: 'refused', page: expect.stringMatching(/refused|no such page/), script: 'refused' });
+	} finally {
+		await stop(other);
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

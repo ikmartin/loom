@@ -763,7 +763,7 @@ def listen(
                 if who and site == "same-origin":  # a browser's own word, so no other page has loom compile
                     session.attend(who, many.get("open", []), many.get("shown", []), int(at) if at.isdigit() else 0)  # fmt: skip
                 body = session.state(int(since) if since.isdigit() else None)
-                body["widgets"]["at"] = f"{beside.at(host)}/{beside.secret}"
+                body["widgets"]["at"] = beside.under(host).removesuffix("/")
                 session.heard(who)
                 return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
             if url.path in ("/api/pdf", "/api/report"):
@@ -823,7 +823,7 @@ def listen(
                 if {f["path"]: f["opens"] for f in session.listing()}.get(rel) != "widget":
                     return self._send(HTTPStatus.NOT_FOUND, b"no such file in the quilt", "text/plain")
                 src = beside.url(host, "tab", rel) + (state if state[:1] in ("?", "#") else "")
-                alone, held = widgets.shell(PurePosixPath(rel).name, src, beside.at(host))
+                alone, held = widgets.shell(PurePosixPath(rel).name, src, beside.under(host))
                 return self._send(HTTPStatus.OK, alone, "text/html; charset=utf-8", held)
             if url.path == library.PREFIX or url.path.startswith(library.PREFIX + "/"):
                 return self._send(*library.get(session, url.path, query))
@@ -838,9 +838,11 @@ def listen(
             if not file.is_file() or not file.is_relative_to(viewer):
                 file = viewer / "index.html"
             kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-            served = dressed(file.read_bytes(), beside.at(host)) if file == viewer / "index.html" else file.read_bytes()
+            served = (
+                dressed(file.read_bytes(), beside.under(host)) if file == viewer / "index.html" else file.read_bytes()
+            )
             self._send(
-                HTTPStatus.OK, served, kind, {"Content-Security-Policy": f"{policy}; frame-src {beside.at(host)}"}
+                HTTPStatus.OK, served, kind, {"Content-Security-Policy": f"{policy}; frame-src {beside.under(host)}"}
             )
 
         def _post(self) -> None:

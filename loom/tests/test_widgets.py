@@ -169,15 +169,17 @@ def test_the_listener_refuses_a_wrong_name_secret_method_or_asker(served: Served
 
 
 def test_every_answer_carries_the_policy_which_follows_the_person_s_setting(served: Served) -> None:
-    """Its own origin alone while the setting is off, as it starts, and `https:` besides while it is on; a missing file and a refusal carry it too. The viewer may frame the widgets' one origin and no other."""
+    """Its own path alone while the setting is off, as it starts, and `https:` besides while it is on; a missing file and a refusal carry it too. The viewer may frame what stands under the widgets' one path and nothing else."""
 
     def policy(rel: str = "charts/a.html", **how: Any) -> dict[str, str]:
         said = served.get(rel, FRAME, **how)[1]["Content-Security-Policy"]
         return dict(d.strip().partition(" ")[::2] for d in said.split(";"))
 
     off = policy()
-    assert off["default-src"] == "'self' 'unsafe-inline' 'unsafe-eval' data: blob:"
-    assert off["form-action"] == off["base-uri"] == "'self'"
+    own = f"http://127.0.0.1:{served.beside}/{served.secret}/"  # a path, as the next loom at this address may hold its viewer
+    assert off["default-src"] == f"{own} 'unsafe-inline' 'unsafe-eval' data: blob:"
+    assert off["form-action"] == off["base-uri"] == own
+    assert "'self'" not in json.dumps({**off, "frame-ancestors": ""})
     assert off["frame-ancestors"] == f"'self' http://127.0.0.1:{served.port} http://localhost:{served.port}"
     assert off["sandbox"] == "allow-scripts allow-same-origin allow-forms"
     assert off["report-uri"] == f"/{served.secret}/a"
@@ -191,7 +193,7 @@ def test_every_answer_carries_the_policy_which_follows_the_person_s_setting(serv
     for host, other in (("127.0.0.1", "localhost"), ("localhost", "127.0.0.1")):
         for path in ("/", "/app.js"):
             said = served.ask(served.port, path, {"Host": f"{host}:{served.port}"})[1]["Content-Security-Policy"]
-            assert said == f"default-src 'none'; script-src 'self'; frame-ancestors 'none'; frame-src http://{other}:{served.beside}"  # fmt: skip
+            assert said == f"default-src 'none'; script-src 'self'; frame-ancestors 'none'; frame-src http://{other}:{served.beside}/{served.secret}/"  # fmt: skip
 
 
 def test_what_the_base_class_refuses_by_itself_carries_the_policy_too(served: Served) -> None:
@@ -306,13 +308,13 @@ def test_the_viewer_s_server_answers_nothing_a_widget_asks(served: Served) -> No
 
 
 def test_a_widget_alone_in_a_browser_tab_is_still_framed(served: Served) -> None:
-    """Its page runs no script, frames the second origin alone, and hands the widget the state a link gave it, which can name no other address; only a listed HTML file has one."""
+    """Its page runs no script, frames the widgets' path alone, and hands the widget the state a link gave it, which can name no other address; only a listed HTML file has one."""
     own = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "document"}
     status, headers, body = served.ask(served.port, "/api/widget?path=charts/a.html&state=%3Fk=%22%3E%3Cb%3E%23x", own)
     at = f"http://localhost:{served.beside}"
     assert status == 200 and f'src="{at}/{served.secret}/tab/charts/a.html?k=&quot;&gt;&lt;b&gt;#x"' in body.decode()
     assert 'sandbox="allow-scripts allow-same-origin allow-forms"' in body.decode()
-    assert headers["Content-Security-Policy"] == f"default-src 'none'; style-src 'unsafe-inline'; frame-src {at}; frame-ancestors 'none'"  # fmt: skip
+    assert headers["Content-Security-Policy"] == f"default-src 'none'; style-src 'unsafe-inline'; frame-src {at}/{served.secret}/; frame-ancestors 'none'"  # fmt: skip
     assert b'/charts/a.html"' in served.ask(served.port, "/api/widget?path=charts/a.html&state=.evil", own)[2]
     for rel in ("data/%C3%BC%201.json", "nothing.html", "../x.html", ""):
         assert served.ask(served.port, f"/api/widget?path={rel}", own)[0] == 404

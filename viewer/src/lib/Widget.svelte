@@ -25,7 +25,7 @@
 	let bar = $state<HTMLElement>();
 	let load = $state('');
 	let src = $state('');
-	/** The site the page tried to go to, which left its frame empty; loom's own second origin where that has moved since this page of the viewer came. */
+	/** The site the page tried to go to, which left its frame empty. */
 	let left = $state('');
 	/** Whether the page waits for its files to rest. */
 	let waiting = $state(false);
@@ -42,8 +42,14 @@
 	const told = $derived(now?.widgets?.loads[load]);
 	const saved = $derived(told?.saved ?? 0);
 	const said = $derived(
-		stopped ? words.stopped : left ? (at.startsWith(`${left}/`) ? words.moved : words.left(left)) : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
+		stopped ? words.stopped : left ? (moved() ? words.moved : words.left(left)) : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
 	);
+
+	/** Whether loom serve started again since this page of the viewer came, whose policy frames the widgets of the one before alone. */
+	function moved(): boolean {
+		const policy = document.querySelector<HTMLMetaElement>('meta[http-equiv="content-security-policy"]')?.content;
+		return !!policy && !policy.includes(`${at}/`);
+	}
 
 	/** Open the page in a new frame. */
 	function begin(): void {
