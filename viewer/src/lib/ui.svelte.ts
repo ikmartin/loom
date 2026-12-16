@@ -4,12 +4,13 @@ import { describe, readChord, type Chord, type Command } from './leader';
 import { mine } from './mine.svelte';
 import { clampZoom } from './zoom';
 import { named, settled } from './documents';
-import { send, type Listed } from './api';
+import { send, type Landing, type Listed } from './api';
 import { moved } from './tabstrip';
 import type { View } from './words/frame';
 import type { Queue } from './words/review';
 
 const COLUMN = 'loom.column';
+const RUN = 'loom.run';
 
 /** A tab of Docs: a file of the quilt by its quilt-relative path; whether it is a document, read as its PDF (`document`); whether it shows Verbatim, the `.tex` file a document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`), and, for an HTML file, the `?…#…` of the link that last opened it (`state`). */
 export type DocsTab = { path: string; document: boolean; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null; state?: string };
@@ -66,6 +67,17 @@ export function forget(key: string): void {
 	}
 }
 
+/** Whether this browser tab comes to the quilt afresh, rather than by a reload: it has not been open on this `run` of `loom serve`, which it now has. Session storage is one browser tab's own, and a reload keeps it. */
+export function arrives(run: string): boolean {
+	try {
+		const was = sessionStorage.getItem(RUN);
+		sessionStorage.setItem(RUN, run);
+		return was !== run;
+	} catch {
+		return true;
+	}
+}
+
 class Ui {
 	view = $state<View>('docs');
 	/** The column's fold as the person last set it; null before they have, when it follows the window (`narrow`). */
@@ -84,23 +96,28 @@ class Ui {
 	/** The quilt whose tabs these are, by its key in `/api/state`; '' before they are read, when none are kept. */
 	#quilt = $state('');
 	get ready(): boolean {
-		return this.#quilt !== '';
+		return this.#quilt !== '' && !this.#holding;
 	}
 	get quilt(): string {
 		return this.#quilt;
 	}
 	/** Whether none were kept for this quilt, so that the person sees it for the first time. */
 	#first = false;
+	/** Whether this browser tab came to the quilt afresh (`arrives`), and whether no tab is shown until the quilt's files are listed, since the one it opens on is put in front then. */
+	#afresh = false;
+	#holding = $state(false);
+	/** The file the quilt was to open on as this page came to it, where no tab shows it, until the person dismisses what Docs says of it. */
+	unopened = $state<Landing | null>(null);
 	/** How often the tab shown has been moved, which brings it into view (`strip`). */
 	moves = $state(0);
 	/** The reader on screen; null with no tab open. */
 	front = $state.raw<Front | null>(null);
 	get shown(): number {
-		return this.#shown;
+		return this.#holding ? -1 : this.#shown;
 	}
 	/** The tab shown; null where none is open. */
 	get tab(): DocsTab | null {
-		return this.tabs[this.#shown] ?? null;
+		return this.tabs[this.shown] ?? null;
 	}
 	/** The file the tab shown holds, by its quilt-relative path; null for no tab. */
 	get opened(): string | null {
@@ -160,12 +177,16 @@ class Ui {
 	narrowed = $state('');
 	papers = $state.raw<{ path: string; n: number }[]>([]);
 
-	/** Read the tabs kept for `quilt`, the one `loom serve` serves now, in place of those on screen; another is served once it was started again on the same port. */
-	async load(quilt: string, get: typeof fetch = fetch): Promise<void> {
-		if (quilt === this.#quilt) return;
+	/** Read the tabs kept for `quilt`, the one `loom serve` serves now, in place of those on screen; another is served once it was started again on the same port. `run` is that server's, and `placed` says the page's address names a place, which wins over the file the quilt opens on. */
+	async load(quilt: string, get: typeof fetch = fetch, run = '', placed = false): Promise<void> {
+		if (quilt === this.#quilt) return void arrives(run);
 		const res = await get('/api/tabs', { cache: 'no-store' });
 		if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
-		const was = tabsFrom(await res.json());
+		const got = await res.json();
+		if (quilt === this.#quilt) return;
+		const was = tabsFrom(got);
+		this.#afresh = arrives(run) && !placed;
+		this.#holding = this.#afresh && !!got?.lands;
 		this.tabs = was?.tabs ?? [];
 		this.#shown = was?.shown ?? -1;
 		this.#first = !was;
@@ -173,8 +194,10 @@ class Ui {
 		this.#quilt = quilt;
 	}
 
-	/** Set the tabs against the quilt's `files`, as they are first listed after the tabs were read: those of files it lists no longer close, and each is a document's where its file begins one. A quilt seen for the first time opens its document, where it has one alone. */
-	settle(files: Listed[]): void {
+	/** Set the tabs against the quilt's `files`, as they are first listed after the tabs were read: those of files it lists no longer close, and each is a document's where its file begins one. Where the page came to the quilt afresh, the file it opens on (`landing`) then shows in front, in the tab it has or a new one, every other tab as it was. With none, a quilt seen for the first time opens its document, where it has one alone. */
+	settle(files: Listed[], landing: Landing | null = null): void {
+		this.#holding = false;
+		if (!this.#afresh) landing = null;
 		const opens = new Map(files.map((f) => [f.path, f.opens]));
 		const shown = this.tab;
 		this.tabs = this.tabs.filter((t) => opens.has(t.path));
@@ -182,7 +205,10 @@ class Ui {
 		this.#shown = shown ? this.tabs.indexOf(shown) : -1;
 		if (this.#shown < 0 && this.tabs.length) this.#shown = 0;
 		const documents = files.filter((f) => f.opens === 'document');
-		if (this.#first && !this.tabs.length && documents.length === 1) this.open(documents[0].path, true);
+		this.unopened = landing?.why ? landing : null;
+		const front = landing && !landing.why && files.find((f) => f.path === landing.path);
+		if (front) this.open(front.path, front.opens === 'document');
+		else if (this.#first && !this.tabs.length && documents.length === 1) this.open(documents[0].path, true);
 		else this.keepTabs();
 		this.#first = false;
 	}

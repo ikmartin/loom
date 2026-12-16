@@ -33,7 +33,7 @@ export const settings = {
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
 		library: { name: 'Library', hint: 'Whether loom may ask arXiv and doi.org about a work, whether the quilt’s HTML files may use the internet, and the folder where it looks for your PDFs.' },
 		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
-		documents: { name: 'Documents', hint: 'The TeX engine this quilt’s documents compile with.' },
+		documents: { name: 'Documents', hint: 'The file this quilt opens on, and the TeX engine its documents compile with.' },
 		agents: { name: 'Agents', hint: 'Where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
@@ -105,7 +105,18 @@ export const settings = {
 	hideAgents: 'Hide agent config files',
 	hideAgentsWhat: 'Leave out the files an agent’s app reads its instructions from: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and the like, wherever they stand.',
 	hideAgentsHint: (on: boolean) => (on ? 'Agents’ config files are left out of Docs’ list. Click to list them.' : 'Agents’ config files are listed. Click to leave them out.'),
-	/** Documents' settings. */
+	/** Documents' settings: the file the quilt opens on, its field, and under it why no tab shows the file named. */
+	openOn: 'Open on',
+	openOnWhat: 'The file shown in front when this quilt opens in a new browser tab or window, or after loom is started again: a document, a note, a PDF or an HTML page. The other tabs stay as they were, and a reload keeps your place. With none, the quilt opens on the tab last in front.',
+	openOnPlaceholder: 'index.html',
+	openOnHint: 'Type a file’s path from the quilt’s top, or choose one, then press Enter or leave the field to save it. Empty it for none.',
+	openOnWhy: (file: string, why: 'missing' | 'outside' | 'hidden' | 'kind') =>
+		({
+			missing: `${file} is not in this quilt: it was deleted, moved or renamed, or its path is misspelled.`,
+			outside: `${file} is not inside this quilt: name a file by its path from the quilt’s top.`,
+			hidden: `${file} is left out of Docs’ file tree, so no tab opens it.`,
+			kind: `${file} is of a kind no tab shows.`
+		})[why],
 	engine: 'TeX engine',
 	engineWhat: 'What compiles this quilt’s documents, for everyone who opens it. A document’s own `% !TEX program` line wins over it.',
 	/** Each document that names its own engine. */

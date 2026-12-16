@@ -6,7 +6,7 @@ import { settings as words } from './words/settings';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 /** Each table of `quilt.toml`, as `loom.quiltfile.DEFAULTS` holds it, and its variants, in their order there (`loom.quiltfile.VARIANTS` where it names none). */
-export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; agents: { deny: string[] }; variants: Variant[] };
+export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; agents: { deny: string[] }; variants: Variant[] };
 type Table = Exclude<keyof QuiltSettings, 'variants'>;
 /** A line of the file loom passed over: the table it concerns, '' for the file whole, and what it says. */
 export type Problem = { table: Table | 'variants' | ''; said: string };
@@ -22,7 +22,7 @@ type Said = {
 	denied?: Record<string, Mark>;
 };
 
-export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, agents: { deny: [] }, variants: [] };
+export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, agents: { deny: [] }, variants: [] };
 
 class Shared {
 	settings = $state<QuiltSettings>(structuredClone(DEFAULTS));
@@ -100,7 +100,7 @@ class Shared {
 	}
 
 	#take(said: Said): void {
-		this.settings = { tex: { ...DEFAULTS.tex, ...said.settings.tex }, notes: { ...DEFAULTS.notes, ...said.settings.notes }, agents: { ...DEFAULTS.agents, ...said.settings.agents }, variants: said.settings.variants ?? [] };
+		this.settings = { tex: { ...DEFAULTS.tex, ...said.settings.tex }, notes: { ...DEFAULTS.notes, ...said.settings.notes }, viewer: { ...DEFAULTS.viewer, ...said.settings.viewer }, agents: { ...DEFAULTS.agents, ...said.settings.agents }, variants: said.settings.variants ?? [] };
 		this.where = said.where;
 		this.problems = said.problems;
 		this.programs = said.programs ?? {};

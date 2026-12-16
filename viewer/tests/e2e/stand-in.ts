@@ -43,7 +43,7 @@ export const SETTINGS = {
 /** The quilt's settings as `loom serve` gives them for a quilt whose `quilt.toml` holds none. */
 export const QUILT = {
 	where: 'quilt.toml',
-	settings: { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, agents: { deny: [] as string[] } } as Record<string, Record<string, unknown>>,
+	settings: { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, agents: { deny: [] as string[] } } as Record<string, Record<string, unknown>>,
 	problems: [],
 	programs: {},
 	always: ['quilt.toml', '.loom/'],
@@ -56,11 +56,11 @@ const DRAFT = { compiling: false, pdf: 1 as number | null, review: 1, gone: null
 /** A stand-in server whose state the test moves on with `next`, its first document's, as `files` lists them, by the fields of how a document stands, others' by `docs`; `told` is what each request for a state said is open; the tabs kept are held across the page's reloads, starting from `tabs` (null for a quilt never opened); each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`; `/api/settings` the person's settings, which `settings` gives as written; `/api/quilt` the quilt's, which `quilt` gives. */
 export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>(), files: object = ONLY_THE_DOCUMENT, tabs: unknown = null) {
 	const main = (files as { files: { path: string; opens: string | null }[] }).files.find((f) => f.opens === 'document')?.path;
-	let state = { version: 1, quilt: 'a-quilt', docs: (main ? { [main]: { ...DRAFT } } : {}) as Record<string, typeof DRAFT>, files: 1, pages: 1, settings: 1, records: 1 };
+	let state = { version: 1, quilt: 'a-quilt', run: 'first', docs: (main ? { [main]: { ...DRAFT } } : {}) as Record<string, typeof DRAFT>, files: 1, pages: 1, settings: 1, records: 1 };
 	const told: { open: string[]; shown: string[] }[] = [];
 	await page.route('**/api/tabs', async (route: Route) => {
 		if (route.request().method() === 'POST') tabs = (route.request().postDataJSON() as { tabs: unknown }).tabs;
-		await route.fulfill(route.request().method() === 'POST' ? { status: 204 } : { json: tabs });
+		await route.fulfill(route.request().method() === 'POST' ? { status: 204 } : { json: tabs && { ...tabs, lands: !!(files as { open_on?: object | null }).open_on } });
 	});
 	const mine = structuredClone(SETTINGS);
 	await page.route('**/api/settings', async (route: Route) => {

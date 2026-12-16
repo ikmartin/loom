@@ -8,6 +8,7 @@
 <script lang="ts">
 	// Settings, v0.1's window over the page: its sections down the left under their group, Loom's then the Quilt's, each name with a hover card, and the open section's page, its title and, under it, where its settings are kept. Escape, a click outside it or its × closes it. Every setting is changed at once and saved as it is made: Loom's in the person's own file (`mine.svelte.ts`), the Quilt's in its `quilt.toml` (`quilt.svelte.ts`); what loom passed over in that file, or a change it did not write, is said above the page. In a narrow window the sections are a row above the page, wrapping, so every one stays in reach.
 	import { onMount } from 'svelte';
+	import type { Listing } from '../api';
 	import { hovercard, hovercards, QUICK } from '../hovercards.svelte';
 	import Icon from '../Icon.svelte';
 	import { mine } from '../mine.svelte';
@@ -24,6 +25,8 @@
 	import Reader from './Reader.svelte';
 	import Variants from './Variants.svelte';
 
+	let { listing = null }: { listing?: Listing | null } = $props();
+
 	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book, books on a shelf, a note with its lines; a page, v0.1's agent, and a highlighted line. */
 	const ICONS: Record<Section, string> = {
 		profile: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21a8 8 0 0 1 16 0',
@@ -38,7 +41,7 @@
 	};
 
 	/** The tables of the file each section shows, whose problems it says. */
-	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', notes: 'notes', documents: 'tex', agents: 'agents', variants: 'variants' };
+	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', notes: 'notes', documents: 'tex viewer', agents: 'agents', variants: 'variants' };
 
 	let shown = $state<Section>(last);
 	const quilt = $derived((QUILT_SECTIONS as readonly Section[]).includes(shown));
@@ -94,7 +97,7 @@
 			{#if problems.length}
 				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
-			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
+			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents {listing} />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
 		</div>
 	</section>
 </div>

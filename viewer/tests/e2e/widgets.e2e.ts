@@ -170,6 +170,26 @@ function toViewer(context: BrowserContext, loom: Opened): string[] {
 	return seen;
 }
 
+test('a quilt set to open on an HTML page opens on it running in each new window, and a window already open keeps its place, a reload too', async ({ page, context, loom }) => {
+	writeFileSync(join(loom.quilt, 'quilt.toml'), '[viewer]\nopen_on = "w/chart.html"\n');
+	const shown = (p: Page, name: string) => expect(p.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+	await page.goto(loom.url);
+	await expect(page.frameLocator('iframe[title="w/chart.html"]').locator('#said')).toHaveText('3 5 8');
+	await open(page, 'notes/a.md');
+	await shown(page, 'a.md');
+	await page.waitForTimeout(500); // the tabs are kept by then
+	const other = await context.newPage();
+	await other.goto(loom.url);
+	await shown(other, 'chart.html');
+	await expect(other.getByRole('tab')).toHaveText(['chart.html', 'a.md']);
+	await other.waitForTimeout(500);
+	await shown(page, 'a.md');
+	await page.reload();
+	await page.waitForTimeout(1000); // the files are listed by then
+	await shown(page, 'a.md');
+	await expect(page.getByRole('tab')).toHaveText(['chart.html', 'a.md']);
+});
+
 for (const scheme of ['light', 'dark'] as const) {
 	test(`a widget with a canvas, a slider, a module and data beside it works in its tab, ${scheme}`, async ({ page, loom }) => {
 		await page.emulateMedia({ colorScheme: scheme });

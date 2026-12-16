@@ -18,7 +18,7 @@ To update, pull, build the viewer again and run the last line with `--force`.
 
 A quilt is a folder for one piece of research: the papers you write or read, and your notes on them. Any folder will do. Run `loom serve --open` in it, and loom opens in your browser with four views:
 
-- **Docs**: your files. A LaTeX document shows as its PDF, compiled again on each save; Markdown and Org notes show typeset.
+- **Docs**: your files. A LaTeX document shows as its PDF, compiled again on each save; Markdown and Org notes show typeset. Settings can name one file, such as an HTML page of your own, for the quilt to open on.
 - **Library**: the works you cite, and the results in them.
 - **Web**: how your results rest on each other, not built yet.
 - **Review**: what waits for your decision, such as edits proposed to your text.

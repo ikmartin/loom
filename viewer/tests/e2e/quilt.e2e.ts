@@ -51,7 +51,7 @@ for (const width of [1440, 720]) {
 		await page.getByRole('button', { name: 'Settings' }).first().click();
 		await section(page, 'Documents').click();
 		await expect(window(page)).toContainText('Kept in this quilt’s quilt.toml, shared and committed with it');
-		await expect(window(page).getByRole('combobox')).toHaveCount(0);
+		await expect(window(page).getByRole('combobox')).toHaveAccessibleName('Open on'); // and no main document's
 		const before = await boxes(page);
 		await window(page).getByRole('radio', { name: 'LuaLaTeX' }).click();
 		await expect.poll(() => server.quilt().tex.engine).toBe('lualatex');

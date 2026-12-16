@@ -67,7 +67,8 @@
 	$effect(() => {
 		const quilt = connected && now?.quilt;
 		if (!quilt) return;
-		void untrack(() => ui.load(quilt)).then(() => (kept = quilt), () => (kept = ''));
+		const run = now?.run;
+		void untrack(() => ui.load(quilt, fetch, run, !!(location.search || location.hash))).then(() => (kept = quilt), () => (kept = ''));
 	});
 
 	// the documents open and the one on screen, said as either changes
@@ -76,7 +77,7 @@
 		attend(open.split('\n').filter(Boolean), ui.document ? [ui.document] : []);
 	});
 
-	// the quilt's files, read again when their list changes or a new PDF does, since a compile changes which .tex files a document reads, and when the person's settings change what is listed; the tabs are set against the first list after they were read
+	// the quilt's files, read again when their list changes or a new PDF does, since a compile changes which .tex files a document reads, and when the person's settings change what is listed; the tabs are set against the first list after they were read, and the file the quilt opens on put in front
 	const compiled = $derived(Object.entries(now?.docs ?? {}).map(([d, s]) => `${d} ${s.pdf}`).join('\n'));
 	$effect(() => {
 		const key = connected && now && kept === now.quilt ? `${now.quilt}/${now.files ?? 0}/${compiled}/${now.settings ?? 0}` : '';
@@ -89,7 +90,7 @@
 				listing = l;
 				shared.denied = null;
 				if (settled === quilt) ui.began(l.files);
-				else ui.settle(l.files);
+				else ui.settle(l.files, l.open_on);
 				settled = quilt;
 			})
 			.catch(() => (asked = ''));
@@ -182,7 +183,7 @@
 		{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}
 	</main>
 </div>
-{#if ui.settings}<Window />{/if}
+{#if ui.settings}<Window {listing} />{/if}
 {/if}
 <HoverCard />
 

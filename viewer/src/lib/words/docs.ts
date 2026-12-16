@@ -50,6 +50,8 @@ export const docs = {
 		label: 'Open files',
 		closeHint: (name: string, keys: string) => `Close ${name}; it opens again from the file tree. ${keys} closes the tab shown.`,
 		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`,
+		/** Said once at the pane's foot where the quilt was to open on a file no tab shows. */
+		unopened: (file: string, why: 'missing' | 'outside' | 'hidden' | 'kind') => `${settings.openOnWhy(file, why)} Settings › ${settings.sections.documents.name} has the quilt open on it.`,
 		gone: (path: string, why: string, showing: boolean) =>
 			`${why === 'missing' ? `${path} is no longer in the quilt: it was deleted, moved or renamed.` : `${path} no longer begins a document, so loom does not compile it.`}${showing ? ' This is its last good PDF.' : ''}`
 	},

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; a Markdown or Org file's only while it shows or something is being written on it, any other file's only while it shows, and an HTML file (`Widget`) runs only while it is on screen. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
+	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; a Markdown or Org file's only while it shows or something is being written on it, any other file's only while it shows, and an HTML file (`Widget`) runs only while it is on screen. Where the quilt was to open on a file no tab shows, a line at the pane's foot says which and why, once, until dismissed. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
 	import { onMount } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -80,6 +80,9 @@
 		{/each}
 		{#if widget && ui.view === 'docs'}{#key widget.path}<Widget tab={widget} {now} {listing} />{/key}{/if}
 		{#if !ui.tab}<p class="waiting">{ui.ready ? words.tabs.empty(ui.folded, `${describe(ui.leader)} ${KEYS.tree}`) : words.compile.connecting}</p>{/if}
+		{#if ui.unopened && listing?.open_on?.why}
+			<p class="unopened" role="status"><span>{words.tabs.unopened(listing.open_on.path, listing.open_on.why)}</span><button class="icon-button" aria-label={words.page.dismiss} onclick={() => (ui.unopened = null)}><Icon name="close" /></button></p>
+		{/if}
 		{#if ui.jumping}
 			<Jump
 				results={target ? (readers[target]?.found() ?? []) : null}
@@ -116,5 +119,23 @@
 		padding: 0 var(--gap-wide);
 		text-align: center;
 		color: var(--ink-soft);
+	}
+	.unopened {
+		position: absolute;
+		bottom: 0;
+		left: 0;
+		right: 0;
+		z-index: 5;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--gap);
+		margin: 0;
+		padding: 4px var(--gap) 4px var(--gap-wide);
+		font-size: 12.5px;
+		color: var(--ink);
+		background: var(--sheet);
+		border-top: 1px solid var(--rule);
+		overflow-wrap: anywhere;
 	}
 </style>

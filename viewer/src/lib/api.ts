@@ -7,8 +7,8 @@ export type Last = { ok: boolean; seconds: number; message: string; file: string
 /** How an open document stands: whether it compiles now or waits its turn, how its last compile ended, the version of its last good PDF (null before one), that of the source and suggestions a review copy stands for, and why it is a document no longer (`missing`, or a file that begins none now), null while it is one. */
 export type Doc = { compiling: boolean; pdf: number | null; review: number; gone: 'missing' | 'not-document' | null; last: Last | null };
 
-/** `/api/state`: the quilt, by a key of its own; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, and that of the person's own settings. */
-export type State = { version: number; quilt: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; settings?: number; widgets?: Widgets };
+/** `/api/state`: the quilt, by a key of its own; the run of `loom serve` that answers (`run`), another once loom is started again; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, and that of the person's own settings. */
+export type State = { version: number; quilt: string; run?: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; settings?: number; widgets?: Widgets };
 
 /** The quilt's HTML files as they run: where they are served (`at`), whether the person lets them on the internet, and, by each load the viewer named, how often a file it loaded was saved and which sites it was kept from. */
 export type Widgets = { at: string; internet: boolean; loads: Record<string, { saved: number; blocked: string[] }> };
@@ -92,8 +92,10 @@ export type Mark = { by: string; always: boolean; own: boolean; partial?: string
 
 /** A file of the quilt as it lists it: how it opens, and, of a `part`, the documents that read it. */
 export type Listed = { path: string; opens: Opens; read_by?: string[] };
-/** `/api/files`: the quilt's name, each file it lists, each folder holding none of them (`empty` where nothing at all is in it), and each file and folder agents may not write. */
-export type Listing = { quilt: string; files: Listed[]; folders?: { path: string; empty: boolean }[]; denied?: Record<string, Mark> };
+/** The file the quilt is set to open on, and why no tab shows it, null where one does. */
+export type Landing = { path: string; why: 'missing' | 'outside' | 'hidden' | 'kind' | null };
+/** `/api/files`: the quilt's name, each file it lists, each folder holding none of them (`empty` where nothing at all is in it), each file and folder agents may not write, and the file it is set to open on, null for none. */
+export type Listing = { quilt: string; files: Listed[]; folders?: { path: string; empty: boolean }[]; denied?: Record<string, Mark>; open_on?: Landing | null };
 
 /** `/api/page`: a markup file rendered, or null with why it shows Verbatim (`no-emacs`, `failed`, with Emacs's message); what the render would have read outside the quilt; and the file's digest, by which a click on one of its checkboxes is known to be on the file as it stands; and, for each label the page links to, each document with a result of that label and the head it prints there, '' where none is known (`labels`). */
 export type Page = { labels?: Record<string, [string, string][]>; html: string | null; why: 'no-emacs' | 'failed' | null; message: string; refused: string[]; digest?: string };

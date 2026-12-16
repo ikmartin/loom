@@ -1,15 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Listed } from '../../src/lib/api';
 import { named, settled } from '../../src/lib/documents';
 import { landing, moved } from '../../src/lib/tabstrip';
-import { tabsFrom, ui } from '../../src/lib/ui.svelte';
+import { arrives, tabsFrom, ui } from '../../src/lib/ui.svelte';
 
 const paths = () => ui.tabs.map((t) => t.path);
 const closeAll = () => {
 	while (ui.tabs.length) ui.close(0);
 };
 /** The tabs of a quilt, as `loom serve` kept them (null for one never opened), read. */
-const load = (quilt: string, kept: unknown) => ui.load(quilt, (async () => new Response(JSON.stringify(kept))) as typeof fetch);
+const load = (quilt: string, kept: unknown) => ui.load(quilt, (async () => new Response(JSON.stringify(kept))) as typeof fetch, quilt);
 const tex = (path: string, opens: Listed['opens'] = 'document', read_by?: string[]): Listed => ({ path, opens, read_by });
 
 describe('Docs’ tabs', () => {
@@ -71,6 +71,34 @@ describe('Docs’ tabs', () => {
 		ui.began([tex('was.tex')]);
 		expect(ui.tabs[0]).toMatchObject({ document: true, verbatim: true });
 		closeAll();
+	});
+
+	it('open on the file the quilt names in front, in the tab it has or a new one, every other tab as it was, and say one no tab shows', async () => {
+		const files = [tex('v1.tex'), tex('part.tex', 'part', ['v1.tex']), tex('a.md', 'markup'), tex('home.html', 'widget')];
+		const kept = [{ path: 'v1.tex', document: true, verbatim: true, source: 'part.tex' }, { path: 'a.md', document: false, verbatim: false, source: null, line: 12 }];
+		const opens = async (quilt: string, path: string, why: 'missing' | null = null, tabs: object | null = { tabs: kept, shown: 1 }) => {
+			await load(quilt, tabs && { ...tabs, lands: true });
+			expect([ui.tab, ui.ready]).toEqual([null, !tabs]); // no kept tab shows first
+			ui.settle(files, { path, why });
+			return [paths(), ui.opened];
+		};
+		expect(await opens('on html', 'home.html')).toEqual([['v1.tex', 'a.md', 'home.html'], 'home.html']);
+		expect(ui.tabs.slice(0, 2)).toEqual(kept);
+		expect(await opens('on a document', 'v1.tex')).toEqual([['v1.tex', 'a.md'], 'v1.tex']);
+		expect(ui.tabs).toEqual(kept);
+		expect(await opens('on a part', 'part.tex')).toEqual([['v1.tex', 'a.md', 'part.tex'], 'part.tex']);
+		expect(ui.tabs.slice(0, 2)).toEqual(kept);
+		expect([await opens('first seen', 'a.md', null, null), ui.unopened]).toEqual([[['a.md'], 'a.md'], null]);
+		expect([await opens('gone', 'gone.html', 'missing'), ui.unopened]).toEqual([[['v1.tex', 'a.md'], 'a.md'], { path: 'gone.html', why: 'missing' }]);
+		expect(await opens('gone, first seen', 'gone.html', 'missing', null)).toEqual([['v1.tex'], 'v1.tex']);
+		closeAll();
+	});
+
+	it('come to the quilt afresh once for each browser tab and each run of loom serve', () => {
+		const held = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v) });
+		expect(['one', 'one', 'two', 'two'].map(arrives)).toEqual([true, false, true, false]);
+		vi.unstubAllGlobals();
 	});
 
 	it('show a .tex file documents read in the one on screen, or the only one open or reading it, at its place, and else as its source', () => {
