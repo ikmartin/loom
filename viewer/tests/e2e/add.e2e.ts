@@ -287,4 +287,5 @@ test('the removal question names each document that goes, and the list says whic
 	await row.getByRole('button', { name: 'digest…' }).click();
 	await page.getByRole('menuitem', { name: 'remove it from the library…' }).click();
 	await expect(said(page)).toContainText('Remove Ravel 2020 from the library, with the PDF and the TeX source loom keeps of it?');
+	await page.unrouteAll({ behavior: 'ignoreErrors' }); // the list may be asked for again as the test ends
 });
