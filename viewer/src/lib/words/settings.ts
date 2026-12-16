@@ -143,7 +143,7 @@ export const settings = {
 		},
 		absent: 'This quilt does not hold the page yet, so no agent gets it. `loom add-modes`, run in the quilt’s folder, puts it there as chosen here.',
 		/** A file of loom's the person edited, which loom keeps, so the choice does not reach it. */
-		unreached: (path: string) => `You edited \`${path}\`, so loom keeps it as it is and this choice does not reach it: ${path.startsWith('.claude/rules/') ? 'every agent still starts with it' : path === '.claude/skills/loom/SKILL.md' ? 'agents can still read it on request' : 'that mode says what it said before about reading the page first'}. Delete it, then choose again here, to have loom’s own follow.`,
+		unreached: (path: string) => `You edited \`${path}\`, so loom keeps it as it is and this choice does not reach it: ${path.startsWith('.claude/rules/') ? 'every agent still starts with it, until you delete it' : path === '.claude/skills/loom/SKILL.md' ? 'agents can still read it on request, until you delete it' : 'that mode says what it said before about reading the page first. To have loom’s own again, delete it and run \`loom add-modes\` in the quilt’s folder'}.`,
 		/** A role whose own file opts it out where every agent is to have the page; a line loom could not take back. */
 		out: (role: string, line: string) => `${role} starts without it all the same, as its own file says \`${line}\`.`,
 		stale: (path: string, line: string) => `Loom could not take back the line \`${line}\` it wrote in \`${path}\` for another choice. Choose again here to have it try once more.`,

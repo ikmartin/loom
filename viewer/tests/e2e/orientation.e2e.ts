@@ -81,7 +81,7 @@ test('a quilt without roles says where they come from, and one without the orien
 
 test('what the choice does not reach is said under it: a file the person edited, a role that opts out, a line loom could not take back', async ({ page }) => {
 	const { window } = await stand(page, { unreached: ['.claude/skills/loom/SKILL.md', '.claude/skills/loom-flow/SKILL.md'], roles: [left, { ...reader, path: '.claude/agents/b.md', stale: 'skills: [loom]' }] });
-	await expect(window).toContainText('You edited .claude/skills/loom/SKILL.md, so loom keeps it as it is and this choice does not reach it: agents can still read it on request.');
+	await expect(window).toContainText('You edited .claude/skills/loom/SKILL.md, so loom keeps it as it is and this choice does not reach it: agents can still read it on request, until you delete it.');
 	await expect(window).toContainText('You edited .claude/skills/loom-flow/SKILL.md, so loom keeps it as it is and this choice does not reach it: that mode says what it said before');
 	await expect(window).toContainText('reader starts without it all the same, as its own file says omitClaudeMd: true.');
 	await expect(window).toContainText('Loom could not take back the line skills: [loom] it wrote in .claude/agents/b.md for another choice.');

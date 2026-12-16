@@ -180,6 +180,16 @@ def test_loom_knows_its_lines_in_a_clone_and_after_edits_elsewhere_in_the_file(t
     assert (clone / ROLE).read_text() == "---\nname: reader\nomitClaudeMd: false # why\ncolor: red\nmodel: opus\n---\n\nYou read.\nMore.\n"  # fmt: skip
 
 
+def test_a_switch_stands_when_the_same_choice_is_made_again_or_the_variants_change(tmp_path: Path) -> None:
+    for choice, on in (("except", False), ("request", True)):
+        q = _quilt(tmp_path, choice)
+        _tick(q, on)
+        data = (q / ROLE).read_bytes()
+        _choose(q, choice)
+        assert (q / ROLE).read_bytes() == data and roles.listed(q)[0]["on"] is on
+        _choose(q, "every")
+
+
 def test_a_line_loom_could_not_take_back_is_said_and_goes_with_the_next_choice(tmp_path: Path) -> None:
     q = _quilt(tmp_path, "except")
     data = (q / ROLE).read_bytes()
