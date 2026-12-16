@@ -1,3 +1,8 @@
+<script module lang="ts">
+	/** When a website last opened on a click that the browser held to be fresh still, whichever widget it was in; the next address that soon goes to the bar. */
+	let opened = 0;
+</script>
+
 <script lang="ts">
 	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes.
 	import { onMount, untrack } from 'svelte';
@@ -132,8 +137,10 @@
 		const to = new URL(href);
 		if (!/^https?:$/.test(to.protocol)) return give(words.unopened, to.href);
 		if (![new URL(at).origin, location.origin].includes(to.origin)) {
-			if (internet) window.open(to.href, '_blank', 'noopener,noreferrer');
-			else give(words.site, to.href, to);
+			if (internet && Date.now() - opened >= CLICK) {
+				window.open(to.href, '_blank', 'noopener,noreferrer');
+				opened = navigator.userActivation.isActive ? Date.now() : 0; // Safari does not count the click as used, and would open a tab for each address the page gives
+			} else give(words.site, to.href, to);
 			return;
 		}
 		const own = `${at}/${load}/`;

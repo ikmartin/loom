@@ -485,7 +485,10 @@ test('a link in a widget to a website leaves the page there: its address is in t
 	await expect(bar(page)).toHaveText('');
 	await page.evaluate(() => fetch('/api/settings', { method: 'POST', body: JSON.stringify({ library: { widget_internet: true } }) }));
 	await page.waitForTimeout(1000);
-	for (const name of ['plain', 'blank']) expect(await opened(context, () => widget.getByRole('link', { name }).click())).toEqual([`${loom.site}/${name}`, ['', null]]);
+	for (const name of ['plain', 'blank']) {
+		expect(await opened(context, () => widget.getByRole('link', { name }).click())).toEqual([`${loom.site}/${name}`, ['', null]]);
+		await page.waitForTimeout(5500); // Safari gives the second of two quick clicks to the bar
+	}
 	await expect(widget.locator('h1')).toHaveText('Landing');
 	expect(context.pages()).toHaveLength(1);
 });
@@ -536,6 +539,20 @@ for (const late of [0, 6500])
 		await page.waitForTimeout(600 + late);
 		expect(await opened(context, async () => (await page.mouse.down(), await page.mouse.up()))).toEqual([`${loom.site}/bait`, ['', null]]);
 	});
+
+test('with the switch on, one click in a widget opens one website, however many addresses the page gives', async ({ page, context, loom }) => {
+	writeFileSync(join(loom.quilt, 'flood.html'), `<button onclick="for (let t = 0; t < 2000; t += 50) setTimeout(() => parent.postMessage({ loom: 'open', href: '${loom.site}/' + t }, '*'), t)">go</button>`);
+	await page.goto(loom.url);
+	await page.evaluate(() => fetch('/api/settings', { method: 'POST', body: JSON.stringify({ library: { widget_internet: true } }) }));
+	const widget = await open(page, 'flood.html');
+	const go = (await widget.getByRole('button').boundingBox())!;
+	await page.mouse.move(go.x + 5, go.y + 5);
+	await page.waitForTimeout(5500); // the look at the button is a click too
+	await page.mouse.down();
+	await page.mouse.up();
+	await page.waitForTimeout(4000);
+	expect(context.pages()).toHaveLength(2);
+});
 
 test('Open in a widget’s bar opens nothing for a second after its address comes, and nothing by a key already held', async ({ page, context, loom }) => {
 	const at = await baited(page, loom);
