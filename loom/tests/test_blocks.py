@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from course import LESSON, NOTE, course
-from loom import blocks, door, records, resolve
+from loom import blocks, door, records, resolve, waiting
 
 MD, ORG = "course/01-walks.md", "stopping.org"
 STEP = "each path can be reflected after its first visit"
@@ -233,3 +233,32 @@ def test_the_door_refuses_a_note_that_is_a_link_out_of_the_quilt(quilt: Path, tm
     assert no.value.code == "refused" and "elsewhere" in (tmp_path / "away.md").read_text(encoding="utf-8")
     assert not [a for a in door.acts(quilt) if a.state == "done"]
     assert re.search("away.md", str(no.value))
+
+
+def test_a_file_gone_as_it_is_read_takes_only_its_own_records_from_the_list(
+    quilt: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An editor that replaces a file leaves none for a moment, and Review asks about every file at once."""
+    (quilt / "gone.md").write_text("Some words to file on.\n")
+    comment(quilt, "gone.md", "words to file")
+    comment(quilt, ORG, "finitely many steps")
+    seen = records.seen
+
+    def late(quilt: Path, document: str) -> Path:
+        (quilt / "gone.md").unlink(missing_ok=True)
+        return seen(quilt, document)
+
+    monkeypatch.setattr(records, "seen", late)
+    assert list(records.filed_on_notes(quilt)) == [ORG]
+
+
+def test_a_stale_suggestion_on_a_file_gone_since_it_was_read_is_judged_by_the_text_read(quilt: Path) -> None:
+    """Whether its words stand already is read from the file once more, which an editor may be replacing; a Keep still says no."""
+    s = suggest(quilt, ORG, "finitely many steps", "only finitely many steps")
+    save(quilt, ORG, (quilt / ORG).read_text().replace("finitely many steps", "a bounded number of steps"))
+    out = records.seen(quilt, ORG)
+    (quilt / ORG).unlink()
+    assert [i["id"] for i in waiting.listed(quilt, {ORG: out})[0]] == [s]
+    with pytest.raises((records.Refused, door.Refused)):
+        records.keep(quilt, ORG, out, s, by="person")
+    assert not (quilt / ORG).exists()

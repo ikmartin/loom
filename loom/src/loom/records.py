@@ -7,6 +7,7 @@ A Markdown or Org note is a document too, with no compile: it is prose alone, he
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -481,7 +482,12 @@ def filed_on_notes(quilt: Path) -> dict[str, Path]:
     every: list[Comment | Suggestion] = [*logs.comments.values(), *logs.suggestions.values()]
     named = {r.document for r in every if blocks.holds(r.document)}
     here = [d for d in sorted(named) if (quilt / d).is_file() and (quilt / d).resolve().is_relative_to(quilt.resolve())]
-    return {d: seen(quilt, d) for d in here}
+    outs = {}
+    for d in here:
+        # an editor that replaces the file may leave none for a moment
+        with contextlib.suppress(FileNotFoundError):
+            outs[d] = seen(quilt, d)
+    return outs
 
 
 def _base(root: Path, out: Path) -> Path:
@@ -528,7 +534,13 @@ def current(quilt: Path, document: str, out: Path, now: Compiled) -> Compiled:
     """
     main, sources = quilt / document, out / ".sources"
     if blocks.holds(document):
-        return Compiled([], now.report, "", blocks.prose(_text(main), main.name))
+        try:
+            text = _text(main)
+        except (
+            FileNotFoundError
+        ):  # an editor that replaces the file may leave none for a moment: the text last read stands
+            text = _text(sources / main.name)
+        return Compiled([], now.report, "", blocks.prose(text, main.name))
     results = texsource.read(main, now.report, sources)
     return Compiled(results, now.report, "", texsource.prose(main, now.report, results, sources))
 
