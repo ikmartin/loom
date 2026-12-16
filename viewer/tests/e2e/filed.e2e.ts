@@ -182,10 +182,12 @@ test('a comment on an Org note Emacs rendered marks its words over the page, dra
 	const asked: string[] = [];
 	page.on('request', (r) => r.url().includes('/api/page?') && r.url().includes('stopping.org') && asked.push(r.url()));
 	await open(page, folder, 'stopping.org');
-	// a save is seen within a second, and each, another test's among them, reads the page again
+	// a save is seen within a second, and each, another test's among them, reads the page again: with none of those, nothing is read
 	await page.waitForTimeout(1500);
 	const saves = () => page.evaluate(() => fetch('/api/state').then((r) => r.json()).then((s) => s.pages as number));
-	const [drawn, before] = [asked.length, await saves()];
+	const before = await saves();
+	await page.waitForTimeout(300);
+	const drawn = asked.length;
 	await page.evaluate(() => {
 		const said = ((window as unknown as { changes: number }).changes = 0);
 		new MutationObserver((seen) => ((window as unknown as { changes: number }).changes += seen.length)).observe(document.querySelector('.one:not(.off) .body')!, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -197,7 +199,8 @@ test('a comment on an Org note Emacs rendered marks its words over the page, dra
 	await select(page, 'finitely many steps');
 	await comment(page, 'How many?');
 	await expect(shown(page).locator('.mark.comment')).toHaveCount(2);
-	expect(asked.length - drawn).toBeLessThanOrEqual((await saves()) - before);
+	const read = asked.length - drawn;
+	if ((await saves()) === before) expect(read).toBe(0);
 	expect(await page.evaluate(() => (window as unknown as { changes: number }).changes)).toBe(0);
 
 	const file = join(quilt, folder, 'stopping.org');

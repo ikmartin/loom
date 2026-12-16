@@ -70,12 +70,11 @@ def test_a_markdown_file_is_its_headings_and_the_blocks_between_blank_lines() ->
         ("# One *two* #", 0),
         ("under it", 0),
         ("```py\nx\n\ny\n```", 0),
-        ("$$\na", 0),
-        ("b\n$$", 0),
+        ("$$\na\n\nb\n$$", 0),
         ("Sub\n---", 1),
         ("- one", 1),
         ("# not a heading", 1),
-    ] or [g.text for g in p.paragraphs][5] == "$$\na\n\nb\n$$"
+    ]
     for g in p.paragraphs:
         assert text[slice(*g.span)] == g.text
 

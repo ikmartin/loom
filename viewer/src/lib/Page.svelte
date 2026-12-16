@@ -44,8 +44,8 @@
 	let scroller: HTMLDivElement;
 	let body: HTMLDivElement;
 	let drawn = false;
-	/** Whether the page drawn has been typeset and scrolled to its place, and whether any has, which goes to its anchor once. */
-	let settled = false;
+	/** How many pages have been drawn, so one drawn after another is the one typeset and scrolled to its place; and whether any has been, which goes to its anchor once. */
+	let draws = 0;
 	let placed = false;
 	let wanted: number | null = null;
 	/** Where the page stood as it was drawn, scrolled from since by the person alone until it is typeset. */
@@ -80,8 +80,9 @@
 				digest = got.digest ?? '';
 				labels = got.labels ?? {};
 				if (got.html === null) return;
-				if (settled && unchecked(got.html) === shown) return (check(got.html), ondrawn(digest));
-				settled = false;
+				// the page on screen, typeset yet or not, is not drawn again, so the words selected on it stay selected
+				if (drawn && unchecked(got.html) === shown) return (check(got.html), ondrawn(digest));
+				const mine = ++draws;
 				shown = unchecked(got.html);
 				// a line asked for and not yet scrolled to, as when a save read the page again while it was first typeset, wins over the view's place, unless the person scrolled meanwhile; a page at its top stays there
 				if (drawn && scroller.scrollTop !== still) wanted = null;
@@ -110,12 +111,12 @@
 				// the person scrolling while the formulas are typeset keeps the place they scrolled to
 				still = scroller.scrollTop;
 				await typeset(body);
-				if (gone) return;
+				if (mine !== draws || !scroller) return;
 				if (scroller.scrollTop !== still) wanted = null;
 				else if (at !== null) scrollToLine(scroller, at);
 				else if (anchor && !placed) reveal(anchor);
 				wanted = null;
-				settled = placed = true;
+				placed = true;
 			})
 			.catch(() => {
 				if (!gone) onread(null);
