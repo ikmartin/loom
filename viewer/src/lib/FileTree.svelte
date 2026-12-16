@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left; one with nothing to open has no `▾` and says beside its name that it is empty, or that nothing in it is shown. A `.tex` file that begins a document opens as its PDF; one a document reads, where that PDF sets it, in the document the person has open or the only one that reads it, and else as its source; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader; each in a tab of its own; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open is the person's, kept per quilt in this browser: those holding a document start open. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
+	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left; one with nothing to open has no `▾` and says beside its name that it is empty, or that nothing in it is shown. A `.tex` file that begins a document opens as its PDF; one a document reads, where that PDF sets it, in the document the person has open or the only one that reads it, and else as its source; a Markdown or Org file opens as its page, and any other `.tex` file as its source; a PDF opens in the reader; each in a tab of its own; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open, and whether the tree is, is the person's, kept per quilt in this browser: the tree starts open, and so do the folders holding a document. `Files` over it folds it; folded, it counts the files, and the pointer on it, or the keyboard's focus, draws the tree down a little to show its first row's top edge. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
 	import { openInApp, type Listing, type Mark } from './api';
 	import { tick } from 'svelte';
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
@@ -25,7 +25,9 @@
 		}
 	});
 
-	const open = (path: string) => toggled[path] ?? starts.has(path);
+	/** Whether the folder at `path` is open, the tree whole being the folder at ''. */
+	const open = (path: string) => toggled[path] ?? (!path || starts.has(path));
+	const first = $derived({ ...root, folders: root.folders.slice(0, 1), files: root.folders.length ? [] : root.files.slice(0, 1) });
 
 	function toggle(path: string): void {
 		toggled = { ...toggled, [path]: !open(path) };
@@ -120,8 +122,19 @@
 {/snippet}
 
 <section class="files" aria-label={words.tree.head}>
-	<h2>{words.tree.head}</h2>
-	<ul class="tree">{@render level(root)}</ul>
+	<h2>
+		<button aria-expanded={open('')} use:hovercard={{ text: open('') ? words.tree.fold : words.tree.unfold, place: 'beside', delay: QUICK }} onclick={() => toggle('')}
+			>{words.tree.head}{#if !open('')}<span class="count">{listing.files.length}</span>{/if}</button
+		>
+	</h2>
+	{#if open('')}
+		<ul class="tree">{@render level(root)}</ul>
+	{:else}
+		<!-- a hint for the eye, whose click does what the head's does -->
+		<div class="drawer" role="presentation" onclick={() => toggle('')}>
+			<ul class="tree" aria-hidden="true" inert>{@render level(first)}</ul>
+		</div>
+	{/if}
 	{#if refused}<p class="refused" role="status">{refused}</p>{/if}
 </section>
 
@@ -134,10 +147,43 @@
 	}
 	h2 {
 		margin: 0 0 4px;
-		padding: 3px 2px 2px 4px;
 		font-size: 12px;
 		font-weight: 500;
 		border-bottom: 1px solid var(--rule);
+	}
+	h2 button {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		padding: 3px 2px 2px 4px;
+	}
+	.count {
+		margin-right: 6px;
+		font-size: 11px;
+		font-weight: 400;
+		font-variant-numeric: tabular-nums;
+		color: var(--ink-faint);
+	}
+	/* under the folded head: shut, and drawn down 12 px under the pointer or the keyboard's focus; it reaches up over the head's margin, so the pointer crosses no gap between the two */
+	.drawer {
+		height: 4px;
+		margin-top: -4px;
+		padding-top: 4px;
+		overflow: hidden;
+		cursor: pointer;
+		transition: height 180ms ease;
+		mask-image: linear-gradient(to bottom, #000 45%, transparent);
+	}
+	h2:hover + .drawer,
+	h2:has(:focus-visible) + .drawer,
+	.drawer:hover {
+		height: 16px;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.drawer {
+			transition: none;
+		}
 	}
 	ul {
 		list-style: none;

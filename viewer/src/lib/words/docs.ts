@@ -11,6 +11,9 @@ export const docs = {
 	tree: {
 		/** The head above the quilt's files in Docs' column, and the tree's accessible name. */
 		head: 'Files',
+		/** The head's hover card, by what a click on it does. */
+		fold: 'Fold the quilt’s files away. Kept as you leave it.',
+		unfold: 'Show the quilt’s files.',
 		/** The hover card of a row that opens in its own application. */
 		inApp: (name: string) => `${name} opens in its own application`,
 		/** Beside the name of a folder with nothing to open: it holds nothing at all, or only what the tree leaves out, as its hover card says. */

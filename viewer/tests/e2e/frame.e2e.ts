@@ -218,6 +218,59 @@ test('the file tree lists the quilt, opens a PDF in the reader and a spreadsheet
 	expect(opened).toEqual(['data/table.xlsx', 'data/run.ipynb']);
 });
 
+test('Files folds the tree, by a click or the keyboard, counting the files; the pointer or the focus draws the tree down to its first row’s top edge, and a reload keeps it folded', async ({ page }) => {
+	await serve(page, { 1: pages }, {}, new Set(), quilt());
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.goto('/');
+	const tree = page.getByRole('region', { name: 'Files' });
+	const head = tree.getByRole('button', { name: /^Files/ });
+	const drawer = tree.locator('.drawer');
+	const height = () => drawer.evaluate((el) => el.getBoundingClientRect().height);
+	await expect(head).toHaveAttribute('aria-expanded', 'true');
+	await expect(head).toHaveText('Files');
+	// the first row stands where it stood under a plain heading, under its rule and 4 pixels
+	const first = await tree.evaluate((el) => el.querySelector('.row')!.getBoundingClientRect().top - el.getBoundingClientRect().top);
+	expect(first).toBeCloseTo(26.8, 0);
+	const tall = (await head.boundingBox())!.height;
+
+	await head.hover();
+	await expect(page.getByRole('tooltip')).toHaveText('Fold the quilt’s files away. Kept as you leave it.');
+	await head.click();
+	await expect(head).toHaveAttribute('aria-expanded', 'false');
+	await expect(head).toHaveText('Files8');
+	expect((await head.boundingBox())!.height).toBe(tall);
+	await expect(tree.getByRole('button')).toHaveCount(1);
+	await page.mouse.move(900, 500);
+	await expect.poll(height).toBe(4);
+	await head.hover();
+	await expect.poll(height).toBe(16);
+	// the pointer goes on from the heading into the drawer, whose click opens the tree too
+	const box = (await drawer.boundingBox())!;
+	await page.mouse.move(box.x + 40, box.y + 10);
+	await page.waitForTimeout(300);
+	expect(await height()).toBe(16);
+	await page.mouse.click(box.x + 40, box.y + 10);
+	await expect(tree.getByRole('button', { name: 'draft.tex' })).toBeVisible();
+
+	await page.mouse.move(900, 500);
+	await head.focus();
+	await page.keyboard.press('Enter');
+	await expect(head).toHaveAttribute('aria-expanded', 'false');
+	await expect.poll(height).toBe(16);
+	await page.reload();
+	await expect(head).toHaveAttribute('aria-expanded', 'false');
+	await expect(tree.getByRole('button')).toHaveCount(1);
+	expect(await height()).toBe(4);
+	expect(await drawer.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0.18s');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	expect(await drawer.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s');
+	await head.focus();
+	await page.keyboard.press('Space');
+	await expect(tree.getByRole('button', { name: '▾ paper' })).toBeVisible();
+	await page.reload();
+	await expect(tree.getByRole('button', { name: '▾ paper' })).toBeVisible();
+});
+
 test('every row of the file tree is one line of 20 pixels, a name too long for the column cut and given whole by its hover card, its AI mark as tall as the row', async ({ page }) => {
 	const long = '02-generating-functions-and-what-they-count.md';
 	const files = [
