@@ -203,3 +203,38 @@ test('a reply that reopened a comment, its answer lost, shows as sent once the p
 	await expect(card).not.toContainText('while you had it open');
 	expect(sent.length).toBe(1);
 });
+
+test('a reply that reopens a comment keeps its card, sent, while the page cannot read the records', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	const { resolves } = await open(page);
+	const at = (await page.locator('.mark[data-record="m-cccccccc"]').boundingBox())!;
+	await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+	const card = page.getByRole('dialog', { name: 'comment' });
+	await card.getByRole('button', { name: 'Reply' }).click();
+	await page.keyboard.type('Leave it out.');
+	resolves('m-cccccccc');
+	await expect(card).toContainText('while you had it open');
+	await page.route('**/api/records*', (route: Route) => route.abort());
+	await card.getByRole('button', { name: 'Reopen and send' }).click();
+	await expect(card.locator('.answer')).toContainText('Leave it out.');
+	await expect(card.getByRole('button', { name: 'Undo' })).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
+test('in Review a reply whose answer was lost shows as sent, and the row no longer says loom did not answer', async ({ page }) => {
+	const { sent, loses } = await open(page);
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
+	const row = page.locator('.item[data-id="m-aaaaaaaa"]');
+	await row.getByRole('button', { name: 'Show what it stands on' }).click();
+	await row.getByRole('button', { name: 'Reply' }).click();
+	await page.keyboard.type('It is.');
+	loses();
+	await row.getByRole('button', { name: 'Send' }).click();
+	await expect(row).toContainText('loom serve did not answer.');
+	await page.mouse.move(5, 5); // the list waits while the pointer is on it
+	await expect(row.locator('.answer')).toContainText('It is.');
+	await expect(row.getByRole('button', { name: 'Undo' })).toBeVisible();
+	await expect(row).not.toContainText('loom serve did not answer.');
+	expect(sent.length).toBe(1);
+});

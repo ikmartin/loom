@@ -20,6 +20,7 @@
 		closed = false,
 		toggle = false,
 		onreply,
+		onfiled,
 		onundo
 	}: {
 		/** The record's id, which keeps its draft. */
@@ -39,6 +40,8 @@
 		toggle?: boolean;
 		/** Send a reply; the reply as filed, null where loom refused it. */
 		onreply?: (text: string, key: string) => Promise<Reply | null>;
+		/** A reply whose answer was lost is seen to have been filed. */
+		onfiled?: () => void;
 		/** Take the reply `key` back; true once loom has. */
 		onundo?: (key: string) => Promise<boolean>;
 	} = $props();
@@ -64,35 +67,36 @@
 	const sends = $derived(closed ? words.sendAgain : words.send);
 
 	async function send(): Promise<void> {
-		const text = replies.drafts[id] ?? '';
+		const at = id; // once loom answers, this card may have closed or show another record
+		const text = replies.drafts[at] ?? '';
 		if (!text.trim() || busy || !onreply) return;
-		let got = await onreply(text, (replies.keys[id] ??= replyId()));
+		let got = await onreply(text, (replies.keys[at] ??= replyId()));
 		// an earlier Send of this draft was filed, its answer lost and its words changed since: what stands in the field goes as a reply of its own
-		if (got && got.body !== text) got = await onreply(text, (replies.keys[id] = replyId()));
-		if (got) filed(got);
+		if (got && got.body !== text) got = await onreply(text, (replies.keys[at] = replyId()));
+		if (got) filed(at, got);
 	}
 
-	/** Loom has filed the draft as `r`: it stands in the field's place, or, where more was typed since, in the thread, what stands in the field a draft of its own. */
-	function filed(r: Reply): void {
-		delete replies.keys[id];
-		if ((replies.drafts[id] ?? '') !== r.body) return;
+	/** Loom has filed record `at`'s draft as `r`: it stands in the field's place, or, where more was typed since, in the thread, what stands in the field a draft of its own. */
+	function filed(at: string, r: Reply): void {
+		delete replies.keys[at];
+		if ((replies.drafts[at] ?? '') !== r.body) return;
 		sent = r;
-		delete replies.drafts[id];
-		replies.open[id] = false;
+		delete replies.drafts[at];
+		replies.open[at] = false;
 	}
 	// a reply whose answer was lost is in the thread loom gives next
 	$effect(() => {
 		const mine = thread.find((r) => r.id === replies.keys[id]);
-		if (mine && !busy) untrack(() => filed(mine));
+		if (mine && !busy) untrack(() => (filed(id, mine), onfiled?.()));
 	});
 
 	async function undo(): Promise<void> {
-		const was = sent;
+		const [at, was] = [id, sent];
 		if (!was || busy || !onundo || !(await onundo(was.id))) return;
 		gone = [...gone, was.id];
 		sent = null;
-		replies.drafts[id] = was.body;
-		replies.open[id] = true;
+		replies.drafts[at] = was.body;
+		replies.open[at] = true;
 	}
 </script>
 

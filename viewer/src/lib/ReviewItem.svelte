@@ -43,6 +43,7 @@
 		ontoggle,
 		onact,
 		onreply,
+		onfiled,
 		onunreply,
 		onsee
 	}: {
@@ -61,7 +62,9 @@
 		onact: (act: string) => void;
 		/** Reply in the row's record's thread; the reply as filed, null where refused. */
 		onreply?: (text: string, key: string) => Promise<Reply | null>;
-		/** Take reply `n` of the row's record's thread back; true once loom has. */
+		/** A reply whose answer was lost is seen to have been filed. */
+		onfiled?: () => void;
+		/** Take the reply `key` of the row's record's thread back; true once loom has. */
 		onunreply?: (key: string) => Promise<boolean>;
 		onsee: () => void;
 	} = $props();
@@ -93,7 +96,7 @@
 
 {#snippet talk()}
 	{@const mine = item.kind === 'comment' || item.kind === 'suggestion'}
-	<div class="talk"><Thread id={item.record ?? item.id} thread={item.thread ?? []} {busy} toggle takes={mine && (!done || done === 'closed') && !moved} closed={done === 'closed'} {onreply} onundo={onunreply} /></div>
+	<div class="talk"><Thread id={item.record ?? item.id} thread={item.thread ?? []} {busy} toggle takes={mine && (!done || done === 'closed') && !moved} closed={done === 'closed'} {onreply} {onfiled} onundo={onunreply} /></div>
 {/snippet}
 
 {#snippet undo(a: string)}

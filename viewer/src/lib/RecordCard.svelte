@@ -37,6 +37,7 @@
 		onreopen,
 		onpreview,
 		onreply,
+		onfiled,
 		onunreply,
 		onclose,
 		onpointerenter,
@@ -67,7 +68,9 @@
 		onpreview?: () => void;
 		/** Send a reply in the record's thread; the reply as filed, null where refused. */
 		onreply?: (text: string, key: string) => Promise<Reply | null>;
-		/** Take reply `n` of its thread back; true once loom has. */
+		/** A reply whose answer was lost is seen to have been filed. */
+		onfiled?: () => void;
+		/** Take the reply `key` of its thread back; true once loom has. */
 		onunreply?: (key: string) => Promise<boolean>;
 		onclose?: () => void;
 		onpointerenter?: () => void;
@@ -108,7 +111,7 @@
 {/snippet}
 
 {#snippet talk(r: Comment | Suggestion)}
-	{#key r.id}<Thread id={r.id} thread={r.thread} waiting={!!r.answering} {busy} {place} hold={inside} takes={!done || done === 'closed'} closed={done === 'closed'} onreply={onreply} onundo={onunreply} />{/key}
+	{#key r.id}<Thread id={r.id} thread={r.thread} waiting={!!r.answering} {busy} {place} hold={inside} takes={!done || done === 'closed'} closed={done === 'closed'} {onreply} {onfiled} onundo={onunreply} />{/key}
 {/snippet}
 
 {#snippet act(label: string, hint: string, onclick: (() => void) | undefined, primary = false)}

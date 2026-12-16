@@ -281,6 +281,7 @@ test('a reply whose answer is lost is filed once: sent again under the same id, 
 	await loses('Two');
 	tells();
 	await expect(card.locator('.answer')).toContainText('Two');
+	await expect(card).not.toContainText('loom serve did not answer.');
 	await expect(field).toHaveCount(0);
 	expect(said()).toEqual(['One', 'Two']);
 

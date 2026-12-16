@@ -227,6 +227,7 @@
 				ontoggle={() => void toggle(item)}
 				onact={(what) => void act(item, what)}
 				onreply={async (said, key) => ((await act(item, 'reply', key, said))?.reply as Reply | undefined) ?? null}
+				onfiled={() => (refused = { ...refused, [item.id]: '' })}
 				onunreply={async (key) => !!(await act(pinOf(item.id)?.item ?? item, 'unreply', key))}
 				onsee={() => (seeing = { document: item.document, at: item.at ?? item.lines?.[0] ?? 1 })}
 			/>

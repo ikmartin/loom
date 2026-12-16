@@ -851,8 +851,7 @@
 		const answer = await send('/api/reply', { id, body, reply: key, ...(decided.get(id)?.done === 'closed' ? { reopen: true } : {}) });
 		busy = null;
 		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
-		if (answer.ok) await refresh();
-		if (answer.ok && decided.has(id)) decided = new Map([...decided].filter(([d]) => d !== id));
+		if (answer.ok) await refresh(); // which lets go of a comment it finds open again
 		return answer.ok ? (answer.body.reply as Reply) : null;
 	}
 
@@ -1111,6 +1110,7 @@
 					onreopen={() => act(id, '/api/reopen', null)}
 					onredo={() => act(id, '/api/redo', null)}
 					onreply={(text, key) => reply(id, text, key)}
+					onfiled={() => (refusals = { ...refusals, [id]: '' })}
 					onunreply={(key) => unreply(id, key)}
 					{note}
 					onpreview={() => {
