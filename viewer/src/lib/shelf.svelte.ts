@@ -16,7 +16,7 @@ export const FILTERS: Record<Filter, (w: Work, cited: Set<string>) => boolean> =
 export type Column = 'title' | 'authors' | 'year' | 'holds' | 'digested';
 /** What the person can ask of a work: a digest by scope, its source fetched, or a task for an agent. */
 export type Act = 'used' | 'all' | 'one' | 'fetch' | 'digest' | 'stubs';
-/** The one message: what the last act on a work said, whether it still runs, and what the person can do from it: put back the PDF a work was given, replace one its marks stand on, or take the work out. */
+/** The one message: what the last act on a work said, whether it still runs, and what the person can do from it: put back the PDF a work was given or the details it had, replace one its marks stand on, or take the work out. */
 export type Said = { work: string; text: string; running: boolean; undo?: () => void; replace?: () => void; remove?: () => void };
 
 const MARKS = 'loom.digest-marks';
@@ -244,6 +244,16 @@ class Library {
 		const w = this.work(id);
 		const ok = await navigator.clipboard.writeText(w?.entry ?? '').then(() => true, () => false);
 		this.said = { work: id, text: ok ? words.acts.copied(nameOf(w)) : words.acts.notCopied, running: false };
+	}
+
+	/** Write work `id`'s entry as the person corrected it, and offer to undo it; the answer, whose `problem` says why nothing was written. */
+	async correct(id: string, entry: string): Promise<Answer> {
+		const answer = await send('/api/library/correct', { work: id, entry });
+		if (!answer.ok || answer.body.problem) return answer;
+		await this.load();
+		const undo = () => void this.#run(id, 'uncorrect', () => send('/api/library/uncorrect', { work: id })).then((answer) => this.#say(id, answer, () => words.acts.uncorrected(nameOf(this.work(id)))));
+		this.#say(id, answer, () => words.acts.corrected(nameOf(this.work(id))), { undo });
+		return answer;
 	}
 
 	/** Take work `id`, added by hand, out of the library, once the person says so in the message. */

@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { SERVED } from '../../playwright.config';
 import { pdf } from './stand-in';
 
-// Works added by hand, against the real `loom serve` (`served.py`) on a quilt with no document: from the empty list and the list's head, each thing pasted, chosen or dropped is a row that writes nothing until Add; a row the library holds says which work and offers it the PDF; one that is the same work as an earlier row says so and is added only as another; an entry is corrected as BibTeX; and a work added by hand is copied out and removed, asked first. A file dropped where nothing takes it, in any view, leaves the page as it was. What arXiv and doi.org say is answered here; the server's own requests go nowhere.
+// Works added by hand, against the real `loom serve` (`served.py`) on a quilt with no document: from the empty list and the list's head, each thing pasted, chosen or dropped is a row that writes nothing until Add; a row the library holds says which work and offers it the PDF; one that is the same work as an earlier row says so and is added only as another; an entry is corrected as BibTeX; and a work added by hand is copied out and removed, asked first. A file dropped where nothing takes it, in any view, leaves the page as it was. Then a work's details corrected, the wrong title a PDF gave among them: its fields and its BibTeX one thing, its key following, a look-up that fills the form, another copy named, nothing typed lost unasked, and Undo. What arXiv and doi.org say is answered here; the server's own requests go nowhere.
 
 const ENTRY = '@misc{okaforGadgetBTowers2024,\n  author = {Okafor, Ngozi},\n  title = {Gadget <b>towers</b>},\n  year = {2024},\n  eprint = {2401.01234},\n  archiveprefix = {arXiv},\n}\n';
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Add works' });
@@ -357,4 +357,150 @@ test('a row whose details a look-up or a .bib gives is told from the rows before
 	await expect(rows(page)).toHaveCount(3);
 	await expect(second).toContainText('In the library already, as Ravel: the same title and first author.');
 	await expect(works(page)).toHaveCount(before + 1);
+});
+
+const form = (page: Page) => page.getByRole('form', { name: 'Edit details' });
+const detail = (page: Page, name: string) => form(page).getByRole('textbox', { name, exact: true });
+const button = (page: Page, name: string) => form(page).getByRole('button', { name, exact: true });
+const row = (page: Page, title: string) => page.locator('.works tbody tr').filter({ hasText: title });
+
+/** The Library, with a work added of each entry, or of each PDF by its first line. */
+async function having(page: Page, ...entries: string[]): Promise<void> {
+	await library(page);
+	const files = entries.map((w, n) => (w.startsWith('@') ? { name: `${n}.bib`, mimeType: '', buffer: Buffer.from(w) } : { name: `${n}.pdf`, mimeType: '', buffer: pdf([w]) }));
+	await panel(page).getByLabel('choose files…').last().setInputFiles(files);
+	await expect(rows(page)).toHaveCount(entries.length);
+	await panel(page).getByRole('button', { name: entries.length > 1 ? 'Add all' : /^Add / }).click();
+	await expect(panel(page)).toHaveCount(0);
+}
+
+async function edit(page: Page, title: string): Promise<void> {
+	await row(page, title).hover();
+	await row(page, title).getByRole('button', { name: 'digest…' }).click();
+	await page.getByRole('menuitem', { name: 'edit details…' }).click();
+	await expect(form(page)).toBeVisible();
+}
+
+test('a wrong title from a PDF is corrected from its row, its key following, and Undo puts it back', async ({ page }) => {
+	await having(page, 'of Gadgetry');
+	const writes: string[] = [];
+	page.on('request', (r) => /library\/(un)?correct/.test(r.url()) && writes.push(new URL(r.url()).pathname));
+	await edit(page, 'of Gadgetry');
+	await expect(detail(page, 'Title')).toBeFocused();
+	await expect(button(page, 'Save')).toBeDisabled();
+	await detail(page, 'Title').fill('Towers of {G}adgets');
+	await detail(page, 'Authors').fill('Okafor, Ngozi\nAna Kova{\\v{c}}');
+	await detail(page, 'Year').fill('1985');
+	await expect(detail(page, 'BibTeX')).toHaveValue('@misc{okaforTowersGadgets1985,\n  title = {Towers of {G}adgets},\n  author = {Okafor, Ngozi and Ana Kova{\\v{c}}},\n  year = {1985},\n}\n');
+	await expect(detail(page, 'Key')).toHaveValue('okaforTowersGadgets1985');
+	expect(writes).toEqual([]);
+	await detail(page, 'Year').press('Enter');
+	await expect(form(page)).toHaveCount(0);
+	await expect(said(page)).toContainText('Saved the details of Okafor and Kovač 1985.');
+	await expect(row(page, 'Towers of Gadgets')).toContainText('Okafor and Kovač');
+	await expect(row(page, 'Towers of Gadgets').locator('.holds')).toHaveText('PDF');
+	await said(page).getByRole('button', { name: 'Undo' }).click();
+	await expect(said(page)).toContainText('Put back the details of Gadgetry had.');
+	await expect(row(page, 'of Gadgetry')).toBeVisible();
+	await expect(row(page, 'Towers of Gadgets')).toHaveCount(0);
+});
+
+test('from a work’s tab its BibTeX and its fields are one thing, and the tab and the column show the change', async ({ page }) => {
+	await having(page, 'Pocket edition');
+	await row(page, 'Pocket edition').click();
+	await page.locator('.tabbed:not(.away)').getByRole('button', { name: 'digest…' }).click();
+	await page.getByRole('menuitem', { name: 'edit details…' }).click();
+	await detail(page, 'Key').fill('Mine');
+	await expect(detail(page, 'BibTeX')).toHaveValue(/^@misc\{Mine,/);
+	const text = '@book{Mine,\n  title = {Widgets, complete},\n  publisher = {{W}idget Press},\n  editor = {Halberd, Cyril},\n  year = 1999,\n}\n';
+	await detail(page, 'BibTeX').fill(text);
+	await expect(detail(page, 'Title')).toHaveValue('Widgets, complete');
+	await expect(detail(page, 'Editors')).toHaveValue('Halberd, Cyril');
+	await detail(page, 'DOI').fill('https://doi.org/10.1007/whole');
+	await detail(page, 'DOI').blur();
+	await expect(detail(page, 'DOI')).toHaveValue('10.1007/whole');
+	await expect(detail(page, 'BibTeX')).toHaveValue(text.replace('1999,\n', '1999,\n  doi = {10.1007/whole},\n'));
+	await button(page, 'Save').click();
+	await expect(page.getByRole('tab', { name: 'Halberd 1999' })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Widgets, complete' })).toContainText('Halberd · 1999 · PDF');
+	await said(page).getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('tab', { name: 'Pocket edition' })).toBeVisible();
+});
+
+test('a look-up fills the form and keeps what it does not say, another copy is named, and nothing is written before Save', async ({ page }) => {
+	const entry = '@article{found,\n  author = {Vance, Ida},\n  title = {Looms of order two},\n  year = {2019},\n  eprint = {1901.00007},\n  archiveprefix = {arXiv},\n}\n';
+	let asked: unknown = null;
+	let go = () => {};
+	const held = new Promise<void>((done) => (go = done));
+	await page.route('**/api/library/lookup', async (route) => ((asked = route.request().postDataJSON()), (asked as { kind: string }).kind === 'arxiv' && (await held), route.fulfill({ json: { rows: [(asked as { kind: string }).kind === 'doi' ? { state: 'off' } : { state: 'found', entry }] } })));
+	await having(page, 'of Looms', '@misc{vance, title = {Looms of order two}, author = {Vance, I.}, year = {2018}}');
+	await edit(page, 'of Looms');
+	await expect(button(page, 'look up this arXiv')).toBeDisabled();
+	await detail(page, 'DOI').fill('10.1007/looms');
+	await button(page, 'look up this DOI').click();
+	await expect(form(page).getByRole('status')).toHaveText('Asking doi.org is off in Settings › Library.');
+	await detail(page, 'arXiv').fill('1901.');
+	await expect(form(page).getByRole('status')).toHaveText('That is no arXiv number.');
+	await expect(button(page, 'Save')).toBeDisabled();
+	await expect(detail(page, 'BibTeX')).toHaveValue(/doi = \{10.1007\/looms\}/);
+	// what is typed while arXiv is asked stands, in the fields and the BibTeX alike
+	await detail(page, 'arXiv').fill('1901.00007');
+	await detail(page, 'arXiv').press('Enter');
+	await expect(form(page).getByRole('status')).toHaveText('Looking it up at arXiv…');
+	await detail(page, 'Year').fill('2020');
+	await expect(detail(page, 'BibTeX')).toHaveValue(/year = \{2020\}/);
+	go();
+	await expect(detail(page, 'Title')).toHaveValue('Looms of order two');
+	expect(asked).toEqual({ kind: 'arxiv', values: ['1901.00007'] });
+	await expect(detail(page, 'BibTeX')).toHaveValue(/^@article\{vanceLoomsOrderTwo2020,[^]*doi = \{10.1007\/looms\}/);
+	await expect(form(page).getByRole('status')).toHaveText('Filled in from arXiv. Nothing is kept until you save. The library has this work already, as Vance 2018: the same title and first author. Saving keeps both.');
+	await expect(row(page, 'of Looms')).toBeVisible();
+	await detail(page, 'Key').fill('VANCE');
+	await expect(form(page).getByRole('status')).toHaveText('Vance 2018 has that key.');
+	await detail(page, 'Key').fill('');
+	await detail(page, 'Key').blur();
+	await expect(detail(page, 'Key')).toHaveValue('vanceLoomsOrderTwo2020');
+	await button(page, 'Save').click();
+	await expect(row(page, 'Looms of order two')).toHaveCount(2);
+});
+
+test('Cancel and Escape ask before what was typed goes, as another work’s form does, and what cannot be saved says why', async ({ page }) => {
+	await having(page, 'Escaped one', 'Escaped two');
+	await edit(page, 'Escaped one');
+	await page.keyboard.press('Escape');
+	await expect(form(page)).toHaveCount(0);
+	await expect(row(page, 'Escaped one').getByRole('button', { name: 'digest…' })).toBeFocused();
+	await edit(page, 'Escaped one');
+	await detail(page, 'Title').fill('');
+	await expect(form(page).getByRole('status')).toHaveText('It needs a title.');
+	await detail(page, 'Title').fill('Half a ti');
+	await detail(page, 'Title').press('Enter');
+	await expect(detail(page, 'Authors')).toBeFocused();
+	await detail(page, 'Authors').fill('Ida Vance, Beth Ravel, Cyril Halberd');
+	await expect(form(page).getByRole('status')).toHaveText('One name a line, as Last, First.');
+	for (const leave of [() => page.keyboard.press('Escape'), () => button(page, 'Cancel').click()]) {
+		await leave();
+		await expect(form(page).getByRole('alert')).toHaveText('Leave without saving your changes?');
+		await button(page, 'Keep editing').click();
+		await expect(detail(page, 'Title')).toHaveValue('Half a ti');
+	}
+	await detail(page, 'BibTeX').fill('@misc{x, title = {open');
+	await expect(form(page).getByRole('status')).toHaveText('The BibTeX is not one entry loom can read.');
+	await expect(button(page, 'Save')).toBeDisabled();
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Docs', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library', exact: true }).click();
+	await expect(detail(page, 'BibTeX')).toHaveValue('@misc{x, title = {open');
+	await page.keyboard.press('Escape');
+	await button(page, 'Discard them').click();
+	await expect(form(page)).toHaveCount(0);
+	await expect(row(page, 'Escaped one')).toBeVisible();
+
+	await edit(page, 'Escaped one');
+	await detail(page, 'Title').fill('Changed');
+	await page.evaluate(() => document.querySelector<HTMLElement>('.works')!.scrollTo(0, 0));
+	await page.locator('.works tbody tr').filter({ hasText: 'Escaped two' }).getByRole('button', { name: 'digest…' }).dispatchEvent('click');
+	await page.getByRole('menuitem', { name: 'edit details…' }).click();
+	await button(page, 'Discard them').click();
+	await expect(detail(page, 'Title')).toHaveValue('Escaped two');
 });

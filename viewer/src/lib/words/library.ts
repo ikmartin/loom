@@ -106,6 +106,42 @@ export const library = {
 		/** What Add did; `lost` counts the PDFs that were not kept. */
 		added: (n: number, first: string, lost: number) => `Added ${n === 1 ? first : `${n} works`} to the library.${lost ? ` ${plural(lost, 'PDF was', 'PDFs were')} not kept; drop ${lost === 1 ? 'it on its work' : 'each on its work'} again.` : ''}`
 	},
+	/** `edit details…`: the form that corrects a work's entry. */
+	details: {
+		title: 'Edit details',
+		labels: { title: 'Title', author: 'Authors', editor: 'Editors', year: 'Year', key: 'Key', arxiv: 'arXiv', doi: 'DOI', entry: 'BibTeX' },
+		people: 'One name a line, as Last, First',
+		keyHint: 'What you cite it by. Loom makes it from the authors, title and year until you type one.',
+		/** Why a key stays, by `loom serve`'s code. */
+		fixed: { cited: 'Documents cite it by this key, so it stays.', bib: 'Documents cite it by this key, so it stays.', paper: 'It came with another work’s bibliography, and its key stays.' } as Record<string, string>,
+		bib: 'The document’s own .bib file, which the paper prints from, is not changed.',
+		kept: (key: string) => `The key stays ${key}.`,
+		names: 'One name a line, as Last, First.',
+		lookUp: 'look up',
+		lookUpIn: (what: string) => `look up this ${what}`,
+		lookUpHint: (at: string) => `Fill the form with what ${at} says of it. Nothing is kept until you save.`,
+		filled: (at: string) => `Filled in from ${at}. Nothing is kept until you save.`,
+		/** Why the form cannot be saved as it stands, by `loom serve`'s code; `work` names the one a key is of. */
+		problem: (code: string, work = '') =>
+			({
+				entry: 'The BibTeX is not one entry loom can read.',
+				title: 'A brace in the title has no partner.',
+				people: 'A brace in the names has no partner.',
+				year: 'A brace in the year has no partner.',
+				arxiv: 'That is no arXiv number.',
+				doi: 'That is no DOI.',
+				key: 'A key has no spaces, commas, quotes or braces.',
+				taken: `${work} has that key.`,
+				'no-title': 'It needs a title.',
+				serve: 'loom serve did not answer, so nothing was saved.'
+			})[code] ?? 'Loom did not save it.',
+		held: (work: string, by: string) => `The library has this work already, as ${work}${same[by] ?? ''}. Saving keeps both.`,
+		cancel: 'Cancel',
+		save: 'Save',
+		unsaved: 'Leave without saving your changes?',
+		discard: 'Discard them',
+		stay: 'Keep editing'
+	},
 	/** The column beside the list: which works it shows, each with a hover card. */
 	filters: {
 		head: 'Works',
@@ -158,7 +194,7 @@ export const library = {
 	/** The digest menu, on a work's row and in its tab's head: its button, its two parts, its items, and the line at its foot saying who does the work. */
 	acts: {
 		button: 'digest…',
-		buttonHint: (work: string) => `Digest ${work}: loom reads its results from its TeX source itself, or you leave it for an agent to read from its pages.`,
+		buttonHint: (work: string) => `Digest ${work}: loom reads its results from its TeX source itself, or you leave it for an agent to read from its pages. Its PDF and its details are changed here too.`,
 		loom: 'Loom digests it, from its TeX source',
 		agent: 'Or leave it for an agent',
 		used: (n: number) => `what this quilt cites (${n})`,
@@ -184,8 +220,12 @@ export const library = {
 		give: (has: boolean) => (has ? 'replace its PDF…' : 'give it its PDF…'),
 		giveHint: (has: boolean, row: boolean) => `${has ? 'Replace the PDF it has with one of the quilt’s' : 'Keep one of the quilt’s PDFs as this work’s, to read it here'}. A PDF dropped from the Finder on ${row ? 'its row or its tab' : 'its tab'} does the same.`,
 		noPdfs: (row: boolean) => `The quilt holds no PDF to give it; drop one from the Finder on ${row ? 'its row or its tab' : 'its tab'}.`,
-		/** The menu's part on the entry itself: copying it, and taking out a work added by hand, asked first in the message. */
+		/** The menu's part on the entry itself: correcting it, copying it, and taking out a work added by hand, asked first in the message. */
 		entry: 'Its entry',
+		edit: 'edit details…',
+		editHint: 'Correct its title, authors, year, arXiv number, DOI or key, or anything else its BibTeX says',
+		corrected: (w: string) => `Saved the details of ${w}.`,
+		uncorrected: (w: string) => `Put back the details ${w} had.`,
 		copy: 'copy its BibTeX entry',
 		copyHint: 'For your own .bib file, which loom never writes',
 		copied: (w: string) => `Copied the BibTeX entry of ${w}.`,
@@ -201,7 +241,8 @@ export const library = {
 			fetch: (w: string) => `Fetching the TeX source of ${w} from arXiv…`,
 			remove: (w: string) => `Removing ${w}…`,
 			ask: (w: string) => `Leaving ${w} for an agent…`,
-			give: (w: string) => `Keeping the PDF of ${w}…`
+			give: (w: string) => `Keeping the PDF of ${w}…`,
+			uncorrect: (w: string) => `Putting back the details ${w} had…`
 		} as Record<string, (work: string) => string>,
 		/** What a digest read, `read` by name: one result by its name, else a count, the results the documents cite told apart from what their statements use, and the one asked for apart from what its statement uses; then what it could not read. */
 		digested: (w: string, read: string[], asked: string, cited: number, chosen: string, waiting: string[]) => {
@@ -271,7 +312,8 @@ export const library = {
 			unread: 'Lean’s latest check has not read its Lean as it stands.',
 			'not-pdf': 'That file is no PDF.',
 			'too-large': 'That PDF is too large for loom to keep.',
-			'no-such-file': 'That file is no longer in the quilt.'
+			'no-such-file': 'That file is no longer in the quilt.',
+			changed: 'Its details were written again since, so loom left them.'
 		})[code ?? ''] ?? (status ? 'Loom did not do it.' : 'loom serve did not answer.'),
 	/** A result's page, beside its place on the page. */
 	page: {

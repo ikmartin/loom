@@ -27,9 +27,9 @@ FUNCTION_WORDS = frozenset(
 
 
 class Shelf:
-    """The works a library holds, or with no `quilt` none yet, for telling whether an entry is one of them; `take` adds one a row is about to make, so the same work twice in one act is one."""
+    """The works a library holds, `without` one where it is named, or with no `quilt` none yet, for telling whether an entry is one of them; `take` adds one a row is about to make, so the same work twice in one act is one."""
 
-    def __init__(self, quilt: Path | None = None) -> None:
+    def __init__(self, quilt: Path | None = None, *, without: str = "") -> None:
         self.lib, made = (store.load(quilt), store.written(quilt)) if quilt else (store.Library({}, {}, []), {})
         self.copies = {w.id for w in self.lib.works() if made.get(w.id, ("", ""))[1] == "extracted" and not w.pdf}
         self.taken: set[str] = set()  #: keys given to rows not yet added
@@ -38,7 +38,8 @@ class Shelf:
         self.keys: dict[str, Node] = {}
         self.pdfs: dict[str, Node] = {}
         for w in self.lib.works():
-            self.take(w)
+            if w.id != without:
+                self.take(w)
 
     def take(self, w: Node) -> None:
         e = (bib.read(w.body) or [bib.Entry("misc", "")])[0]

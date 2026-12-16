@@ -1,5 +1,6 @@
 <script lang="ts">
-	// A work's digest menu, on its row in the list and in its tab's head: `digest…`, then what loom does itself from the work's TeX source (the results the document cites and has not read, the whole work, the source fetched from arXiv), then what is left for an agent, each item greyed with its reason where it cannot be done, then its PDF, chosen among the quilt's own (`give it its PDF…`), then its entry, copied as BibTeX, or taken out where it was added by hand and nothing rests on it, and a line at its foot saying who does the work. Each act completes in place: the menu closes, the button waits while it runs, and the column's message says what it did (`shelf.act`).
+	// A work's digest menu, on its row in the list and in its tab's head: `digest…`, then what loom does itself from the work's TeX source (the results the document cites and has not read, the whole work, the source fetched from arXiv), then what is left for an agent, each item greyed with its reason where it cannot be done, then its PDF, chosen among the quilt's own (`give it its PDF…`), then its entry, corrected in a form (`EditDetails.svelte`), copied as BibTeX, or taken out where it was added by hand and nothing rests on it, and a line at its foot saying who does the work. Each act completes in place: the menu closes, the button waits while it runs, and the column's message says what it did (`shelf.act`).
+	import { details } from './details.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { listed, short, type Work } from './library';
 	import { mine } from './mine.svelte';
@@ -32,7 +33,7 @@
 	/** Whether the menu fits better above `button` than below it, as by the window's foot. */
 	function roomAbove(button: HTMLElement): boolean {
 		const r = button.getBoundingClientRect();
-		return innerHeight - r.bottom < 400 && r.top > innerHeight - r.bottom;
+		return innerHeight - r.bottom < 430 && r.top > innerHeight - r.bottom;
 	}
 
 	function run(a: Act): void {
@@ -68,6 +69,7 @@
 				</div>
 			{/if}
 			<h3>{words.acts.entry}</h3>
+			<button role="menuitem" use:hovercard={{ text: words.acts.editHint, place: 'beside', delay: QUICK }} onclick={() => ((open = false), void details.edit(work.id, box?.querySelector<HTMLElement>('.toggle')))}>{words.acts.edit}</button>
 			<button role="menuitem" use:hovercard={{ text: words.acts.copyHint, place: 'beside', delay: QUICK }} onclick={() => ((open = false), void shelf.copy(work.id))}>{words.acts.copy}</button>
 			{#if work.removable}<button role="menuitem" use:hovercard={{ text: words.acts.removeHint, place: 'beside', delay: QUICK }} onclick={() => ((open = false), shelf.remove(work.id))}>{words.acts.remove}</button>{/if}
 			<p>{foot}</p>

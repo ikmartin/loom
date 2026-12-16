@@ -101,7 +101,7 @@ def events(quilt: Path) -> list[dict[str, Any]]:
 
 
 def written(quilt: Path) -> dict[str, tuple[str, str]]:
-    """Each node's last write by loom, by id: the hash it wrote and how (`gathered`, `added`, `stub`, `extracted`, `attached`). A node whose file still has that hash is loom's own, which loom may write again."""
+    """Each node's last write by loom, by id: the hash it wrote and how (`gathered`, `added`, `corrected`, `stub`, `extracted`, `attached`). A node whose file still has that hash is loom's own, which loom may write again."""
     out: dict[str, tuple[str, str]] = {}
     for e in events(quilt):
         if e.get("event") == "wrote":

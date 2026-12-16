@@ -303,7 +303,7 @@ test('the digest menu says who does the work, greys what cannot be done with its
 	const row = library(page).locator('tbody tr').filter({ hasText: 'Gadget towers' });
 	await row.getByRole('button', { name: 'digest…' }).click();
 	const menu = page.getByRole('menu', { name: 'digest…' });
-	await expect(menu.getByRole('menuitem')).toHaveText(['what this quilt cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…', 'copy its BibTeX entry']);
+	await expect(menu.getByRole('menuitem')).toHaveText(['what this quilt cites (2)', 'the whole work', 'fetch its TeX source from arXiv', 'ask an agent to digest it', 'ask an agent to read the 2 results not read', 'give it its PDF…', 'edit details…', 'copy its BibTeX entry']);
 	await menu.getByRole('menuitem', { name: 'what this quilt cites (2)' }).hover();
 	await expect(page.getByRole('tooltip')).toContainText('what their statements point at');
 	await expect(menu).toContainText('Loom first fetches its TeX source from arXiv (arXiv 2209.01234), then reads each result exactly.');

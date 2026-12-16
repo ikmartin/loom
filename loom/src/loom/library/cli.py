@@ -41,7 +41,7 @@ def describe(quilt: Path, lib: store.Library, n: Node) -> str:
     """A node as `loom resolve` prints it: what it is, its file and how it was made; a statement's or a proof's text, what it uses and what uses it, its proofs and the person's confirmations; a work's entry, documents, results and the tasks open on it."""
     file = (store.NODES / f"{n.id}{node.SUFFIX}").as_posix()
     wrote = store.written(quilt).get(n.id)
-    made = ("added by the person" if wrote[1] == "added" else f"loom's, {wrote[1]}" if wrote[0] == lib.hashes[n.id] else "written since loom wrote it") if wrote else "written by another hand"  # fmt: skip
+    made = (f"{wrote[1]} by the person" if wrote[1] in ("added", "corrected") else f"loom's, {wrote[1]}" if wrote[0] == lib.hashes[n.id] else "written since loom wrote it") if wrote else "written by another hand"  # fmt: skip
     if n.kind == node.REFERENCE:
         return _work(quilt, lib, n, file, made)
     where = ", ".join(x for x in (f"page {n.pages}" if n.pages else "", f"its work's label {n.label}" if n.label else "") if x)  # fmt: skip

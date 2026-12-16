@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The panel `add works…` opens over the Library's list, and a file dropped there: a field for arXiv numbers, DOIs, links and BibTeX, read as it is pasted or on Enter, `choose files…`, and a row for each thing read (`adding`), which shows the entry loom would keep, where its details came from, the work the library holds or the earlier row that it is, and its BibTeX to correct. Add, on a row or on all that can be, is the one act that writes; × drops the rest, and Escape closes it while it holds nothing, the field neither, and nothing stands over it. What loom serve did not read goes back in the field.
 	import { adding, named, type Row } from './adding.svelte';
+	import { details } from './details.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { short, surnames } from './library';
@@ -28,7 +29,7 @@
 		void read();
 	}
 	function escape(e: KeyboardEvent): void {
-		const under = ui.settings || ui.view !== 'library' || e.defaultPrevented || !!document.querySelector('[role="menu"]');
+		const under = ui.settings || ui.view !== 'library' || !!details.work || e.defaultPrevented || !!document.querySelector('[role="menu"]');
 		if (e.key === 'Escape' && !under && !adding.rows.length && !adding.reading && !text.trim()) adding.close();
 	}
 	/** The work a row is, as the library lists it. */

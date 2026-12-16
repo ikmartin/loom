@@ -1,11 +1,13 @@
 <script lang="ts">
-	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF, one alone; several, or any other file, dropped there or anywhere else in the view open the panel that adds works (`AddWorks.svelte`), as `add works…` does beside the search and in an empty list. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
+	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF, one alone; several, or any other file, dropped there or anywhere else in the view open the panel that adds works (`AddWorks.svelte`), as `add works…` does beside the search and in an empty list. A work's details are corrected in a form over the list or its tab, wherever its menu asked for it (`EditDetails.svelte`). Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import Acts from './Acts.svelte';
 	import { adding } from './adding.svelte';
 	import AddWorks from './AddWorks.svelte';
 	import type { Listing, State } from './api';
+	import EditDetails from './EditDetails.svelte';
+	import { details } from './details.svelte';
 	import { byline, carriesFiles, decode, listed, short } from './library';
 	import Said from './Said.svelte';
 	import { shelf, type Column } from './shelf.svelte';
@@ -118,6 +120,7 @@
 			<div class="tabbed" class:away={shelf.shown !== id} inert={shelf.shown !== id}><Work {id} /></div>
 		{/each}
 		{#if adding.open}<AddWorks />{/if}
+		{#if details.work}<EditDetails />{/if}
 		{#if ui.folded}<div class="foot"><Said /></div>{/if}
 	</div>
 </section>

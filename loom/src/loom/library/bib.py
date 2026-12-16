@@ -73,7 +73,7 @@ def pieces(text: str) -> Iterator[tuple[str, Entry | None]]:
             continue
         fields: dict[str, str] = {}
         named = False
-        for name, value in _fields(rest):
+        for name, value, _ in _fields(rest):
             fields[name.lower()], used = _value(value, strings)
             named |= used
         raw = text[start : end + 1]
@@ -116,6 +116,24 @@ def having(entry: str, fields: dict[str, str]) -> str:
     head = text[:-1].rstrip()
     said = "".join(f"\n  {name} = {{{value}}}," for name, value in fields.items())
     return f"{head}{'' if head.endswith(',') else ','}{said}\n{text[-1]}\n" if fields else entry
+
+
+def put(entry: str, fields: dict[str, str]) -> str:
+    """An entry's text with each of `fields`, by lower-case name, as given: its value in the place of the one it has, at the end where it has none, and the field taken out where that is ''; every other as written."""
+    head = re.match(r"\s*@\s*\w+\s*[{(][^,]*,", entry)
+    if head is None:
+        return entry
+    whole, left = entry.rstrip(), {k: v for k, v in fields.items() if v}
+    rest = whole[head.end() : -1]
+    for name, value, (at, begins, end) in reversed(_fields(rest)):
+        if (said := fields.get(name.lower())) is None:
+            continue
+        left.pop(name.lower(), None)
+        if said:
+            rest = rest[:begins] + f"{{{said}}}" + rest[begins + len(value) :]
+        else:  # with the space before it and the comma after
+            rest = rest[:at].rstrip() + rest[end + (rest[end : end + 1] == ",") :]
+    return having(f"{head[0]}{rest}{whole[-1]}\n", left)
 
 
 def ids(entry: Entry) -> dict[str, str]:
@@ -166,8 +184,8 @@ def _closing(text: str, at: int, open_: str) -> int:
     return -1
 
 
-def _fields(rest: str) -> list[tuple[str, str]]:
-    """The `name = value` pairs of an entry's body after its key, each value as written."""
+def _fields(rest: str) -> list[tuple[str, str, tuple[int, int, int]]]:
+    """The `name = value` pairs of an entry's body after its key, each value as written, with where the name, the value and what follows it begin."""
     out, at = [], 0
     while m := re.compile(r"\s*,?\s*([\w:.-]+)\s*=\s*").match(rest, at):
         depth, i, quoted = 0, m.end(), False
@@ -176,7 +194,7 @@ def _fields(rest: str) -> list[tuple[str, str]]:
             depth += (c == "{") - (c == "}")
             quoted ^= c == '"' and depth == 0
             i += 1
-        out.append((m[1], rest[m.end() : i].strip()))
+        out.append((m[1], rest[m.end() : i].strip(), (m.start(1), m.end(), i)))
         at = i
     return out
 

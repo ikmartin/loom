@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The Library's one message: what the last act on a work is doing, then what it did or why not, wrapped within its box, with what can be done from it: Replace or Keep where a PDF would replace the one a work's marks stand on, Remove or Keep before a work is taken out, Undo once a PDF is given. It stays until the next act or its ×. It stands at the foot of the Library's column, or of the view while the column is folded.
+	// The Library's one message: what the last act on a work is doing, then what it did or why not, wrapped within its box, with what can be done from it: Replace or Keep where a PDF would replace the one a work's marks stand on, Remove or Keep before a work is taken out, Undo once a PDF is given or its details are corrected. It stays until the next act or its ×. It stands at the foot of the Library's column, or of the view while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { shelf } from './shelf.svelte';
