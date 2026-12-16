@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import http.client
+import itertools
 import json
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -190,6 +192,35 @@ def test_every_answer_carries_the_policy_which_follows_the_person_s_setting(serv
         for path in ("/", "/app.js"):
             said = served.ask(served.port, path, {"Host": f"{host}:{served.port}"})[1]["Content-Security-Policy"]
             assert said == f"default-src 'none'; script-src 'self'; frame-ancestors 'none'; frame-src http://{other}:{served.beside}"  # fmt: skip
+
+
+def test_what_the_base_class_refuses_by_itself_carries_the_policy_too(served: Served) -> None:
+    """An address too long, a header too long or too many, a method or a version it does not know, and a line that is no request: no answer of either server is a bare page a widget could frame and write into."""
+    own = f"/{served.secret}/a/charts/a.html"
+    get = f"GET {own} HTTP/1.1\r\nHost: 127.0.0.1:{served.beside}\r\n"
+    line = 1 + (1 << 16)  # the longest it reads, and one more; nothing is left unread, which would lose the answer
+    asks = [
+        (414, f"GET {own}?".ljust(line, "x")),
+        (431, get + "X: ".ljust(line, "x")),
+        (431, get + "X: x\r\n" * 100),
+        (501, f"PROPFIND{get[3:]}\r\n"),
+        (505, f"GET {own} HTTP/2.0\r\n"),
+        (400, f"GET {own} and more HTTP/1.1\r\n"),
+    ]
+    for port, (code, ask) in itertools.product((served.beside, served.port), asks):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+            conn.sendall(ask.encode())
+            got = b""
+            while part := conn.recv(65536):
+                got += part
+        if (
+            code == 505 and not got
+        ):  # its version unknown, it is answered as HTTP/0.9, which has no head, so nothing is said
+            continue
+        head, _, body = got.partition(b"\r\n\r\n")
+        assert head.startswith(f"HTTP/1.0 {code} ".encode()) and body == b"", (port, code, got[:300])
+        policy = re.search(rb"Content-Security-Policy: (.*)", head)
+        assert policy is not None and policy[1].startswith(b"default-src ") and b"frame-ancestors " in policy[1]
 
 
 def test_a_save_of_any_file_a_widget_asked_for_is_told_once_and_of_no_other(served: Served) -> None:

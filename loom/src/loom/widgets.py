@@ -239,6 +239,10 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
                 loads.kept(asked[0], site[0])
             self._send(HTTPStatus.NO_CONTENT, b"", "text/plain", "")
 
+        def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+            """What the base class refuses by itself, an address too long among it, answered as the rest is: a page of its own would stand at this origin with no policy, for a widget to frame and write into."""
+            self._send(HTTPStatus(code), b"", "text/plain", "")
+
         def _send(self, status: HTTPStatus, body: bytes, kind: str, report: str) -> None:
             self.send_response(status)
             self.send_header("Content-Type", kind)

@@ -728,6 +728,10 @@ def listen(
         def log_message(self, format: str, *args: Any) -> None:
             pass
 
+        def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+            """What the base class refuses by itself, framed by nobody as the rest is: a page of another loom's, open since this port was its widgets', could write into a bare one."""
+            self._send(HTTPStatus(code), b"", "text/plain", {"Content-Security-Policy": _NOTHING})
+
         def do_GET(self) -> None:
             self._said(self._get)
 
