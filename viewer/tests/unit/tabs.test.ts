@@ -101,6 +101,19 @@ describe('Docs’ tabs', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('hold a work of the library under a name no file has, once, through a reload and a list of the quilt’s files', async () => {
+		ui.open('a.md');
+		ui.openWork('q-1-ref', 'Smith 2024');
+		ui.open('a.md');
+		ui.openWork('q-1-ref', 'Smith 2024');
+		expect([ui.tabs.length, ui.tab?.work, ui.document, ui.opened?.startsWith('/')]).toEqual([2, { id: 'q-1-ref', name: 'Smith 2024' }, null, true]);
+		await load('reads', JSON.parse(JSON.stringify({ tabs: ui.tabs, shown: 1 })));
+		ui.settle([tex('paper.tex')]);
+		expect(ui.tabs).toMatchObject([{ work: { id: 'q-1-ref', name: 'Smith 2024' }, document: false }]);
+		expect(ui.shown).toBe(0);
+		closeAll();
+	});
+
 	it('show a .tex file documents read in the one on screen, or the only one open or reading it, at its place, and else as its source', () => {
 		const shared = tex('shared.tex', 'part', ['v1.tex', 'v2.tex']);
 		ui.choose(shared);

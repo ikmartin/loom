@@ -125,6 +125,10 @@ def test_the_viewer_s_place_is_read_back_by_name_with_its_selection_s_source_and
     for view, words in (
         ({"view": "review"}, "The person is in loom's Review view, reading no document."),
         ({"view": "docs", "opened": "notes/a.md"}, "The person has notes/a.md open in loom's viewer."),
+        (
+            {"view": "docs", "opened": "Smith 2024 (q-0001-ref in the library)"},
+            "The person has Smith 2024 (q-0001-ref in the library) open in loom's viewer.",
+        ),  # fmt: skip
         ({"view": "docs"}, "The person is in loom's Docs view with no file open."),
     ):
         assert _place(port, view) == 204

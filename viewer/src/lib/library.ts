@@ -46,6 +46,13 @@ export const restsOf = (get: typeof fetch = fetch) => read<{ rests: Rest[] }>('/
 export const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
 /** Whether the list of works holds work `w`: one a digest took from another work's bibliography only once the person gave it a PDF or digested it, and otherwise reached from a result's Uses. */
 export const listed = (w: Pick<Work, 'cited_by_work' | 'pdf' | 'digested'>) => !w.cited_by_work || !!w.pdf || !!w.digested;
+/** The works of the list (`listed`) whose title, authors and year hold each word of `query`, accents aside, by title. */
+export function found(works: Work[], query: string): Work[] {
+	const plain = (s: string) => decode(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+	const asked = plain(query).split(/\s+/).filter(Boolean);
+	const said = (w: Work) => plain(`${w.title} ${w.authors} ${w.year}`);
+	return works.filter((w) => listed(w) && asked.every((x) => said(w).includes(x))).sort((a, b) => decode(a.title).localeCompare(decode(b.title), undefined, { sensitivity: 'base', numeric: true }));
+}
 export const pdfUrl = (w: Pick<Work, 'id' | 'pdf'>) => `/api/library/pdf?id=${encodeURIComponent(w.id)}&v=${(w.pdf ?? '').slice(7, 19)}`;
 
 /** TeX's accents on a letter, by the command, as the combining mark Unicode gives each. */

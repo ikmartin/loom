@@ -6,9 +6,10 @@
 	import { rectOf, type Rect } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { adding } from './adding.svelte';
-	import { carriesFiles, listed, markOf, pdfUrl, type Brief, type Row } from './library';
+	import { listed, markOf, pdfUrl, type Brief, type Row } from './library';
 	import { CARD, mine } from './mine.svelte';
 	import NodeCard from './NodeCard.svelte';
+	import NoPdf from './NoPdf.svelte';
 	import { boxes, LINE } from './outline';
 	import type { Geometry, PdfPages, Reading } from './pdf';
 	import ReaderBar from './ReaderBar.svelte';
@@ -38,8 +39,6 @@
 	/** The card's height, once known. */
 	let cardHeight = 180;
 	let keeping: ReturnType<typeof setTimeout> | undefined;
-	/** Whether a file is dragged over the place a work with no PDF would show one. */
-	let dropping = $state(false);
 	let shown = '';
 	let handled = 0;
 
@@ -208,25 +207,7 @@
 			</div>
 		</div>
 		{#if work && !work.pdf}
-			<div
-				class="none"
-				class:drop={dropping}
-				role="presentation"
-				ondragover={(e) => carriesFiles(e) && (e.preventDefault(), (dropping = true))}
-				ondragleave={() => (dropping = false)}
-				ondrop={(e) => {
-					e.preventDefault();
-					dropping = false;
-					void adding.drop(id, [...(e.dataTransfer?.files ?? [])]);
-				}}
-			>
-				<p>{words.work.noPdf}</p>
-				<p class="quiet">{work.tex ? words.work.noPdfTex : work.arxiv ? words.work.noPdfArxiv : words.work.noPdfNone}</p>
-				<p class="quiet">{words.work.noPdfGive}</p>
-				<div class="pdfs">
-					{#each shelf.pdfs as path (path)}<button disabled={!!shelf.busy[id]} use:hovercard={{ text: words.acts.giveHint(false, listed(work)), delay: QUICK }} onclick={() => shelf.give(id, path)}>{path}</button>{:else}<span class="quiet">{words.work.noQuiltPdfs}</span>{/each}
-				</div>
-			</div>
+			<NoPdf {id} ondropped={(files) => void adding.drop(id, files)} pdfs={shelf.pdfs} why={work.tex ? words.work.noPdfTex : work.arxiv ? words.work.noPdfArxiv : words.work.noPdfNone} hint={words.acts.giveHint(false, listed(work))} />
 		{:else if unreadable}
 			<p class="none">{words.work.unreadable}</p>
 		{/if}
@@ -323,34 +304,5 @@
 		padding: 0 var(--gap-wide);
 		font-size: 14px;
 		color: var(--ink-soft);
-	}
-	.none p {
-		margin: 0 0 var(--gap-tight);
-	}
-	.none.drop {
-		outline: 2px dashed var(--link);
-		outline-offset: 12px;
-	}
-	.pdfs {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		max-height: 40vh;
-		overflow-y: auto;
-	}
-	.pdfs button {
-		padding: 3px 0;
-		font: inherit;
-		font-size: 13px;
-		text-align: left;
-		overflow-wrap: anywhere;
-		color: var(--link);
-		background: none;
-		border: 0;
-		cursor: pointer;
-	}
-	.quiet {
-		font-size: 13px;
-		color: var(--ink-faint);
 	}
 </style>

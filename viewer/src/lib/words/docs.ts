@@ -48,7 +48,7 @@ export const docs = {
 	/** The tabs over the pane, one for each file opened: each ×'s hover card, what the pane says with none open, and what a document's tab says over its pages once its file is gone, or begins no document (`why`), with or without a PDF still shown. */
 	tabs: {
 		label: 'Open files',
-		closeHint: (name: string, keys: string) => `Close ${name}; it opens again from the file tree. ${keys} closes the tab shown.`,
+		closeHint: (name: string, keys: string, work = false) => `Close ${name}; it opens again from ${work ? 'Library, above the files' : 'the file tree'}. ${keys} closes the tab shown.`,
 		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`,
 		/** Said once at the pane's foot where the quilt was to open on a file no tab shows. */
 		unopened: (file: string, why: 'missing' | 'outside' | 'hidden' | 'kind') => `${settings.openOnWhy(file, why)} Settings › ${settings.sections.documents.name} has the quilt open on it.`,
@@ -79,6 +79,18 @@ export const docs = {
 		unfinished: 'This page never finished loading when it was last open, so it was not started: its script may run without end. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page loads again every ten seconds, not at each save.',
 		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.'
+	},
+	/** The library's works in Docs: the column's button and its hover card; the list it opens over Docs, its accessible name, its search, whether loom keeps a PDF of each, and no match; and in a work's tab, the hover card of each of the quilt's PDFs it can be given, what it says once the library holds it no longer, and how `loom here` names it to an agent. */
+	works: {
+		open: 'Library',
+		hint: 'Open a work of your library in a tab here, to read beside your files.',
+		label: 'Works of the library',
+		search: 'Find a work by title or author',
+		pdf: (has: boolean) => (has ? 'PDF' : 'no PDF'),
+		none: 'No work matches.',
+		giveHint: 'Keep this PDF as the work’s, to read it here.',
+		gone: (name: string) => `${name} is no longer in the library.`,
+		here: (name: string, id: string) => `${name} (${id} in the library)`
 	},
 	pane: {
 		/** A tab's ×, by the file it holds. */

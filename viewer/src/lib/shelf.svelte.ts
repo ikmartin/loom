@@ -134,13 +134,18 @@ class Library {
 		this.#resort();
 	}
 
+	/** Read the works alone, as Docs needs them; null where they did not come. Until the Library first shows (`load`), its rows are in order each time. */
+	async list(): Promise<Shelf | null> {
+		const got = await shelfOf().catch(() => null);
+		if (got) this.shelf = got;
+		if (got && !this.#restored) this.#resort();
+		return got;
+	}
+
 	/** Read the works again, and each work open in a tab; the first time, the tabs this browser kept open. */
 	async load(): Promise<void> {
-		const got = await shelfOf().catch(() => null);
+		const got = await this.list();
 		if (!got) return;
-		const first = !this.shelf;
-		this.shelf = got;
-		if (first) this.#resort();
 		if (!this.#restored) {
 			this.#restored = true;
 			const was = keptJson<{ tabs: string[]; shown: string | null } | null>(TABS, null);

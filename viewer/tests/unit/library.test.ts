@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decode, definitions, expand, listed, markOf, short, surnames } from '../../src/lib/library';
+import { decode, definitions, expand, found, listed, markOf, short, surnames, type Work } from '../../src/lib/library';
 
 const work = (authors: string, year = '2024', title = 'Widgets', key = 'Smi24') => ({ authors, year, title, key });
 
@@ -35,6 +35,16 @@ describe('which works the list holds', () => {
 		expect(listed(work({ cited_by_work: true }))).toBe(false);
 		expect(listed(work({ cited_by_work: true, pdf: 'sha256:a' }))).toBe(true);
 		expect(listed(work({ cited_by_work: true, digested: '2026-12-05T10:00:00+00:00' }))).toBe(true);
+	});
+});
+
+describe('the works Docs lists', () => {
+	it('are the Library’s, by title as it prints, found by words of their titles, authors and years, accents aside', () => {
+		const entry = (id: string, title: string, authors: string, year: string, cited_by_work = false) => ({ ...work(authors, year, title), id, cited_by_work, pdf: null, digested: null }) as unknown as Work;
+		const works = [entry('w', '{W}idgets', 'Smith, Jane', '2024'), entry('e', 'On {\\\'e}tale maps', 'Kova{\\v{c}}, Ana', '2012'), entry('r', 'Remote', 'Smith, Jane', '2001', true)];
+		const ids = (query: string) => found(works, query).map((w) => w.id);
+		expect(ids('')).toEqual(['e', 'w']);
+		expect([ids('kovac etale'), ids('Kovač'), ids('smith 2024'), ids('smith 2012'), ids('remote')]).toEqual([['e'], ['e'], ['w'], [], []]);
 	});
 });
 

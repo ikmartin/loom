@@ -9,6 +9,7 @@
 	import HoverCard from '$lib/HoverCard.svelte';
 	import Library from '$lib/Library.svelte';
 	import { mine } from '$lib/mine.svelte';
+	import { shelf } from '$lib/shelf.svelte';
 	import { shared } from '$lib/quilt.svelte';
 	import Review from '$lib/Review.svelte';
 	import Window from '$lib/settings/Window.svelte';
@@ -96,9 +97,15 @@
 			.catch(() => (asked = ''));
 	});
 
-	// ⌘K's box belongs to Docs, and closes when another view shows
+	// the library's works, which Docs lists and reads too, until the Library shows, which then reads them itself
+	const logs = $derived(connected && now ? `${now.quilt}/${now.records ?? 0}` : '');
 	$effect(() => {
-		if (away) ui.jumping = false;
+		if (logs && !read) void shelf.list();
+	});
+
+	// ⌘K's box and the list of works belong to Docs, and close when another view shows
+	$effect(() => {
+		if (away) ui.jumping = ui.picking = false;
 	});
 
 	/** The commands the leader offers in this view, with the key that runs each; going to a result, switching Rendered and Verbatim where what is open has both, and the reader's own commands where it offers them, are Docs' alone. */

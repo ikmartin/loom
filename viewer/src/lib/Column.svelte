@@ -1,15 +1,17 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the source, what waits for an agent and the comments for agents below a rule, where more than one document has something there, those documents, one of which narrows the list, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. While the Library shows, a file dropped anywhere on the column goes to the panel that adds works, as on its list. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: Library, where the library holds a work, which opens its works over Docs, then the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the source, what waits for an agent and the comments for agents below a rule, where more than one document has something there, those documents, one of which narrows the list, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. While the Library shows, a file dropped anywhere on the column goes to the panel that adds works, as on its list. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
 	import { adding } from './adding.svelte';
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { describe, KEYS } from './leader';
+	import { carriesFiles, listed } from './library';
 	import LibraryColumn from './LibraryColumn.svelte';
 	import Settings from './Settings.svelte';
-	import { carriesFiles } from './library';
+	import { shelf } from './shelf.svelte';
 	import { ui } from './ui.svelte';
 	import { named } from './documents';
+	import { docs } from './words/docs';
 	import { frame as words, VIEWS } from './words/frame';
 	import { BELOW, QUEUES, review, type Queue } from './words/review';
 
@@ -68,7 +70,12 @@
 		</div>
 		{@render names('below')}
 		<div class="part">
-			{#if ui.view === 'docs' && listing}<FileTree {listing} />{/if}
+			{#if ui.view === 'docs' && listing}
+				{#if shelf.shelf?.works.some(listed)}
+					<button class="works" class:on={ui.picking} aria-haspopup="dialog" aria-expanded={ui.picking} aria-controls="docs-works" use:hovercard={{ text: docs.works.hint, place: 'beside', delay: QUICK }} onclick={() => (ui.picking = !ui.picking)}>{docs.works.open}</button>
+				{/if}
+				<FileTree {listing} />
+			{/if}
 			{#if ui.view === 'library'}<LibraryColumn />{/if}
 			{#if ui.view === 'review'}
 				<section class="queues" aria-label={review.queues.head}>
@@ -179,6 +186,24 @@
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
+	}
+	.works {
+		flex: none;
+		width: calc(100% - 9px);
+		margin-bottom: var(--gap-tight);
+		padding: 4px 6px 4px 4px;
+		font: inherit;
+		font-size: 12px;
+		text-align: left;
+		color: var(--ink-soft);
+		background: var(--neutral-wash);
+		border: 0;
+		border-radius: 4px;
+		cursor: pointer;
+	}
+	.works:hover,
+	.works.on {
+		color: var(--ink);
 	}
 	.queues h2 {
 		margin: 0 0 4px;

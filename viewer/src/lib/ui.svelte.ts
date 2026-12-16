@@ -12,8 +12,8 @@ import type { Queue } from './words/review';
 const COLUMN = 'loom.column';
 const RUN = 'loom.run';
 
-/** A tab of Docs: a file of the quilt by its quilt-relative path; whether it is a document, read as its PDF (`document`); whether it shows Verbatim, the `.tex` file a document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`), and, for an HTML file, the `?…#…` of the link that last opened it (`state`). */
-export type DocsTab = { path: string; document: boolean; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null; state?: string };
+/** A tab of Docs: a file of the quilt by its quilt-relative path; whether it is a document, read as its PDF (`document`); whether it shows Verbatim, the `.tex` file a document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`), and, for an HTML file, the `?…#…` of the link that last opened it (`state`); or a work of the library, read as its PDF alone, by its id and its name when it was opened (`work`), its `path` one no file of the quilt has. */
+export type DocsTab = { path: string; work?: { id: string; name: string }; document: boolean; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null; state?: string };
 /** What the reader on screen does for the frame and the tabs: what it can switch between Rendered and Verbatim (the PDF and its source, a page and its source, or nothing), that switch at the same place, recording on its tab where it is read, and each command it offers the leader now. */
 export type Front = { forms: 'pdf' | 'page' | null; toggle: (verbatim?: boolean) => void; remember: () => void; commands: Partial<Record<Command, () => void>> };
 /** Whether the file `path` opens running, as a widget. */
@@ -141,6 +141,8 @@ class Ui {
 	/** An anchor of the file opened to scroll to once it is drawn. */
 	anchor = $state<string | null>(null);
 	jumping = $state(false);
+	/** Whether the list of the library's works is open over Docs. */
+	picking = $state(false);
 	/** Whether Settings' panel is open, from its gear or the leader. */
 	settings = $state(false);
 	/** The tab shown's zoom in pixels to a point; null fits the pages to the view's width. */
@@ -194,13 +196,13 @@ class Ui {
 		this.#quilt = quilt;
 	}
 
-	/** Set the tabs against the quilt's `files`, as they are first listed after the tabs were read: those of files it lists no longer close, and each is a document's where its file begins one. Where the page came to the quilt afresh, the file it opens on (`landing`) then shows in front, in the tab it has or a new one, every other tab as it was. With none, a quilt seen for the first time opens its document, where it has one alone. */
+	/** Set the tabs against the quilt's `files`, as they are first listed after the tabs were read: those of files it lists no longer close, a work's aside, and each is a document's where its file begins one. Where the page came to the quilt afresh, the file it opens on (`landing`) then shows in front, in the tab it has or a new one, every other tab as it was. With none, a quilt seen for the first time opens its document, where it has one alone. */
 	settle(files: Listed[], landing: Landing | null = null): void {
 		this.#holding = false;
 		if (!this.#afresh) landing = null;
 		const opens = new Map(files.map((f) => [f.path, f.opens]));
 		const shown = this.tab;
-		this.tabs = this.tabs.filter((t) => opens.has(t.path));
+		this.tabs = this.tabs.filter((t) => t.work || opens.has(t.path));
 		for (const t of this.tabs) t.document = opens.get(t.path) === 'document';
 		this.#shown = shown ? this.tabs.indexOf(shown) : -1;
 		if (this.#shown < 0 && this.tabs.length) this.#shown = 0;
@@ -231,6 +233,13 @@ class Ui {
 		this.#shown = i;
 		this.anchor = anchor;
 		this.keepTabs();
+	}
+
+	/** Show the PDF of the library's work `id`, named `name`, in its tab, where it has one, else in a new one, last. */
+	openWork(id: string, name: string): void {
+		const path = `/library/${id}.pdf`;
+		if (!this.tabs.some((t) => t.path === path)) this.tabs.push({ path, work: { id, name }, document: false, verbatim: false, source: null });
+		this.open(path);
 	}
 
 	/** Show the file `f` of the quilt as the file tree does: a document's PDF; a `.tex` file documents read in the one the person has open, or the only one, at its place, else as its source, which says so; any other that loom opens as itself. */
