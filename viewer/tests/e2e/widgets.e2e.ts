@@ -235,6 +235,7 @@ test('a data file saved without rest loads its widget a few times, then every te
 	const saving = setInterval(() => writeFileSync(join(loom.quilt, 'data/rows.json'), `[${++n}]`), 400);
 	try {
 		await expect(bar(page)).toContainText('every ten seconds');
+		await page.waitForTimeout(1000); // the load before it is over
 		for (let i = 0; i < 2; i++) {
 			await chart.locator('#scale').fill('2'); // back to 1 once it loads again
 			const held = await shown();

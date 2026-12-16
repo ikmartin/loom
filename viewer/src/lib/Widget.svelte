@@ -15,7 +15,7 @@
 	const MANY = 3;
 	const SPELL = 30_000;
 	const REST = 10_000;
-	const DEAF = 500;
+	const DEAF = 2000;
 	const TABBED = 400;
 	const WATCH = 200;
 	const GRABS = 2000;
