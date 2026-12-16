@@ -189,11 +189,11 @@ export const docs = {
 				breaks: `No preview: its new text breaks the compile (${message.split('\n')[0]}).`
 			})[why] ?? `No preview: ${message}`
 	},
-	/** A file shown as its source: how much of one too long to show whole, in bytes; and why one is not shown, by the status loom serve answered with. */
+	/** A file shown as its source: how much of one too long to show whole, in bytes, and the line a link named where it is past that (`past`); and why one is not shown, by the status loom serve answered with. */
 	source: {
-		cut: (shown: number, whole: number) => `Showing the first ${size(shown)} of ${size(whole)}`,
+		cut: (shown: number, whole: number, past = 0) => `Showing the first ${size(shown)} of ${size(whole)}${past ? `, which ends before line ${past.toLocaleString('en')}` : ''}`,
 		refused: (path: string, status: number) =>
-			({ 415: `Loom can’t show ${path}: it isn’t text.`, 403: `Loom can’t show ${path}: it is a link to a file the file tree leaves out.` })[status] ?? `${path} is no longer in the quilt, or loom can’t read it.`
+			status === 415 ? `Loom can’t show ${path}: it isn’t text.` : `${path} is no longer in the quilt, or loom can’t read it.`
 	},
 	/** The view menu in the pane's head, the leader's command that switches between its two choices, and the item beneath them that hides or shows the marks. */
 	view: {

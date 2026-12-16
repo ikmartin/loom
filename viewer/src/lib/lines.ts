@@ -26,13 +26,13 @@ export function heightOf(marks: Mark[], line: number): number {
 	return b ? a.top + ((line - a.line) / (b.line - a.line)) * (b.top - a.top) : a.top;
 }
 
-/** The marks of `scroller`'s blocks, each `[data-line]` element at its height in the scroller. */
+/** The marks of `scroller`'s blocks, each `[data-line]` element at its height in the scroller, and the last one's end, so a place inside it is told, as in a file of one long line; that end is less than half a line on, so it still rounds to the last line. */
 export function marksIn(scroller: HTMLElement): Mark[] {
 	const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
-	return [...scroller.querySelectorAll<HTMLElement>('[data-line]')].map((el) => ({
-		line: Number(el.dataset.line),
-		top: el.getBoundingClientRect().top - origin
-	}));
+	const blocks = [...scroller.querySelectorAll<HTMLElement>('[data-line]')];
+	const marks = blocks.map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - origin }));
+	const last = blocks.at(-1);
+	return last ? [...marks, { line: marks[marks.length - 1].line + 0.4, top: last.getBoundingClientRect().bottom - origin }] : marks;
 }
 
 /** The line at `scroller`'s place. */

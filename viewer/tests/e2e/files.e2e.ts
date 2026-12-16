@@ -1,8 +1,9 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { SERVED } from '../../playwright.config';
 import { expect, test } from './policed';
+import { pdf, serve } from './stand-in';
 
 // The files of no kind of loom's own, against the real `loom serve` (`served.py`), each test on files of its own in its quilt: any text file opens as its source, only the beginning of a long one, following its saves, and at the line a note's link names; an image opens as itself, an SVG running nothing; and one that is not text is greyed, and says why.
 
@@ -61,6 +62,18 @@ test('of a long file, or a file of one long line, the beginning shows at once an
 		await expect(source(page).locator('.line')).toHaveCount(lines);
 		expect(Date.now() - was).toBeLessThan(5000);
 	}
+	// a place inside the one line is kept, over a save and another tab
+	const place = () => source(page).evaluate((el) => Math.round(el.scrollTop));
+	await source(page).evaluate((el) => (el.scrollTop = 20_000));
+	writeFileSync(join(folder, 'line.json'), 'sword '.repeat(100_000));
+	await expect(page.locator('.one .status')).toHaveText('Showing the first 500 KB of 600 KB');
+	await expect.poll(place).toBeGreaterThan(15_000);
+	await source(page).evaluate((el) => (el.scrollTop = 20_000));
+	await file(page, 'short.txt').click();
+	await expect(source(page)).toContainText('one');
+	await file(page, 'line.json').click();
+	await expect.poll(place).toBeGreaterThan(19_990);
+	expect(await place()).toBeLessThan(20_010);
 	await file(page, 'short.txt').click();
 	await expect(source(page)).toContainText('one');
 	await expect(page.locator('.one .status')).toHaveCount(0);
@@ -88,8 +101,20 @@ test('a source follows its file’s saves, and its going and coming back, at the
 	expect(await top(page)).toBe(line);
 });
 
+test('a source is read again once loom is started again, which follows only the files it served', async ({ page }) => {
+	await page.route('**/api/source?*', (route) => route.fulfill({ body: text, contentType: 'text/plain' }));
+	let text = 'first\n';
+	const server = await serve(page, { 1: pdf(['one']) }, {}, new Set(), { quilt: 'q', files: [{ path: 'run.py', opens: 'text' }] });
+	await page.goto('/');
+	await file(page, 'run.py').click();
+	await expect(source(page)).toContainText('first');
+	text = 'second\n';
+	server.next({ run: 'another' });
+	await expect(source(page)).toContainText('second');
+});
+
 test('a note’s link opens a text file at the line it names', async ({ page }) => {
-	await course(page, { 'a.md': 'The [loop](run.py#L120) and [the file](run.py).\n', 'run.py': 'x = 1\n'.repeat(400) });
+	await course(page, { 'a.md': 'The [loop](run.py#L120) and [the file](run.py), and [far](long.txt#L500000).\n', 'run.py': 'x = 1\n'.repeat(400), 'long.txt': 'x = 1\n'.repeat(20_000) });
 	await file(page, 'a.md').click();
 	await page.getByRole('link', { name: 'loop' }).click();
 	await expect(page.getByRole('tab', { selected: true })).toHaveText('run.py');
@@ -99,6 +124,10 @@ test('a note’s link opens a text file at the line it names', async ({ page }) 
 	await page.getByRole('link', { name: 'the file' }).click();
 	await expect.poll(() => top(page)).toBe(120);
 	await expect(source(page).locator('.found')).toHaveCount(0);
+	// one past what is shown says so
+	await page.getByRole('tab', { name: 'a.md' }).click();
+	await page.getByRole('link', { name: 'far' }).click();
+	await expect(page.locator('.one .status')).toHaveText('Showing the first 60 KB of 120 KB, which ends before line 500,000');
 });
 
 test('an image opens as itself, fitted to its tab, and follows a save; an SVG’s script and what it names elsewhere do nothing', async ({ page }) => {
@@ -119,6 +148,15 @@ test('an image opens as itself, fitted to its tab, and follows a save; an SVG’
 	expect(drawn.x).toBeGreaterThanOrEqual(pane.x);
 	expect(drawn.x + drawn.width).toBeLessThanOrEqual(pane.x + pane.width);
 	expect(drawn.y + drawn.height).toBeLessThanOrEqual(pane.y + pane.height);
+	// its own save alone fetches it again
+	const asked: string[] = [];
+	page.on('request', (r) => r.url().includes('/api/file?') && asked.push(r.url()));
+	const dot = `${basename(folder)}/dot.png`;
+	const told = page.waitForResponse(async (r) => r.url().includes('/api/state') && !!((await r.json()) as { texts: Record<string, number> }).texts[dot]);
+	writeFileSync(join(folder, 'dot.png'), PIXEL);
+	await told;
+	await page.waitForTimeout(300);
+	expect(asked).toEqual([]);
 	writeFileSync(join(folder, 'plot.svg'), svg(1000));
 	await expect.poll(width).toBe(1000);
 	await file(page, 'bad.png').click();

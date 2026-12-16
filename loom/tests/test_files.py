@@ -343,15 +343,26 @@ def test_a_long_file_is_read_only_at_its_beginning_by_bytes_or_by_lines(tmp_path
     assert peak < 10 * files.MOST
 
 
-def test_the_files_of_a_folder_that_are_not_text_are_named_and_a_pipe_is_never_read(tmp_path: Path) -> None:
+def test_the_files_of_a_folder_that_are_not_text_are_named(tmp_path: Path) -> None:
     q = quilt(tmp_path)
     for rel in ("top.bin", "data/in.bin", "other/in.bin"):
         (q / rel).parent.mkdir(exist_ok=True)
         (q / rel).write_bytes(b"\0")
-    os.mkfifo(q / "data/pipe")
     listed = {f["path"]: f["opens"] for f in files.listing(files.shown(q), DRAFT)}
     assert files.unshown(q, listed, ["."]) == ["top.bin"]
-    assert files.unshown(q, listed, [".", "data"]) == ["data/in.bin", "data/pipe", "top.bin"]
+    assert files.unshown(q, listed, [".", "data"]) == ["data/in.bin", "top.bin"]
+
+
+def test_a_link_is_listed_only_where_its_file_is_and_a_pipe_never(tmp_path: Path) -> None:
+    q = tmp_path / "q"
+    _put(q, {".gitignore": "out/\nkey.md\n", "key.md": "", "out/a.pdf": "", "z/kept.md": "", ".env": "", "in/.gitignore": "b.png\n", "in/b.png": ""})  # fmt: skip
+    for at in ("", "in"):
+        _git(q / at, "init", "-q")
+    for name, to in {"a.pdf": "out/a.pdf", "b.png": "in/b.png", "c.md": "key.md", "d.txt": ".env", "e.md": "z/kept.md", "f.md": "e.md", "g.md": "gone.md"}.items():  # fmt: skip
+        (q / name).symlink_to(to)
+    for name in ("pipe.png", "pipe.tex"):
+        os.mkfifo(q / name)
+    assert files.shown(q) == ["e.md", "f.md", "z/kept.md"]
 
 
 def test_the_command_is_open_on_a_mac_xdg_open_on_linux_and_none_elsewhere(tmp_path: Path) -> None:

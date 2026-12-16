@@ -89,9 +89,10 @@ class Found(NamedTuple):
 def walk(quilt: Path, ignored: set[str] | None = None) -> Found:
     """Every file and folder of `quilt` not `hidden`, quilt-relative, less what git ignores: each repository in it, at any depth, is asked by its own git.
 
-    A repository inside that the one around it ignores is listed all the same, since ignoring it is how the two are kept apart; any other folder git ignores is not entered, so a repository deeper in one stays out, as does a linked worktree of a repository in the quilt, a second copy of it. A linked folder is not entered either, and a link that leads out of the quilt is left out. Given `ignored`, an earlier look's, no git is asked, so an idle server starts none; look again without it where that differs.
+    A repository inside that the one around it ignores is listed all the same, since ignoring it is how the two are kept apart; any other folder git ignores is not entered, so a repository deeper in one stays out, as does a linked worktree of a repository in the quilt, a second copy of it. A linked folder is not entered either, and a link is listed only where the file it leads to is, so one out of the quilt, or to a file git ignores, is left out, as is what is no regular file, such as a pipe, which a read may never end. Given `ignored`, an earlier look's, no git is asked, so an idle server starts none; look again without it where that differs.
     """
     root, known = os.path.realpath(quilt), ignored is not None
+    links: list[str] = []
     found = Found([], {}, set(ignored or ()), {})
     for folder, dirs, names in os.walk(quilt):
         at = Path(folder).relative_to(quilt).as_posix().removeprefix(".")
@@ -123,9 +124,14 @@ def walk(quilt: Path, ignored: set[str] | None = None) -> Found:
             rel = under + name
             if hidden(name) or rel in found.ignored:
                 continue
-            if os.path.islink(quilt / rel) and not Path(os.path.realpath(quilt / rel)).is_relative_to(root):
-                continue
-            found.files.append(rel)
+            with contextlib.suppress(OSError):
+                mode = os.lstat(f"{folder}/{name}").st_mode
+                if stat.S_ISREG(mode):
+                    found.files.append(rel)
+                elif stat.S_ISLNK(mode):
+                    links.append(rel)
+    held = set(found.files)
+    found.files.extend(f for f in links if os.path.relpath(os.path.realpath(quilt / f), root) in held)
     found.files.sort()
     return found
 
@@ -190,9 +196,7 @@ def opens(rel: str, documents: Mapping[str, Collection[str]]) -> str:
 
 
 def is_text(path: str | Path) -> bool:
-    """Whether the file at `path` is text, as its first `HEAD` bytes say: no NUL among them, and either UTF-8 or nothing but `_PLAIN`. False for what is no regular file, which may never end; `OSError` where it cannot be read."""
-    if not stat.S_ISREG(os.stat(path).st_mode):
-        return False
+    """Whether the file at `path` is text, as its first `HEAD` bytes say: no NUL among them, and either UTF-8 or nothing but `_PLAIN`. `OSError` where it cannot be read."""
     with open(path, "rb", buffering=0) as f:
         head = f.read(HEAD)
     if b"\0" in head:

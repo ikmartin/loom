@@ -597,25 +597,28 @@ def test_a_text_file_is_served_followed_and_never_for_one_the_tree_leaves_out(tm
     (q / "tools/a.bin").write_bytes(b"\0")
     (q / "plot.svg").write_text("<svg/>", encoding="utf-8")
     (q / "link.txt").symlink_to("secret.txt")
+    (q / "link.png").symlink_to("secret.txt")
+    os.mkfifo(q / "pipe.png")
     session = Session(q, look=0.05)
     session.start()
     server = listen(session, tmp_path, 0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-    def raised(act: Callable[[], object]) -> None:
+    def raised(act: Callable[[], object], rel: str = "Makefile") -> None:
         was = session.state()
         act()
-        later = _until(session, lambda s: s["texts"] > was["texts"])
-        assert later["pages"] == was["pages"]
+        later = _until(session, lambda s: s["texts"].get(rel, 0) > was["texts"].get(rel, 0))
+        assert later["pages"] == was["pages"] and later["texts"].keys() - was["texts"].keys() <= {rel}
 
     try:
         status, headers, body = _get(port, "/api/source?path=Makefile")
         assert (status, body, "X-Loom-Whole" in headers) == (200, b"all:\n\ttrue\n", False)
         status, headers, body = _get(port, "/api/source?path=run.txt")
         assert (status, headers["X-Loom-Whole"], body.count(b"line")) == (200, "100000", 10_000)
-        assert [_get(port, f"/api/source?path={p}")[0] for p in ("tools/a.bin", "secret.txt", "link.txt")] == [415, 404, 403]  # fmt: skip
+        assert [_get(port, f"/api/source?path={p}")[0] for p in ("tools/a.bin", "secret.txt", "link.txt")] == [415, 404, 404]  # fmt: skip
         assert json.loads(_get(port, "/api/unshown?in=.&in=tools")[2]) == ["tools/a.bin"]
+        assert [_get(port, f"/api/file?path={p}")[0] for p in ("link.png", "pipe.png")] == [404, 404]
         assert _get(port, "/api/file?path=plot.svg")[1]["Content-Security-Policy"] == "sandbox"
         was = session.state()
         (q / "other.py").write_text("22\n", encoding="utf-8")  # nobody has asked for it
@@ -627,7 +630,7 @@ def test_a_text_file_is_served_followed_and_never_for_one_the_tree_leaves_out(tm
         raised((q / "Makefile").unlink)
         assert _get(port, "/api/source?path=Makefile")[0] == 404
         raised(lambda: (q / "Makefile").write_text("back:\n", encoding="utf-8"))
-        raised(lambda: (q / "plot.svg").write_text("<svg />", encoding="utf-8"))
+        raised(lambda: (q / "plot.svg").write_text("<svg />", encoding="utf-8"), "plot.svg")
     finally:
         server.shutdown()
         server.server_close()

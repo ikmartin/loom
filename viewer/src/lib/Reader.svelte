@@ -294,8 +294,9 @@
 		if (f?.opens === 'app') void openInApp(path);
 		else if (f?.opens) ui.choose(f, anchor);
 	}
-	/** Raised by a save of a file shown as its source or an image. */
-	const saved = $derived((now?.pages ?? 0) + (now?.texts ?? 0));
+	const saved = $derived(now?.pages ?? 0);
+	/** Another after each save of the text file or image shown, and once loom is started again, which follows only what it served. */
+	const texts = $derived(`${now?.run}.${now?.texts?.[tab.path] ?? 0}`);
 
 	/** Record on the tab where it is read: a PDF's page and height, else the line at the view's place. */
 	function remember(): void {
@@ -1233,7 +1234,7 @@
 		</div>
 		{/if}
 		{#if kind === 'pdf' || kind === 'review'}<div class="reader file" data-file={kind === 'pdf' ? tab.path : ''} bind:this={layer}></div>{/if}
-		{#if kind === 'image'}<div class="reader image"><img class:under={unreadable} src={`${fileUrl(tab.path)}&v=${saved}`} alt={tab.path} onload={() => (unreadable = false)} onerror={() => (unreadable = true)} /></div>{/if}
+		{#if kind === 'image'}<div class="reader image"><img class:under={unreadable} src={`${fileUrl(tab.path)}&v=${texts}`} alt={tab.path} onload={() => (unreadable = false)} onerror={() => (unreadable = true)} /></div>{/if}
 		{#if kind === 'markup'}
 				<div class="reader text" class:under={verbatim} class:unmarked={!ui.marks} role="presentation" onpointerup={(e) => void selected(e)} onclick={clicked} onpointermove={pointed} onpointerleave={leave}>
 					<Page
@@ -1257,7 +1258,7 @@
 		{#if verbatim}
 			{#key sourceFile}
 				<div class="reader text" class:unmarked={!ui.marks} role="presentation" onpointerup={(e) => (note ? void selected(e) : selectedOn(e.currentTarget, sourceFile))} onclick={(e) => note && clicked(e)} onpointermove={(e) => note && pointed(e)} onpointerleave={() => note && leave()}>
-					<Source bind:this={sourceView} path={sourceFile} version={saved} oncut={(said) => (cut = said)} onselect={(p) => (passage = p)} ondrawn={(source) => (drawing = { ...drawing, source })}>
+					<Source bind:this={sourceView} path={sourceFile} version={`${saved} ${texts}`} oncut={(said) => (cut = said)} onselect={(p) => (passage = p)} ondrawn={(source) => (drawing = { ...drawing, source })}>
 						{#if note}{@render laid()}{/if}
 					</Source>
 				</div>

@@ -5,7 +5,7 @@
 	import { lineOf, scrollToLine, watchSelected, type Passage } from './lines';
 	import { docs as words } from './words/docs';
 
-	let { path, version = 0, onselect = () => {}, ondrawn = () => {}, oncut = () => {}, children }: { path: string; version?: number; onselect?: (p: Passage | null) => void; /** The digest of the text on screen, each time it is drawn. */ ondrawn?: (digest: string) => void; /** How much of the file is shown, '' for all of it. */ oncut?: (said: string) => void; children?: Snippet } = $props();
+	let { path, version = 0, onselect = () => {}, ondrawn = () => {}, oncut = () => {}, children }: { path: string; version?: number | string; onselect?: (p: Passage | null) => void; /** The digest of the text on screen, each time it is drawn. */ ondrawn?: (digest: string) => void; /** How much of the file is shown, '' for all of it. */ oncut?: (said: string) => void; children?: Snippet } = $props();
 	/** Each line, with the character it starts at. */
 	let lines = $state.raw<{ text: string; at: number }[] | null>(null);
 	let drawn = '';
@@ -22,7 +22,7 @@
 		source(file)
 			.then(async ({ text, digest, whole, shown, refused: no }) => {
 				if (gone) return;
-				oncut(whole && shown ? words.source.cut(shown, whole) : '');
+				oncut(whole && shown ? words.source.cut(shown, whole, flashing > text.split('\n').length ? flashing : 0) : '');
 				refused = no ? words.source.refused(file, no) : '';
 				if (lines && text === drawn && !no) return ondrawn(digest);
 				const at = lines === null ? wanted : lineOf(scroller);
