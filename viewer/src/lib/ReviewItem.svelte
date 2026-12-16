@@ -159,7 +159,7 @@
 			{#if item.asks === 'run'}
 				<p class="label">{words.asksOf}</p>
 				<p class="page">{item.says}</p>
-				{#each Object.entries(item.values ?? {}) as [name, value] (name)}<p class="page"><span class="label">{name}</span> <code>{value}</code></p>{/each}
+				{#each Object.entries(item.values ?? {}) as [name, value] (name)}<p class="page"><span class="label">{name}</span> <code dir="ltr">{value}</code></p>{/each}
 				{#if closing}<p><span class="label">{words.ended[item.done ?? '']}</span> <Tex tex={closing.body} /></p>{/if}
 			{/if}
 			{#if about === 'comment'}

@@ -82,17 +82,17 @@ export const docs = {
 		unfinished: 'This page never finished loading when it was last open, so it was not started: its script may run without end. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page loads again every ten seconds, not at each save.',
 		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.',
-		/** A run the page asks for: the card over it, after the file's name, with what leaving it for an agent does; and what the bar says, on its one line, of one that waits, one left, and one a page may not ask for. */
+		/** A run the page asks for: what the bar says on its one line, after the file's name, of one that waits for Show, of one left for an agent, and of one a page may not ask for; and the card, after the file's name too. */
 		run: {
 			name: 'A run this page asks for',
 			asks: 'asks for a run',
-			what: 'The page wrote this, not loom. Left for an agent, it waits as it stands here, under Waiting for an agent in Review. Loom itself runs nothing.',
-			file: 'Leave for an agent',
-			dismiss: 'Dismiss',
-			again: 'This page asks for a run again.',
 			show: 'Show',
-			filed: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop, in Review, takes it back.',
+			what: 'The page wrote this, not loom. Left for an agent, it waits as it stands here, under Waiting for an agent in Review. Loom itself runs nothing.',
+			leave: 'Leave for an agent',
+			dismiss: 'Dismiss',
+			left: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop, in Review, takes it back.',
 			wrong: {
+				file: `Not taken: this page asked for a run, but its file’s path is over ${WORDS} characters or holds a line break or a character that does not show.`,
 				words: `Not taken: this page asked for a run without saying it in 1 to ${WORDS} characters.`,
 				values: `Not taken: this page asked for a run with values past what one holds: at most ${MOST}, each a text, a number or true or false of at most ${VALUE} characters, its name at most ${NAME}.`,
 				unseen: 'Not taken: this page asked for a run with a line break or a character that does not show in it.'

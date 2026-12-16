@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, shows over the page and outside its frame (`RunCard`), the page out of reach meanwhile, and is left for an agent only as the person says so there; once they dismissed one, the next waits in the bar, with Show, until they leave one or load the page again. One click gives one of these, an address or a run.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, waits in the bar, where no page can draw, until the person presses Show there, and nothing the page asks meanwhile changes it; then it stands in the page's place (`RunCard`), the page covered and out of reach, and is left for an agent only as the person says so. One click gives one of these, an address or a run.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -41,15 +41,14 @@
 	let src = $state('');
 	/** The site the page tried to go to, which left its frame empty, or `MADE` for an address with no site, as a `blob:` is, of which each browser gives something else. */
 	let left = $state('');
-	/** What the bar says of the link last clicked that opened nothing: loom's words, its address, and, of one to a website, the site and what Open opens; or of a run the page asks for or the person left, and the run that waits for Show; `ready` once Open may open it, and `given` when it came. */
-	let link = $state<{ says: string; address?: string; host?: string; href?: string; run?: Run } | null>(null);
+	/** What the bar says of the link last clicked that opened nothing: loom's words, its address, and, of one to a website, the site and what Open opens; or of a run: one the page asks for, which waits for Show, one it may not ask for, or one just left for an agent; `ready` once Open may open it, and `given` when it came. */
+	let link = $state.raw<{ says: string; address?: string; host?: string; href?: string; run?: Run } | null>(null);
 	let ready = $state(false);
 	let given = 0;
 	let arming: ReturnType<typeof setTimeout> | undefined;
-	/** The run on screen, as read once from the page's message; when the page last asked for one, and whether the person dismissed the last. */
+	/** The run on screen, and when the page last asked for one. */
 	let run = $state.raw<Run | null>(null);
 	let requested = 0;
-	let hushed = false;
 	/** Whether the page loads once each `REST`, its files saved again and again, and whether one was saved since it last did. */
 	let waiting = $state(false);
 	let dirty = false;
@@ -66,7 +65,7 @@
 	const told = $derived(now?.widgets?.loads[load]);
 	const saved = $derived(told?.saved ?? 0);
 	const said = $derived(
-		link ? [link.says, link.host, link.address].filter(Boolean).join(' ') : stopped ? stopped : left ? (moved() ? words.moved : words.left(left === MADE ? null : left)) : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
+		link ? [link.run?.file, link.says, link.host, link.address].filter(Boolean).join(' ') : stopped ? stopped : left ? (moved() ? words.moved : words.left(left === MADE ? null : left)) : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
 	);
 
 	/** Whether loom serve started again since this page of the viewer came, whose policy frames the widgets of the one before alone. */
@@ -119,9 +118,9 @@
 		}
 	}
 
-	/** Give a link's address in the bar after `says`, percent-encoded so that it reads as nothing of loom's; `site` where it is a website's, which Open then opens. Refused while an address the same click may have given stands, so none takes its place as the person goes to Open. */
+	/** Give a link's address in the bar after `says`, percent-encoded so that it reads as nothing of loom's; `site` where it is a website's, which Open then opens. Refused while an address the same click may have given stands, or a run waits, so none takes its place as the person goes to Open or Show. */
 	function give(says: string, address: string, site?: URL): void {
-		if (Date.now() - given < CLICK) return;
+		if (link?.run || Date.now() - given < CLICK) return;
 		link = { says, address: address.replace(/[^!-~]/gu, encodeURIComponent), host: site?.host, href: site?.href };
 		if (!site) return;
 		given = Date.now();
@@ -195,37 +194,20 @@
 		dirty = waiting = false;
 		loads = [];
 		dismiss();
-		hushed = false;
 		again();
 	}
 
-	/** Show the run the page asks for, or, after one dismissed, have it wait in the bar, in place of one waiting; one it may not ask for is said there. Refused where the same click may have given an address. */
+	/** Have the run the page asks for wait in the bar, as it stands now, or say there why it may ask for none. Refused while one waits, or where the same click may have given an address. */
 	function ask(said: object): void {
-		if (Date.now() - Math.max(given, opened) < CLICK) return;
-		const got = read(said);
-		if (typeof got === 'string') link = { says: words.run.wrong[got] };
-		else if (hushed) [link, requested] = [{ says: words.run.again, run: got }, Date.now()];
-		else show(got);
-	}
-	function show(got: Run): void {
-		link = null;
-		run = got;
+		if (link?.run || Date.now() - Math.max(given, opened) < CLICK) return;
+		const got = read(tab.path, said);
 		requested = Date.now();
+		link = typeof got === 'string' ? { says: words.run.wrong[got] } : { says: words.run.asks, run: got };
 	}
-	function ended(filed: boolean): void {
+	function ended(left: boolean): void {
 		run = null;
-		hushed = !filed;
-		if (filed) link = { says: words.run.filed };
+		if (left) link = { says: words.run.left };
 		bar?.focus();
-	}
-
-	/** Use up a press just made in the viewer, which the browser counts as the page's too: as the pointer or Tab goes into the page, and after a key with the pointer over it. A message that delegates a right uses one up, here delegated to the viewer itself. Safari has no such thing: there, for a few seconds after a press in loom, a page the person is in could show a run they did not click for, but never leave it for an agent. */
-	function spend(): void {
-		try {
-			window.postMessage(null, { targetOrigin: location.origin, delegate: 'fullscreen' } as WindowPostMessageOptions);
-		} catch {
-			/* none was left */
-		}
 	}
 
 	onMount(() => {
@@ -239,19 +221,11 @@
 			inside = false;
 		};
 		const unfocused = () => setTimeout(focused);
-		const key = (e: KeyboardEvent) => {
-			if (e.key === 'Tab') tabbed = Date.now();
-			if (frame?.matches(':hover')) setTimeout(spend);
-		};
-		const entered = (e: Event) => e.target === frame && spend();
+		const key = (e: KeyboardEvent) => e.key === 'Tab' && (tabbed = Date.now());
 		const taken = () => {
 			if (inside || !frame || document.activeElement !== frame) return;
-			if (Date.now() - tabbed < TABBED) spend(); // the Tab that went into it was pressed in the viewer
-			else if (!frame.matches(':hover')) return back();
-			inside = true;
-		};
-		const back = () => {
-			if (!frame) return;
+			// nor does Safari always take the pointer to have left a page the card covers
+			if (!run && (frame.matches(':hover') || Date.now() - tabbed < TABBED)) return (inside = true);
 			frame.blur();
 			last?.focus();
 			if (document.activeElement === frame) bar?.focus(); // Safari lets it go only to something else
@@ -265,7 +239,7 @@
 			if (!frame || e.source !== frame.contentWindow) return;
 			if (e.data === AGAIN) return clearTimeout(answer);
 			taken(); // the click it tells of may come before the browser says that the page has the keyboard
-			// its word is taken only while the keyboard is in it and a click or key of the person's is fresh, which the browser vouches for without saying where it fell: in the page, or, in Safari, in loom just before the pointer came to rest on the page (`spend`). So it is taken only to show a listed file, an address or a run or, with the internet on, a website in a tab: never to start an application, nor to leave a run for an agent
+			// its word is taken only while the keyboard is in it and a click or key of the person's is fresh, which the browser vouches for without saying where it fell: in the page, or in loom just before the pointer came to rest on the page. So it is taken only to show a listed file, an address or that it asks for a run, or, with the internet on, a website in a tab: never to start an application, show a run or leave one for an agent
 			if (run || !inside || document.activeElement !== frame || !navigator.userActivation?.isActive) return;
 			if (e.data?.loom === 'open' && Date.now() - requested >= CLICK) follow(e.data.href);
 			if (e.data?.loom === 'run') ask(e.data);
@@ -275,7 +249,6 @@
 		document.addEventListener('focusin', focused);
 		document.addEventListener('focusout', unfocused);
 		document.addEventListener('keydown', key, true);
-		document.addEventListener('pointerenter', entered, true);
 		document.addEventListener('securitypolicyviolation', refused);
 		window.addEventListener('blur', gone);
 		window.addEventListener('message', heard);
@@ -292,7 +265,6 @@
 			document.removeEventListener('focusin', focused);
 			document.removeEventListener('focusout', unfocused);
 			document.removeEventListener('keydown', key, true);
-			document.removeEventListener('pointerenter', entered, true);
 			document.removeEventListener('securitypolicyviolation', refused);
 			window.removeEventListener('blur', gone);
 			window.removeEventListener('message', heard);
@@ -303,7 +275,7 @@
 <div class="one" data-tab={tab.path}>
 	<header bind:this={bar} tabindex="-1">
 		<span class="said" role="status" use:hovercard={{ text: said, delay: QUICK, when: () => !!said }}>
-			{#if link?.address}{link.says} {#if link.host}<b>{cut(link.host, HOST)}</b>{' '}{/if}<code>{cut(link.address, SHOWN)}</code>{:else}{said}{/if}
+			{#if link?.address}{link.says} {#if link.host}<b>{cut(link.host, HOST)}</b>{' '}{/if}<code>{cut(link.address, SHOWN)}</code>{:else if link?.run}<b>{cut(link.run.file.split('/').pop() ?? '', HOST)}</b> {link.says}{:else}{said}{/if}
 		</span>
 		{#if link?.href}
 			{#if ready}
@@ -313,12 +285,12 @@
 				<span class="open" role="link" aria-disabled="true">{words.open}</span>
 			{/if}
 		{/if}
-		{#if link?.run}<button class="open" onclick={() => link?.run && show(link.run)}>{words.run.show}</button>{/if}
+		{#if link?.run}<button class="open" onclick={() => ([run, link] = [link?.run ?? null, null])}>{words.run.show}</button>{/if}
 		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={asked}><Icon name="again" /></button>
 		<a class="icon-button" href={`/api/widget?${new URLSearchParams({ path: tab.path, state: tab.state ?? '' })}`} target="_blank" rel="noopener" aria-label={words.out} use:hovercard={{ text: words.outHint, delay: QUICK }}><Icon name="out" /></a>
 	</header>
 	<div class="page">
-		{#if run}<RunCard file={tab.path} {run} onend={ended} />{/if}
+		{#if run}<RunCard {run} onend={ended} />{/if}
 		{#key src}{#if src}<iframe bind:this={frame} title={tab.path} {src} onload={() => (clearTimeout(settling), (settling = setTimeout(started, SETTLED)))} inert={!!run} sandbox="allow-scripts allow-same-origin allow-forms"></iframe>{/if}{/key}
 	</div>
 </div>
