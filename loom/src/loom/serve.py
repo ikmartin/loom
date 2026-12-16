@@ -144,6 +144,11 @@ class Unnamed(Exception):
 T = TypeVar("T")
 
 
+def _moved(was: dict[str, tuple[int, int]], now: dict[str, tuple[int, int]]) -> tuple[set[str], set[str]]:
+    """The files changed, added or gone between two looks at a folder (`Build.files`), and those of them added."""
+    return {f for f in {*was, *now} if was.get(f) != now.get(f)}, now.keys() - was.keys()
+
+
 class Doc:
     """One document as its session holds it: its build, its last good PDF and how its compile stands.
 
@@ -159,6 +164,8 @@ class Doc:
         self.engine = ""
         self.reviewed = 1
         self.seen: dict[str, tuple[int, int]] = {}
+        # its folder's files as its last compile began, until the next look compares them
+        self.began: dict[str, tuple[int, int]] | None = None
         self.reviewing = threading.Lock()
         self._number = number
         self._lock, self._reading = threading.RLock(), threading.Lock()
@@ -275,7 +282,7 @@ class Viewer:
 class Session:
     """The quilt's documents, the compiles of those a viewer has open, and what the viewers are told.
 
-    A document is compiled when a viewer opens it (`attend`) and after a save of a file it reads, seen by a look at its folder every `poll` seconds; one nobody has open is not looked at. One compile runs at a time, that of a document on screen first, for which another's is stopped and asked again; one asked for while it runs runs once after it, however often it was asked; one a command is making is waited for (`tex.LOCK`), and one a command made of an open document is taken as this server's own. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change a viewer is told of raises `version`: a document's, a file or folder added to the quilt, removed or renamed, seen every `look` seconds, a markup file saved, a record written, a setting changed, which the session follows (`settle`).
+    A document is compiled when a viewer opens it (`attend`) and after a save of a file it reads, seen by a look at its folder every `poll` seconds; one nobody has open is not looked at. One compile runs at a time, that of a document on screen first, for which another's is stopped and asked again; one asked for while it runs runs once after it, however often it was asked; a save during it of a file it was the first to read asks for one more once it ends; one a command is making is waited for (`tex.LOCK`), and one a command made of an open document is taken as this server's own. After a compile in which loom's hooks supplied `\\lean` or `\\uses` to a paper that uses them undefined, loom offers it their definitions (`formal.offer`). Each change a viewer is told of raises `version`: a document's, a file or folder added to the quilt, removed or renamed, seen every `look` seconds, a markup file saved, a record written, a setting changed, which the session follows (`settle`).
 
     Parameters
     ----------
@@ -561,8 +568,12 @@ class Session:
                 self.want(name)
             folder = PurePosixPath(name).parent
             now = looked[folder] = looked[folder] if folder in looked else doc.build.files()
-            changed = {f for f in {*now, *doc.seen} if now.get(f) != doc.seen.get(f)}
-            added, doc.seen = changed - doc.seen.keys(), now
+            changed, added = _moved(doc.seen, now)
+            with self._cond:
+                began, doc.began, doc.seen = doc.began, None, now
+            if began is not None:  # a save seen during the compile, again now that what it read is known
+                again = _moved(began, now)
+                changed, added = changed | again[0], added | again[1]
             if missed >= MISSED or (changed and self._concerns(doc, changed, added)):
                 doc.reviewed += 1  # the review copy the viewer shows may no longer stand for the source
                 self.want(name)
@@ -620,12 +631,13 @@ class Session:
                     return
                 if (doc := self._next()) is not None:
                     doc.wanted, doc.compiling, doc.halted, self._running = 0, True, False, doc
+                    doc.began = None
                     self._changed()
             if doc is None:
                 self._owed = self._follows(self._owed)
                 continue
             build = doc.build
-            doc.engine = quiltfile.engine(self.quilt, build.document)
+            doc.engine, began = quiltfile.engine(self.quilt, build.document), build.files()
             try:
                 foreign = doc.known != 0 and doc.version() != doc.known
                 outcome = build.compile(anew=False) if foreign else build.compile()
@@ -637,6 +649,7 @@ class Session:
                     doc.wanted = doc.wanted or (next(self._asks) if doc.open else 0)
                 else:
                     doc.last = outcome
+                doc.began = None if doc.wanted else began
                 self._changed()
             if not spent:
                 self._told(build.document, outcome)

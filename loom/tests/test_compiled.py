@@ -5,13 +5,14 @@ The lock and what stands as it was compiled are tested against a stand-in for la
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -25,14 +26,20 @@ from loom.tex import Build, Outcome
 from test_serve import _until, loom_file
 
 PAPER = "\\documentclass{article}\n\\newtheorem{lemma}{Lemma}\n\\begin{document}\n\\begin{lemma}\\label{one}\nEvery tree has a leaf.\n\\end{lemma}\n\\end{document}\n"
-#: Writes a PDF and a report as latexmk and loom's hooks would, once the file `go` is there, and says when it begins.
+#: Writes a PDF and a report as latexmk and loom's hooks would, once the file `go` is there, and says when it begins; where the file `reads` names files, its record says it read them, as TeX's does. One never let go ends by itself after some `$STAND_IN_LOOKS` looks, or once the test's folder is gone, so that none outlives the tests by more than a minute.
 LATEXMK = """#!/bin/sh
 for a in "$@"; do case "$a" in -outdir=*) out="${a#-outdir=}";; -jobname=*) job="${a#-jobname=}";; esac; done
 echo began >> "$STAND_IN/log"
-while [ ! -e "$STAND_IN/go" ]; do sleep 0.02; done
+looks=0
+while [ ! -e "$STAND_IN/go" ]; do
+  looks=$((looks + 1))
+  [ -d "$STAND_IN" ] && [ "$looks" -le "${STAND_IN_LOOKS:-1500}" ] || exit 1
+  sleep 0.02
+done
 grep -q broken "$job.tex" && exit 1
 { echo %PDF; cat "$job.tex"; } > "$out/$job.pdf"
 cp "$STAND_IN/report" "$out/$job.loom"
+[ ! -e "$STAND_IN/reads" ] || sed "s|^|INPUT $PWD/|" "$STAND_IN/reads" > "$out/$job.fls"
 """
 
 
@@ -63,12 +70,14 @@ class StandIn:
 
 
 @pytest.fixture
-def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StandIn:
+def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[StandIn]:
+    """Its compiles let go when the test ends, however it ends."""
     made = StandIn(tmp_path)
     monkeypatch.setenv("PATH", f"{made.at}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("STAND_IN", str(made.at))
     monkeypatch.setattr(tex.fence, "state", lambda: "absent")
-    return made
+    yield made
+    made.go()
 
 
 def until(test: Callable[[], object], seconds: float = 20) -> None:
@@ -156,13 +165,117 @@ def test_a_process_that_died_compiling_holds_nothing(stand_in: StandIn) -> None:
     for how in (signal.SIGKILL, signal.SIGINT):
         began = stand_in.began
         died = subprocess.Popen([sys.executable, "-c", code, str(stand_in.quilt)], stderr=subprocess.DEVNULL)
-        until(lambda began=began: stand_in.began > began)  # type: ignore[misc]
-        died.send_signal(how)
-        died.wait(20)
+        try:
+            until(lambda began=began: stand_in.began > began)  # type: ignore[misc]
+            died.send_signal(how)
+            died.wait(20)
+        finally:
+            died.kill()
     stand_in.go()
     done = Asked(stand_in.build())
     done.join(20)
     assert done.outcome.ok and not done.waited
+
+
+def test_a_stand_in_never_let_go_ends_by_itself(stand_in: StandIn, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After its looks, as where a test was killed; and once the test's folder is gone."""
+    monkeypatch.setenv("STAND_IN_LOOKS", "3")
+    assert not stand_in.build().compile().ok and stand_in.began == 1
+    monkeypatch.delenv("STAND_IN_LOOKS")
+    left = subprocess.Popen([stand_in.at / "latexmk", "main.tex"], stderr=subprocess.DEVNULL)
+    until(lambda: stand_in.began == 2)
+    stand_in.at.rename(stand_in.at.with_name("gone"))
+    assert left.wait(5) == 1
+    stand_in.at.with_name("gone").rename(stand_in.at)
+
+
+@contextlib.contextmanager
+def served(stand_in: StandIn) -> Iterator[Session]:
+    session = serving(stand_in.build(), poll=0.02, look=0.05)
+    session.start()
+    try:
+        yield session
+    finally:
+        session.stop()
+
+
+def settled(session: Session, stand_in: StandIn) -> int:
+    """How many compiles have begun once no more is asked for, some looks after the last ended."""
+    while True:
+        _until(session, lambda s: s.get("pdf") and not s["compiling"])
+        began = stand_in.began
+        time.sleep(0.3)
+        if stand_in.began == began:
+            return began
+
+
+@pytest.mark.parametrize("name", ["figure.pdf", "refs.bib", "data.csv"])
+def test_a_file_first_read_by_a_compile_and_saved_during_it_is_compiled_again(stand_in: StandIn, name: str) -> None:
+    """The look that sees the save knows the file by no compile yet: the one under way is the first to read it. Once compiled again nothing more is, and a file no compile read asks for none."""
+    q, held = stand_in.quilt, stand_in.at / "reads"
+    (q / name).write_text("one")
+    (q / "unread.csv").write_text("one")
+    held.write_text("main.tex\n")
+    stand_in.go()
+    with served(stand_in) as session:
+        assert settled(session, stand_in) == 1
+        stand_in.hold()
+        held.write_text(f"main.tex\n{name}\n")
+        (q / "main.tex").write_text(PAPER + f"% now reads {name}\n")
+        until(lambda: stand_in.began == 2)
+        (q / "unread.csv").write_text("two, and longer")
+        (q / name).write_text("two, and longer")
+        time.sleep(0.2)  # looked at while the compile runs
+        stand_in.go()
+        assert settled(session, stand_in) == 3
+        assert stand_in.build().current()
+        stand_in.hold()
+        (q / "main.tex").write_text(PAPER + f"% still reads {name}\n")
+        until(lambda: stand_in.began == 4)
+        (q / "unread.csv").write_text("three")
+        time.sleep(0.2)
+        stand_in.go()
+        assert settled(session, stand_in) == 4
+
+
+def test_a_compile_that_failed_on_a_file_mended_during_it_is_made_again(stand_in: StandIn) -> None:
+    """What a failed compile read is not known whole, so whatever was saved during it is tried."""
+    q = stand_in.quilt
+    (stand_in.at / "reads").write_text("main.tex\n")
+    (q / "data.csv").write_text("one")
+    stand_in.go()
+    with served(stand_in) as session:
+        settled(session, stand_in)
+        stand_in.hold()
+        (q / "main.tex").write_text(PAPER + "% broken\n")
+        until(lambda: stand_in.began == 2)
+        (q / "data.csv").write_text("two, and longer")
+        time.sleep(0.2)
+        stand_in.go()
+        assert settled(session, stand_in) == 3
+
+
+@needs_tex
+def test_a_document_that_writes_a_file_and_reads_it_back_is_compiled_once(tmp_path: Path) -> None:
+    """TeX writes in loom's folders, never the document's, so what it writes is no save, though it differs each time."""
+    q = tmp_path / "quilt"
+    q.mkdir()
+    (q / "main.tex").write_text(
+        "\\documentclass{article}\n\\newwrite\\w\n\\begin{document}\n\\immediate\\openout\\w=own.tex\n"
+        "\\immediate\\write\\w{\\pdfuniformdeviate1000000}\\immediate\\closeout\\w\n\\input{own}\n\\end{document}\n"
+    )
+    done: list[Outcome] = []
+    session = Session(q, poll=0.02, look=0.05, told=lambda d, o: done.append(o))
+    session.attend("viewer", ["main.tex"], ["main.tex"], 1)
+    session.start()
+    try:
+        _until(session, lambda s: s.get("pdf") and not s["compiling"], 60)
+        time.sleep(1)
+        assert (
+            len(done) == 1 and done[0].ok and sorted(p.name for p in q.iterdir() if p.name != ".loom") == ["main.tex"]
+        )
+    finally:
+        session.stop()
 
 
 def test_the_server_shows_a_compile_a_command_made_and_makes_none_of_its_own(stand_in: StandIn) -> None:
