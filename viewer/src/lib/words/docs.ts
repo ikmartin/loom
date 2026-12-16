@@ -58,9 +58,13 @@ export const docs = {
 		again: 'Load again',
 		againHint: 'Load this page again, as a save of it or of a file it loaded does by itself',
 		out: 'Open in the browser',
-		outHint: 'Open this page in a browser tab of its own, where it reaches no more than it does here',
-		blocked: (sites: string[], internet: boolean) =>
-			`Kept from reaching ${sites.join(', ')}. ${!internet && sites.some((s) => s.startsWith('https:')) ? `“${settings.widgets}”, in Settings › Library, would let it.` : 'A widget reaches this quilt’s files and, where you let it, https sites, and nothing else.'}`,
+		outHint: `Open this page in a browser tab of its own, where a change of “${settings.widgets}” holds once you reload it`,
+		/** What it was kept from; the switch is named for the https sites among them, which alone it lets a widget reach. */
+		blocked: (sites: string[], internet: boolean) => {
+			const https = internet ? [] : sites.filter((s) => s.startsWith('https:'));
+			const others = https.length < sites.length ? ' A widget reaches this quilt’s files and, where you let it, https sites, and nothing else.' : '';
+			return `Kept from reaching ${sites.join(', ')}.${https.length ? ` “${settings.widgets}”, in Settings › Library, would let it${others && ` reach ${https.join(', ')}`}.` : ''}${others}`;
+		},
 		left: (site: string) => `This page tried to go to ${site}, which a widget’s tab never does. Load it again to bring it back.`,
 		stopped: 'This page kept taking the keyboard from loom, so it was stopped. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page waits for them to rest before it loads again.',

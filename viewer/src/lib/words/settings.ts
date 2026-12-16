@@ -44,11 +44,11 @@ export const settings = {
 	doi: 'Look up DOIs at doi.org',
 	doiWhat: 'When you add a work by its DOI, or a PDF that states one, loom asks doi.org for its title, authors and the rest. It sends the DOI and nothing else.',
 	doiHint: (on: boolean) => (on ? 'Loom asks doi.org about a DOI you add. Click to stop it.' : 'Loom asks doi.org for nothing; you fill in the details yourself. Click to let it ask.'),
-	/** Library's folder of PDFs: its field, and Find PDFs beside it, whose hover card is the Library's own (`library.scan.buttonHint`). */
 	/** Its switch for the quilt's HTML files as they run, which a widget's bar names. */
 	widgets: 'Let widgets use the internet',
-	widgetsWhat: 'A widget is an HTML file of a quilt, running in its tab. It can read every file that quilt’s file tree lists. With this off, the browser keeps it from loading anything from a website or sending anything to one; a page written to get round that could still send a little out. With it on, a widget can send what it reads anywhere, so turn it on only for quilts whose HTML files you trust.',
-	widgetsHint: (on: boolean) => (on ? 'Widgets may load from and send to any https site. Click to stop them; one that is open loads again without.' : 'Widgets reach nothing but their own quilt’s files. Click to let them use the internet; one that is open loads again with it.'),
+	widgetsWhat: 'A widget is an HTML file of a quilt, running in its tab. It can read every file that quilt’s file tree lists. With this off, the browser keeps it from loading anything from a website or sending anything to one; a page written to get round that could still send things out. With it on, a widget can load from and send to any https site. The switch holds for every quilt: with it on, an HTML file of any quilt you open can send what it reads anywhere.',
+	widgetsHint: (on: boolean) => (on ? 'Widgets may load from and send to any https site. Click to stop them: one open in loom loads again without, and one in a browser tab of its own goes on until you reload or close that tab.' : 'Widgets reach nothing but their own quilt’s files. Click to let them use the internet; one open in loom loads again with it.'),
+	/** Library's folder of PDFs: its field, and Find PDFs beside it, whose hover card is the Library's own (`library.scan.buttonHint`). */
 	pdfFolder: 'Your folder of PDFs',
 	pdfFolderWhat: 'A folder on this computer holding your papers’ PDFs, such as Zotero’s storage folder. Loom only reads it, when you ask: each PDF whose arXiv number or DOI is a work’s, or whose first page heads with a work’s whole title and first author, waits in Review for you to copy into the library or set aside. Its files’ names are never read as evidence.',
 	pdfFolderPlaceholder: '~/Zotero/storage',
