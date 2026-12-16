@@ -6,6 +6,7 @@ The lock and what stands as it was compiled are tested against a stand-in for la
 from __future__ import annotations
 
 import contextlib
+import http.client
 import os
 import signal
 import subprocess
@@ -29,6 +30,7 @@ PAPER = "\\documentclass{article}\n\\newtheorem{lemma}{Lemma}\n\\begin{document}
 #: Writes a PDF and a report as latexmk and loom's hooks would, once the file `go` is there, and says when it begins; where the file `reads` names files, its record says it read them, as TeX's does. One never let go ends by itself after some `$STAND_IN_LOOKS` looks, or once the test's folder is gone, so that none outlives the tests by more than a minute.
 LATEXMK = """#!/bin/sh
 for a in "$@"; do case "$a" in -outdir=*) out="${a#-outdir=}";; -jobname=*) job="${a#-jobname=}";; esac; done
+echo $$ > "$STAND_IN/pid"
 echo began >> "$STAND_IN/log"
 looks=0
 while [ ! -e "$STAND_IN/go" ]; do
@@ -175,6 +177,45 @@ def test_a_process_that_died_compiling_holds_nothing(stand_in: StandIn) -> None:
     done = Asked(stand_in.build())
     done.join(20)
     assert done.outcome.ok and not done.waited
+
+
+def running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize("how", [signal.SIGTERM, signal.SIGHUP], ids=["told to end", "its terminal closed"])
+@pytest.mark.parametrize("command", ["comment", "serve"])
+def test_a_loom_that_is_ended_stops_the_compile_it_runs(stand_in: StandIn, command: str, how: signal.Signals) -> None:
+    """A command's and the server's, latexmk being in a session of its own, which no signal to loom reaches; under nohup, which ignores the terminal's closing, loom and its compile go on."""
+    asked = {"comment": ["comment", "Lemma 1", "--says", "x", "--quilt"], "serve": ["serve", "--port", "0"]}[command]
+    for disposition in ("SIG_DFL", "SIG_IGN") if how == signal.SIGHUP else ("SIG_DFL",):
+        code = f"import signal, sys; signal.signal(signal.SIGHUP, signal.{disposition}); from loom import fence; from loom.cli import main; fence.state = lambda: 'absent'; main(sys.argv[1:])"
+        began = stand_in.began
+        loom = subprocess.Popen([sys.executable, "-c", code, *asked, str(stand_in.quilt)], stderr=subprocess.PIPE, text=True)  # fmt: skip
+        try:
+            if command == "serve":
+                assert loom.stderr is not None
+                line = next(x for x in loom.stderr if "http://127.0.0.1:" in x)
+                port = int(line.split("http://127.0.0.1:")[1].split("/")[0])
+                http.client.HTTPConnection("127.0.0.1", port).request("GET", "/api/state?viewer=v&open=main.tex&shown=main.tex&said=1", headers={"Sec-Fetch-Site": "same-origin"})  # fmt: skip
+            until(lambda began=began: stand_in.began > began)  # type: ignore[misc]
+            latexmk = int((stand_in.at / "pid").read_text())
+            loom.send_signal(how)
+            if disposition == "SIG_IGN":
+                time.sleep(0.5)
+                assert loom.poll() is None and running(latexmk)
+                loom.send_signal(signal.SIGTERM)
+            ended = signal.SIGTERM if disposition == "SIG_IGN" else how
+            assert loom.wait(20) == (0 if command == "serve" else 128 + ended)
+            until(lambda latexmk=latexmk: not running(latexmk), 5)  # type: ignore[misc]
+        finally:
+            loom.kill()
+            loom.communicate()
+    assert not (stand_in.quilt / records.COMMENTS).exists()
 
 
 def test_a_stand_in_never_let_go_ends_by_itself(stand_in: StandIn, monkeypatch: pytest.MonkeyPatch) -> None:

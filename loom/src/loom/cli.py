@@ -9,6 +9,7 @@ import signal
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -129,7 +130,7 @@ def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None
         ) from None
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     click.echo(f"loom serve: {url}  ({found or 'no'} document{'' if found == 1 else 's'}; Ctrl-C to stop)", err=True)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    _ended(lambda _: sys.exit(0))
     session.start()
     announced = here.announce(quilt, server.server_address[1])
     if open_browser:
@@ -670,6 +671,13 @@ def _stdin(**texts: str) -> tuple[str, ...]:
     return tuple(texts.values())
 
 
+def _ended(leave: Callable[[int], NoReturn]) -> None:
+    """Have the process `leave`, given the signal's number, which stops a compile under way, when it is told to end or its terminal closes; one that ignores that, as nohup has it do, goes on."""
+    signal.signal(signal.SIGTERM, lambda n, _: leave(n))
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, lambda n, _: leave(n))
+
+
 def _compiled(quilt: Path, document: str) -> str:
     """Compile a document whose last good compile is not of it as it stands (`Build.current`), as the server does and never beside it, saying so and how long it took on stderr; why it did not compile, TeX's error, or '' once it has."""
     from loom import records
@@ -685,7 +693,7 @@ def _compiled(quilt: Path, document: str) -> str:
         f"compiling {document}, changed since its last good compile or never compiled here; a long paper takes a minute"
     )
     with contextlib.suppress(ValueError):  # a client that gives up ends latexmk too; in a thread, none can ask
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+        _ended(lambda n: sys.exit(128 + n))
     try:
         done = build.compile(anew=False, waits=lambda: say("another loom is compiling it; waiting for that one"))
     except OSError as exc:
