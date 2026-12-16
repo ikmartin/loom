@@ -8,7 +8,10 @@ export type Last = { ok: boolean; seconds: number; message: string; file: string
 export type Doc = { compiling: boolean; pdf: number | null; review: number; gone: 'missing' | 'not-document' | null; last: Last | null };
 
 /** `/api/state`: the quilt, by a key of its own; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, and that of the person's own settings. */
-export type State = { version: number; quilt: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; settings?: number };
+export type State = { version: number; quilt: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; settings?: number; widgets?: Widgets };
+
+/** The quilt's HTML files as they run: where they are served (`at`), whether the person lets them on the internet, and, by each load the viewer named, how often a file it loaded was saved and which sites it was kept from. */
+export type Widgets = { at: string; internet: boolean; loads: Record<string, { saved: number; blocked: string[] }> };
 
 /** A query naming `document`, then each of `more`. */
 export const about = (document: string, more: Record<string, string | number> = {}): string => new URLSearchParams({ document, ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, String(v)])) }).toString();
@@ -82,7 +85,7 @@ export function follow(told: (state: State | null) => void, signal: AbortSignal,
 }
 
 /** How the viewer opens a file of the quilt: a document as its PDF; a `.tex` file documents read (`part`) in the one it is read in; any other as its source; a Markdown or Org file as its page; a PDF in loom's reader; a file in its own application; or not yet. */
-export type Opens = 'document' | 'part' | 'source' | 'markup' | 'pdf' | 'app' | null;
+export type Opens = 'document' | 'part' | 'source' | 'markup' | 'widget' | 'pdf' | 'app' | null;
 
 /** Why agents may not write a file or folder of the tree: the entry of `quilt.toml`'s list that keeps them out (or `quilt.toml` itself), whether nothing in Settings changes that (`always`), and whether a click on its mark lets them back (`own`), as no entry keeping them out names anything else listed; a folder agents may write that holds what they may not lists those, from inside it (`partial`), and a click keeps agents out of it whole. */
 export type Mark = { by: string; always: boolean; own: boolean; partial?: string[] };

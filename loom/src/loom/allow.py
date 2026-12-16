@@ -13,7 +13,6 @@ from html.parser import HTMLParser
 from urllib.parse import quote, unquote
 
 from loom.places import trace
-
 from loom.widgets import SUFFIXES
 
 #: What a page may use: the elements GitHub keeps in a README, less those that play or frame something; none of the viewer's own landmarks.

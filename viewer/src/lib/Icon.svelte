@@ -2,7 +2,7 @@
 	// The viewer's glyphs, v0.1's set: line icons on one 24-point grid at one stroke (`icons.ts`, which the margin's notes' page shares), drawn at 16 pixels inside a 28-pixel target, so they sit evenly where a font's marks would not.
 	import { PAGE, STROKE } from './icons';
 
-	let { name, size = 16 }: { name: 'gear' | 'left' | 'right' | 'minus' | 'plus' | 'fit' | 'comment' | 'copy' | 'beside' | 'close' | 'more'; size?: number } = $props();
+	let { name, size = 16 }: { name: 'gear' | 'left' | 'right' | 'minus' | 'plus' | 'fit' | 'comment' | 'copy' | 'beside' | 'close' | 'again' | 'out' | 'more'; size?: number } = $props();
 </script>
 
 <svg width={size} height={size} viewBox="0 0 24 24" {...STROKE} aria-hidden="true" focusable="false">
@@ -23,6 +23,10 @@
 		<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
 	{:else if name === 'close'}
 		<path d="M18 6 6 18M6 6l12 12" />
+	{:else if name === 'again'}
+		<path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5M20 4v4.5h-4.5" />
+	{:else if name === 'out'}
+		<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
 	{:else if name === 'copy'}
 		<!-- the review copy: a page with its changes, one added and one taken out -->
 		<path d={PAGE} />

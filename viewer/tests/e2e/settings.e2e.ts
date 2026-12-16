@@ -103,7 +103,7 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await section(page, 'Library').click();
 	await expect(window(page)).toContainText('It fetches nothing else.');
 	await window(page).getByRole('switch', { name: 'Fetch from arXiv' }).uncheck();
-	await expect.poll(() => server.settings().library).toEqual({ fetch: false, doi: true, folder: '' });
+	await expect.poll(() => server.settings().library).toEqual({ fetch: false, doi: true, folder: '', widget_internet: false });
 	await page.keyboard.press('Escape');
 
 	await page.reload();

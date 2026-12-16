@@ -35,6 +35,17 @@ describe('Docs’ tabs', () => {
 		expect([ui.tab, ui.shown]).toEqual([null, -1]);
 	});
 
+	it('hold what a link asked of an HTML file, until another link opens it otherwise; the file tree shows it as it stands', () => {
+		ui.choose({ path: 'w.html', opens: 'widget' }, '?k=1#top');
+		expect([paths(), ui.tab?.state]).toEqual([['w.html'], '?k=1#top']);
+		expect(tabsFrom(JSON.parse(JSON.stringify({ tabs: ui.tabs, shown: 0 })))?.tabs[0].state).toBe('?k=1#top');
+		ui.choose({ path: 'w.html', opens: 'widget' }, '#two');
+		expect([paths(), ui.tab?.state]).toEqual([['w.html'], '#two']);
+		ui.choose({ path: 'w.html', opens: 'widget' });
+		expect(ui.tab?.state).toBe('#two');
+		closeAll();
+	});
+
 	it('belong to their quilt: one seen for the first time opens its document where it has one alone, and nothing otherwise; one whose tabs were all closed opens none', async () => {
 		await load('one', null);
 		ui.settle([tex('paper.tex'), tex('intro.tex', 'part', ['paper.tex']), tex('a.md', 'markup')]);

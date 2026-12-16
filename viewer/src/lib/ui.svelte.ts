@@ -11,10 +11,12 @@ import type { Queue } from './words/review';
 
 const COLUMN = 'loom.column';
 
-/** A tab of Docs: a file of the quilt by its quilt-relative path; whether it is a document, read as its PDF (`document`); whether it shows Verbatim, the `.tex` file a document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`). */
-export type DocsTab = { path: string; document: boolean; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null };
+/** A tab of Docs: a file of the quilt by its quilt-relative path; whether it is a document, read as its PDF (`document`); whether it shows Verbatim, the `.tex` file a document's Verbatim shows (null for its own), its zoom (absent while it follows the person's setting), and where it was last read, a PDF's page and height (`at`) or the line at the view's place (`line`), and, for an HTML file, the `?…#…` of the link that last opened it (`state`). */
+export type DocsTab = { path: string; document: boolean; verbatim: boolean; source: string | null; zoom?: number | null; at?: { page: number; y: number } | null; line?: number | null; state?: string };
 /** What the reader on screen does for the frame and the tabs: what it can switch between Rendered and Verbatim (the PDF and its source, a page and its source, or nothing), that switch at the same place, recording on its tab where it is read, and each command it offers the leader now. */
 export type Front = { forms: 'pdf' | 'page' | null; toggle: (verbatim?: boolean) => void; remember: () => void; commands: Partial<Record<Command, () => void>> };
+/** Whether the file `path` opens running, as a widget. */
+export const isWidget = (path: string) => /\.html?$/i.test(path);
 /** The tabs and the one shown. */
 export type DocsTabs = { tabs: DocsTab[]; shown: number };
 /** Where a document's tab is to go once its PDF is on screen: a result by its label or its id in the report, or the place it sets the first line of a `.tex` file it reads. */
@@ -184,12 +186,13 @@ class Ui {
 		}
 	}
 
-	/** Show the file `path` in its tab, where it has one, else in a new one, Rendered, last; as a document's PDF where `document`, else as the file itself, at `anchor` if one is given. */
+	/** Show the file `path` in its tab, where it has one, else in a new one, Rendered, last; as a document's PDF where `document`, else as the file itself, at `anchor` if one is given, an HTML file's being its `?…#…`. */
 	open(path: string, document = false, anchor: string | null = null): void {
 		let i = this.tabs.findIndex((t) => t.path === path);
 		if (i !== this.#shown) this.front?.remember();
 		if (i < 0) i = this.tabs.push({ path, document, verbatim: false, source: null }) - 1;
 		else if (this.tabs[i].document !== document) Object.assign(this.tabs[i], { document, verbatim: false, source: null });
+		if (anchor && isWidget(path)) this.tabs[i].state = anchor;
 		this.#shown = i;
 		this.anchor = anchor;
 		this.keepTabs();

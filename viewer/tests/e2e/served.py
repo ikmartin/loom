@@ -35,7 +35,7 @@ def pdf(lines: list[str]) -> bytes:
     return out.encode("latin-1")
 
 
-scratch = Path(tempfile.mkdtemp(prefix="loom-served-"))
+scratch = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(tempfile.mkdtemp(prefix="loom-served-"))
 os.environ["HOME"] = str(scratch / "home")
 for name, sub in (("CONFIG", ".config"), ("DATA", ".local/share"), ("STATE", ".local/state"), ("CACHE", ".cache")):
     os.environ[f"XDG_{name}_HOME"] = str(scratch / "home" / sub)
@@ -44,7 +44,7 @@ viewer = scratch / "viewer"
 shutil.copytree(HERE.parents[1] / "build", viewer)
 shutil.copy(HERE / "probe.html", viewer / "probe.html")
 quilt = scratch / "quilt"
-(quilt / "notes").mkdir(parents=True)
+(quilt / "notes").mkdir(parents=True, exist_ok=True)
 (quilt / "notes/a.md").write_text("# A note\n\nIts formula is $x^2 + y^2$.\n", encoding="utf-8")
 (quilt / "quilt.toml").touch()  # so an agent's commands run in it know it for a quilt (`filed.e2e.ts`)
 (quilt / "plan.pdf").write_bytes(pdf(["one", "two"]))

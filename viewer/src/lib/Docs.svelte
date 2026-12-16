@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; a Markdown or Org file's only while it shows or something is being written on it, any other file's only while it shows. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
+	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; a Markdown or Org file's only while it shows or something is being written on it, any other file's only while it shows, and an HTML file (`Widget`) runs only while it is on screen. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
 	import { onMount } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -11,7 +11,8 @@
 	import Reader from './Reader.svelte';
 	import { isNote } from './documents';
 	import { reorder, strip } from './tabstrip';
-	import { ui, type DocsTab } from './ui.svelte';
+	import { isWidget, ui, type DocsTab } from './ui.svelte';
+	import Widget from './Widget.svelte';
 	import { docs as words } from './words/docs';
 
 	let { now, connected, listing = null }: { now: State | null; connected: boolean; listing?: Listing | null } = $props();
@@ -23,7 +24,8 @@
 	let last = $state<string | null>(null);
 	const documents = $derived(ui.documents);
 	const target = $derived(ui.document ?? (last && documents.includes(last) ? last : documents.length === 1 ? documents[0] : null));
-	const others = $derived(ui.tab && !ui.tab.document && !isNote(ui.tab.path) ? [ui.tab] : []);
+	const widget = $derived(ui.tab && isWidget(ui.tab.path) ? ui.tab : null);
+	const others = $derived(ui.tab && !ui.tab.document && !widget && !isNote(ui.tab.path) ? [ui.tab] : []);
 
 	$effect(() => {
 		const shown = ui.document;
@@ -40,10 +42,11 @@
 		void noted.load();
 	});
 
-	// where the person reads is the reader's to say, or here that nothing is open
+	// where the person reads is the reader's to say, or here that a widget is open, or nothing
 	$effect(() => {
-		if (!ui.tab) ui.front = null;
-		if (ui.ready && !ui.tab) tell({ view: ui.view, opened: null, verbatim: false, v: null, top: null, bottom: null, selection: null, passage: null });
+		if (ui.tab && !widget) return;
+		ui.front = null;
+		if (ui.ready) tell({ view: ui.view, opened: widget?.path ?? null, verbatim: false, v: null, top: null, bottom: null, selection: null, passage: null });
 	});
 
 	onMount(() => {
@@ -75,6 +78,7 @@
 		{#each others as t (t.path)}
 			<Reader tab={t} on {now} {connected} {listing} />
 		{/each}
+		{#if widget && ui.view === 'docs'}{#key widget.path}<Widget tab={widget} {now} {listing} />{/key}{/if}
 		{#if !ui.tab}<p class="waiting">{ui.ready ? words.tabs.empty(ui.folded, `${describe(ui.leader)} ${KEYS.tree}`) : words.compile.connecting}</p>{/if}
 		{#if ui.jumping}
 			<Jump

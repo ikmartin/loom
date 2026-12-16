@@ -182,7 +182,7 @@
 		e.preventDefault();
 		if (a.dataset.label) return onresult(a.dataset.label, labels[a.dataset.label] ?? []);
 		const to = a.dataset.path;
-		if (to && to !== path) onfollow(to, a.dataset.fragment ?? null);
+		if (to && to !== path) onfollow(to, a.dataset.state ?? a.dataset.fragment ?? null);
 		else if (a.dataset.fragment) reveal(a.dataset.fragment);
 	}
 

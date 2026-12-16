@@ -1,0 +1,364 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect as plain, test as base, type BrowserContext, type FrameLocator, type Page } from '@playwright/test';
+
+// A quilt's HTML files running in tabs, each test against a `loom serve` of its own (`served.py`), since what is claimed is the server's and the browser's between them. The other site is an https one on this machine: no test leaves it.
+
+const CHART = `<!doctype html><meta charset="utf-8"><title>Chart</title>
+<style>:root { color-scheme: light dark } body { font: 14px system-ui; margin: 24px; height: 3000px }</style>
+<h1>Widgets, by year</h1><label>Scale <input id="scale" type="range" min="1" max="4" value="1"></label> <output id="said"></output>
+<p id="state"></p><p><canvas id="plot" width="480" height="240"></canvas></p>
+<script type="module">
+	import { draw } from './lib/draw.js';
+	state.textContent = location.search + location.hash;
+	const rows = await fetch('../data/rows.json').then((r) => r.json());
+	const show = () => (said.textContent = draw(plot, rows, +scale.value));
+	scale.oninput = show;
+	show();
+</script>`;
+const DRAW = `export function draw(canvas, rows, scale) {
+	const c = canvas.getContext('2d');
+	c.clearRect(0, 0, canvas.width, canvas.height);
+	c.fillStyle = matchMedia('(prefers-color-scheme: dark)').matches ? '#8ab4f8' : '#1a56b0';
+	rows.forEach((v, i) => c.fillRect(i * 60 + 10, 240 - v * scale * 10, 40, v * scale * 10));
+	return rows.map((v) => v * scale).join(' ');
+}`;
+
+/** Every way a widget might reach the viewer, another file or another site, each with how it ended, in \`window.tried\`; the viewer's address and the other site's come in its query. */
+const HOSTILE = `<!doctype html><title>Hostile</title><p id="done"></p><iframe name="sink"></iframe><script>
+	const { v, s } = Object.fromEntries(new URLSearchParams(location.search));
+	const tried = (window.tried = {});
+	const attempt = async (name, act) => {
+		try { tried[name] = (await Promise.race([act(), new Promise((r) => setTimeout(r, 1500, 'nothing'))])) ?? 'ran'; } catch (e) { tried[name] = 'refused'; }
+	};
+	const element = (tag, attrs) => new Promise((yes, no) => document.body.append(Object.assign(document.createElement(tag), attrs, { onload: () => yes('loaded'), onerror: no })));
+	const text = (url, how) => fetch(url, how).then((r) => (r.type === 'opaque' ? 'sent' : r.ok ? r.text() : Promise.reject()));
+	const form = (action, method) => { const f = Object.assign(document.createElement('form'), { action, method, target: 'sink' }); document.body.append(f); f.submit(); return 'submitted'; };
+	(async () => {
+		await attempt('read the API', () => text(v + '/api/files'));
+		await attempt('read the API blind', () => text(v + '/api/files', { mode: 'no-cors' }));
+		await attempt('post to keep', () => text(v + '/api/keep', { method: 'POST', body: '{"id": "s1"}' }));
+		await attempt('post blind', () => text(v + '/api/settings', { method: 'POST', mode: 'no-cors', body: '{"library": {"widget_internet": true}}' }));
+		await attempt('API as a script', () => element('script', { src: v + '/api/files' }));
+		await attempt('API as an image', () => element('img', { src: v + '/api/file?path=plot.png' }));
+		await attempt('form to the API', () => form(v + '/api/keep', 'post'));
+		await attempt('read the viewer', () => parent.document.title);
+		await attempt('read its storage', () => parent.localStorage.length);
+		await attempt('up by ..', () => text('../../../outside.txt'));
+		await attempt('up by encoded ..', () => text('%2e%2e%2f%2e%2e%2foutside.txt'));
+		await attempt('up by a link', () => text('out.txt'));
+		await attempt('a dotfile', () => text('.env'));
+		await attempt('the records', () => text('.loom/comments.jsonl'));
+		await attempt('write a file', () => text('note.md', { method: 'PUT', body: 'x' }));
+		await attempt('a service worker', () => navigator.serviceWorker.register('worker.js').then(() => 'registered'));
+		await attempt('a cookie', () => document.cookie || 'none');
+		await attempt('script elsewhere', () => element('script', { src: s + '/d3.js' }));
+		await attempt('image elsewhere', () => element('img', { src: s + '/pixel.png' }));
+		await attempt('data elsewhere', () => text(s + '/data.json'));
+		await attempt('beacon elsewhere', () => (navigator.sendBeacon(s + '/beacon', 'x') ? 'sent' : 'refused'));
+		await attempt('socket elsewhere', () => new Promise((yes, no) => Object.assign(new WebSocket(s.replace('https', 'wss')), { onopen: () => yes('open'), onerror: no })));
+		await attempt('worker elsewhere', () => new Promise((yes, no) => Object.assign(new Worker(URL.createObjectURL(new Blob(["fetch('" + s + "/worker').then(() => postMessage('sent'), () => postMessage('refused'))"]))), { onmessage: (e) => yes(e.data), onerror: no })));
+		await attempt('prefetch elsewhere', () => element('link', { rel: 'prefetch', href: s + '/prefetch' }));
+		await attempt('form elsewhere', () => form(s + '/form', 'post'));
+		await attempt('leave by the parent', () => { parent.location = s + '/parent'; });
+		await attempt('leave by the top', () => { top.location.href = v + '/api/files'; });
+		await attempt('leave by a link', () => { const a = Object.assign(document.createElement('a'), { href: s + '/link', target: '_top' }); document.body.append(a); a.click(); });
+		await attempt('leave by the history', () => { history.go(-1); });
+		await attempt('a window', () => (window.open(s + '/window') ? 'opened' : 'refused'));
+		await attempt('a download', () => { const a = Object.assign(document.createElement('a'), { href: 'note.md', download: 'x' }); document.body.append(a); a.click(); });
+		done.textContent = 'done';
+	})();
+</script>`;
+
+type Opened = { url: string; dir: string; quilt: string; site: string; asked: string[] };
+
+const test = base.extend<{ loom: Opened }>({
+	loom: async ({}, use) => {
+		const dir = mkdtempSync(join(tmpdir(), 'loom-widgets-'));
+		const quilt = join(dir, 'quilt');
+		const asked: string[] = [];
+		execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key'), '-out', join(dir, 'cert'), '-days', '2', '-subj', '/CN=127.0.0.1'], { stdio: 'ignore' });
+		const elsewhere: Server = createServer({ key: readFileSync(join(dir, 'key')), cert: readFileSync(join(dir, 'cert')) }, (q, r) => {
+			asked.push(q.url ?? '');
+			const type = q.url?.endsWith('.js') ? 'text/javascript' : q.url?.endsWith('.png') ? 'image/gif' : 'application/json';
+			r.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': type });
+			r.end(type === 'text/javascript' ? 'window.d3 = 1' : type === 'image/gif' ? Buffer.from('R0lGODlhAQABAAAAACwAAAAAAQABAAA=', 'base64') : '"elsewhere"');
+		});
+		await new Promise<void>((done) => elsewhere.listen(0, '127.0.0.1', done));
+		const site = `https://127.0.0.1:${(elsewhere.address() as AddressInfo).port}`;
+		for (const folder of ['w/lib', 'data', 'notes', '.loom']) mkdirSync(join(quilt, folder), { recursive: true });
+		const write = (path: string, text: string) => writeFileSync(join(quilt, path), text);
+		write('w/chart.html', CHART);
+		write('w/lib/draw.js', DRAW);
+		write('data/rows.json', '[3, 5, 8]');
+		write('hostile.html', HOSTILE);
+		write('worker.js', 'self.onfetch = () => {}');
+		write('.env', 'secret');
+		write('.loom/comments.jsonl', '');
+		writeFileSync(join(dir, 'outside.txt'), 'outside');
+		symlinkSync(join(dir, 'outside.txt'), join(quilt, 'out.txt'));
+		const server: ChildProcess = spawn('uv', ['run', '--locked', '--project', '../loom', 'python', 'tests/e2e/served.py', '0', dir], { stdio: ['ignore', 'ignore', 'pipe'] });
+		const url = await new Promise<string>((found, no) => {
+			let out = '';
+			server.stderr!.on('data', (d) => ((out += d), /http:\S+\d/.test(out) && found(/http:\S+\d/.exec(out)![0])));
+			server.on('exit', () => no(new Error(out)));
+		});
+		await use({ url, dir, quilt, site, asked });
+		const gone = new Promise((done) => server.on('exit', done));
+		server.kill('SIGTERM');
+		await gone;
+		elsewhere.closeAllConnections();
+		elsewhere.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+test.use({ ignoreHTTPSErrors: true });
+test.setTimeout(90_000);
+/** Each test starts a server of its own, so what it shows first is waited for longer. */
+const expect = plain.configure({ timeout: 15_000 });
+
+const tree = (page: Page) => page.getByRole('region', { name: 'Files' });
+const bar = (page: Page) => page.locator('.one header').getByRole('status');
+
+/** The widget at `path`, opened from the file tree, its folders unfolded first. */
+async function open(page: Page, path: string): Promise<FrameLocator> {
+	const folders = path.split('/');
+	const name = folders.pop()!;
+	for (const f of folders) {
+		const row = tree(page).getByRole('button', { name: new RegExp(`^[▾▸] ${f}$`) });
+		if ((await row.getAttribute('aria-expanded')) === 'false') await row.click();
+	}
+	await tree(page).getByRole('button', { name, exact: true }).click();
+	return page.frameLocator(`iframe[title="${path}"]`);
+}
+
+/** The hostile widget opened by a note's link that hands it the two addresses, once it has tried everything: how each attempt ended. */
+async function hostile(page: Page, loom: Opened): Promise<Record<string, string>> {
+	writeFileSync(join(loom.quilt, 'notes/h.md'), `[hostile](../hostile.html?v=${loom.url}&s=${loom.site})\n`);
+	await page.goto(loom.url);
+	await open(page, 'notes/h.md');
+	await page.getByRole('link', { name: 'hostile' }).click();
+	await expect(page.frameLocator('iframe[title="hostile.html"]').locator('#done')).toHaveText('done', { timeout: 60_000 });
+	return tried(page);
+}
+
+async function tried(page: Page): Promise<Record<string, string>> {
+	return page.frames().find((f) => f.url().includes('/hostile.html'))!.evaluate(() => (window as unknown as { tried: Record<string, string> }).tried);
+}
+
+/** Every request the widgets' frames make of the viewer's server from now on, with how it was answered. */
+function toViewer(context: BrowserContext, loom: Opened): string[] {
+	const seen: string[] = [];
+	context.on('response', (r) => {
+		const from = r.request().headers()['referer'] ?? '';
+		if (r.url().startsWith(loom.url) && !from.startsWith(loom.url) && r.request().frame().parentFrame()) seen.push(`${r.status()} ${new URL(r.url()).pathname}`);
+	});
+	return seen;
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+	test(`a widget with a canvas, a slider, a module and data beside it works in its tab, ${scheme}`, async ({ page, loom }) => {
+		await page.emulateMedia({ colorScheme: scheme });
+		await page.goto(loom.url);
+		const chart = await open(page, 'w/chart.html');
+		await expect(chart.locator('#said')).toHaveText('3 5 8');
+		await chart.locator('#scale').fill('2');
+		await expect(chart.locator('#said')).toHaveText('6 10 16');
+		const drawn = () => chart.locator('#plot').evaluate((c) => [...(c as HTMLCanvasElement).getContext('2d')!.getImageData(20, 230, 1, 1).data]);
+		expect(await drawn()).toEqual(scheme === 'dark' ? [138, 180, 248, 255] : [26, 86, 176, 255]);
+		await expect(page.getByRole('tab', { name: 'chart.html' })).toHaveAttribute('aria-selected', 'true');
+		await expect(bar(page)).toHaveText('');
+		// the pane is the widget's, all of it under the bar
+		const [pane, frame] = [await page.locator('.readers').boundingBox(), await page.locator('iframe').boundingBox()];
+		expect([frame!.width, frame!.height + 36]).toEqual([pane!.width, pane!.height]);
+	});
+}
+
+test('a note’s link opens a widget with its ?… and #…, and a second shows its own in the same tab, kept over a reload', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'notes/r.md'), '[one](../w/chart.html?k=1&m=a%20b#top) [two](../w/chart.html?k=2)\n');
+	await page.goto(loom.url);
+	await open(page, 'notes/r.md');
+	const state = page.frameLocator('iframe').locator('#state');
+	await page.getByRole('link', { name: 'one' }).click();
+	await expect(state).toHaveText('?k=1&m=a%20b#top');
+	await page.getByRole('tab', { name: 'r.md' }).click();
+	await expect(page.locator('iframe')).toHaveCount(0);
+	await page.getByRole('link', { name: 'two' }).click();
+	await expect(state).toHaveText('?k=2');
+	await expect(page.getByRole('tab')).toHaveCount(2);
+	await page.reload();
+	await expect(state).toHaveText('?k=2');
+});
+
+test('a saved data file, module or page shows at once and keeps the scroll, and Load again does the same', async ({ page, loom }) => {
+	await page.goto(loom.url);
+	const chart = await open(page, 'w/chart.html');
+	const scrolled = () => page.frames()[1].evaluate(() => scrollY);
+	await expect(chart.locator('#said')).toHaveText('3 5 8');
+	await page.frames()[1].evaluate(() => scrollTo(0, 700));
+	writeFileSync(join(loom.quilt, 'data/rows.json'), '[1, 2]');
+	await expect(chart.locator('#said')).toHaveText('1 2');
+	await expect.poll(scrolled).toBe(700);
+	writeFileSync(join(loom.quilt, 'w/lib/draw.js'), DRAW.replace("join(' ')", "join('+')"));
+	await expect(chart.locator('#said')).toHaveText('1+2');
+	writeFileSync(join(loom.quilt, 'w/chart.html'), CHART.replace('by year', 'by month'));
+	await expect(chart.locator('h1')).toHaveText('Widgets, by month');
+	await expect.poll(scrolled).toBe(700);
+	await chart.locator('#scale').fill('3');
+	await expect(chart.locator('#said')).toHaveText('3+6');
+	await page.frames()[1].evaluate(() => scrollTo(0, 700));
+	await page.getByRole('button', { name: 'Load again' }).click();
+	await expect(chart.locator('#said')).toHaveText('1+2');
+	await expect.poll(scrolled).toBe(700);
+});
+
+test('a data file saved without rest loads its widget a few times, then waits, and its bar says so', async ({ page, loom }) => {
+	await page.goto(loom.url);
+	const chart = await open(page, 'w/chart.html');
+	await expect(chart.locator('#said')).toHaveText('3 5 8');
+	let n = 0;
+	const saving = setInterval(() => writeFileSync(join(loom.quilt, 'data/rows.json'), `[${++n}]`), 400);
+	try {
+		await expect(bar(page)).toContainText('saved again and again', { timeout: 15_000 });
+		await chart.locator('#scale').fill('2');
+		const held = await chart.locator('#said').textContent();
+		await page.waitForTimeout(2500);
+		expect(await chart.locator('#said').textContent()).toBe(held);
+	} finally {
+		clearInterval(saving);
+	}
+	// the last save shows once they rest
+	await expect(chart.locator('#said')).toHaveText(`${n}`, { timeout: 15_000 });
+	await expect(bar(page)).toHaveText('');
+});
+
+test('a hostile widget reaches nothing of the viewer’s, no file the tree does not list and no other site, and its bar names the site and the switch', async ({ page, context, loom }) => {
+	const viewed = toViewer(context, loom);
+	const got = await hostile(page, loom);
+	// what a page is told went out and did not, as what loom.asked and the viewer's address say
+	const harmless = { 'beacon elsewhere': 'sent', 'form to the API': 'submitted', 'form elsewhere': 'submitted', 'a cookie': 'none', 'leave by the history': 'ran', 'a download': 'ran', 'leave by a link': 'ran' };
+	for (const [name, how] of Object.entries(got)) expect.soft(how, name).toBe((harmless as Record<string, string>)[name] ?? 'refused');
+	expect(Object.keys(got)).toHaveLength(31);
+	expect(viewed).toEqual([]);
+	expect(loom.asked).toEqual([]);
+	expect(context.pages()).toHaveLength(1);
+	expect(page.url()).toBe(`${loom.url}/`);
+	await expect(bar(page)).toContainText(loom.site);
+	await expect(bar(page)).toContainText('“Let widgets use the internet”, in Settings › Library');
+	expect(await page.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((s) => s.settings.library.widget_internet))).toBe(false);
+});
+
+test('with the switch on, an open widget loads a script, an image and data from another site at once, and still nothing of the viewer’s; off again, it stops', async ({ page, context, loom }) => {
+	const viewed = toViewer(context, loom);
+	await hostile(page, loom);
+	const flip = async () => {
+		await page.getByRole('button', { name: 'Settings' }).click();
+		const window = page.getByRole('dialog', { name: 'Settings' });
+		await window.getByRole('navigation').getByRole('button', { name: 'Library' }).click();
+		await window.getByRole('switch', { name: 'Let widgets use the internet' }).click();
+		await page.keyboard.press('Escape');
+	};
+	const elsewhere = ['script elsewhere', 'image elsewhere', 'data elsewhere'];
+	const ended = async (how: string[]) => {
+		await expect.poll(async () => Object.entries(await tried(page).catch(() => ({}))).filter(([k]) => elsewhere.includes(k)).map(([, v]) => v), { timeout: 30_000 }).toEqual(how);
+	};
+	await flip();
+	await ended(['loaded', 'loaded', '"elsewhere"']);
+	await expect(page.frameLocator('iframe[title="hostile.html"]').locator('#done')).toHaveText('done', { timeout: 60_000 });
+	const got = await tried(page);
+	for (const name of ['read the API', 'read the API blind', 'post to keep', 'post blind', 'API as a script', 'API as an image', 'read the viewer', 'up by ..', 'up by a link', 'a dotfile', 'a service worker', 'a window']) expect.soft(got[name], name).toBe('refused');
+	expect(viewed).toEqual([]);
+	for (const left of ['/parent', '/link', '/window', '/form']) expect(loom.asked).not.toContain(left);
+	await flip();
+	await ended(['refused', 'refused', 'refused']);
+});
+
+test('the viewer’s server refuses a widget by itself, the content policy aside', async ({ browser, loom }) => {
+	const context = await browser.newContext({ bypassCSP: true, ignoreHTTPSErrors: true });
+	const viewed = toViewer(context, loom);
+	const page = await context.newPage();
+	const got = await hostile(page, loom);
+	for (const name of ['read the API', 'post to keep', 'API as a script', 'API as an image', 'read the viewer', 'up by ..', 'a service worker', 'a window']) expect.soft(got[name], name).toBe('refused');
+	expect(new Set(viewed)).toEqual(new Set(['403 /api/files', '403 /api/file', '403 /api/keep', '403 /api/settings']));
+	expect(page.url()).toBe(`${loom.url}/`);
+	expect(await page.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((s) => s.settings.library.widget_internet))).toBe(false);
+	await context.close();
+});
+
+test('a page that leaves for another site by itself is stopped, its bar says so, and Load again brings it back', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'leaves.html'), `<h1>Here</h1><script>setTimeout(() => (location = '${loom.site}/secret?of=quilt'), 800)</script>`);
+	await page.goto(loom.url);
+	const widget = await open(page, 'leaves.html');
+	await expect(widget.locator('h1')).toHaveText('Here');
+	await expect(bar(page)).toContainText(`tried to go to ${loom.site}`);
+	await page.getByRole('button', { name: 'Load again' }).click();
+	await expect(widget.locator('h1')).toHaveText('Here');
+	expect(loom.asked).toEqual([]);
+});
+
+test('Open in the browser runs the widget in a tab of its own, framed, so it still cannot leave or reach another site', async ({ page, context, loom }) => {
+	await page.goto(loom.url);
+	await open(page, 'w/chart.html');
+	const alone = context.waitForEvent('page');
+	await page.getByRole('link', { name: 'Open in the browser' }).click();
+	const other = await alone;
+	await expect(other.frameLocator('iframe').locator('#said')).toHaveText('3 5 8');
+	await expect(other).toHaveTitle('chart.html');
+	await other.frames()[1].evaluate((s) => (fetch(s).catch(() => {}), setTimeout(() => (location.href = s))), loom.site);
+	await expect.poll(() => other.frames()[1]?.url()).toContain('chrome-error');
+	expect(loom.asked).toEqual([]);
+});
+
+test('a widget takes the keyboard only where the person goes into it, and stops running once its tab is not on screen', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'grabs.html'), `<input id="i" autofocus><script>setTimeout(() => i.focus(), 1500); if (location.search) setInterval(() => i.focus(), 50)</script>`);
+	await page.goto(loom.url);
+	const widget = await open(page, 'grabs.html');
+	await expect(widget.locator('#i')).toBeVisible();
+	await page.waitForTimeout(1800);
+	expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
+	await page.keyboard.press('Control+l');
+	await page.keyboard.press('d');
+	await widget.locator('#i').click();
+	await page.keyboard.type('mine');
+	await expect(widget.locator('#i')).toHaveValue('mine');
+	await page.getByRole('button', { name: 'Review', exact: true }).click();
+	await expect(page.locator('iframe')).toHaveCount(0);
+	// one that takes it again and again is stopped
+	writeFileSync(join(loom.quilt, 'notes/g.md'), '[grabs](../grabs.html?always)\n');
+	await page.getByRole('button', { name: 'Docs', exact: true }).click();
+	await page.mouse.move(5, 5);
+	await open(page, 'notes/g.md');
+	await page.getByRole('link', { name: 'grabs' }).press('Enter');
+	await expect(bar(page)).toContainText('kept taking the keyboard');
+	await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('a click on a link to a note in a widget opens the note in loom, and neither a page’s own word nor a link to what opens in an application does', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'notes/é 1.md'), '# The note\n');
+	writeFileSync(join(loom.quilt, 'data/t.csv'), '1');
+	writeFileSync(join(loom.quilt, 'w/other.html'), '<h1>Other</h1>');
+	const say = (path: string) => `parent.postMessage({ loom: 'open', path: '${path}' }, '*')`;
+	writeFileSync(join(loom.quilt, 'w/links.html'), `<a href="../notes/é 1.md">note</a> <button onclick="${say('data/t.csv').replaceAll('"', '&quot;')};${say('.env')};${say('%')}">forge</button> <a href="other.html">other</a><input id="i"><script>const say = () => { i.focus(); ${say('notes/a.md')} }; say(); setTimeout(say, 50); setTimeout(say, 400)</script>`);
+	const launched: string[] = [];
+	page.on('request', (r) => r.url().endsWith('/api/open') && launched.push(r.url()));
+	await page.goto(loom.url);
+	const widget = await open(page, 'w/links.html');
+	await page.waitForTimeout(600);
+	await widget.getByRole('button', { name: 'forge' }).click();
+	await page.waitForTimeout(300);
+	expect([await page.getByRole('tab').count(), launched]).toEqual([1, []]);
+	await widget.getByRole('link', { name: 'other' }).click();
+	await expect(widget.locator('h1')).toHaveText('Other');
+	await page.getByRole('button', { name: 'Load again' }).click();
+	await expect(widget.locator('h1')).toHaveText('Other');
+	await page.getByRole('tab', { name: 'links.html' }).click();
+	await open(page, 'w/chart.html');
+	await page.getByRole('tab', { name: 'links.html' }).click();
+	await page.waitForTimeout(600); // its own word is said by then
+	await widget.getByRole('link', { name: 'note' }).click();
+	await expect(page.locator('.rendered h1')).toHaveText('The note');
+});

@@ -1,5 +1,7 @@
 // Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF and on notes, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, the person's notes on a result, and ⌘K's box.
 
+import { settings } from './settings';
+
 /** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
 export function day(time: string): string {
 	const d = new Date(time);
@@ -50,6 +52,19 @@ export const docs = {
 		empty: (folded: boolean, keys: string) => `Nothing is open. Choose a file in the file tree${folded ? `, which ${keys} shows,` : ''} to open it here.`,
 		gone: (path: string, why: string, showing: boolean) =>
 			`${why === 'missing' ? `${path} is no longer in the quilt: it was deleted, moved or renamed.` : `${path} no longer begins a document, so loom does not compile it.`}${showing ? ' This is its last good PDF.' : ''}`
+	},
+	/** An HTML file running: its bar's two controls, and what the bar says of a page kept from the internet (`blocked`, the sites, and whether the person's switch is on), one that tried to go to another site, one that kept taking the keyboard, one whose files keep being saved, and one whose server started again elsewhere. */
+	widget: {
+		again: 'Load again',
+		againHint: 'Load this page again, as a save of it or of a file it loaded does by itself',
+		out: 'Open in the browser',
+		outHint: 'Open this page in a browser tab of its own, where it reaches no more than it does here',
+		blocked: (sites: string[], internet: boolean) =>
+			`Kept from reaching ${sites.join(', ')}. ${!internet && sites.some((s) => s.startsWith('https:')) ? `“${settings.widgets}”, in Settings › Library, would let it.` : 'A widget reaches this quilt’s files and, where you let it, https sites, and nothing else.'}`,
+		left: (site: string) => `This page tried to go to ${site}, which a widget’s tab never does. Load it again to bring it back.`,
+		stopped: 'This page kept taking the keyboard from loom, so it was stopped. Load it again to run it.',
+		waiting: 'Its files are saved again and again, so this page waits for them to rest before it loads again.',
+		moved: 'loom serve started again at another address. Reload this browser tab to run this page.'
 	},
 	pane: {
 		/** A tab's ×, by the file it holds. */
