@@ -265,7 +265,7 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     "done",
     default="",
     metavar="ID",
-    help="Resolve comment ID, one an agent filed for agents, with --says saying what was done, in place of WHAT. One for the person, or one they have written in, is theirs, and is refused.",
+    help="Resolve comment ID, one an agent filed for agents, with --says saying what was done, in place of WHAT. One for the person, or one they have written in or reopened, is theirs, and is refused.",
 )
 @click.option(
     "--for",
@@ -303,7 +303,7 @@ def comment(
 
     WHAT is what loom resolve takes. A result's head (Lemma 3.2), number, label or fingerprint takes words of its statement or its proofs; a section's label, number (Section 3.1) or title takes words of its prose outside its results and proofs; FILE:LINE takes words of the statement, proof or paragraph holding that line. The quote is LaTeX source, copied exactly. Without it the comment is on the result, the proof or the paragraph FILE:LINE names, whole. A text given as - is read from stdin. The comment shows on its words in loom's viewer as an agent's, filed on the last good compile: a document that has none here, or whose files changed since, is compiled first, and nothing is filed on one that does not compile. A reply goes in its record's flat thread, which the person reads on its card; the person's reply to an agent is a task for one, in .loom/tasks.jsonl.
 
-    A comment is the person's to resolve, unless --for agents files it for agents, as what another agent, or you later, can settle without them; a finding they must judge is theirs. loom comments lists those open. An agent resolves one with --resolve, saying why, and the person reads that under Decided in Review, where they can reopen it. Once the person has written in its thread, or --reply with --for person has passed it to them, it is theirs.
+    A comment is the person's to resolve, unless --for agents files it for agents, as what another agent, or you later, can settle without them; a finding they must judge is theirs. loom comments lists those open. An agent resolves one with --resolve once its finding no longer holds, fixed in a file it may edit or shown to be wrong, saying which; where the fix is a suggestion, only once the person keeps that. The person reads why under Decided in Review, where they can reopen it. Once the person has written in its thread or reopened it, or --reply with --for person has passed it to them, it is theirs.
 
     On a Markdown or Org file, named by --document, WHAT is one of its headings, by its title or its Org :ID:, or FILE:LINE, or is left out where the quote stands once in the file; the quote is the file's own source, copied exactly, and needs no compile.
     """

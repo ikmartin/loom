@@ -51,7 +51,7 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
     n = len(mine)
     head = f"{n} open comment{'s' if n > 1 else ''} {whose}{on}:"
     foot = (
-        "When one is dealt with: loom comment --resolve ID --says 'what was done'. For the person to judge: loom comment --reply ID --for person --says 'why'."
+        "Once its finding no longer holds, fixed or shown to be wrong: loom comment --resolve ID --says 'what was done'. For the person to judge: loom comment --reply ID --for person --says 'why'."
         if agents
         else "Only the person resolves these; loom comment --reply ID --says '…' answers one in its thread."
     )
