@@ -280,7 +280,9 @@ export class PdfPages {
 			if (task !== old?.task) void task.destroy();
 			return false;
 		}
-		s.replaceChildren(sheet, ...(this.options.overlay ? [this.options.overlay] : []));
+		// the overlay is never moved, or a box being written in there would lose the keyboard
+		for (const el of [...s.children]) if (el !== this.options.overlay) el.remove();
+		s.prepend(sheet);
 		s.scrollTop = top;
 		s.scrollLeft = (across - s.clientWidth) / 2;
 		if (old) {

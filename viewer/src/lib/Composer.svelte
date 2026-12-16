@@ -179,7 +179,7 @@
 	.said {
 		margin: 6px 0 0;
 	}
-	/* a button's words stacked in one cell, the one shown visible: it keeps its width whichever it says */
+	/* a button's words stacked in one cell, the one shown as visible as the box, which a tab out of sight hides: it keeps its width whichever it says */
 	.act {
 		display: inline-grid;
 	}
@@ -188,6 +188,6 @@
 		visibility: hidden;
 	}
 	.act > span.shown {
-		visibility: visible;
+		visibility: inherit;
 	}
 </style>

@@ -86,7 +86,7 @@
 	.head {
 		flex: 1;
 	}
-	/* the three words stacked in one cell, the one shown visible: the button keeps its width whichever it says */
+	/* the three words stacked in one cell, the one shown as visible as the card, which a tab out of sight hides: the button keeps its width whichever it says */
 	.act {
 		display: inline-grid;
 	}
@@ -95,7 +95,7 @@
 		visibility: hidden;
 	}
 	.act > span.shown {
-		visibility: visible;
+		visibility: inherit;
 	}
 	p,
 	ul {
