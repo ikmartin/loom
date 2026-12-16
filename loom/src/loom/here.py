@@ -92,7 +92,7 @@ def ask(quilt: Path, crop: bool = False) -> dict[str, Any] | None:
 
 
 def has_open(quilt: Path) -> tuple[list[str], str | None]:
-    """The documents the person has open in tabs, and the one on screen, the pane last used before the one beside it, None for none; nothing open where nothing serves the quilt."""
+    """The documents the person has open in tabs, and the one on screen, the pane last used before the one beside it, which may be another file, None for none; nothing open where nothing serves the quilt."""
     got = ask(quilt) or {}
     docs = (got.get("place") or {}).get("view") == "docs"
     return got.get("open", []), (got.get("document") or got.get("beside")) if docs else None
@@ -180,8 +180,10 @@ def said(got: dict[str, Any], quilt: Path) -> list[str]:
     """`loom here`'s lines for the server's answer (`ask`), its crop handed over (`hand`)."""
     p, doc = got.get("place"), got.get("document")
     reading = doc if p and p["view"] == "docs" else None
-    others = [d for d in got.get("open", []) if d != reading]
-    also = [f"Also open in {'a tab' if len(others) == 1 else 'tabs'}: {', '.join(others)}."] if others else []
+    beside = got.get("beside") if p and p["view"] == "docs" else None
+    others = [d for d in got.get("open", []) if d not in (reading, beside)]
+    also = [f"On screen beside it: {beside}."] if beside else []
+    also += [f"Also open in {'a tab' if len(others) == 1 else 'tabs'}: {', '.join(others)}."] if others else []
     if p is None:
         none = "loom serve is running, but no viewer has said where the person is reading"
         return [f"{none}.", *also] if others else [f"{none}: its page is not open."]

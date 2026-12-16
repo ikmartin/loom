@@ -53,7 +53,7 @@ export async function report(document: string, version: number, get: typeof fetc
 export const VIEWER = Math.random().toString(36).slice(2);
 
 /**
- * Hand `told` each state of the server as it changes, until `signal` aborts: each request asks for a state newer than the last one, which the server answers as soon as there is one. A request that fails is told as null, and the next waits `retry` ms and asks for the state as it is. The function returned says which documents this page has open, which of them is on screen in the pane in use and which beside it, told to the server at once and with each request after it, so that it compiles those alone.
+ * Hand `told` each state of the server as it changes, until `signal` aborts: each request asks for a state newer than the last one, which the server answers as soon as there is one. A request that fails is told as null, and the next waits `retry` ms and asks for the state as it is. The function returned says which documents this page has open, which of them is on screen in the pane in use and which file, a document or another, beside it, told to the server at once and with each request after it, so that it compiles those alone.
  */
 export function follow(told: (state: State | null) => void, signal: AbortSignal, get: typeof fetch = fetch, retry = 1000): (open: string[], shown: string[], beside?: string[]) => void {
 	let since: number | null = null;

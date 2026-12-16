@@ -242,13 +242,19 @@ def test_of_two_side_by_side_loom_here_says_the_one_last_used_and_the_other_sett
     attend(1, f"beside={two}")  # a note in use, a draft beside it
     assert run(root, "here").output.splitlines() == [
         "The person has notes/a.md open in loom's viewer.",
-        f"Also open in tabs: {one}, {two}.",
+        f"On screen beside it: {two}.",
+        f"Also open in a tab: {one}.",
     ]
     assert run(root, "comment", *filed, "One.").exit_code == 0
     attend(2, f"shown={one}&beside={two}")  # both drafts, the first in use
     assert one in run(root, "here").output.splitlines()[0]
     assert run(root, "comment", *filed, "Two.").exit_code == 0
     assert [r.document for r in records.read(root).comments.values()] == [two, one]
+    attend(3, f"shown={one}&beside=figures/plot.pdf")
+    assert run(root, "here").output.splitlines()[-2:] == [
+        "On screen beside it: figures/plot.pdf.",
+        f"Also open in a tab: {two}.",
+    ]
 
 
 def test_loom_here_names_the_document_last_on_screen_as_open_while_another_view_shows(

@@ -37,9 +37,9 @@
 	/** Says to the server which documents are open and which are on screen. */
 	let attend = $state.raw<ReturnType<typeof follow> | null>(null);
 	const open = $derived(ui.documents.join('\n'));
-	/** The document in the pane in use, and the one beside it, '' for none. */
+	/** The document in the pane in use, and the file beside it, a document or another, '' for none. */
 	const front = $derived(ui.tab?.document ? ui.tab.path : '');
-	const beside = $derived(ui.other?.document ? ui.other.path : '');
+	const beside = $derived(ui.other?.work ? docsWords.works.here(ui.other.work.name, ui.other.work.id) : (ui.other?.path ?? ''));
 	const away = $derived(ui.view === 'docs' ? null : ui.view);
 	/** Whether the Library has been shown, after which it stays laid out under another view, so its works keep their tabs and places. */
 	let read = $state(false);

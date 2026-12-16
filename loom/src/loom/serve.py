@@ -310,7 +310,7 @@ class Note:
 
 @dataclass(frozen=True)
 class Viewer:
-    """What one viewer has open: its documents in tabs, the one on screen in the pane in use (`shown`), the one in a second pane (`beside`), when it said so by its own clock, when it was last heard from by this one's, whether its page has gone (`left`), and where the person was last reading in it (`here.place`) and when it said that."""
+    """What one viewer has open: its documents in tabs, the one on screen in the pane in use (`shown`), the file in a second pane, a document or another (`beside`), when it said so by its own clock, when it was last heard from by this one's, whether its page has gone (`left`), and where the person was last reading in it (`here.place`) and when it said that."""
 
     open: tuple[str, ...] = ()
     shown: tuple[str, ...] = ()
@@ -462,7 +462,7 @@ class Session:
         said : int
             When it said so, by its own clock: one older than what is held only says the viewer is there.
         beside : sequence of str, default ()
-            The one of them on screen in the other pane.
+            The file on screen in the other pane, a document or another.
         """
         with self._cond:
             held = self._viewers.get(viewer)
@@ -1521,7 +1521,7 @@ def chose(doc: Note, asked: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]
 def looking(session: Session, crop: bool = False) -> dict[str, Any]:
     """`/api/here`: where the person is reading, as the viewer they last moved in said (`Session.reading`), read against the last good compile of the document on screen.
 
-    `document` is the one in the tab that viewer's Docs shows, in the pane last used where two stand side by side, or, in another view, last showed, None where that tab holds another file or there is none, `beside` the one in the other pane, and `open` every document the viewers have open. `place` is None before a viewer has said; else it holds the view, the file of Docs' tab shown, None for no tab open, whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
+    `document` is the one in the tab that viewer's Docs shows, in the pane last used where two stand side by side, or, in another view, last showed, None where that tab holds another file or there is none, `beside` the file on screen in the other pane, a document or another, None for none, and `open` every document the viewers have open. `place` is None before a viewer has said; else it holds the view, the file of Docs' tab shown, None for no tab open, whether the source shows, how many seconds ago it was said (`age`), and, on the document's PDF, the page at the top of the view, each result and proof any of which is in view by its printed name with its file and lines (`seen`), and the selected words with what they stand in and their source (`selection`, as `selection` maps them); or, on a file's page or source, the selected words with the file, the lines they stand on and those lines (`passage`). Given `crop`, `crop` is a PNG in base64 of the selection's lines across the text block, or of the part of the top page in view, and None where there is neither.
     """
     viewer, opened = session.reading()
     doc = session.doc(viewer.shown[0]) if viewer is not None and viewer.shown else None
