@@ -65,7 +65,7 @@ export const docs = {
 			const others = https.length < sites.length ? ' A widget reaches this quilt’s files and, where you let it, https sites, and nothing else.' : '';
 			return `Kept from reaching ${sites.join(', ')}.${https.length ? ` “${settings.widgets}”, in Settings › Library, would let it${others && ` reach ${https.join(', ')}`}.` : ''}${others}`;
 		},
-		left: (site: string) => `This page tried to go to ${site}, which a widget’s tab never does. Load it again to bring it back.`,
+		left: (site: string | null) => `This page tried to go to ${site ?? 'an address of its own making'}, which a widget’s tab never does. Load it again to bring it back.`,
 		/** Of a link clicked in the page that opens nothing: one to a website, with Open beside it, one to a file that is not listed, and one to a file that only its own application shows. */
 		site: (href: string) => `This link goes to ${href}`,
 		open: 'Open',
@@ -73,6 +73,7 @@ export const docs = {
 		unlisted: (path: string) => `This link goes to ${path}, and the quilt lists no such file.`,
 		untabbed: (path: string) => `This link goes to ${path}, which loom shows in no tab. Open it from the file tree.`,
 		stopped: 'This page kept taking the keyboard from loom, so it was stopped. Load it again to run it.',
+		unfinished: 'This page never finished loading when it was last open, so it was not started: its script may run without end. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page loads again every ten seconds, not at each save.',
 		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.'
 	},

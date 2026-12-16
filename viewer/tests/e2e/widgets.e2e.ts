@@ -323,6 +323,37 @@ test('a page that leaves for another site by itself is stopped, its bar says so,
 	expect(loom.asked).toEqual([]);
 });
 
+test('a page that goes to an address it made itself is stopped too, and its bar says that in words', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'blob.html'), `<h1>Here</h1><script>setTimeout(() => (location = URL.createObjectURL(new Blob(['<h1>Made</h1>'], { type: 'text/html' }))), 800)</script>`);
+	await page.goto(loom.url);
+	await open(page, 'blob.html');
+	await expect(bar(page)).toHaveText('This page tried to go to an address of its own making, which a widget’s tab never does. Load it again to bring it back.');
+});
+
+test('a widget whose script ran without end opens stopped, the viewer answering, and runs at Load again once mended; one only reloaded or left starts as ever', async ({ page, context, loom }) => {
+	const loops = (how: string) => writeFileSync(join(loom.quilt, 'loops.html'), `<h1>Loops</h1><script>${how}</script>`);
+	loops('');
+	await page.goto(loom.url);
+	const widget = await open(page, 'loops.html');
+	await expect(widget.locator('h1')).toHaveText('Loops');
+	await page.reload();
+	await expect(widget.locator('h1')).toHaveText('Loops');
+	await page.waitForTimeout(1500);
+	loops('for (;;);'); // saved while it is open, as an edit does it
+	await page.waitForTimeout(2500);
+	void page.close().catch(() => {}); // hung or not, it is left as a person leaves it
+	const again = await context.newPage();
+	for (let i = 0; i < 2; i++) {
+		await again.goto(loom.url);
+		await expect(bar(again)).toContainText('never finished loading');
+		await expect(again.locator('iframe')).toHaveCount(0);
+	}
+	loops('');
+	await again.getByRole('button', { name: 'Load again' }).click();
+	await expect(again.frameLocator('iframe').locator('h1')).toHaveText('Loops');
+	await expect(bar(again)).toHaveText('');
+});
+
 test('Open in the browser runs the widget in a tab of its own, framed, so it still cannot leave or reach another site', async ({ page, context, loom }) => {
 	await page.goto(loom.url);
 	await open(page, 'w/chart.html');

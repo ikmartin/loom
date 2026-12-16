@@ -1,5 +1,5 @@
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -19,13 +19,16 @@
 	const TABBED = 400;
 	const WATCH = 200;
 	const GRABS = 2000;
+	const MADE = 'made';
+	/** Milliseconds a page runs past its load before it counts as started. */
+	const SETTLED = 1000;
 
 	let { tab, now, listing = null }: { tab: DocsTab; now: State | null; listing?: Listing | null } = $props();
 	let frame = $state<HTMLIFrameElement>();
 	let bar = $state<HTMLElement>();
 	let load = $state('');
 	let src = $state('');
-	/** The site the page tried to go to, which left its frame empty. */
+	/** The site the page tried to go to, which left its frame empty, or `MADE` for an address with no site, as a `blob:` is, of which each browser gives something else. */
 	let left = $state('');
 	/** What the bar says of the link last clicked that opened nothing, and, of one to a website, its address. */
 	let link = $state<{ says: string; href?: string } | null>(null);
@@ -37,15 +40,15 @@
 	let loads: number[] = [];
 	let seen = 0;
 	let grabs: number[] = [];
-	/** Whether the page was stopped for taking the keyboard. */
-	let stopped = $state(false);
+	/** Why the page was stopped, in the bar's words: for taking the keyboard, or since it never finished loading when it was last opened. */
+	let stopped = $state('');
 
 	const at = $derived(now?.widgets?.at ?? '');
 	const internet = $derived(now?.widgets?.internet ?? false);
 	const told = $derived(now?.widgets?.loads[load]);
 	const saved = $derived(told?.saved ?? 0);
 	const said = $derived(
-		stopped ? words.stopped : left ? (moved() ? words.moved : words.left(left)) : link ? link.says : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
+		stopped ? stopped : left ? (moved() ? words.moved : words.left(left === MADE ? null : left)) : link ? link.says : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
 	);
 
 	/** Whether loom serve started again since this page of the viewer came, whose policy frames the widgets of the one before alone. */
@@ -54,12 +57,22 @@
 		return !!policy && !policy.includes(`${at}/`);
 	}
 
+	/** Where the browser holds that the page is starting, which stays where the viewer was closed or killed with it hung: in this browser and not its tab, since a hung tab is closed and loom opened in another. */
+	const starting = $derived(`loom.widget-starting:${now?.quilt}:${tab.path}`);
+	let settling: ReturnType<typeof setTimeout> | undefined;
+	function start(): void {
+		clearTimeout(settling);
+		localStorage.setItem(starting, '1');
+	}
+	const started = () => localStorage.removeItem(starting);
+
 	/** Open the page in a new frame. */
 	function begin(): void {
+		start();
 		clearTimeout(answer);
 		left = '';
 		link = null;
-		stopped = false;
+		stopped = '';
 		grabs = [];
 		seen = 0;
 		load = Math.random().toString(36).slice(2, 12);
@@ -68,7 +81,11 @@
 
 	$effect(() => {
 		void [internet, tab.path, tab.state];
-		if (at) untrack(begin);
+		if (!at) return;
+		untrack(() => {
+			if (!src && localStorage.getItem(starting)) stopped = words.unfinished;
+			else begin();
+		});
 	});
 
 	function decode(said: string): string {
@@ -103,6 +120,7 @@
 	function again(): void {
 		clearTimeout(answer);
 		if (left || stopped) return begin();
+		start();
 		answer = setTimeout(begin, DEAF);
 		frame?.contentWindow?.postMessage(AGAIN, new URL(at).origin);
 	}
@@ -157,7 +175,7 @@
 			last?.focus();
 			if (document.activeElement === frame) bar?.focus(); // Safari lets it go only to something else
 			grabs = [...grabs.filter((t) => Date.now() - t < GRABS), Date.now()];
-			if (grabs.length > MANY) [src, stopped] = ['', true];
+			if (grabs.length > MANY) ([src, stopped] = ['', words.stopped]), started();
 		};
 		const gone = () => setTimeout(taken);
 		// Safari does not always say that the window lost the keyboard to the page
@@ -168,7 +186,7 @@
 			// its word for a link is taken only just after the person clicked or pressed a key in it, which the browser vouches for, and only to show a listed file or, with the internet on, a website in a tab: never to start an application
 			if (e.data?.loom === 'open' && inside && document.activeElement === frame && navigator.userActivation?.isActive) follow(String(e.data.href));
 		};
-		const refused = (e: SecurityPolicyViolationEvent) => e.effectiveDirective === 'frame-src' && (left = /^\w+:\/\/[^/]+/.exec(e.blockedURI)?.[0] ?? e.blockedURI);
+		const refused = (e: SecurityPolicyViolationEvent) => e.effectiveDirective === 'frame-src' && (left = /^\w+:\/\/[^/]+/.exec(e.blockedURI)?.[0] ?? MADE);
 		focused();
 		document.addEventListener('focusin', focused);
 		document.addEventListener('focusout', unfocused);
@@ -176,7 +194,12 @@
 		document.addEventListener('securitypolicyviolation', refused);
 		window.addEventListener('blur', gone);
 		window.addEventListener('message', heard);
+		const leave = () => src && started();
+		window.addEventListener('pagehide', leave);
 		return () => {
+			clearTimeout(settling);
+			leave();
+			window.removeEventListener('pagehide', leave);
 			clearInterval(watch);
 			clearTimeout(timer);
 			clearTimeout(answer);
@@ -199,7 +222,7 @@
 		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={asked}><Icon name="again" /></button>
 		<a class="icon-button" href={`/api/widget?${new URLSearchParams({ path: tab.path, state: tab.state ?? '' })}`} target="_blank" rel="noopener" aria-label={words.out} use:hovercard={{ text: words.outHint, delay: QUICK }}><Icon name="out" /></a>
 	</header>
-	{#key src}{#if src}<iframe bind:this={frame} title={tab.path} {src} sandbox="allow-scripts allow-same-origin allow-forms"></iframe>{/if}{/key}
+	{#key src}{#if src}<iframe bind:this={frame} title={tab.path} {src} onload={() => (clearTimeout(settling), (settling = setTimeout(started, SETTLED)))} sandbox="allow-scripts allow-same-origin allow-forms"></iframe>{/if}{/key}
 </div>
 
 <style>
