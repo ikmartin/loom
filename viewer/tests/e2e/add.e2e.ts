@@ -13,13 +13,20 @@ const works = (page: Page) => page.locator('.works tbody tr');
 const said = (page: Page) => page.locator('.said[role="status"]');
 const open = (page: Page) => page.getByRole('region', { name: 'Works' }).getByRole('button', { name: 'add works…' }).click();
 
-async function drop(page: Page, onto: string, name: string, body: string): Promise<void> {
-	const files = await page.evaluateHandle(([name, body]) => {
+async function drop(page: Page, onto: string, name: string, body: string, ...more: [string, string][]): Promise<void> {
+	const files = await page.evaluateHandle((all) => {
 		const t = new DataTransfer();
-		t.items.add(new File([body], name));
+		for (const [name, body] of all) t.items.add(new File([body], name));
 		return t;
-	}, [name, body]);
+	}, [[name, body], ...more] as [string, string][]);
 	for (const type of ['dragover', 'drop']) await page.dispatchEvent(onto, type, { dataTransfer: files });
+}
+
+/** The Library on screen, its panel open where `adds`. */
+async function library(page: Page, adds = true): Promise<void> {
+	await page.goto(`http://127.0.0.1:${SERVED}/`);
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Library', exact: true }).click();
+	if (adds) await open(page);
 }
 
 test('works are added by number, by entry, by a .bib and by a PDF, nothing before Add and nothing twice', async ({ page, context }) => {
@@ -157,4 +164,127 @@ test('a file dropped where nothing takes it never takes the page’s place, and 
 	await on(page.getByRole('region', { name: 'Dropped widgets' }));
 	await expect(rows(page)).toHaveText([/In the library already, as Ravel 2026/]);
 	expect(left).toEqual([]);
+});
+
+test('what loom cannot read stays in its row to correct, what it was never sent goes back in the field, and Enter within an open entry makes a line', async ({ page }) => {
+	await library(page);
+	const broken = '@misc{mend1,\n  title = {Mended {first},\n  year = {2001},\n}';
+	await field(page).fill(`${broken}\n@misc{mend2, title = {Second}}`);
+	await field(page).press('Enter'); // the caret is after the last entry, but the first one's brace is open
+	await expect(rows(page)).toHaveCount(0);
+	await expect(field(page)).toHaveValue(`${broken}\n@misc{mend2, title = {Second}}\n`);
+	await panel(page).getByRole('button', { name: 'read', exact: true }).click();
+	await expect(rows(page)).toHaveCount(2);
+	const text = rows(page).first().getByRole('textbox');
+	await expect(text).toHaveValue(broken);
+	await text.fill(broken.replace('{first}', 'first}'));
+	await text.blur();
+	await expect(rows(page).first()).toContainText('Mended first');
+	await expect(rows(page).nth(1)).toContainText('Second');
+
+	await page.route('**/api/library/read', (route) => route.abort());
+	await field(page).fill('2401.09876');
+	await field(page).press('Enter');
+	await expect(rows(page).nth(2)).toContainText('loom serve did not read it.');
+	await expect(field(page)).toHaveValue('2401.09876');
+});
+
+test('a service that gave no answer is asked again from its row, whose entry is open to fill in', async ({ page }) => {
+	let answers = false;
+	const row = { state: 'found', entry: '@misc{again1,\n  title = {Asked twice},\n}\n', from: 'arxiv', key: 'again1', title: 'Asked twice', authors: '', year: '', untitled: false, held: null, free: 'again1' };
+	await page.route('**/api/library/lookup', (route) => route.fulfill({ json: { rows: [answers ? row : { state: 'unanswered' }] } }));
+	await library(page);
+	await field(page).fill('2401.04444');
+	await field(page).press('Enter');
+	await expect(rows(page)).toContainText(['arXiv gave no answer loom could read. Fill in its title and the rest below.']);
+	await expect(rows(page).getByRole('textbox')).toHaveValue(/eprint = \{2401.04444\}/);
+	answers = true;
+	await rows(page).getByRole('button', { name: 'try again' }).click();
+	await expect(rows(page)).toContainText(['Asked twice']);
+	await expect(rows(page).getByRole('button', { name: 'try again' })).toHaveCount(0);
+	// a PDF that says nothing of itself is open to fill in too
+	await panel(page).getByLabel('choose files…').last().setInputFiles({ name: 'scan.pdf', mimeType: '', buffer: Buffer.from('%PDF-1.4 nothing') });
+	await expect(rows(page).nth(1)).toContainText('Fill in its title and the rest below.');
+	await expect(rows(page).nth(1).getByRole('textbox')).toHaveValue(/title = \{\}/);
+});
+
+test('Escape closes only what is topmost and loses nothing typed, and closing stops the reading', async ({ page }) => {
+	await library(page);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+	await expect(panel(page)).toBeVisible();
+	await field(page).fill('half');
+	await field(page).press('Escape');
+	await expect(field(page)).toHaveValue('half');
+	await field(page).fill('');
+	await field(page).press('Escape');
+	await expect(panel(page)).toHaveCount(0);
+
+	let read = 0;
+	let go = () => {};
+	const held = new Promise<void>((done) => (go = done));
+	await page.route('**/api/library/read', async (route) => ((read += 1), await held, route.continue()));
+	const bib = (n: number): [string, string] => [`${n}.bib`, `@misc{stop${n}, title = {Stopped ${n}}}`];
+	await drop(page, '.works', ...bib(1), bib(2), bib(3));
+	await expect.poll(() => read).toBe(1);
+	await panel(page).getByRole('button', { name: 'Close' }).click();
+	const answered = page.waitForResponse('**/api/library/read');
+	go();
+	await (await answered).finished();
+	await open(page); // a round trip of the page, after which a reading that went on would have asked again
+	await expect(panel(page).getByRole('status')).toContainText('Nothing is kept until you add it.');
+	await expect(rows(page)).toHaveCount(0);
+	expect(read).toBe(1);
+});
+
+test('one PDF dropped on a work is its own, undone to none; several go to the panel; and a work added shows though a search hid it', async ({ page }) => {
+	await library(page);
+	await field(page).fill('@misc{row1, title = {Rowed widgets}, author = {Halberd, Cyril}, year = {2025}}');
+	await field(page).press('Enter');
+	await panel(page).getByRole('button', { name: 'Close' }).click();
+	await page.locator('.works').getByRole('searchbox').fill('nothing is named this');
+	await page.getByRole('region', { name: 'Works' }).getByRole('button', { name: /With a PDF/ }).click();
+	await open(page);
+	await field(page).fill('@misc{row1, title = {Rowed widgets}, author = {Halberd, Cyril}, year = {2025}}');
+	await field(page).press('Enter');
+	await rows(page).getByRole('button', { name: /^Add/ }).click();
+	const row = works(page).filter({ hasText: 'Rowed widgets' });
+	await expect(row).toBeVisible();
+	await expect(page.locator('.works').getByRole('searchbox')).toHaveValue('');
+
+	const at = `.works tbody tr:has-text("Rowed widgets")`;
+	await drop(page, at, 'a.pdf', '%PDF-1.4 a', ['b.pdf', '%PDF-1.4 b']);
+	await expect(rows(page)).toHaveCount(2);
+	await expect(row.locator('.holds')).toHaveText('');
+	await panel(page).getByRole('button', { name: 'Close' }).click();
+	await drop(page, at, 'c.bib', '@misc{row2, title = {On a row}}');
+	await expect(rows(page)).toContainText(['On a row']);
+	await panel(page).getByRole('button', { name: 'Close' }).click();
+	await drop(page, at, 'a.pdf', '%PDF-1.4 a');
+	await expect(said(page)).toContainText('Kept a.pdf as the PDF of Halberd 2025.');
+	await expect(row.locator('.holds')).toHaveText('PDF');
+	await said(page).getByRole('button', { name: 'Undo' }).click();
+	await expect(said(page)).toContainText('Halberd 2025 has no PDF again.');
+	await expect(row.locator('.holds')).toHaveText('');
+});
+
+test('the removal question names each document that goes, and the list says which work gave up its key', async ({ page }) => {
+	await page.route('**/api/library', async (route) => {
+		const res = await route.fetch();
+		const body = await res.json();
+		body.works.push({ ...body.works[0], id: 'q-ZZZZ-ref', key: 'gonea', title: 'Going', authors: 'Ravel, Beth', year: '2020', pdf: 'sha256:0', tex: true, cited_by_work: false, removable: true });
+		body.rekeyed = [{ id: 'q-ZZZZ-ref', was: 'gone', key: 'gonea' }];
+		await route.fulfill({ json: body });
+	});
+	await library(page);
+	await field(page).fill('@misc{any1, title = {Any}}');
+	await field(page).press('Enter');
+	await rows(page).getByRole('button', { name: /^Add/ }).click();
+	await expect(page.locator('.works')).toContainText('A bibliography has another work under the key gone, so “Going”, which you added, is now gonea.');
+	const row = works(page).filter({ hasText: 'Going' });
+	await row.hover();
+	await row.getByRole('button', { name: 'digest…' }).click();
+	await page.getByRole('menuitem', { name: 'remove it from the library…' }).click();
+	await expect(said(page)).toContainText('Remove Ravel 2020 from the library, with the PDF and the TeX source loom keeps of it?');
 });

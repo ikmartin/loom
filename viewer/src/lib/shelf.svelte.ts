@@ -126,6 +126,14 @@ class Library {
 		return [...order.flatMap((id) => works.get(id) ?? []), ...added];
 	}
 
+	/** Show all the person's works, with no search, where the list would leave out one of `ids`. */
+	reveal(ids: string[]): void {
+		const shown = new Set(this.rows().map((w) => w.id));
+		if (ids.every((id) => shown.has(id))) return;
+		[this.filter, this.query] = ['yours', ''];
+		this.#resort();
+	}
+
 	/** Read the works again, and each work open in a tab; the first time, the tabs this browser kept open. */
 	async load(): Promise<void> {
 		const got = await shelfOf().catch(() => null);
@@ -208,14 +216,14 @@ class Library {
 		this.#say(id, answer, () => words.acts.digested(nameOf(this.work(id)), newly.map(([, name]) => name), what, cited, chosen, waiting));
 	}
 
-	/** Give work `id` its PDF: a file of the quilt by its path, or a file dropped from outside it, sent as its bytes. Where it would hide the work's digest marks, loom keeps the PDF it has and the message asks first; once given, the message offers to put back the one it replaced. */
+	/** Give work `id` its PDF: a file of the quilt by its path, or a file dropped from outside it, sent as its bytes. Where it would hide the work's digest marks, loom keeps the PDF it has and the message asks first; once given, the message offers to undo it. */
 	async give(id: string, file: string | File, replace = false): Promise<void> {
 		const label = typeof file === 'string' ? (file.split('/').pop() ?? file) : file.name;
 		const answer = await this.#run(id, 'give', () => (typeof file === 'string' ? send('/api/library/attach', { work: id, path: file, replace }) : sendFile(`/api/library/drop?work=${encodeURIComponent(id)}${replace ? '&replace=1' : ''}`, file)));
 		const name = nameOf(this.work(id));
 		if (answer.body.error === 'unplaces') return void (this.said = { work: id, text: words.acts.unplaces(label, name), running: false, replace: () => void this.give(id, file, true) });
 		const was = answer.body.was as string | null | undefined;
-		this.#say(id, answer, () => words.acts.given(label, name), was ? { undo: () => void this.#restore(id, was) } : {});
+		this.#say(id, answer, () => words.acts.given(label, name), { undo: () => void this.#restore(id, was ?? '') });
 	}
 
 	/** Copy work `id`'s BibTeX entry, for the person's own bibliography. */
@@ -227,13 +235,15 @@ class Library {
 
 	/** Take work `id`, added by hand, out of the library, once the person says so in the message. */
 	remove(id: string): void {
-		const [name, pdf] = [nameOf(this.work(id)), !!this.work(id)?.pdf];
-		this.said = { work: id, text: words.acts.removing(name, pdf), running: false, remove: () => void this.#run(id, 'remove', () => send('/api/library/remove', { work: id })).then((answer) => this.#say(id, answer, () => words.acts.removed(name))) };
+		const w = this.work(id);
+		const name = nameOf(w);
+		this.said = { work: id, text: words.acts.removing(name, !!w?.pdf, !!w?.tex), running: false, remove: () => void this.#run(id, 'remove', () => send('/api/library/remove', { work: id })).then((answer) => this.#say(id, answer, () => words.acts.removed(name))) };
 	}
 
+	/** Put back the PDF of hash `pdf` as work `id`'s, or leave it none where that is ''. */
 	async #restore(id: string, pdf: string): Promise<void> {
 		const answer = await this.#run(id, 'give', () => send('/api/library/restore', { work: id, pdf }));
-		this.#say(id, answer, () => words.acts.restored(nameOf(this.work(id))));
+		this.#say(id, answer, () => (pdf ? words.acts.restored : words.acts.tookOff)(nameOf(this.work(id))));
 	}
 }
 

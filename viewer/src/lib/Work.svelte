@@ -5,6 +5,7 @@
 	import type { Result } from './api';
 	import { rectOf, type Rect } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
+	import { adding } from './adding.svelte';
 	import { carriesFiles, listed, markOf, pdfUrl, type Brief, type Row } from './library';
 	import { CARD, mine } from './mine.svelte';
 	import NodeCard from './NodeCard.svelte';
@@ -216,8 +217,7 @@
 				ondrop={(e) => {
 					e.preventDefault();
 					dropping = false;
-					const file = e.dataTransfer?.files[0];
-					if (file) void shelf.give(id, file);
+					void adding.drop(id, [...(e.dataTransfer?.files ?? [])]);
 				}}
 			>
 				<p>{words.work.noPdf}</p>

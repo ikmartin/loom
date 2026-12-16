@@ -9,7 +9,7 @@ export type Rest = Brief & { document: string; file: string; line: number; withi
 /** A task the person asked of an agent in the library, and how it stands. */
 export type Task = { id: string; kind: 'digest' | 'stubs'; work: string; time: string; state: 'open' | 'done' | 'dropped' };
 /** `/api/library`: the works, those the quilt's documents cite, whether the person allows fetching from arXiv, the tasks, and the library's files that did not read. */
-export type Shelf = { works: Work[]; cited: string[]; fetch: boolean; tasks: Task[]; problems: string[] };
+export type Shelf = { works: Work[]; cited: string[]; fetch: boolean; tasks: Task[]; problems: string[]; rekeyed?: { id: string; was: string; key: string }[] };
 /** How one kind of confirmation stands on a node: `extracted` (matches on its own, as loom extracted it from TeX source), `unconfirmed`, `confirmed` or `stale`. */
 export type Standing = 'extracted' | 'unconfirmed' | 'confirmed' | 'stale';
 /** A node named: its id, its head as loom names it, whether it is a stub, its work and its number. */

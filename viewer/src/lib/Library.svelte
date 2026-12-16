@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF; dropped anywhere else in the view, a PDF or a `.bib` file opens the panel that adds works (`AddWorks.svelte`), as `add works…` does in the column and in an empty list. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
+	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF, one alone; several, or any other file, dropped there or anywhere else in the view open the panel that adds works (`AddWorks.svelte`), as `add works…` does in the column and in an empty list. Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import Acts from './Acts.svelte';
@@ -45,8 +45,7 @@
 	function dropped(e: DragEvent, id: string): void {
 		e.preventDefault();
 		target = null;
-		const file = e.dataTransfer?.files[0];
-		if (file) void shelf.give(id, file);
+		void adding.drop(id, [...(e.dataTransfer?.files ?? [])]);
 	}
 
 	/** A drop no work took: its files go to the panel that adds works. */
@@ -109,6 +108,7 @@
 				</table>
 				{#if !rows.length}<p class="quiet">{words.list.none}</p>{/if}
 				{#if shelf.shelf.problems.length}<p class="quiet" title={shelf.shelf.problems.join('\n')}>{words.list.problems(shelf.shelf.problems.length)}</p>{/if}
+				{#each shelf.shelf.rekeyed ?? [] as r (r.id)}<p class="quiet">{words.list.rekeyed(decode(shelf.work(r.id)?.title ?? ''), r.was, r.key)}</p>{/each}
 			{/if}
 		</div>
 		{#each shelf.tabs as id (id)}

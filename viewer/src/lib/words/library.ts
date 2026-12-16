@@ -30,6 +30,7 @@ export const library = {
 		empty: 'No works yet. Add one by its arXiv number, its DOI, its BibTeX entry or its PDF, or drop files here. Once a document of this quilt compiles, loom lists each work its bibliography names too.',
 		none: 'No work matches.',
 		problems: (n: number) => `${plural(n, 'file', 'files')} of the library did not read, and loom passes over ${n === 1 ? 'it' : 'them'}.`,
+		rekeyed: (title: string, was: string, key: string) => `A bibliography has another work under the key ${was}, so “${title}”, which you added, is now ${key}.`,
 		open: (work: string) => `Open ${work} in a tab of its own`
 	},
 	/** `add works…`, in the column and the empty list, and the panel it opens: its field and files, a row for each thing read, and what Add did. */
@@ -58,7 +59,8 @@ export const library = {
 				{
 					off: `Asking ${at} is off in Settings › Library.`,
 					missing: `${at} has no such ${kind === 'arxiv' ? 'number' : 'DOI'}.`,
-					unanswered: kind ? `${at} did not answer.` : 'loom serve did not answer.',
+					unanswered: `${at} gave no answer loom could read.`,
+					serve: 'loom serve did not answer.',
 					entry: 'This is not one BibTeX entry loom can read.',
 					refused: 'Loom did not add it.'
 				}[said] ?? '';
@@ -67,6 +69,8 @@ export const library = {
 		/** A row the library holds: which work, and how that shows; `has` where that work has a PDF already and the row brings another. */
 		held: (work: string, by: string, has: boolean) =>
 			`In the library already, as ${work}${{ arxiv: ': the same arXiv number', doi: ': the same DOI', title: ': the same title and first author', key: ': the same key', pdf: ', with this very PDF' }[by] ?? ''}.${has ? ' It has a PDF.' : ''}`,
+		again: 'try again',
+		againHint: 'Ask for its details again',
 		give: 'give it this PDF',
 		giveHint: (work: string) => `Keep this file as the PDF of ${work}`,
 		another: 'add as another work',
@@ -83,11 +87,13 @@ export const library = {
 		allHint: 'Add every work here that the library lacks and that has a title',
 		leave: (title: string) => `Leave out ${title}`,
 		leaveHint: 'Leave this one out',
+		/** A text as a row quotes it: its first line, cut where it is long. */
+		first: (text: string) => (text.length > 80 || text.includes('\n') ? `${text.split('\n')[0].slice(0, 80)}…` : text),
 		/** What could not be read, by `loom serve`'s code. */
 		problem: (code: string, text: string) =>
 			({
-				unknown: `“${text}” is no arXiv number, DOI or BibTeX entry.`,
-				entry: `“${text}” begins no BibTeX entry loom can read.`,
+				unknown: `“${text.length > 400 ? `${text.slice(0, 400)}…` : text}” is no arXiv number, DOI or BibTeX entry.`,
+				entry: 'This is no BibTeX entry loom can read. Correct it below.',
 				empty: `${text} holds no BibTeX entry.`,
 				neither: `${text} is neither a PDF nor a .bib file.`,
 				'too-large': `${text || 'That text'} is too large for loom to read.`
@@ -181,7 +187,7 @@ export const library = {
 		notCopied: 'The browser did not let loom copy it.',
 		remove: 'remove it from the library…',
 		removeHint: 'You added it by hand, loom holds no results of it, and no document cites it.',
-		removing: (w: string, pdf: boolean) => `Remove ${w} from the library${pdf ? ', with the PDF loom keeps of it' : ''}? This cannot be undone.`,
+		removing: (w: string, pdf: boolean, tex: boolean) => `Remove ${w} from the library${pdf || tex ? `, with the ${[pdf && 'PDF', tex && 'TeX source'].filter(Boolean).join(' and the ')} loom keeps of it` : ''}? This cannot be undone.`,
 		removeIt: 'Remove',
 		removed: (w: string) => `Removed ${w} from the library.`,
 		/** The one message an act leaves, in the column's foot: while it runs, then what it did, until the next act or its ×. */
@@ -220,8 +226,9 @@ export const library = {
 		replaceHint: 'Keep the new PDF as its own; the one it replaces can be put back from here',
 		keepHint: 'Keep the PDF it has, and its marks',
 		undo: 'Undo',
-		undoHint: 'Put back the PDF it had',
+		undoHint: 'Leave it as it was before',
 		restored: (w: string) => `Put back the PDF ${w} had.`,
+		tookOff: (w: string) => `${w} has no PDF again.`,
 		/** The message's ×. */
 		dismiss: 'Clear this message'
 	},

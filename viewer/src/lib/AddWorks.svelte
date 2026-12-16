@@ -1,10 +1,11 @@
 <script lang="ts">
-	// The panel `add works…` opens over the Library's list, and a file dropped there: a field for arXiv numbers, DOIs, links and BibTeX, read as it is pasted or on Enter, `choose files…`, and a row for each thing read (`adding`), which shows the entry loom would keep, where its details came from, the work the library holds that it is, and its BibTeX to correct. Add, on a row or on all that can be, is the one act that writes; × drops the rest, and Escape closes it while it holds none.
+	// The panel `add works…` opens over the Library's list, and a file dropped there: a field for arXiv numbers, DOIs, links and BibTeX, read as it is pasted or on Enter, `choose files…`, and a row for each thing read (`adding`), which shows the entry loom would keep, where its details came from, the work the library holds that it is, and its BibTeX to correct. Add, on a row or on all that can be, is the one act that writes; × drops the rest, and Escape closes it while it holds nothing, the field neither, and nothing stands over it. What loom serve did not read goes back in the field.
 	import { adding, type Row } from './adding.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { decode, short, surnames } from './library';
 	import { shelf } from './shelf.svelte';
+	import { ui } from './ui.svelte';
 	import { library } from './words/library';
 
 	const words = library.add;
@@ -13,27 +14,41 @@
 	const ready = $derived(adding.rows.filter(adding.ready));
 	const waiting = $derived(adding.rows.some((r) => r.busy));
 
-	function read(): void {
+	async function read(): Promise<void> {
 		const said = text;
 		text = '';
-		void adding.paste(said);
+		if (!(await adding.paste(said))) text = said + (text && `\n${text}`);
+	}
+	/** Enter reads the field, but within an entry whose braces are open makes a line, as Shift Enter does. */
+	function typed(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }): void {
+		if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+		const before = text.slice(0, e.currentTarget.selectionStart);
+		if (before.includes('@') && before.split('{').length > before.split('}').length) return;
+		e.preventDefault();
+		void read();
+	}
+	function escape(e: KeyboardEvent): void {
+		const under = ui.settings || ui.view !== 'library' || e.defaultPrevented || !!document.querySelector('[role="menu"]');
+		if (e.key === 'Escape' && !under && !adding.rows.length && !adding.reading && !text.trim()) adding.close();
 	}
 	/** A row's work as the list names it, or what there is to call it by. */
 	const named = (r: Row) => decode(r.title ?? '') || r.file?.name || r.lookup?.[1] || r.key || '';
 	/** The work a row is, as the library lists it. */
 	const work = (r: Row) => (shelf.work(r.held!.id) ? short(shelf.work(r.held!.id)!) : r.held!.key);
 	const meta = (r: Row) => [surnames(r.authors ?? '').join(', '), r.year, !r.untitled && !r.held && words.key(r.key ?? ''), !(r.busy === 'look') && words.from[r.from!], r.file?.name].filter(Boolean).join(' · ');
+	/** Whether a row's service gave no answer, and its entry is as that left it. */
+	const again = (r: Row) => r.said === 'unanswered' && !!r.lookup && r.draft === r.entry;
 	const focus = (el: HTMLElement) => el.focus();
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !adding.rows.length && !adding.reading && adding.close()} />
+<svelte:window onkeydowncapture={escape} />
 
 <div class="panel" role="dialog" aria-label={words.title}>
 	<header>
 		<h2>{words.title}</h2>
 		<button class="icon-button" aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={() => adding.close()}><Icon name="close" /></button>
 	</header>
-	<form onsubmit={(e) => (e.preventDefault(), read())}>
+	<form onsubmit={(e) => (e.preventDefault(), void read())}>
 		<textarea
 			rows="2"
 			bind:value={text}
@@ -42,7 +57,7 @@
 			spellcheck="false"
 			use:focus
 			onpaste={() => !text && setTimeout(read)}
-			onkeydown={(e) => e.key === 'Enter' && !e.shiftKey && !e.isComposing && (e.preventDefault(), read())}
+			onkeydown={typed}
 		></textarea>
 		<div class="side">
 			<button type="submit" disabled={!text.trim()} use:hovercard={{ text: words.readHint, delay: QUICK }}>{words.read}</button>
@@ -67,6 +82,7 @@
 							{:else if r.said || r.untitled || r.from === 'pdf'}
 								<p class="note" class:warn={r.said === 'entry'}>{words.note(r.said, r.lookup?.[0], !!r.untitled, r.from === 'pdf')}</p>
 							{/if}
+							{#if again(r)}<div class="acts"><button use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={() => adding.again(r)}>{words.again}</button></div>{/if}
 							{#if r.held && r.busy !== 'look' && ((r.file && !r.held.pdf) || !r.untitled)}
 								<div class="acts">
 									{#if r.file && !r.held.pdf}<button disabled={!!r.busy} use:hovercard={{ text: words.giveHint(work(r)), delay: QUICK }} onclick={() => adding.give(r)}>{words.give}</button>{/if}
@@ -77,8 +93,8 @@
 						{#if r.busy !== 'look'}<button class="link" aria-expanded={r.open} use:hovercard={{ text: words.bibtexHint, delay: QUICK }} onclick={() => (r.open = !r.open)}>{r.open ? words.hide : words.bibtex}</button>{/if}
 						{#if !r.held}<button class="add" disabled={!adding.ready(r)} aria-label={words.addOne(named(r))} use:hovercard={{ text: r.untitled ? words.untitledHint : words.addHint, delay: QUICK }} onclick={() => adding.add([r])}>{words.one}</button>{/if}
 					{/if}
-					<button class="icon-button" aria-label={words.leave(r.problem ? (r.text ?? '') : named(r))} use:hovercard={{ text: words.leaveHint, delay: QUICK }} onclick={() => adding.leave(r)}><Icon name="close" /></button>
-					{#if r.open}<textarea class="entry" rows={Math.min(14, r.draft.trimEnd().split('\n').length)} bind:value={r.draft} aria-label={words.entryOf(named(r))} spellcheck="false" onchange={() => adding.correct(r)}></textarea>{/if}
+					<button class="icon-button" aria-label={words.leave(r.problem ? words.first(r.text ?? '') : named(r))} use:hovercard={{ text: words.leaveHint, delay: QUICK }} onclick={() => adding.leave(r)}><Icon name="close" /></button>
+					{#if r.open}<textarea class="entry" rows={Math.min(14, r.draft.trimEnd().split('\n').length)} bind:value={r.draft} aria-label={words.entryOf(r.problem ? words.first(r.text ?? '') : named(r))} spellcheck="false" onchange={() => adding.correct(r)}></textarea>{/if}
 				</li>
 			{/each}
 		</ul>
