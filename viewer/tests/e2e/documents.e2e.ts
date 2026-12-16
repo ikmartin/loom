@@ -296,7 +296,7 @@ test('the tabs are the quilt’s: another served on the same address brings its 
 	await page.route('**/api/files', (route: Route) => route.fulfill({ json: { quilt: 'one paper', files: [{ path: 'v1.tex', opens: 'document' }, { path: 'notes/a.md', opens: 'markup' }] } }));
 	server.next({ quilt: 'another' });
 	await expect(strip(page).getByRole('tab')).toHaveText(['v1.tex']);
-	await expect.poll(() => (other as { tabs: object[] } | null)?.tabs.length).toBe(1);
+	await expect.poll(() => (other as { panes: { tabs: object[] }[] } | null)?.panes[0].tabs.length).toBe(1);
 	expect(server.tabs()).toEqual(first);
 });
 

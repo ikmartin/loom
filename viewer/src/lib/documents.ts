@@ -24,3 +24,6 @@ export const isImage = (path: string): boolean => /\.(png|jpe?g|gif|webp|svg)$/i
 
 /** Whether `path` is a Markdown or Org file, by its name. */
 export const isNote = (path: string): boolean => /\.(md|markdown|org)$/i.test(path);
+
+/** Whether `path` is read as a page, a Markdown, Org or HTML file, by its name. */
+export const isPage = (path: string): boolean => isNote(path) || /\.html?$/i.test(path);

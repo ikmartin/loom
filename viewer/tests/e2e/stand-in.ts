@@ -53,14 +53,18 @@ export const QUILT = {
 	roles: [] as object[]
 };
 
+/** What the viewer keeps of its tabs. */
+type Kept = { panes: { tabs: { path: string; line?: number }[]; shown: number }[]; at: number; split: number };
+
 /** The quilt's one document as the stand-in starts with it. */
 const DRAFT = { compiling: false, pdf: 1 as number | null, review: 1, gone: null as string | null, last: OK as Last | null };
 
-/** A stand-in server whose state the test moves on with `next`, its first document's, as `files` lists them, by the fields of how a document stands, others' by `docs`; `told` is what each request for a state said is open; the tabs kept are held across the page's reloads, starting from `tabs` (null for a quilt never opened); each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`, of which those named `.bin` are not text; `/api/settings` the person's settings, which `settings` gives as written; `/api/quilt` the quilt's, which `quilt` gives. */
+/** A stand-in server whose state the test moves on with `next`, its first document's, as `files` lists them, by the fields of how a document stands, others' by `docs`; `told` is what each request for a state said is open; the tabs kept are held across the page's reloads, starting from `tabs`, one pane's or `{ panes }` (null for a quilt never opened); each PDF version is served as `pdfs` holds it, and its report as `reports` does (none where it holds none), a version in `refused` answering 409 once; `/api/files` answers `files`, of which those named `.bin` are not text; `/api/settings` the person's settings, which `settings` gives as written; `/api/quilt` the quilt's, which `quilt` gives. */
 export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: Record<number, object> = {}, refused = new Set<number>(), files: object = ONLY_THE_DOCUMENT, tabs: unknown = null) {
 	const main = (files as { files: { path: string; opens: string | null }[] }).files.find((f) => f.opens === 'document')?.path;
 	let state = { version: 1, quilt: 'a-quilt', run: 'first', docs: (main ? { [main]: { ...DRAFT } } : {}) as Record<string, typeof DRAFT>, files: 1, pages: 1, settings: 1, records: 1, library: 1 };
-	const told: { open: string[]; shown: string[] }[] = [];
+	const told: { open: string[]; shown: string[]; beside?: string[] }[] = [];
+	if (tabs && !('panes' in (tabs as object))) tabs = { panes: [tabs] };
 	await page.route('**/api/tabs', async (route: Route) => {
 		if (route.request().method() === 'POST') tabs = (route.request().postDataJSON() as { tabs: unknown }).tabs;
 		await route.fulfill(route.request().method() === 'POST' ? { status: 204 } : { json: tabs && { ...tabs, lands: !!(files as { open_on?: object | null }).open_on } });
@@ -74,7 +78,7 @@ export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: R
 	await page.route('**/api/state*', async (route: Route) => {
 		const query = new URL(route.request().url()).searchParams;
 		const since = query.get('since');
-		if (query.has('viewer')) told.push({ open: query.getAll('open'), shown: query.getAll('shown') });
+		if (query.has('viewer')) told.push({ open: query.getAll('open'), shown: query.getAll('shown'), ...(query.has('beside') ? { beside: query.getAll('beside') } : {}) });
 		if (since !== null && Number(since) >= state.version) await new Promise<void>((done) => waiting.push(done));
 		// one the page let go, to say what it has open now, has nobody to answer
 		await route.fulfill({ json: state }).catch(() => {});
@@ -97,7 +101,9 @@ export async function serve(page: Page, pdfs: Record<number, Buffer>, reports: R
 	});
 	return {
 		told,
-		tabs: () => structuredClone(tabs) as { tabs: { path: string; line?: number }[]; shown: number } | null,
+		/** The tabs kept of the first pane, and every pane. */
+		tabs: () => structuredClone((tabs as Kept | null)?.panes[0] ?? null),
+		panes: () => structuredClone(tabs) as Kept | null,
 		quilt: () => structuredClone(quilt.settings),
 		settings: () => structuredClone(mine),
 		/** Change the settings as another tab or an editor would, unknown to the page until the state says so. */

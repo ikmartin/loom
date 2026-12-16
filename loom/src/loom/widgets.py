@@ -30,9 +30,12 @@ SANDBOX = "allow-scripts allow-same-origin allow-forms"
 HELD = 1.0
 #: The most loads followed, files of one, characters of a file's name, sites named of one, and bytes of a browser's report.
 LOADS, FILES, NAME, SITES, REPORT = 64, 2000, 1000, 8, 1 << 16
-#: Appended to a page shown in a frame. At the viewer's word it says it heard and loads itself again, which keeps its scroll as no other page can; and a link the person clicks, where the page left the click alone, it hands to the viewer, as a frame may neither leave for a website nor open a tab, and one to an address such as `mailto:` would leave it empty. One within the page itself, its `?…` and `#…` aside, stays in place, as does one into a frame of the page's own; a link in a frame inside the page, or in a browser tab of its own, is left to the browser.
+#: Appended to a page shown in a frame. At the viewer's word it says it heard and loads itself again, which keeps its scroll as no other page can; as it loses the keyboard it says so, for a page beside it may have taken it, and at the viewer's word puts it back in the box last in use, which the browser forgets; and a link the person clicks, where the page left the click alone, it hands to the viewer, as a frame may neither leave for a website nor open a tab, and one to an address such as `mailto:` would leave it empty. One within the page itself, its `?…` and `#…` aside, stays in place, as does one into a frame of the page's own; a link in a frame inside the page, or in a browser tab of its own, is left to the browser.
 _BRIDGE = b"""<script>{document.currentScript.remove();
 addEventListener("message",e=>{if(e.source===parent&&e.data==="loom:again"){parent.postMessage(e.data,"*");location.reload()}});
+{let box;for(const t of["pointerdown","focusin"])addEventListener(t,e=>{box=t==="focusin"&&e.target},true);
+addEventListener("message",e=>{if(e.source===parent&&e.data==="loom:back"&&box)box.focus({preventScroll:true})});
+addEventListener("blur",e=>{if(e.target===window)parent.postMessage("loom:back","*")})}
 if(parent===top&&location.pathname.split("/")[2]!=="tab")addEventListener("click",e=>{const a=e.isTrusted&&!e.defaultPrevented&&e.composedPath().find(n=>n.matches?.("a[href],area[href]"));
 let to;try{to=new URL(a.getAttribute("href"),a.baseURI)}catch{return}const t=a.getAttribute("target");
 if(/^(javascript|blob|data|about):$/.test(to.protocol)||[...document.querySelectorAll("iframe,frame")].some(f=>t&&f.name===t))return;

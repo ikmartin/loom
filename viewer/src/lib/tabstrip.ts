@@ -1,4 +1,4 @@
-// A strip of tabs, Docs' and the Library's: `strip` keeps the tab shown in view, holds the tabs' widths while the pointer closes several, and scrolls the strip by any wheel, since it shows no scrollbar; `reorder` drags a tab to another place in it, `theme.css` drawing the bar where it will land. Neither knows what the tabs hold.
+// A strip of tabs, Docs' and the Library's: `strip` keeps the tab shown in view, holds the tabs' widths while the pointer closes several, and scrolls the strip by any wheel, since it shows no scrollbar; `reorder` drags a tab to another place in it, `theme.css` drawing the bar where it will land (`bar`), and past it where its view takes one there. Neither knows what the tabs hold.
 import { hovercards } from './hovercards.svelte';
 
 /** Pixels of the next tab left showing beside the one brought into view, which say there are more. */
@@ -23,6 +23,22 @@ export function moved<T>(list: T[], from: number, gap: number): T[] {
 }
 
 const tabsIn = (node: HTMLElement) => [...node.querySelectorAll<HTMLElement>(':scope > .tab')];
+
+/** The gap in the strip `node` that a tab dropped at `x` lands in (`landing`). */
+export const gapAt = (node: HTMLElement, x: number): number => landing(tabsIn(node).map((t) => t.getBoundingClientRect()), x);
+
+/** Stand the bar in gap `gap` of the strip `node`; null takes it away. */
+export function bar(node: HTMLElement, gap: number | null): void {
+	node.toggleAttribute('data-landing', gap !== null);
+	if (gap === null) return;
+	const spans = tabsIn(node).map((t) => t.getBoundingClientRect());
+	const at = (gap < spans.length ? spans[gap].left : spans[gap - 1].right) - node.getBoundingClientRect().left + node.scrollLeft;
+	node.style.setProperty('--landing', `${at}px`);
+}
+
+/** Where a tab under way is, by its place in its strip and the pointer's; `past`, told each move and null as the drag ends, answers whether the view takes it there, past the strip, and takes it where `dropped`. */
+export type Drag = { from: number; x: number; y: number };
+export type Past = (drag: Drag | null, dropped?: boolean) => boolean;
 
 /** `use:strip={key}`: the tab shown brought into view whenever `key` or the strip's width changes. The key names the tab shown and not the others, or closing one would scroll the strip from under the pointer. A tab closed by the pointer holds the others' widths and the strip's scroll until the pointer leaves, so the next one's × comes under it; the last one closed, those left widen or scroll to bring theirs there, as far as the standard width lets them. */
 export function strip(node: HTMLElement, _key: unknown) {
@@ -83,19 +99,16 @@ export function strip(node: HTMLElement, _key: unknown) {
 	};
 }
 
-/** `use:reorder={move}`: a tab dragged along the strip, by anything but its ×, lands where the bar stands, told to `move` by its place and its gap (`moved`); Escape drops the drag. A press that moves less than `SLOP` stays a click, and a drag let go in its own place is one. */
-export function reorder(node: HTMLElement, move: (from: number, gap: number) => void) {
-	let drag: { from: number; pointer: number; start: number; x: number; gap: number; on: 'pressed' | 'dragging' | 'dropped' } | null = null;
+/** `use:reorder={{ move, past }}`: a tab dragged along the strip, by anything but its ×, lands where the bar stands, told to `move` by its place and its gap (`moved`), unless `past` takes it; Escape drops the drag. A press that moves less than `SLOP` stays a click, and a drag let go in its own place is one. */
+export function reorder(node: HTMLElement, { move, past = () => false }: { move: (from: number, gap: number) => void; past?: Past }) {
+	let drag: { from: number; pointer: number; start: [number, number]; x: number; y: number; gap: number; gone: boolean; on: 'pressed' | 'dragging' | 'dropped' } | null = null;
 	const tabs = () => tabsIn(node);
 
 	function draw(): void {
 		if (drag?.on !== 'dragging') return;
-		const spans = tabs().map((t) => t.getBoundingClientRect());
-		const gap = (drag.gap = landing(spans, drag.x));
-		const stays = gap === drag.from || gap === drag.from + 1;
-		const at = (gap < spans.length ? spans[gap].left : spans[gap - 1].right) - node.getBoundingClientRect().left + node.scrollLeft;
-		node.toggleAttribute('data-landing', !stays);
-		node.style.setProperty('--landing', `${at}px`);
+		drag.gone = past(drag);
+		const gap = (drag.gap = gapAt(node, drag.x));
+		bar(node, drag.gone || gap === drag.from || gap === drag.from + 1 ? null : gap);
 	}
 
 	/** Scroll the strip while the pointer rests by one of its ends, the faster the nearer the end; `since` is the frame before. */
@@ -104,7 +117,7 @@ export function reorder(node: HTMLElement, move: (from: number, gap: number) => 
 		const own = node.getBoundingClientRect();
 		const [before, after] = [own.left + EDGE - drag.x, drag.x - own.right + EDGE];
 		const depth = Math.min(1, Math.max(before, after) / EDGE);
-		if (depth > 0) {
+		if (depth > 0 && !drag.gone) {
 			node.scrollLeft += Math.sign(before - after) * -(RATE / 4 + RATE * depth) * ((now - since) / 1000);
 			draw();
 		}
@@ -112,7 +125,8 @@ export function reorder(node: HTMLElement, move: (from: number, gap: number) => 
 	}
 
 	function still(): void {
-		node.removeAttribute('data-landing');
+		past(null);
+		bar(node, null);
 		node.removeAttribute('data-dragging');
 		for (const t of tabs()) t.removeAttribute('data-dragged');
 	}
@@ -120,14 +134,14 @@ export function reorder(node: HTMLElement, move: (from: number, gap: number) => 
 	function down(e: PointerEvent): void {
 		const tab = (e.target as Element).closest<HTMLElement>('.tab');
 		if (drag || e.button !== 0 || !tab || (e.target as Element).closest('.icon-button')) return;
-		drag = { from: tabs().indexOf(tab), pointer: e.pointerId, start: e.clientX, x: e.clientX, gap: -1, on: 'pressed' };
+		drag = { from: tabs().indexOf(tab), pointer: e.pointerId, start: [e.clientX, e.clientY], x: e.clientX, y: e.clientY, gap: -1, gone: false, on: 'pressed' };
 	}
 
 	function over(e: PointerEvent): void {
 		if (!drag || e.pointerId !== drag.pointer) return;
-		drag.x = e.clientX;
+		[drag.x, drag.y] = [e.clientX, e.clientY];
 		draw();
-		if (drag.on !== 'pressed' || Math.abs(drag.x - drag.start) < SLOP) return;
+		if (drag.on !== 'pressed' || Math.hypot(drag.x - drag.start[0], drag.y - drag.start[1]) < SLOP) return;
 		drag.on = 'dragging';
 		node.setPointerCapture(drag.pointer);
 		node.setAttribute('data-dragging', '');
@@ -140,18 +154,19 @@ export function reorder(node: HTMLElement, move: (from: number, gap: number) => 
 	function up(e: PointerEvent): void {
 		if (!drag || e.pointerId !== drag.pointer) return;
 		if (e.type === 'pointerup') over(e);
-		const { on, from, gap } = drag;
+		const { on, from, gap, gone } = drag;
+		const dropped = on === 'dragging' && e.type === 'pointerup';
+		if (dropped && gone) past(drag, true);
 		drag = null;
 		still();
 		if (on === 'pressed') return;
-		const dropped = on === 'dragging' && e.type === 'pointerup';
 		const stays = gap === from || gap === from + 1;
-		if (dropped && stays) tabs()[from]?.querySelector<HTMLElement>('[role="tab"]')?.click();
+		if (dropped && !gone && stays) tabs()[from]?.querySelector<HTMLElement>('[role="tab"]')?.click();
 		// the click a browser sends after the release is the drag's end, not a tab's
 		const swallow = (c: Event) => (c.stopImmediatePropagation(), c.preventDefault());
 		window.addEventListener('click', swallow, { capture: true, once: true });
 		setTimeout(() => window.removeEventListener('click', swallow, true));
-		if (dropped && !stays) move(from, gap);
+		if (dropped && !gone && !stays) move(from, gap);
 	}
 
 	function key(e: KeyboardEvent): void {

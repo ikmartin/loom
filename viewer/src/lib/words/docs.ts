@@ -53,6 +53,21 @@ export const docs = {
 	/** The tabs over the pane, one for each file opened: each ×'s hover card, what the pane says with none open, and what a document's tab says over its pages once its file is gone, or begins no document (`why`), with or without a PDF still shown. */
 	tabs: {
 		label: 'Open files',
+		/** The strips of two panes side by side, left and right. */
+		sides: ['Open files, left', 'Open files, right'],
+		/** The button at a strip's end and its hover card: the tab shown goes to a second pane or the other one, or, where the window is too narrow for both, the other pane shows, named by its tab. */
+		across: 'Move this tab to the side',
+		acrossHint: (two: boolean, only: boolean, keys: string, both: string) =>
+			two
+				? `Move this tab to the other pane (${keys}), or drag it there. ${both} opens its file in both.`
+				: only
+					? `Open this file a second time beside itself (${both}), each at its own place. With other tabs open, this moves one to the side.`
+					: `Move this tab to the side, to read it beside the others (${keys}), or drag it there. ${both} opens its file on both sides.`,
+		hidden: 'Show the other pane',
+		hiddenHint: (name: string, keys: string) => `Show the other pane, with ${name} (${keys}). Loom’s window is too narrow for both; they stand side by side again once it is wider.`,
+		/** The line between two panes. */
+		divider: 'Width of the panes',
+		dividerHint: 'Drag to share the width between the panes; double-click for halves',
 		closeHint: (name: string, keys: string, work = false) => `Close ${name}; it opens again from ${work ? 'Library, above the files' : 'the file tree'}. ${keys} closes the tab shown.`,
 		/** How to open a file or, where the library holds one (`works`), a work, as the column and the file tree stand: the column folded away or not, the tree under `Files` open or not. */
 		empty: (folded: boolean, tree: boolean, works: boolean, keys: string) =>
@@ -169,8 +184,13 @@ export const docs = {
 			previous: 'previous comment or suggestion',
 			copy: 'review copy or paper',
 			beside: 'paper and review copy side by side',
+			previousTab: 'previous tab',
+			nextTab: 'next tab',
 			moveLeft: 'move this tab left',
 			moveRight: 'move this tab right',
+			otherPane: 'other pane',
+			across: 'move this tab to the side',
+			both: 'this file on both sides',
 			close: 'close this tab'
 		}
 	},

@@ -1,10 +1,12 @@
 <script module lang="ts">
 	/** When a website last opened on a click that the browser held to be fresh still, whichever widget it was in; the next address that soon goes to the bar. */
 	let opened = 0;
+	/** The frame of the page the person went into, by a click or Tab, and is in still; null for none. */
+	let inside: HTMLIFrameElement | null = null;
 </script>
 
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, waits in the bar, where no page can draw, until the person presses Show there, the last it asked in place of the one before; from then on it is fixed, and stands in the page's place (`RunCard`) under the bar's line, the page covered and out of reach, and is left for an agent only as the person says so. One click gives one of these, an address or a run.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard gives it back, to loom or to the page in the other pane, unless the pointer is on it and the person just pressed there, for all the browser tells; one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, waits in the bar, where no page can draw, until the person presses Show there, the last it asked in place of the one before; from then on it is fixed, and stands in the page's place (`RunCard`) under the bar's line, the page covered and out of reach, and is left for an agent only as the person says so. One click gives one of these, an address or a run.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -17,13 +19,15 @@
 	const words = docs.widget;
 	/** What the viewer and the page say to each other, as `loom.widgets` writes it into the page. */
 	const AGAIN = 'loom:again';
-	/** Milliseconds a save rests before the page loads again, in which others join it; how many loads for saves within `SPELL` are too many, after which it loads once each `REST` until that long passes with no save; how long the page has to answer; how soon after Tab it may take the keyboard, how often that is looked at, and the milliseconds within which taking it `MANY` times more stops the page. */
+	const BACK = 'loom:back';
+	/** Milliseconds a save rests before the page loads again, in which others join it; how many loads for saves within `SPELL` are too many, after which it loads once each `REST` until that long passes with no save; how long the page has to answer; how soon after Tab it may take the keyboard, how long after a press or a key in loom a browser may still hold it to be fresh, how often that is looked at, and the milliseconds within which taking it `MANY` times more stops the page. */
 	const SOON = 200;
 	const MANY = 3;
 	const SPELL = 30_000;
 	const REST = 10_000;
 	const DEAF = 2000;
 	const TABBED = 400;
+	const FRESH = 5500;
 	const WATCH = 200;
 	const GRABS = 2000;
 	const MADE = 'made';
@@ -34,7 +38,7 @@
 	const CLICK = 5500;
 	const LONGEST = 8000;
 
-	let { tab, now, listing = null }: { tab: DocsTab; now: State | null; listing?: Listing | null } = $props();
+	let { tab, now, listing = null, onuse = () => {} }: { tab: DocsTab; now: State | null; listing?: Listing | null; /** The person went into the page. */ onuse?: () => void } = $props();
 	let frame = $state<HTMLIFrameElement>();
 	let bar = $state<HTMLElement>();
 	let load = $state('');
@@ -98,12 +102,21 @@
 	}
 
 	$effect(() => {
-		void [internet, tab.path, tab.state];
+		void [internet, tab.path];
 		if (!at) return;
 		untrack(() => {
 			if (!src && kept(starting)) stopped = words.unfinished;
 			else begin();
 		});
+	});
+
+	// a link followed again in the other pane opens what it names again
+	let named = untrack(() => ui.anchor);
+	$effect(() => {
+		const link = ui.anchor;
+		if (link?.tab !== tab || link === named) return;
+		named = link;
+		untrack(begin);
 	});
 
 	/** At most `most` characters of an address: its beginning, or, of a site's name, its end, where whose it is stands. */
@@ -155,7 +168,7 @@
 		const f = listing?.files.find((x) => x.path === path);
 		if (!f) give(words.unlisted, asked);
 		else if (f.opens === 'app') give(words.untabbed, asked);
-		else ui.choose(f, f.opens === 'widget' ? to.search + to.hash || null : decode(to.hash.slice(1)) || null);
+		else ui.choose(f, f.opens === 'widget' ? to.search + to.hash || null : decode(to.hash.slice(1)) || null, tab);
 	}
 
 	/** Load the page again as it stands. */
@@ -214,34 +227,43 @@
 	onMount(() => {
 		let last: HTMLElement | null = null;
 		let tabbed = 0;
-		/** Whether the person went into the page, by a click or Tab, and is there still. */
-		let inside = false;
+		/** When the person last pressed a key or the pointer in loom, and when the pointer last came onto the page. */
+		let pressed = 0;
+		let came = 0;
 		const focused = () => {
-			if (document.activeElement === frame) return;
-			last = document.activeElement as HTMLElement | null;
-			inside = false;
+			const on = document.activeElement as HTMLElement | null;
+			// nor is another page's taking it the person's going there, until that one's own watch says so
+			if (on === frame || (on?.tagName === 'IFRAME' && on !== inside)) return;
+			last = on;
+			if (inside === frame) inside = null;
 		};
 		const unfocused = () => setTimeout(focused);
-		const key = (e: KeyboardEvent) => e.key === 'Tab' && (tabbed = Date.now());
+		const key = (e: Event) => ((pressed = Date.now()), (e as KeyboardEvent).key === 'Tab' && (tabbed = Date.now()));
+		const over = (e: PointerEvent) => e.target === frame && (came = Date.now());
+		/** Whether the browser holds a press to be fresh that was not made in loom, so in the page, the pointer being on it: while one in loom may be fresh too, the pointer has come onto the page since. */
+		const pressedThere = () => navigator.userActivation?.isActive !== false && (came > pressed || Date.now() - pressed > FRESH);
 		const taken = () => {
-			if (inside || !frame || document.activeElement !== frame) return;
+			if (inside === frame || !frame || document.activeElement !== frame) return;
 			// nor does Safari always take the pointer to have left a page the card covers
-			if (!run && (frame.matches(':hover') || Date.now() - tabbed < TABBED)) return (inside = true);
+			if (!run && ((frame.matches(':hover') && pressedThere()) || Date.now() - tabbed < TABBED)) return ((inside = frame), onuse());
 			frame.blur();
-			last?.focus();
+			// another page's window rather than its frame, which would go on reading as the one focused whatever took the keyboard next; the box typed in there is that page's own to find
+			if (last instanceof HTMLIFrameElement) last.contentWindow?.focus(), last.contentWindow?.postMessage(BACK, '*');
+			else last?.focus();
 			if (document.activeElement === frame) bar?.focus(); // Safari lets it go only to something else
 			grabs = [...grabs.filter((t) => Date.now() - t < GRABS), Date.now()];
 			if (grabs.length > MANY) ([src, stopped, link] = ['', words.stopped, null]), started();
 		};
 		const gone = () => setTimeout(taken);
 		// Safari does not always say that the window lost the keyboard to the page
-		const watch = setInterval(taken, WATCH);
+		const watch = setInterval(() => (focused(), taken()), WATCH);
 		const heard = (e: MessageEvent) => {
+			if (e.data === BACK) return focused(), taken(); // whichever page lost it, this one may have taken it
 			if (!frame || e.source !== frame.contentWindow) return;
 			if (e.data === AGAIN) return clearTimeout(answer);
 			taken(); // the click it tells of may come before the browser says that the page has the keyboard
 			// its word is taken only while the keyboard is in it and a click or key of the person's is fresh, which the browser vouches for without saying where it fell: in the page, or in loom just before the pointer came to rest on the page. So it is taken only to show a listed file, an address or that it asks for a run, or, with the internet on, a website in a tab: never to start an application, show a run or leave one for an agent
-			if (run || !inside || document.activeElement !== frame || !navigator.userActivation?.isActive) return;
+			if (run || inside !== frame || document.activeElement !== frame || !navigator.userActivation?.isActive) return;
 			if (e.data?.loom === 'open' && Date.now() - requested >= CLICK) follow(e.data.href);
 			if (e.data?.loom === 'run') ask(e.data);
 		};
@@ -250,6 +272,8 @@
 		document.addEventListener('focusin', focused);
 		document.addEventListener('focusout', unfocused);
 		document.addEventListener('keydown', key, true);
+		document.addEventListener('pointerdown', key, true);
+		document.addEventListener('pointerover', over, true);
 		document.addEventListener('securitypolicyviolation', refused);
 		window.addEventListener('blur', gone);
 		window.addEventListener('message', heard);
@@ -266,6 +290,9 @@
 			document.removeEventListener('focusin', focused);
 			document.removeEventListener('focusout', unfocused);
 			document.removeEventListener('keydown', key, true);
+			document.removeEventListener('pointerdown', key, true);
+			document.removeEventListener('pointerover', over, true);
+			if (inside === frame) inside = null;
 			document.removeEventListener('securitypolicyviolation', refused);
 			window.removeEventListener('blur', gone);
 			window.removeEventListener('message', heard);

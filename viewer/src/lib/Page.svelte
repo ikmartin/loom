@@ -1,11 +1,11 @@
 <script lang="ts">
-	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in its document (`onresult`), its hover card naming the head printed there now, or, where several documents hold the label and the person has none of them open to settle it, each of those, one within the page scrolls to its anchor, one to the web opens in a new tab. Words selected on it are said with the lines of the file they stand on (`onselect`). Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. A checkbox of the file is checked and unchecked by a click, which loom writes into the file at once, one click after another; one it does not write, the file having changed, says so over the page, which shows the file as it stands. Read again whenever the quilt's markup is saved (`version`) or a document is opened, closed or compiled (`open`, `printed`), keeping the line at the view's place, or, where only its boxes changed, moving nothing. What marks the page and stands over it scrolls with it (`children`), told which text is drawn (`ondrawn`). A file that does not render says why (`onread`), and Docs shows its source.
+	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in its document (`onresult`), its hover card naming the head printed there now, or, where several documents hold the label and the person has none of them open to settle it, each of those, one within the page scrolls to its anchor, as a link elsewhere does that names one here (`anchor`), one to the web opens in a new tab. Words selected on it are said with the lines of the file they stand on (`onselect`). Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. A checkbox of the file is checked and unchecked by a click, which loom writes into the file at once, one click after another; one it does not write, the file having changed, says so over the page, which shows the file as it stands. Read again whenever the quilt's markup is saved (`version`) or a document is opened, closed or compiled (`open`, `printed`), keeping the line at the view's place, or, where only its boxes changed, moving nothing. What marks the page and stands over it scrolls with it (`children`), told which text is drawn (`ondrawn`). A file that does not render says why (`onread`), and Docs shows its source.
 	import { tick, type Snippet } from 'svelte';
 	import { page, send, type Note, type Page } from './api';
 	import { settled as meant } from './documents';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
-	import { lineOf, MARGIN, scrollToLine, watchSelected, type Passage } from './lines';
+	import { holdsLine, lineOf, MARGIN, scrollToLine, watchSelected, type Passage } from './lines';
 	import { typeset } from './mathjax';
 	import { docs as words } from './words/docs';
 
@@ -29,7 +29,7 @@
 		open?: string[];
 		/** What each open document's PDF is, a change of which reads the page again, so a link to a result shows the head it prints now. */
 		printed?: string;
-		anchor?: string | null;
+		anchor?: { to: string } | null;
 		onread?: (p: Page | null) => void;
 		onfollow?: (path: string, anchor: string | null) => void;
 		/** A click on a link to a result: its label, and each document holding it with the head it prints there. */
@@ -44,9 +44,9 @@
 	let scroller: HTMLDivElement;
 	let body: HTMLDivElement;
 	let drawn = false;
-	/** How many pages have been drawn, so one drawn after another is the one typeset and scrolled to its place; and whether any has been, which goes to its anchor once. */
+	/** How many pages have been drawn, so one drawn after another is the one typeset and scrolled to its place; and whether any has been, and stands there. */
 	let draws = 0;
-	let placed = false;
+	let placed = $state(false);
 	let wanted: number | null = null;
 	/** Where the page stood as it was drawn, scrolled from since by the person alone until it is typeset. */
 	let still = 0;
@@ -67,6 +67,10 @@
 		for (const card of cards.splice(0)) card.destroy();
 	});
 	$effect(() => watchSelected(body, () => path, (p) => onselect(p)));
+	$effect(() => holdsLine(scroller));
+	$effect(() => {
+		if (placed && anchor) reveal(anchor.to);
+	});
 
 	$effect(() => {
 		const file = path;
@@ -115,7 +119,6 @@
 				if (mine !== draws || !scroller) return;
 				if (scroller.scrollTop !== still) wanted = null;
 				else if (at !== null) scrollToLine(scroller, at);
-				else if (anchor && !placed) reveal(anchor);
 				wanted = null;
 				placed = true;
 			})

@@ -34,9 +34,12 @@
 	let settled = '';
 	let heard = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	/** Says to the server which documents are open and which is on screen. */
-	let attend = $state.raw<((open: string[], shown: string[]) => void) | null>(null);
+	/** Says to the server which documents are open and which are on screen. */
+	let attend = $state.raw<ReturnType<typeof follow> | null>(null);
 	const open = $derived(ui.documents.join('\n'));
+	/** The document in the pane in use, and the one beside it, '' for none. */
+	const front = $derived(ui.tab?.document ? ui.tab.path : '');
+	const beside = $derived(ui.other?.document ? ui.other.path : '');
 	const away = $derived(ui.view === 'docs' ? null : ui.view);
 	/** Whether the Library has been shown, after which it stays laid out under another view, so its works keep their tabs and places. */
 	let read = $state(false);
@@ -72,10 +75,10 @@
 		void untrack(() => ui.load(quilt, fetch, run, !!(location.search || location.hash))).then(() => (kept = quilt), () => (kept = ''));
 	});
 
-	// the documents open and the one on screen, said as either changes
+	// the documents open and those on screen, said as either changes
 	$effect(() => {
 		if (!kept || !attend) return;
-		attend(open.split('\n').filter(Boolean), ui.document ? [ui.document] : []);
+		attend(open.split('\n').filter(Boolean), front ? [front] : [], beside ? [beside] : []);
 	});
 
 	// the quilt's files, read again when their list changes or a new PDF does, since a compile changes which .tex files a document reads, and when the person's settings change what is listed; the tabs are set against the first list after they were read, and the file the quilt opens on put in front

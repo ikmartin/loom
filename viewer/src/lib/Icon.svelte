@@ -2,7 +2,7 @@
 	// The viewer's glyphs, v0.1's set: line icons on one 24-point grid at one stroke (`icons.ts`, which the margin's notes' page shares), drawn at 16 pixels inside a 28-pixel target, so they sit evenly where a font's marks would not.
 	import { PAGE, STROKE } from './icons';
 
-	let { name, size = 16 }: { name: 'gear' | 'left' | 'right' | 'minus' | 'plus' | 'fit' | 'comment' | 'copy' | 'beside' | 'close' | 'again' | 'out' | 'more'; size?: number } = $props();
+	let { name, size = 16 }: { name: 'gear' | 'left' | 'right' | 'minus' | 'plus' | 'fit' | 'comment' | 'copy' | 'beside' | 'split' | 'close' | 'again' | 'out' | 'more'; size?: number } = $props();
 </script>
 
 <svg width={size} height={size} viewBox="0 0 24 24" {...STROKE} aria-hidden="true" focusable="false">
@@ -31,6 +31,10 @@
 		<!-- the review copy: a page with its changes, one added and one taken out -->
 		<path d={PAGE} />
 		<path d="M9 10h6M12 7v6M9 17h6" />
+	{:else if name === 'split'}
+		<!-- one pane divided, its right side the new one -->
+		<rect x="3" y="4" width="18" height="16" rx="2" />
+		<path d="M12.5 4v16M17 10v4M15 12h4" />
 	{:else if name === 'beside'}
 		<rect x="3" y="4" width="7.5" height="16" rx="1.5" />
 		<rect x="13.5" y="4" width="7.5" height="16" rx="1.5" />

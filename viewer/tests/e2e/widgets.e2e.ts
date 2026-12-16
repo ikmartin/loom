@@ -1084,3 +1084,83 @@ test('no page gets the keyboard while a run is shown, though the browser says th
 	await page.keyboard.type('secret');
 	await expect(widget.locator('#i')).toHaveValue('');
 });
+
+const side = (page: Page) => page.getByRole('button', { name: 'Move this tab to the side' });
+
+test('an HTML file read beside a PDF is never loaded again as its tab goes from pane to pane or the line between them is dragged over it, and its link to the PDF’s page leaves it where it is', async ({ page, loom }) => {
+	const steps = Array.from({ length: 30 }, (_, i) => `<p>Step ${i}</p>`).join('');
+	writeFileSync(join(loom.quilt, 'w/lesson.html'), `<h1>Lesson</h1><a href="../plan.pdf#page=2">page 2</a> <input id="i">${steps}`);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(loom.url);
+	await open(page, 'plan.pdf');
+	const widget = await open(page, 'w/lesson.html');
+	await widget.locator('#i').click();
+	await page.keyboard.type('half an answer');
+	let loads = 0;
+	page.on('framenavigated', (f) => f.parentFrame() && loads++);
+	await side(page).click();
+	const line = page.getByRole('separator', { name: 'Width of the panes' });
+	await expect(line).toBeVisible();
+
+	await page.mouse.move(400, 400);
+	await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+	await widget.getByRole('link', { name: 'page 2' }).click();
+	await expect(page.locator('.one[data-tab="plan.pdf"]').getByRole('textbox', { name: 'Page', exact: true })).toHaveValue('2');
+	await expect(widget.locator('#i')).toBeVisible();
+
+	const width = async () => (await page.locator('iframe').boundingBox())!.width;
+	const [was, at] = [await width(), (await line.boundingBox())!];
+	await page.mouse.move(at.x + 4, 500);
+	await page.mouse.down();
+	for (const x of [60, 200, 120, 160]) await page.mouse.move(at.x + x, 520, { steps: 6 }); // over the page, and back
+	await page.mouse.up();
+	expect(Math.round(was - (await width()))).toBe(160 - 4);
+
+	// and dragged by its tab over itself to the other pane
+	const [tab, left] = [(await page.getByRole('tab', { name: 'lesson.html' }).boundingBox())!, (await page.locator('.readers').boundingBox())!];
+	await page.mouse.move(tab.x + 30, tab.y + 12);
+	await page.mouse.down();
+	await page.mouse.move(tab.x + 60, 500, { steps: 6 });
+	await page.mouse.move(left.x + 200, 500, { steps: 6 });
+	await page.mouse.up();
+	await expect.poll(async () => Math.round((await page.locator('iframe').boundingBox())!.x)).toBe(Math.round(left.x));
+	await expect(widget.locator('#i')).toHaveValue('half an answer');
+	expect(loads).toBe(0);
+});
+
+test('of two HTML files side by side, one cannot take the keyboard from the other, the page the person is in or loom', async ({ page, browserName, loom }) => {
+	test.skip(browserName === 'webkit', 'where a page never gone into cannot take the keyboard');
+	// it takes the keyboard from time to time, though not so often that it is stopped
+	const grabs = (n: number) => `<input id="i"><script>setInterval(() => { window.taken = (window.taken ?? 0) + 1; i.focus(); window.focus(); }, ${n})</script>`;
+	writeFileSync(join(loom.quilt, 'grabs.html'), grabs(1300));
+	writeFileSync(join(loom.quilt, 'quiet.html'), '<input id="q">');
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto(loom.url);
+	const quiet = await open(page, 'quiet.html');
+	const loud = await open(page, 'grabs.html');
+	await side(page).click();
+	await expect(loud.locator('#i')).toBeVisible();
+
+	await quiet.locator('#q').click();
+	await expect.poll(() => page.locator('.strip.used [role="tab"][aria-selected="true"]').innerText()).toBe('quiet.html');
+	const typed = 'an answer typed at a steady pace';
+	await quiet.locator('#q').pressSequentially(typed, { delay: 120 });
+	const taken = () => page.frames().find((f) => f.url().includes('/grabs.html'))!.evaluate(() => (window as unknown as { taken: number }).taken);
+	expect(await taken()).toBeGreaterThan(2);
+	// a key may fall in the moment before it is given back
+	expect((await loud.locator('#i').inputValue()).length).toBeLessThanOrEqual(2);
+	expect((await quiet.locator('#q').inputValue()).length).toBeGreaterThanOrEqual(typed.length - 2);
+	await expect(page.locator('.strip.used [role="tab"][aria-selected="true"]')).toHaveText('quiet.html');
+
+	// nor does the pointer, resting over it with nothing pressed there, let it
+	await page.getByRole('button', { name: 'Settings', exact: true }).focus();
+	const at = (await page.locator('iframe[title="grabs.html"]').boundingBox())!;
+	// nothing is asked of the page meanwhile, which to the browser would be a press made in it
+	await page.waitForTimeout(6000);
+	await page.mouse.move(at.x + 200, at.y + 300);
+	await page.waitForTimeout(3000);
+	expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
+	await loud.locator('#i').click();
+	await page.keyboard.type('mine');
+	await expect(loud.locator('#i')).toHaveValue(/mine$/);
+});

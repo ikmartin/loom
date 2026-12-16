@@ -1,23 +1,27 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Listed } from '../../src/lib/api';
 import { named, settled } from '../../src/lib/documents';
 import { landing, moved } from '../../src/lib/tabstrip';
-import { arrives, tabsFrom, ui } from '../../src/lib/ui.svelte';
+import { arrives, panesFrom, ui } from '../../src/lib/ui.svelte';
 
 const paths = () => ui.tabs.map((t) => t.path);
 const closeAll = () => {
 	while (ui.tabs.length) ui.close(0);
 };
-/** The tabs of a quilt, as `loom serve` kept them (null for one never opened), read. */
-const load = (quilt: string, kept: unknown) => ui.load(quilt, (async () => new Response(JSON.stringify(kept))) as typeof fetch, quilt);
+/** The tabs of a quilt's one pane, as `loom serve` kept them (null for one never opened), read. */
+const load = (quilt: string, kept: object | null) => ui.load(quilt, (async () => new Response(JSON.stringify(kept && { ...kept, panes: [kept] }))) as typeof fetch, quilt);
 const tex = (path: string, opens: Listed['opens'] = 'document', read_by?: string[]): Listed => ({ path, opens, read_by });
 
 describe('Docs’ tabs', () => {
 	it('read back as kept, the shown one within them, and as none where nothing readable was kept', () => {
-		expect([null, 'words', { tabs: [{ path: 3 }], shown: 0 }, { tabs: [{ path: null }], shown: 0 }].map(tabsFrom)).toEqual([null, null, null, null]);
-		expect(tabsFrom({ tabs: [], shown: -1 })).toEqual({ tabs: [], shown: -1 });
-		const kept = tabsFrom({ tabs: [{ path: 'a.md', verbatim: true, line: 12 }, { path: 'v1.tex', document: true }], shown: 7 });
-		expect(kept).toEqual({ tabs: [{ path: 'a.md', document: false, verbatim: true, source: null, line: 12 }, { path: 'v1.tex', document: true, verbatim: false, source: null }], shown: 1 });
+		expect([null, 'words', { panes: [3] }, { panes: [{ tabs: [{ path: 3 }], shown: 0 }] }].map(panesFrom)).toEqual([null, null, null, null]);
+		const none = { tabs: [], shown: -1 };
+		expect(panesFrom({ panes: [none], at: 0, split: 0.5 })).toEqual({ panes: [none], at: 0, split: 0.5 });
+		const pane = { tabs: [{ path: 'a.md', verbatim: true, line: 12 }, { path: 'v1.tex', document: true }], shown: 7 };
+		const read = { tabs: [{ path: 'a.md', document: false, verbatim: true, source: null, line: 12 }, { path: 'v1.tex', document: true, verbatim: false, source: null }], shown: 1 };
+		expect(panesFrom({ panes: [pane, pane], at: 1, split: 0.3 })).toEqual({ panes: [read, read], at: 1, split: 0.3 });
+		// a pane with no tab is none, and what divides them is within them
+		expect(panesFrom({ panes: [none, pane], at: 1, split: 7 })).toEqual({ panes: [read], at: 0, split: 0.5 });
 	});
 
 	it('open a file once, each new one last, and show the one after a closed tab or else the one before', () => {
@@ -38,7 +42,7 @@ describe('Docs’ tabs', () => {
 	it('hold what a link asked of an HTML file, until another link opens it otherwise; the file tree shows it as it stands', () => {
 		ui.choose({ path: 'w.html', opens: 'widget' }, '?k=1#top');
 		expect([paths(), ui.tab?.state]).toEqual([['w.html'], '?k=1#top']);
-		expect(tabsFrom(JSON.parse(JSON.stringify({ tabs: ui.tabs, shown: 0 })))?.tabs[0].state).toBe('?k=1#top');
+		expect(panesFrom(JSON.parse(JSON.stringify({ panes: [{ tabs: ui.tabs, shown: 0 }] })))?.panes[0].tabs[0].state).toBe('?k=1#top');
 		ui.choose({ path: 'w.html', opens: 'widget' }, '#two');
 		expect([paths(), ui.tab?.state]).toEqual([['w.html'], '#two']);
 		ui.choose({ path: 'w.html', opens: 'widget' });
@@ -161,6 +165,131 @@ describe('Docs’ tabs', () => {
 		expect([ui.tabs.map((t) => t.path), ui.shown]).toEqual([['y.md', 'w.md', 'z.md', 'x.md'], 3]);
 		ui.move(9, 0);
 		expect(ui.tabs).toHaveLength(4);
+		closeAll();
+	});
+});
+
+/** Each pane's files, the one it shows marked, the pane in use in brackets. */
+const panes = () => ui.panes.map((p, i) => ((said) => (i === ui.at ? `[${said}]` : said))(p.tabs.map((t, j) => t.path + (j === p.shown ? '*' : '')).join(' ')));
+
+describe('Two panes', () => {
+	beforeEach(() => {
+		while (ui.all.length) ui.close(0);
+		ui.room = 1200;
+		for (const name of ['a.md', 'b.pdf', 'c.html']) ui.open(name);
+	});
+
+	it('come of a tab sent to a side, and go with their last tab; one sent back takes the place asked', () => {
+		ui.show(1);
+		ui.send(1);
+		expect(panes()).toEqual(['a.md c.html*', '[b.pdf*]']);
+		const tab = ui.tab;
+		ui.send(0, 1, { gap: 1 });
+		expect(panes()).toEqual(['[a.md b.pdf* c.html]']);
+		expect(ui.tab).toBe(tab); // the tab itself, so its reader is not made anew
+		ui.send(2, 0, { left: true });
+		expect(panes()).toEqual(['[c.html*]', 'a.md b.pdf*']);
+		ui.close(0);
+		expect([panes(), ui.split]).toEqual([['[a.md b.pdf*]'], 0.5]);
+	});
+
+	it('hold one file at two places: a pane’s only tab sent beside itself, or a copy asked for; a tab sent where its file is open takes that one’s place', () => {
+		ui.send(2, 0, { copy: true });
+		expect(panes()).toEqual(['a.md b.pdf c.html*', '[c.html*]']);
+		expect(ui.panes[0].tabs[2]).not.toBe(ui.panes[1].tabs[0]);
+		ui.panes[0].tabs[2].line = 7;
+		ui.show(0, 0);
+		ui.send(2, 0, { copy: true }); // which shows the one there
+		expect([panes(), ui.tab?.line]).toEqual([['a.md* b.pdf c.html', '[c.html*]'], undefined]);
+		ui.send(2, 0);
+		expect([panes(), ui.tab?.line]).toEqual([['a.md* b.pdf', '[c.html*]'], 7]);
+		ui.close(0);
+		ui.close(0);
+		ui.send(0);
+		expect(panes()).toEqual(['b.pdf*', '[b.pdf*]']);
+	});
+
+	it('open a file asked for in the pane in use, or where it is open; a link in the other pane, but for one from a page to a page', () => {
+		ui.send(1); // a.md c.html | b.pdf
+		ui.use(0);
+		ui.open('d.pdf');
+		expect(panes()).toEqual(['[a.md c.html d.pdf*]', 'b.pdf*']);
+		ui.open('b.pdf');
+		expect(panes()).toEqual(['a.md c.html d.pdf*', '[b.pdf*]']);
+
+		ui.show(0, 0);
+		const note = ui.tab!;
+		ui.open('b.pdf', false, 'page=3', note);
+		expect([panes(), ui.goal]).toEqual([['a.md* c.html d.pdf', '[b.pdf*]'], { document: 'b.pdf', page: 3 }]);
+		ui.open('d.pdf', false, null, note); // open behind the note alone, which stays where it is
+		expect(panes()).toEqual(['a.md* c.html d.pdf', '[b.pdf d.pdf*]']);
+		ui.open('e.md', false, 'part', note);
+		expect([panes(), ui.anchor]).toEqual([['[a.md c.html d.pdf e.md*]', 'b.pdf d.pdf*'], { tab: ui.tab, to: 'part' }]);
+		ui.open('f.md', false, null, ui.other);
+		expect(panes()[0]).toBe('[a.md c.html d.pdf e.md f.md*]');
+		// with no room for two, a link opens where it is
+		ui.show(0, 0);
+		ui.room = 500;
+		ui.open('g.pdf', false, null, note);
+		expect([panes()[0], ui.other]).toEqual(['[a.md c.html d.pdf e.md f.md g.pdf*]', null]);
+	});
+
+	it('offer the leader the tab before and after, the other pane, and the tab shown moved there or opened in both, as the window has room', () => {
+		const offered = () => ['previousTab', 'nextTab', 'otherPane', 'across', 'both'].filter((c) => c in ui.commands);
+		expect(offered()).toEqual(['previousTab', 'nextTab', 'across', 'both']);
+		ui.commands.nextTab!();
+		expect(ui.opened).toBe('a.md');
+		ui.commands.previousTab!();
+		expect(ui.opened).toBe('c.html');
+		ui.commands.across!();
+		expect([panes(), offered()]).toEqual([['a.md b.pdf*', '[c.html*]'], ['otherPane', 'across', 'both']]);
+		ui.commands.otherPane!();
+		expect(ui.opened).toBe('b.pdf');
+		ui.room = 600;
+		expect(offered()).toEqual(['previousTab', 'nextTab', 'otherPane']);
+		ui.room = 1200;
+		expect(panes()).toEqual(['[a.md b.pdf*]', 'c.html*']);
+	});
+
+	it('name the document on screen, the pane in use’s before the other’s, and each open in both once', () => {
+		ui.open('v1.tex', true);
+		ui.send(3);
+		ui.open('v2.tex', true);
+		expect([ui.document, ui.documents]).toEqual(['v2.tex', ['v1.tex', 'v2.tex']]);
+		ui.use(0);
+		expect(ui.document).toBe('v2.tex');
+		ui.send(1, 1, { copy: true });
+		expect([panes(), ui.documents]).toEqual([['[a.md b.pdf c.html v2.tex*]', 'v1.tex v2.tex*'], ['v2.tex', 'v1.tex']]);
+	});
+
+	it('are kept for the quilt, and by each browser tab for itself, so a reload never brings another’s', async () => {
+		const held = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v) });
+		const sent: { tabs: unknown }[] = [];
+		vi.stubGlobal('fetch', async (_: string, init: RequestInit) => (sent.push(JSON.parse(init.body as string)), new Response(null, { status: 204 })));
+		await load('two windows', null);
+		ui.settle(['a.md', 'b.pdf'].map((path) => ({ path, opens: 'markup' })));
+		ui.open('a.md');
+		ui.open('b.pdf');
+		ui.send(1);
+		ui.split = 0.3;
+		ui.keepTabs();
+		await vi.waitFor(() => expect(sent.at(-1)?.tabs).toMatchObject({ panes: [{ tabs: [{ path: 'a.md' }] }, { tabs: [{ path: 'b.pdf' }] }], at: 1, split: 0.3 }));
+		const n = sent.length;
+		ui.keepTabs(true); // leaving with nothing changed since, so another's later tabs stay the ones kept
+		expect(sent).toHaveLength(n);
+		const mine = new Map(held);
+		await load('another', null);
+		held.clear();
+		for (const [k, v] of mine) held.set(k, v);
+		await load('two windows', { tabs: [{ path: 'x.md' }], shown: 0 });
+		expect([panes(), ui.split]).toEqual([['a.md*', '[b.pdf*]'], 0.3]);
+		held.clear();
+		await load('another', null);
+		held.clear();
+		await load('two windows', { tabs: [{ path: 'x.md' }], shown: 0 });
+		expect(panes()).toEqual(['[x.md*]']);
+		vi.unstubAllGlobals();
 		closeAll();
 	});
 });
