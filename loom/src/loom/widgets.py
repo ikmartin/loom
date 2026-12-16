@@ -227,15 +227,16 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
         do_HEAD = do_GET
 
         def do_POST(self) -> None:
-            """The browser's own report of what the policy refused, which no page's script can forge (`Sec-Fetch-Dest`); anything else is refused."""
-            asked, size = self._asked(), int(self.headers.get("Content-Length") or 0)
-            if asked is None or asked[1] is not None or self.headers.get("Sec-Fetch-Dest") != "report" or size > REPORT:
+            """A browser's report of what the policy refused, known by its kind alone, since Safari sends it as any request; anything else is refused. A page can write one itself, and gains a few names of sites in its own bar: the size, the sites and their length are bounded."""
+            asked, kind = self._asked(), self.headers.get("Content-Type", "")
+            size = int(said) if (said := self.headers.get("Content-Length", "")).isdecimal() else REPORT + 1
+            if asked is None or asked[1] is not None or kind != "application/csp-report" or size > REPORT:
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain", "")
             try:
-                said = json.loads(self.rfile.read(size))["csp-report"]["blocked-uri"]
-            except (ValueError, KeyError, TypeError):
-                said = ""
-            if site := _SITE.match(str(said)):
+                kept = json.loads(self.rfile.read(size))["csp-report"]["blocked-uri"]
+            except (ValueError, KeyError, TypeError, RecursionError):
+                kept = ""
+            if site := _SITE.match(str(kept)):
                 loads.kept(asked[0], site[0])
             self._send(HTTPStatus.NO_CONTENT, b"", "text/plain", "")
 

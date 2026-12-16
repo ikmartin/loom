@@ -252,21 +252,29 @@ def test_a_save_of_any_file_a_widget_asked_for_is_told_once_and_of_no_other(serv
     assert served.state()["loads"]["one"]["saved"] == 3
 
 
-def test_the_browser_s_report_names_the_sites_a_widget_was_kept_from_and_a_script_cannot(served: Served) -> None:
-    """The sites alone, each once and a few at most, whatever the report says; nothing without the browser's own word that it is a report, for a load not open, or too long."""
+def test_a_browser_s_report_names_the_sites_a_widget_was_kept_from(served: Served) -> None:
+    """The sites alone, each once and a few at most, whatever the report says, as Chrome and as Safari send it; nothing of another kind, of no length or too long, or for a load not open."""
+    chrome = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "report", "Content-Type": "application/csp-report"}
+    safari = {**chrome, "Sec-Fetch-Dest": "empty", "Origin": "null"}
 
-    def report(uri: Any, load: str = "a", dest: str = "report", pad: int = 0) -> int:
+    def report(uri: Any, headers: dict[str, str] = chrome, pad: int = 0) -> int:
         body = json.dumps({"csp-report": {"blocked-uri": uri, "pad": "x" * pad}}).encode()
-        headers = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": dest, "Content-Type": "application/csp-report"}
-        return served.ask(served.beside, f"/{served.secret}/{load}", headers, "POST", body)[0]
+        try:
+            return served.ask(served.beside, f"/{served.secret}/a", headers, "POST", body)[0]
+        except ConnectionError:  # refused with the body unread, the answer may be lost
+            return 403
 
     assert report("https://early.example") == 204 and served.state()["loads"] == {}
     served.get("charts/a.html", FRAME)
-    assert report("https://forged.example", dest="empty") == report("https://long.example", pad=1 << 17) == 403
+    assert report("https://other.example", {**chrome, "Content-Type": "application/json"}) == 403
+    assert report("https://long.example", pad=1 << 17) == report("https://x.example", {**chrome, "Content-Length": "-1"}) == 403  # fmt: skip
     for uri in ("https://cdn.example/d3.js?q=1", "https://cdn.example", "inline", "eval", "data", 7, None, "javascript:x", "https://<b>"):  # fmt: skip
         assert report(uri) == 204
-    assert served.ask(served.beside, f"/{served.secret}/a", {"Sec-Fetch-Dest": "report"}, "POST", b"not json")[0] == 204
+    for body in (b"not json", b"[" * 60_000):
+        assert served.ask(served.beside, f"/{served.secret}/a", chrome, "POST", body)[0] == 204
     assert served.state()["loads"]["a"]["blocked"] == ["https://cdn.example"]
+    assert report("https://safari.example/x", safari) == 204
+    assert served.state()["loads"]["a"]["blocked"] == ["https://cdn.example", "https://safari.example"]
     for i in range(50):
         report(f"https://{i}.example")
     assert len(served.state()["loads"]["a"]["blocked"]) == widgets.SITES

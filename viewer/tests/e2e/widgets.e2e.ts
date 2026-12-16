@@ -299,6 +299,13 @@ test('the viewer’s server refuses a widget by itself, the content policy aside
 	await context.close();
 });
 
+test('the bar names a site a widget was kept from loading from, and the switch', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'needs.html'), `<h1>Needs</h1><script src="${loom.site}/d3.js"></script>`);
+	await page.goto(loom.url);
+	await open(page, 'needs.html');
+	await expect(bar(page)).toHaveText(`Kept from reaching ${loom.site}. “Let widgets use the internet”, in Settings › Library, would let it.`);
+});
+
 test('a page that leaves for another site by itself is stopped, its bar says so, and Load again brings it back', async ({ page, loom }) => {
 	writeFileSync(join(loom.quilt, 'leaves.html'), `<h1>Here</h1><script>setTimeout(() => (location = '${loom.site}/secret?of=quilt'), 800)</script>`);
 	await page.goto(loom.url);
