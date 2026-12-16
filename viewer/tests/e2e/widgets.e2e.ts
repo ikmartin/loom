@@ -354,30 +354,87 @@ test('a widget takes the keyboard only where the person goes into it, and stops 
 	await expect(page.locator('iframe')).toHaveCount(0);
 });
 
-test('a click on a link to a note in a widget opens the note in loom, and neither a page’s own word nor a link to what opens in an application does', async ({ page, loom }) => {
+test('a link in a widget to a file of the quilt opens it in its own tab, and one to a file no tab shows says so; a page’s own word does neither', async ({ page, loom }) => {
 	writeFileSync(join(loom.quilt, 'notes/é 1.md'), '# The note\n');
 	writeFileSync(join(loom.quilt, 'data/t.csv'), '1');
-	writeFileSync(join(loom.quilt, 'w/other.html'), '<h1>Other</h1>');
-	const say = (path: string) => `parent.postMessage({ loom: 'open', path: '${path}' }, '*')`;
-	writeFileSync(join(loom.quilt, 'w/links.html'), `<a href="../notes/é 1.md">note</a> <button onclick="${say('data/t.csv').replaceAll('"', '&quot;')};${say('.env')};${say('%')}">forge</button> <a href="other.html">other</a><input id="i"><script>const say = () => { i.focus(); ${say('notes/a.md')} }; say(); setTimeout(say, 50); setTimeout(say, 400)</script>`);
+	writeFileSync(join(loom.quilt, 'w/other.html'), '<h1>Other</h1><p id="state"></p><script>state.textContent = location.search + location.hash</script>');
+	const say = (path: string) => `parent.postMessage({ loom: 'open', href: new URL('${path}', location).href }, '*')`;
+	writeFileSync(
+		join(loom.quilt, 'w/links.html'),
+		`<a href="../notes/é 1.md">note</a> <button onclick="${say('../data/t.csv')};${say('../.env')};${say('%')}">forge</button> <a href="other.html?k=1#b">other</a> <a href="other.html" target="_blank">other, new</a>
+		<a href="#here">here</a> <a href="?k=2" target="_blank">query</a> <a href="../data/t.csv">data</a> <a href="gone.html">gone</a> <a href="/api/files">absolute</a> <a href="other.html" target="sink">inner</a> <a href="other.html" onclick="event.preventDefault(); this.textContent = 'kept'">own</a>
+		<iframe name="sink"></iframe><p id="state"></p><input id="i"><script>state.textContent = location.search; const say = () => { i.focus(); ${say('../notes/a.md')} }; if (!location.search) [0, 50, 400].forEach((t) => setTimeout(say, t))</script>`
+	);
 	const launched: string[] = [];
 	page.on('request', (r) => r.url().endsWith('/api/open') && launched.push(r.url()));
 	await page.goto(loom.url);
 	const widget = await open(page, 'w/links.html');
-	await page.waitForTimeout(600);
+	const tabs = () => page.getByRole('tab').allInnerTexts();
+	const click = (name: string) => widget.getByRole('link', { name, exact: true }).click();
+	await page.waitForTimeout(600); // its own word is said by then
 	await widget.getByRole('button', { name: 'forge' }).click();
 	await page.waitForTimeout(300);
-	expect([await page.getByRole('tab').count(), launched]).toEqual([1, []]);
-	await widget.getByRole('link', { name: 'other' }).click();
-	await expect(widget.locator('h1')).toHaveText('Other');
-	await page.getByRole('button', { name: 'Load again' }).click();
-	await expect(widget.locator('h1')).toHaveText('Other');
+	expect([await tabs(), launched]).toEqual([['links.html'], []]);
+	// within the page, its own frame and its own script
+	await click('query');
+	await expect(widget.locator('#state')).toHaveText('?k=2');
+	await page.waitForTimeout(600);
+	await click('here');
+	expect(page.frames().some((f) => f.url().endsWith('/w/links.html?k=2#here'))).toBe(true);
+	await click('inner');
+	await expect(widget.frameLocator('iframe').locator('h1')).toHaveText('Other');
+	await click('own');
+	await expect(widget.getByRole('link', { name: 'kept' })).toBeVisible();
+	// what no tab shows
+	await click('data');
+	await expect(bar(page)).toHaveText('This link goes to data/t.csv, which loom shows in no tab. Open it from the file tree.');
+	await click('gone');
+	await expect(bar(page)).toHaveText('This link goes to w/gone.html, and the quilt lists no such file.');
+	await click('absolute');
+	await expect(bar(page)).toContainText('/api/files, and the quilt lists no such file.');
+	expect([await tabs(), launched]).toEqual([['links.html'], []]);
+	// another page, in a tab of its own; then that tab, to the front
+	await click('other');
+	await expect(page.frameLocator('iframe[title="w/other.html"]').locator('#state')).toHaveText('?k=1#b');
 	await page.getByRole('tab', { name: 'links.html' }).click();
-	await open(page, 'w/chart.html');
+	await page.waitForTimeout(600);
+	await click('other, new');
+	await expect(page.frameLocator('iframe[title="w/other.html"]').locator('h1')).toHaveText('Other');
+	expect(await tabs()).toEqual(['links.html', 'other.html']);
 	await page.getByRole('tab', { name: 'links.html' }).click();
-	await page.waitForTimeout(600); // its own word is said by then
-	await widget.getByRole('link', { name: 'note' }).click();
+	await page.waitForTimeout(600);
+	await click('note');
 	await expect(page.locator('.rendered h1')).toHaveText('The note');
+	expect(launched).toEqual([]);
+});
+
+test('a link in a widget to a website leaves the page there: its address is in the bar, with Open, and with the switch on a click opens it', async ({ page, context, loom }) => {
+	const long = `${loom.site}/page?${'q'.repeat(3000)}#end`;
+	writeFileSync(join(loom.quilt, 'site.html'), `<h1>Landing</h1><a href="${loom.site}/plain">plain</a> <a href="${loom.site}/blank" target="_blank">blank</a> <a href="${long}">long</a> <button onclick="document.links[0].dispatchEvent(new MouseEvent('click', { cancelable: true }))">script</button>`);
+	await page.goto(loom.url);
+	const widget = await open(page, 'site.html');
+	await widget.getByRole('link', { name: 'plain' }).click();
+	await expect(bar(page)).toHaveText(`This link goes to ${loom.site}/plain`);
+	await widget.getByRole('link', { name: 'long' }).click();
+	await expect(bar(page)).toHaveText(`This link goes to ${long}`);
+	await widget.getByRole('link', { name: 'blank' }).click();
+	await expect(bar(page)).toHaveText(`This link goes to ${loom.site}/blank`);
+	await expect(widget.locator('h1')).toHaveText('Landing');
+	expect([context.pages().length, loom.asked]).toEqual([1, []]);
+	const opened = async (act: () => Promise<void>) => {
+		const [tab] = await Promise.all([context.waitForEvent('page'), act()]);
+		await tab.waitForLoadState();
+		const found = [tab.url(), await tab.evaluate(() => [document.referrer, window.opener])];
+		await tab.close();
+		return found;
+	};
+	expect(await opened(() => page.getByRole('link', { name: 'Open', exact: true }).click())).toEqual([`${loom.site}/blank`, ['', null]]);
+	await expect(bar(page)).toHaveText('');
+	await page.evaluate(() => fetch('/api/settings', { method: 'POST', body: JSON.stringify({ library: { widget_internet: true } }) }));
+	await page.waitForTimeout(1000);
+	for (const name of ['plain', 'blank']) expect(await opened(() => widget.getByRole('link', { name }).click())).toEqual([`${loom.site}/${name}`, ['', null]]);
+	await expect(widget.locator('h1')).toHaveText('Landing');
+	expect(context.pages()).toHaveLength(1);
 });
 
 /** What a page framed inside a widget answers with: whether the widget can write into it, and what the page then reads of `url` or sends there. */

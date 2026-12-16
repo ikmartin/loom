@@ -1,5 +1,5 @@
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again are waited for. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. A link in it to a note, a PDF or a `.tex` file of the quilt, clicked, opens that file as the file tree does.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again are waited for. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -27,6 +27,8 @@
 	let src = $state('');
 	/** The site the page tried to go to, which left its frame empty. */
 	let left = $state('');
+	/** What the bar says of the link last clicked that opened nothing, and, of one to a website, its address. */
+	let link = $state<{ says: string; href?: string } | null>(null);
 	/** Whether the page waits for its files to rest. */
 	let waiting = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -42,7 +44,7 @@
 	const told = $derived(now?.widgets?.loads[load]);
 	const saved = $derived(told?.saved ?? 0);
 	const said = $derived(
-		stopped ? words.stopped : left ? (moved() ? words.moved : words.left(left)) : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
+		stopped ? words.stopped : left ? (moved() ? words.moved : words.left(left)) : link ? link.says : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
 	);
 
 	/** Whether loom serve started again since this page of the viewer came, whose policy frames the widgets of the one before alone. */
@@ -57,6 +59,7 @@
 		clearTimeout(answer);
 		timer = undefined;
 		left = '';
+		link = null;
 		stopped = waiting = false;
 		grabs = [];
 		seen = 0;
@@ -75,6 +78,26 @@
 		} catch {
 			return '';
 		}
+	}
+
+	/** Open what a link clicked in the page leads to, or say in the bar why nothing opens. */
+	function follow(href: string): void {
+		if (!URL.canParse(href)) return;
+		const to = new URL(href);
+		link = null;
+		if (![new URL(at).origin, location.origin].includes(to.origin)) {
+			if (!/^https?:$/.test(to.protocol)) return;
+			if (internet) window.open(to.href, '_blank', 'noopener,noreferrer');
+			else link = { says: words.site(to.href), href: to.href };
+			return;
+		}
+		const own = `${at}/${load}/`;
+		let path = decode(to.href.startsWith(own) ? to.pathname.split('/').slice(3).join('/') : to.pathname);
+		if (!path || path.endsWith('/')) path += 'index.html';
+		const f = listing?.files.find((x) => x.path === path);
+		if (!f) link = { says: words.unlisted(path) };
+		else if (!f.opens || f.opens === 'app') link = { says: words.untabbed(path) };
+		else ui.choose(f, f.opens === 'widget' ? to.search + to.hash || null : decode(to.hash.slice(1)) || null);
 	}
 
 	/** Load the page again as it stands. */
@@ -126,10 +149,8 @@
 		const heard = (e: MessageEvent) => {
 			if (!frame || e.source !== frame.contentWindow) return;
 			if (e.data === AGAIN) return clearTimeout(answer);
-			// its word for a link is taken only just after the person clicked or pressed a key in it, which the browser vouches for, and only to show a listed file in a tab: never to start an application
-			if (e.data?.loom !== 'open' || !inside || document.activeElement !== frame || !navigator.userActivation?.isActive) return;
-			const f = listing?.files.find((x) => x.path === decode(String(e.data.path)));
-			if (f?.opens && f.opens !== 'app' && f.opens !== 'widget') ui.choose(f, decode(String(e.data.anchor ?? '')) || null);
+			// its word for a link is taken only just after the person clicked or pressed a key in it, which the browser vouches for, and only to show a listed file or, with the internet on, a website in a tab: never to start an application
+			if (e.data?.loom === 'open' && inside && document.activeElement === frame && navigator.userActivation?.isActive) follow(String(e.data.href));
 		};
 		const refused = (e: SecurityPolicyViolationEvent) => e.effectiveDirective === 'frame-src' && (left = /^\w+:\/\/[^/]+/.exec(e.blockedURI)?.[0] ?? e.blockedURI);
 		focused();
@@ -155,8 +176,11 @@
 
 <div class="one" data-tab={tab.path}>
 	<header bind:this={bar} tabindex="-1">
-		<span class="said" role="status" use:hovercard={{ text: said, delay: QUICK, when: () => !!said }}>{said}</span>
-		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={() => ((loads = []), again())}><Icon name="again" /></button>
+		<span class="said" class:whole={link && said === link.says} role="status" use:hovercard={{ text: said, delay: QUICK, when: () => !!said && said !== link?.says }}>{said}</span>
+		{#if link?.href && said === link.says}
+			<a class="open" href={link.href} target="_blank" rel="noopener noreferrer" use:hovercard={{ text: words.openHint, delay: QUICK }} onclick={() => setTimeout(() => (link = null))}>{words.open}</a>
+		{/if}
+		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={() => ((loads = []), (link = null), again())}><Icon name="again" /></button>
 		<a class="icon-button" href={`/api/widget?${new URLSearchParams({ path: tab.path, state: tab.state ?? '' })}`} target="_blank" rel="noopener" aria-label={words.out} use:hovercard={{ text: words.outHint, delay: QUICK }}><Icon name="out" /></a>
 	</header>
 	{#key src}{#if src}<iframe bind:this={frame} title={tab.path} {src} sandbox="allow-scripts allow-same-origin allow-forms"></iframe>{/if}{/key}
@@ -173,7 +197,9 @@
 		display: flex;
 		align-items: center;
 		gap: var(--gap-tight);
-		height: 36px;
+		flex: none;
+		box-sizing: border-box;
+		min-height: 36px;
 		padding: 0 var(--gap) 0 var(--gap-wide);
 		border-bottom: 1px solid var(--rule);
 		background: var(--paper);
@@ -187,6 +213,28 @@
 		white-space: nowrap;
 		font-size: 12.5px;
 		color: var(--state-stale);
+	}
+	/* a link's address is given whole, however long */
+	.whole {
+		max-height: 8em;
+		margin: 6px 0;
+		overflow: auto;
+		overflow-wrap: anywhere;
+		white-space: normal;
+		user-select: text;
+		color: var(--ink);
+	}
+	.open {
+		flex: none;
+		padding: 3px 10px;
+		font-size: 12.5px;
+		color: var(--ink);
+		text-decoration: none;
+		border: 1px solid var(--rule);
+		border-radius: var(--rad-control);
+	}
+	.open:hover {
+		background: var(--neutral-wash);
 	}
 	/* light and dark are the computer's, as in a browser tab, whichever the viewer shows: Safari tells the page this scheme, and a page that names none stands on white */
 	iframe {

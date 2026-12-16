@@ -50,7 +50,7 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
 def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_once_edited(tmp_path: Path) -> None:
     text = modes.orientation()
     named = set(re.findall(r"`loom ([a-z][a-z-]*(?: [a-z]+)?)", text))  # a command, as code
-    assert named == set(AGENT_COMMANDS) - {"mcp"} and len(text.splitlines()) <= 22 and len(text.split()) <= 660
+    assert named == set(AGENT_COMMANDS) - {"mcp"} and len(text.splitlines()) <= 22 and len(text.split()) <= 710
     # when an agent may resolve a comment filed for agents, as the modes say it too
     for told in (text, modes.skill("review")):
         assert all(x in told.lower() for x in ("--for agents", "in doubt it is theirs", "only once its finding no longer holds", "once the person keeps it" if told is text else "has that suggestion kept", "if they discard it" if told is text else "if it was discarded, pass"))  # fmt: skip

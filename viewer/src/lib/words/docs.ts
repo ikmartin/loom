@@ -66,6 +66,12 @@ export const docs = {
 			return `Kept from reaching ${sites.join(', ')}.${https.length ? ` “${settings.widgets}”, in Settings › Library, would let it${others && ` reach ${https.join(', ')}`}.` : ''}${others}`;
 		},
 		left: (site: string) => `This page tried to go to ${site}, which a widget’s tab never does. Load it again to bring it back.`,
+		/** Of a link clicked in the page that opens nothing: one to a website, with Open beside it, one to a file that is not listed, and one to a file that only its own application shows. */
+		site: (href: string) => `This link goes to ${href}`,
+		open: 'Open',
+		openHint: 'Open this address in a new browser tab',
+		unlisted: (path: string) => `This link goes to ${path}, and the quilt lists no such file.`,
+		untabbed: (path: string) => `This link goes to ${path}, which loom shows in no tab. Open it from the file tree.`,
 		stopped: 'This page kept taking the keyboard from loom, so it was stopped. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page waits for them to rest before it loads again.',
 		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.'

@@ -30,11 +30,14 @@ SANDBOX = "allow-scripts allow-same-origin allow-forms"
 HELD = 1.0
 #: The most loads followed, files of one, sites named of one, and bytes of a browser's report.
 LOADS, FILES, SITES, REPORT = 64, 2000, 8, 1 << 16
-#: Appended to a page shown in a frame. At the viewer's word it says it heard and loads itself again, which keeps its scroll as no other page can; and a click the page left alone, on a link to a note, a PDF or a `.tex` file under its own load, asks the viewer to show that file.
-_BRIDGE = b"""<script>{document.currentScript.remove();const at=location.pathname.split("/",3).join("/")+"/";
+#: Appended to a page shown in a frame. At the viewer's word it says it heard and loads itself again, which keeps its scroll as no other page can; and a link the person clicks, where the page left the click alone, it hands to the viewer, as a frame may neither leave for a website nor open a tab. One within the page itself, its `?…` and `#…` aside, stays in place, as does one into a frame of the page's own; a link in a frame inside the page, or in a browser tab of its own, is left to the browser.
+_BRIDGE = b"""<script>{document.currentScript.remove();
 addEventListener("message",e=>{if(e.source===parent&&e.data==="loom:again"){parent.postMessage(e.data,"*");location.reload()}});
-if(parent===top&&!at.endsWith("/tab/"))addEventListener("click",e=>{const a=!e.defaultPrevented&&e.target.closest?.("a[href]");
-if(a&&a.origin===location.origin&&a.pathname.startsWith(at)&&/\\.(md|markdown|org|pdf|tex)$/i.test(a.pathname)){e.preventDefault();parent.postMessage({loom:"open",path:a.pathname.slice(at.length),anchor:a.hash.slice(1)},"*")}})}</script>"""
+if(parent===top&&location.pathname.split("/")[2]!=="tab")addEventListener("click",e=>{const a=e.isTrusted&&!e.defaultPrevented&&e.composedPath().find(n=>n.matches?.("a[href],area[href]"));
+let to;try{to=new URL(a.getAttribute("href"),a.baseURI)}catch{return}const t=a.getAttribute("target");
+if(!/^https?:$/.test(to.protocol)||[...document.querySelectorAll("iframe,frame")].some(f=>t&&f.name===t))return;
+if(to.origin+to.pathname===location.origin+location.pathname){if(t){e.preventDefault();location.href=to}return}
+e.preventDefault();parent.postMessage({loom:"open",href:to.href},"*")})}</script>"""
 _LOAD = re.compile(r"/([a-z0-9]{1,16})(?:/(.*))?", re.S)
 #: A site as the viewer names it.
 _SITE = re.compile(r"(?:https?|wss?)://[A-Za-z0-9.:\[\]-]{1,100}")
