@@ -325,8 +325,17 @@ button.tab:focus-visible {
 	width: 100%;
 	height: 100%;
 }
+/* on a Markdown or Org file's page, that page's */
+.reader.text {
+	--page: var(--paper);
+	--page-ink: var(--ink);
+	--page-ink-faint: var(--ink-faint);
+	--page-rule: var(--rule);
+	--page-rule-strong: var(--rule-strong);
+	--page-wash: var(--neutral-wash);
+}
 /* the PDF's pages turned dark under the dark theme, where the person asks (`data-pages`): the ink inverted and turned back round the colour wheel, so a page is dark, its text light and its red still red */
-:root[data-pages='dark'] .reader {
+:root[data-pages='dark'] .reader:not(.text) {
 	--page: #212121;
 	--page-ink: #e7e5e0;
 	--page-ink-faint: #85837c;
@@ -339,7 +348,8 @@ button.tab:focus-visible {
 	filter: invert(0.87) hue-rotate(180deg);
 }
 /* the marks over a dark page: lightened onto it rather than multiplied into it, which on a dark page would sink them, in the same hues made to read there; a comment's words keep their light ink on a yellow wash */
-:root[data-pages='dark'] .reader {
+:root[data-pages='dark'] .reader,
+:root[data-dark] .reader.text {
 	--mark-note: rgb(250 204 21 / 34%);
 	--mark-suggestion: rgb(240 128 96 / 26%);
 	--ann-yellow: rgb(250 204 21 / 90%);
@@ -359,7 +369,8 @@ button.tab:focus-visible {
 	--ann-grey: rgb(205 200 194 / 90%);
 	--ann-grey-band: rgb(190 186 180 / 36%);
 }
-:root[data-pages='dark'] .reader .mark {
+:root[data-pages='dark'] .reader .mark,
+:root[data-dark] .reader.text .mark {
 	mix-blend-mode: screen;
 }
 /* a look (`looks.ts`), on a mark over the page and on a sample of it: a highlight is its band; an underline or a strike is its line, at the foot of the words or through them, over half its band */

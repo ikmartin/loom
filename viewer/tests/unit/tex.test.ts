@@ -74,3 +74,10 @@ describe('a statement as the PDF prints it, and a change', () => {
 		expect(changed('\\[a & \\begin{matrix}b\\end{matrix}\\]', '\\[c\\]')).toBe('<del>\\[a &amp; \\begin{matrix}b\\end{matrix}\\]</del><ins>\\[c\\]</ins>');
 	});
 });
+
+describe('a Markdown or Org file’s words', () => {
+	it('show as they are written but for their formulas and their bold, no comment, reference or list of LaTeX read into them', () => {
+		expect(prose('50% of $a_b$, **all** -- see \\ref{x} & ~y~', { note: true })).toBe('50% of \\(a_b\\), <strong>all</strong> -- see \\ref{x} &amp; ~y~');
+		expect(fragment('snake_case & more', false)).toBe('snake_case & more');
+	});
+});

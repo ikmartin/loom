@@ -18,3 +18,6 @@ export function named(paths: string[]): Record<string, string> {
 		})
 	);
 }
+
+/** Whether `path` is a Markdown or Org file, by its name. */
+export const isNote = (path: string): boolean => /\.(md|markdown|org)$/i.test(path);

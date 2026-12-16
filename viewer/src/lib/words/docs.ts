@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, the person's notes on a result, and ⌘K's box.
+// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF and on notes, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, the person's notes on a result, and ⌘K's box.
 
 /** The person's own calendar day of a stored time, as YYYY-MM-DD; the time as written where it does not read as one. */
 export function day(time: string): string {
@@ -120,19 +120,19 @@ export const docs = {
 	/** The view menu in the pane's head, the leader's command that switches between its two choices, and the item beneath them that hides or shows the marks. */
 	view: {
 		menu: 'View',
-		/** The menu's hover card, naming the marks where the paper on screen has them (`marks`, the leader's keys). */
+		/** The menu's hover card, naming the marks where what is on screen has them (`marks`, the leader's keys). */
 		hover: (keys: string, marks: string | null) =>
-			`The page as it prints, or the file as it is written, at the same place (${keys})${marks ? `; and the marks on the paper shown or hidden (${marks})` : ''}`,
+			`The page as it prints, or the file as it is written, at the same place (${keys})${marks ? `; and the marks shown or hidden (${marks})` : ''}`,
 		rendered: 'Rendered',
 		verbatim: 'Verbatim',
 		/** Hover text of each choice: what it shows. */
 		renderedHint: 'The page as it prints: the PDF, or the note rendered',
 		verbatimHint: 'The file as it is written',
-		/** The marks' item, by what it will do, and its hover card. */
+		/** The marks' item, by what it will do, and its hover card, which names the margin's glyphs but on a Markdown or Org file (`note`). */
 		hideMarks: 'Hide marks',
 		showMarks: 'Show marks',
-		hideMarksHint: (keys: string) => `Hide the marks of comments and suggestions on their words, and the glyphs in the margin, Lean’s and your notes’ (${keys}). Comments and suggestions still open from the reader’s arrows.`,
-		showMarksHint: (keys: string) => `Show the marks of comments and suggestions on their words, and the glyphs in the margin, Lean’s and your notes’ (${keys})`,
+		hideMarksHint: (keys: string, note = false) => `Hide the marks of comments and suggestions on their words${note ? '' : ', and the glyphs in the margin, Lean’s and your notes’'} (${keys}). Comments and suggestions still open from the reader’s arrows.`,
+		showMarksHint: (keys: string, note = false) => `Show the marks of comments and suggestions on their words${note ? '' : ', and the glyphs in the margin, Lean’s and your notes’'} (${keys})`,
 		/** Hover text of Rendered where a file has no rendered page. */
 		sourceOnly: 'This .tex file begins no document, so it has no PDF of its own. Open a document that reads it to see where it prints.',
 		/** The leader's command, by what it would show. */
@@ -195,6 +195,7 @@ export const docs = {
 		variant: 'variant',
 		variantHint: (when: string) => when || 'A variant only tells marks apart; nothing else depends on it.',
 		newField: 'the new text, as LaTeX',
+		newFieldNote: 'the new text, as the file writes it',
 		whyField: 'why (optional)',
 		/** Under the new text: how it will read. */
 		preview: 'Reads',
@@ -214,10 +215,12 @@ export const docs = {
 		keepHint: 'Write this edit into the source, where its old words stand; Undo takes it back out.',
 		undo: 'Undo',
 		undoHint: 'Take the edit back out of the source, as it was before Keep',
-		/** An undone Keep, until the compile places the edit again. */
+		/** An undone Keep, until the compile, or a Markdown or Org file's page drawn again, places the edit. */
 		undone: 'Undone. It stands here again once the source compiles.',
+		undoneNote: 'Undone. It stands here again once the page is drawn.',
 		kept: 'Kept in the source.',
 		stale: 'Its words have changed since; it cannot be kept or previewed.',
+		staleNote: 'Its words have changed since; it cannot be kept.',
 		/** A stale suggestion's card: the button that leaves an agent the task of filing it again, what the card says once it has, one whose new text already stands, and Discard. */
 		redo: 'Leave for an agent to redo',
 		redoHint: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”; its new edit then takes this one’s place.',
@@ -377,8 +380,18 @@ export const docs = {
 		noSource: 'Quote these words. loom finds no source for them, as for a running head, so nothing is filed on them.',
 		noWords: 'Comment, start a note, or quote these words. They stand for the whole statement, so no edit can be suggested on them; select the words it changes.',
 		unmapped: 'Quote these words. loom has not said where they come from in the source, so nothing is filed on them yet.',
-		/** On a file's page, the button is Quote itself. */
+		/** On a `.tex` file's source, the button is Quote itself. */
 		onFile: 'Quote: copy the words with a link back. Comments and notes start on the PDF.',
+		/** On a Markdown or Org file, why nothing is filed on the words, by loom's code. */
+		nowhere: (why: string) =>
+			`Quote these words. ${
+				({
+					away: 'Some of them are written in another file, which this page shows here. Open that file to comment on them.',
+					across: 'They stand in more than one paragraph. Select words of one to comment on them.',
+					changed: 'The file was saved since this page was drawn. Select them again once it is drawn anew.',
+					'no-place': 'loom cannot tell where the file writes them, so nothing is filed on them here. Select them in Verbatim.'
+				})[why] ?? 'loom serve did not say where the file writes them, so nothing is filed on them.'
+			}`,
 		suggest: 'Suggest',
 		quote: 'Quote',
 		/** Quote's hover card, by where its link goes: a result by its label, or a file. */

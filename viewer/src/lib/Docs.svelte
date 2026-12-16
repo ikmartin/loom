@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; any other file's only while it shows. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
+	// Docs: a strip of tabs, as the Library's, over the reader of the one shown (`Reader`). Each document of the quilt and each other file chosen in the file tree has a tab, a file already open shown rather than opened twice; each is dragged to another place, or moved there by the leader's < and >, and closes by its × or the leader's x; with none open the pane points to the file tree. Each keeps its own place, zoom and Rendered or Verbatim (`ui.svelte.ts`), and the tabs and the one shown are kept for the quilt. A document's reader is made once its tab first shows and stays from then on, past its tab's close while something is being written on it; a Markdown or Org file's only while it shows or something is being written on it, any other file's only while it shows. ⌘K goes to a result of the document on screen, or, from another file, of the one last on screen, or the only one open.
 	import { onMount } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -9,6 +9,7 @@
 	import { describe, KEYS } from './leader';
 	import { noted } from './notes.svelte';
 	import Reader from './Reader.svelte';
+	import { isNote } from './documents';
 	import { reorder, strip } from './tabstrip';
 	import { ui, type DocsTab } from './ui.svelte';
 	import { docs as words } from './words/docs';
@@ -17,18 +18,18 @@
 	let readers = $state<Record<string, Reader | null>>({});
 	/** The documents whose readers are made, each with the quilt it is of, and the one last on screen. */
 	let made = $state.raw<{ quilt: string; tab: DocsTab }[]>([]);
-	/** Those kept: of each tab open, and, out of sight, of a document whose tab closed while a comment, a suggestion or a note was being written on it, which shows again where it was once the document opens. */
-	const keeping = $derived(made.filter((m) => m.quilt === ui.quilt && (ui.tabs.some((t) => t.path === m.tab.path && t.document) || readers[m.tab.path]?.writing())));
+	/** Those kept: of each document's tab open, of a Markdown or Org file's on screen, and, out of sight, of any whose tab closed, or a note's whose tab was left, while a comment, a suggestion or a note was being written on it, which shows again where it was once the file opens. */
+	const keeping = $derived(made.filter((m) => m.quilt === ui.quilt && (ui.tabs.some((t) => t.path === m.tab.path && (t.document || t === ui.tab)) || readers[m.tab.path]?.writing())));
 	let last = $state<string | null>(null);
 	const documents = $derived(ui.documents);
 	const target = $derived(ui.document ?? (last && documents.includes(last) ? last : documents.length === 1 ? documents[0] : null));
-	const others = $derived(ui.tab && !ui.tab.document ? [ui.tab] : []);
+	const others = $derived(ui.tab && !ui.tab.document && !isNote(ui.tab.path) ? [ui.tab] : []);
 
 	$effect(() => {
 		const shown = ui.document;
 		if (shown) last = shown;
 		const wanted = shown ?? (ui.jumping ? target : null);
-		const tab = ui.tabs.find((t) => t.document && t.path === wanted);
+		const tab = wanted === null && ui.tab && isNote(ui.tab.path) ? ui.tab : ui.tabs.find((t) => t.document && t.path === wanted);
 		if (tab && !keeping.some((m) => m.tab === tab)) made = [...keeping.filter((m) => m.tab.path !== tab.path), { quilt: ui.quilt, tab }];
 		else if (keeping.length < made.length) made = keeping;
 	});

@@ -71,8 +71,8 @@ function lists(html: string): string {
 	});
 }
 
-/** What the PDF prints for a label (`refs`, its number; `heads`, a result's head, for cleveref) and a citation key (`cites`), from the report (`/api/report`'s `printed`). */
-export type Names = { refs?: Record<string, string>; heads?: Record<string, string>; cites?: Record<string, string> };
+/** What stands round a fragment: whether it is a Markdown or Org file's text (`note`), whose formulas alone are LaTeX; else what the PDF prints for a label (`refs`, its number; `heads`, a result's head, for cleveref) and a citation key (`cites`), from the report (`/api/report`'s `printed`). */
+export type Names = { note?: boolean; refs?: Record<string, string>; heads?: Record<string, string>; cites?: Record<string, string> };
 
 /** Characters standing for a change's marks and a `\todo`'s, until `prose` has escaped the rest. */
 const DEL = '';
@@ -167,9 +167,10 @@ export function fragment(tex: string, math?: boolean): string {
 	return ROWS.test(tex) ? `\\[\\begin{aligned}${tex}\\end{aligned}\\]` : `\\(${tex}\\)`;
 }
 
-/** HTML for a fragment of LaTeX: escaped, comments, labels and what prints nothing (`\lean`, `\uses`) dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own. */
+/** HTML for a fragment of LaTeX: escaped, comments, labels and what prints nothing (`\lean`, `\uses`) dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own; a note's text as it is written, but for its bold. */
 export function prose(tex: string, names: Names = {}): string {
 	const one = (kind: string, key: string) => (kind === 'eq' ? `(${names.refs?.[key] ?? key})` : (kind && names.heads?.[key]) || names.refs?.[key] || key);
+	if (names.note) return formulas(tex.replace(/[&<>"]/g, (c) => ESCAPE[c]).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'));
 	let out = tex
 		.replace(/(?<!\\)%[^\n]*/g, '')
 		.replace(/\\(?:label|lean|uses)\{[^{}]*\}/g, '')
@@ -186,7 +187,12 @@ export function prose(tex: string, names: Names = {}): string {
 		.replace(/~/g, ' ')
 		.replace(/[&<>"]/g, (c) => ESCAPE[c]);
 	for (const [re, open, close] of MARKUP) out = out.replace(re, (_, inner: string) => open + inner + close);
-	return lists(out.replaceAll(TODO, '<mark class="todo">').replaceAll(TODO_END, '</mark>'))
+	return formulas(lists(out.replaceAll(TODO, '<mark class="todo">').replaceAll(TODO_END, '</mark>')));
+}
+
+/** `html` with its `$` delimiters as the ones MathJax reads, and an environment it does not typeset kept from it. */
+function formulas(html: string): string {
+	return html
 		.replace(/(?<!\\)\$\$([\s\S]*?)(?<!\\)\$\$/g, (_, m: string) => `\\[${m}\\]`)
 		.replace(/(?<!\\)\$([^$]+?)(?<!\\)\$/g, (_, m: string) => `\\(${m}\\)`)
 		.replace(/\\(?:begin|end)\{([^{}]*)\}/g, (all: string, env: string) => (MATH.test(env) ? all : `<span class="tex2jax_ignore">${all}</span>`));

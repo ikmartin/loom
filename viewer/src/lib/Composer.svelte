@@ -1,11 +1,12 @@
 <script lang="ts">
-	// The box that files a comment or a suggestion on a selection, or starts a note of the person's own on it, as chosen from the selection's menu (`kind`), which its head names. A comment shows the LaTeX the selection maps to, which is what is kept, and under its field, where its kind has two or more variants, their names on one quiet line, each with a hover card saying when to use it, the first chosen (a kind's one variant is filed with it unasked). A suggestion's field starts as that LaTeX, and how the new text reads shows once it differs. A note takes its title, the words selected until the person types another, saying where the words' result has no label yet; what its making did is said under the buttons, and Cancel turns to Close at the same width, so nothing moves under the pointer. It stands below the selected words, never on them.
+	// The box that files a comment or a suggestion on a selection, or starts a note of the person's own on it, as chosen from the selection's menu (`kind`), which its head names. A comment shows the source the selection maps to, which is what is kept, and under its field, where its kind has two or more variants, their names on one quiet line, each with a hover card saying when to use it, the first chosen (a kind's one variant is filed with it unasked). A suggestion's field starts as that source, and how the new text reads shows once it differs. A note takes its title, the words selected until the person types another, saying where the words' result has no label yet; what its making did is said under the buttons, and Cancel turns to Close at the same width, so nothing moves under the pointer. It stands below the selected words, never on them.
 	import { untrack } from 'svelte';
 	import type { Picked } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import type { Made } from './notes.svelte';
 	import { shared } from './quilt.svelte';
 	import Tex from './Tex.svelte';
+	import { namesHere } from './names';
 	import { docs } from './words/docs';
 
 	const words = docs.records;
@@ -36,6 +37,7 @@
 		onnote: (title: string) => Promise<Made | null>;
 		onclose: () => void;
 	} = $props();
+	const names = namesHere();
 	const head = $derived(picked.head || printed);
 	let title = $state(untrack(() => short(selected)));
 	let made = $state<Made | null>(null);
@@ -85,7 +87,7 @@
 			</div>
 		{/if}
 	{:else if kind === 'suggestion'}
-		<textarea bind:this={field} bind:value={changed} aria-label={words.newField} rows="3" spellcheck="false" class="mono"></textarea>
+		<textarea bind:this={field} bind:value={changed} aria-label={names().note ? words.newFieldNote : words.newField} rows="3" spellcheck="false" class="mono"></textarea>
 		{#if changed !== picked.quote}<div class="preview"><span class="label">{words.preview}</span> <Tex tex={changed} /></div>{/if}
 		<input bind:value={why} aria-label={words.whyField} placeholder={words.whyField} />
 	{:else}

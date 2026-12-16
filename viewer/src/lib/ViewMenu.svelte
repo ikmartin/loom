@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked; beneath them, where the paper is on screen, Hide marks or Show marks, by what it will do. Every item is one row, ending in the leader's keys that reach it where it has them: the switch's on the choice it would switch to. Rendered is greyed, with its reason, where a file has none. In a work's tab in the Library it holds one item instead, Show or Hide digest marks (`digest`).
+	// The view menu in Docs' head: Rendered (the PDF, or the note's page) or Verbatim (the file as written), the one shown checked; beneath them, where the paper or a note is on screen, Hide marks or Show marks, by what it will do. Every item is one row, ending in the leader's keys that reach it where it has them: the switch's on the choice it would switch to. Rendered is greyed, with its reason, where a file has none. In a work's tab in the Library it holds one item instead, Show or Hide digest marks (`digest`).
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import { ui } from './ui.svelte';
 	import { docs as words } from './words/docs';
@@ -10,14 +10,17 @@
 		rendered = '',
 		keys = '',
 		marks = null,
+		note = false,
 		digest = null,
 		onchoose = () => {}
 	}: {
 		verbatim?: boolean;
 		rendered?: string;
 		keys?: string;
-		/** The leader's keys that hide or show the marks, where the paper on screen has them; null leaves their item out. */
+		/** The leader's keys that hide or show the marks, where what is on screen has them; null leaves their item out. */
 		marks?: string | null;
+		/** Whether a Markdown or Org file is on screen, which has no glyphs in its margin. */
+		note?: boolean;
 		/** The Library's digest marks, whether they show and what turns them; null for Docs' menu. */
 		digest?: { on: boolean; set: (on: boolean) => void } | null;
 		onchoose?: (verbatim: boolean) => void;
@@ -57,7 +60,7 @@
 				<hr />
 				<button
 					role="menuitem"
-					use:hovercard={{ text: ui.marks ? words.view.hideMarksHint(marks) : words.view.showMarksHint(marks), delay: QUICK }}
+					use:hovercard={{ text: ui.marks ? words.view.hideMarksHint(marks, note) : words.view.showMarksHint(marks, note), delay: QUICK }}
 					onclick={() => ((open = false), ui.showMarks(!ui.marks))}>{@render item(false, ui.marks ? words.view.hideMarks : words.view.showMarks, marks)}</button
 				>
 			{/if}

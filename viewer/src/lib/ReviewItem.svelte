@@ -55,7 +55,7 @@
 		busy?: boolean;
 		refused?: string | null;
 		paper?: string;
-		/** What its document's PDF prints for each label and citation key. */
+		/** What its document's PDF prints for each label and citation key, or that it is a Markdown or Org file. */
 		names?: Names;
 		ontoggle: () => void;
 		onact: (act: string) => void;
@@ -77,8 +77,8 @@
 	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
 	/** A library's task dropped is asked again from its work in the Library, not from here. */
 	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
-	/** An edit's words, set as a formula where they were cut from one. */
-	const alone = (tex: string) => fragment(tex, item.span ? inMath(item.text, item.span[0]) : undefined);
+	/** An edit's words, set as a formula where they were cut from one; a Markdown or Org file's are never half a formula. */
+	const alone = (tex: string) => fragment(tex, names.note ? false : item.span ? inMath(item.text, item.span[0]) : undefined);
 	const head = $derived(item.work ? short({ ...item.work, authors: item.work.author }) : item.head || (item.gone ? words.gone(item.gone.env, item.gone.label) : ''));
 	/** A found PDF as it names itself: its title, pages and arXiv version, so two files for one work read apart. */
 	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
@@ -164,7 +164,7 @@
 					{#if done === 'confirmed'}{@render undo('withdraw')}{:else if !done && !moved}<button class="primary" use:hovercard={{ text: words.hints.confirm, delay: QUICK }} disabled={busy || !!item.unready} onclick={() => onact('confirm')}>{words.acts.confirm}</button>{/if}
 				</div>
 			{:else if item.text}
-				<div class="source"><Tex tex={item.text} span={item.span} insert={edit && item.state === 'placed' ? item.new : undefined} /></div>
+				<div class="source" class:written={names.note}><Tex tex={item.text} span={item.span} insert={edit && item.state === 'placed' ? item.new : undefined} /></div>
 				{#each item.proofs ?? [] as p, k (k)}
 					{#if p}<div class="source proof"><span class="label">{words.proof}.</span> <Tex tex={p} /></div>{/if}
 				{/each}
@@ -190,6 +190,10 @@
 </article>
 
 <style>
+	/* a Markdown or Org file's text keeps its lines, which a list or a table stands on */
+	.written {
+		white-space: pre-wrap;
+	}
 	.item {
 		padding: 4px 0 6px;
 		border-bottom: 1px solid var(--rule);

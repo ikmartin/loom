@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The reader of one of Docs' tabs (`tab`), under the strip that holds them (`Docs`): a document as its PDF, followed as `loom serve` compiles it, or another file of the quilt, a PDF in the same reader, a Markdown or Org file as its page, a `.tex` file that is no document's as its source. A document's reader, once shown, stays laid out while another tab is on screen (`on`), so it keeps its place and its marks without being drawn again. A new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and a document deleted, renamed or no longer beginning one says so over that PDF. It goes to a result ⌘K or a note's link names, its outline flashing (`ui.goal`). No result is outlined at rest: its outline shows only then and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed a faint ○, a confirmation waiting. A result naming no Lean has the mark of the person's own notes there instead, a small page, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening in a tab of its own, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words show one quiet button at their end (`AtSelection`), whose menu opens the box that files on them, a comment, a suggestion or a new note chosen, or quotes them; on a file's page or source it offers Quote alone, comments and suggestions being a document's. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A note's page lists the notes that link to it, and its links to results show them in the paper, the one the person has open where several hold the label, else the one they choose there. The view menu, or the leader's v, switches a document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, or the words selected on a file's page or source with their lines, is told to the server for an agent to ask (`here.ts`).
+	// The reader of one of Docs' tabs (`tab`), under the strip that holds them (`Docs`): a document as its PDF, followed as `loom serve` compiles it, or another file of the quilt, a PDF in the same reader, a Markdown or Org file as its page, a `.tex` file that is no document's as its source. A document's reader, once shown, stays laid out while another tab is on screen (`on`), so it keeps its place and its marks without being drawn again. A new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and a document deleted, renamed or no longer beginning one says so over that PDF. It goes to a result ⌘K or a note's link names, its outline flashing (`ui.goal`). No result is outlined at rest: its outline shows only then and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. A Markdown or Org file takes them too, on its page and its source, kept as the file's own text: its page is marked as a PDF of one page whose points are pixels, each mark placed by what the page says of where its words come from (`passages.ts`), over the page and never in it, so nothing filed there draws it again. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed a faint ○, a confirmation waiting. A result naming no Lean has the mark of the person's own notes there instead, a small page, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening in a tab of its own, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words show one quiet button at their end (`AtSelection`), whose menu opens the box that files on them, a comment, a suggestion or a new note chosen, or quotes them; on a file's page or source it offers Quote alone, comments and suggestions being a document's. View ▾ hides or shows the marks and the glyphs. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A note's page lists the notes that link to it, and its links to results show them in the paper, the one the person has open where several hold the label, else the one they choose there. The view menu, or the leader's v, switches a document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, or the words selected on a file's page or source with their lines, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -36,9 +36,11 @@
 	import Icon from './Icon.svelte';
 	import { tell, type Selected } from './here';
 	import { selectedIn, type Passage } from './lines';
+	import { boxesOf, pieces, written } from './passages';
 	import { describe, KEYS } from './leader';
 	import Jump from './Jump.svelte';
-	import { anchorOf, marksOf, ordered, type Mark } from './marks';
+	import { anchorOf, HEAD, marksOf, ordered, type Mark } from './marks';
+	import { vars } from './looks';
 	import { boxes } from './outline';
 	import Page from './Page.svelte';
 	import type { Geometry, PdfPages, Reading } from './pdf';
@@ -81,13 +83,13 @@
 	let outlined = $state.raw<Report | null>(null);
 	let geometry = $state.raw<Geometry | null>(null);
 	let recs = $state.raw<Records | null>(null);
-	/** Selected words on the PDF: what they map to, their page, their lines' boxes in the column's pixels, kept marked while the box that files on them has the focus, and the words as the server is told of them (`sel`). */
-	type Words = { v: number; picked: Picked | null; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected };
+	/** Selected words on the PDF or a note: what they map to, or why they map to nothing (`why`), their page, their lines' boxes in the column's pixels, kept marked while the box that files on them has the focus, the words as the server is told of them (`sel`), and, on a note, as Quote copies them (`as`). */
+	type Words = { v: number | string; picked: Picked | null; why?: string; as?: string; page: number; top: number; bottom: number; lines: { left: number; top: number; width: number; height: number }[]; sel: Selected };
 	/** The selection offered its button and menu (`AtSelection`), until an act is chosen or the selection goes; `v` the PDF it was made on, and `picked` null until loom says where the words come from. */
 	let offered = $state.raw<(Words & { range: Range }) | null>(null);
 	/** The selection being filed on, as the act chosen from its menu. */
 	let composing = $state.raw<(Words & { picked: Picked; kind: 'comment' | 'suggestion' | 'note' }) | null>(null);
-	/** Words selected on a file's page or source, offered Quote alone: as quoted, and as selected (`raw`). */
+	/** Words selected on a `.tex` file's source, offered Quote alone: as quoted, and as selected (`raw`). */
 	let quoting = $state.raw<{ range: Range; text: string; raw: string; file: string } | null>(null);
 	/** Raised as the document scrolls, so where the person reads is told again. */
 	let scrolled = $state(0);
@@ -98,7 +100,7 @@
 	/** The result the pointer is over, whose notes' mark shows faint where no note links to it; it goes only `GRACE` after the pointer left (`leaving`), so it does not flicker between the result's lines or on the way to the mark. */
 	let over = $state<number | null>(null);
 	let leaving: ReturnType<typeof setTimeout> | undefined;
-	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it places it again. */
+	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it, or a note's page drawn after it, places it again. */
 	let decided = $state.raw(new Map<string, { done: Done; comment?: Comment; suggestion?: Suggestion; marks: Mark[]; on: number | null }>());
 	let previewing = $state<string | null>(null);
 	let busy = $state<string | null>(null);
@@ -142,9 +144,15 @@
 	const verbatim = $derived(kind === 'source' || (kind === 'markup' && (tab.verbatim || !!unrendered)) || (kind === 'document' && tab.verbatim));
 	const sourceFile = $derived(kind === 'document' ? (tab.source ?? tab.path) : tab.path);
 	const paper = $derived(kind === 'document' && !verbatim);
+	/** Whether this is a Markdown or Org file, marked on its page and its source alike; the records last read of it, not laid out yet where the text on screen is not theirs; and the digest of the text its page and its source each show. */
+	const note = untrack(() => !tab.document) && untrack(() => kind === 'markup');
+	let fetched = $state.raw<Records | null>(null);
+	let drawing = $state<{ page?: string; source?: string }>({});
 	const together = $derived(kind === 'review' && ui.beside && paneWidth >= BESIDE);
 	const pending = $derived(!!recs?.suggestions.some((s) => s.state === 'placed' || s.state === 'stale'));
 	const marks = $derived(marksOf(recs, outlined));
+	/** Whether marks stand on what is on screen now. */
+	const marked = $derived(paper || together || note);
 	/** The document's place as it was kept, gone to once its first PDF is drawn. */
 	let resume = untrack(() => (tab.document ? tab.at : null) ?? null);
 	/** The documents open in tabs, with the version of each one's PDF, a change of which may change what a note's links to results say. */
@@ -152,7 +160,7 @@
 	const printed = $derived(ui.documents.map((d) => `${d} ${now?.docs[d]?.pdf ?? ''}`).join('\n'));
 	/** A note's link to a result that several documents hold and nothing settles: its label, and each of them with the head it prints there, to choose from. */
 	let choosing = $state.raw<{ label: string; holders: [string, string][] } | null>(null);
-	giveNames(() => outlined?.printed ?? {});
+	giveNames(() => (note ? { note } : (outlined?.printed ?? {})));
 	const order = $derived(ordered(marks));
 
 	// leaving the tab puts the paper back on screen
@@ -256,6 +264,7 @@
 			}
 		} else {
 			const line = (tab.verbatim ? sourceView : pageView)?.top() ?? 1;
+			close();
 			tab.verbatim = to;
 			await tick();
 			(to ? sourceView : pageView)?.show(line);
@@ -394,6 +403,11 @@
 
 	/** The records of the PDF on screen, marked on it. */
 	async function refresh(version = shown): Promise<void> {
+		if (note) {
+			fetched = (await recordsOf(tab.path).catch(() => null)) ?? fetched;
+			if (fetched?.comments.length || fetched?.suggestions.length) preload();
+			return;
+		}
 		// a PDF the server has replaced is not asked about: the records come with the new one, once it is drawn
 		if (version === null || (doc?.pdf != null && version !== doc.pdf)) return;
 		const got = await recordsOf(tab.path, version).catch(() => null);
@@ -403,6 +417,37 @@
 		// an undone Keep is placed again by the compile after it: from then on its card is the edit as it stands
 		const placed = [...decided].filter(([, d]) => d.done === 'undone' && d.on !== null && version > d.on);
 		if (placed.length) decided = new Map([...decided].filter(([id]) => !placed.some(([p]) => p === id)));
+	}
+
+	// a note's records are laid over its page or its source as either is drawn, typeset or resized; before its first paint, so no mark is seen where its words no longer are
+	$effect(() => {
+		const at = note ? overlay?.parentElement : null;
+		if (!at) return;
+		scroller = at as HTMLDivElement;
+		const sheet = at.querySelector<HTMLElement>('.body, pre');
+		const text = verbatim ? drawing.source : drawing.page;
+		const got = fetched;
+		if (!sheet || !got || got.digest !== text) return;
+		const watch = new ResizeObserver(() => lay(sheet, got));
+		watch.observe(sheet);
+		return () => watch.disconnect();
+	});
+
+	/** Lay the records `got` of a note over its `sheet`, as one page whose points are pixels, measured down from the top: each one's words, or the first line of the block it stands on. */
+	function lay(sheet: HTMLElement, got: Records): void {
+		const all = pieces(sheet);
+		const spot = <T extends Comment | Suggestion>(r: T): T => {
+			const head = r.block ? boxesOf(all, r.block, scroller)[0] : undefined;
+			const words = r.place ? boxesOf(all, r.place, scroller) : [];
+			return { ...r, boxes: (words.length || !r.place || !head ? words : [head]).map((q) => [1, q.left, -q.bottom, q.right, -q.top]), at: head ? { page: 1, y: -head.bottom + HEAD.below + 1 } : null };
+		};
+		recs = { ...got, comments: got.comments.map(spot), suggestions: got.suggestions.map(spot) };
+		const [view, box, column] = [scroller.getBoundingClientRect(), sheet.getBoundingClientRect(), sheet.querySelector('.line > [data-at]') ?? sheet];
+		const [inner, pad] = [column.getBoundingClientRect(), Number.parseFloat(getComputedStyle(column).paddingLeft)];
+		outlined = { block: { paper: 0, left: inner.left - view.left + pad, width: inner.width - 2 * pad, top: 0, height: box.height }, results: [] };
+		geometry = { version: 0, scale: 1, pages: [{ top: 0, left: box.left - view.left, width: box.width, height: box.height, points: [box.width, 0] }] };
+		const back = [...decided].filter(([id, d]) => d.done === 'undone' && got.suggestions.some((x) => x.id === id)).map(([id]) => id);
+		if (back.length) decided = new Map([...decided].filter(([id]) => !back.includes(id)));
 	}
 
 	/** The records drawn on the page: all but those acted on from a card still on screen. */
@@ -466,12 +511,12 @@
 
 	// a suggestion's card asks for the review copy its preview crops, so a press of Preview compiles nothing
 	$effect(() => {
-		if (card?.suggestion?.state === 'placed' && !card.done && connected) untrack(() => void ensureCopy());
+		if (tab.document && card?.suggestion?.state === 'placed' && !card.done && connected) untrack(() => void ensureCopy());
 	});
 
 	/** The smallest of the elements `selector` finds on the pointer's page that the pointer is in, hidden ones aside. */
 	function under(e: PointerEvent, selector: string): HTMLElement | null {
-		const hits = [...((e.target as HTMLElement).closest('.page')?.querySelectorAll<HTMLElement>(selector) ?? [])]
+		const hits = [...((note ? scroller : (e.target as HTMLElement).closest('.page'))?.querySelectorAll<HTMLElement>(selector) ?? [])]
 			.map((el) => ({ el, r: el.getBoundingClientRect() }))
 			.filter(({ r }) => r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
 		hits.sort((a, b) => a.r.width * a.r.height - b.r.width * b.r.height);
@@ -542,37 +587,51 @@
 		return `left:${(p?.left ?? 0) + 24}px; top:${c.bottom + 8}px; width:${width}px`;
 	}
 
-	/** A selection on the document's text, once the pointer is up or the selection settles: offered the button at once, then what loom says of where it came from in the source, which adds the acts that file on it. */
+	/** A selection on the document's text, or a note's, once the pointer is up or the selection settles: offered the button at once, then what loom says of where it came from in the source, which adds the acts that file on it. */
 	async function selected(e?: PointerEvent): Promise<void> {
 		if (e && overlay.contains(e.target as Node)) return;
 		await new Promise((done) => setTimeout(done));
 		const sel = window.getSelection();
 		const text = sel?.toString() ?? '';
 		const v = shown;
-		if (!sel || sel.isCollapsed || !text.trim() || v === null || !geometry) return;
+		if (!sel || sel.isCollapsed || !text.trim()) return;
 		const range = sel.getRangeAt(0);
+		const view = scroller.getBoundingClientRect();
+		const dx = scroller.scrollLeft - view.left;
+		const dy = scroller.scrollTop - view.top;
+		const r = range.getBoundingClientRect();
+		const lines = [...range.getClientRects()].filter((q) => q.width > 1).map((q) => ({ left: q.left + dx, top: q.top + dy, width: q.width, height: q.height }));
+		const stands = { range, picked: null, top: r.top + dy, bottom: r.bottom + dy, lines };
+		if (note) {
+			const got = selectedIn(scroller);
+			const at = got && written(scroller, range);
+			if (!got) return;
+			held = hovered = composing = null;
+			const asked = (offered = { ...stands, ...(Array.isArray(at) ? { lines: boxesOf(pieces(scroller), at, scroller).map((q) => ({ left: q.left, top: q.top, width: q.right - q.left, height: q.bottom - q.top })) } : {}), v: '', page: 1, as: got.text, sel: { page: 1, x: 0, y: 0, text, box: [0, 0, 0, 0] }, ...(at === 'away' || !at ? { why: at ?? 'no-place' } : {}) });
+			if (asked.why) return;
+			const answer = await send('/api/selection', { document: tab.path, digest: (verbatim ? drawing.source : drawing.page) ?? '', at });
+			const picked = answer.ok ? (answer.body as unknown as Picked) : null;
+			if (offered === asked) offered = { ...asked, v: picked?.v ?? '', picked, ...(picked ? {} : { why: answer.body.error ?? '' }) };
+			return;
+		}
+		if (v === null || !geometry) return;
 		const page = range.startContainer.parentElement?.closest<HTMLElement>('.page');
 		if (!page || !scroller.contains(page) || !page.querySelector('.textLayer')?.contains(range.startContainer)) return;
 		const n = Number(page.dataset.page);
 		const at = page.getBoundingClientRect();
-		const r = range.getBoundingClientRect();
 		const scale = geometry.scale;
 		const x = ((r.left + r.right) / 2 - at.left) / scale;
 		const y = geometry.pages[n - 1].points[1] - ((r.top + r.bottom) / 2 - at.top) / scale;
-		const view = scroller.getBoundingClientRect();
-		const dx = scroller.scrollLeft - view.left;
-		const dy = scroller.scrollTop - view.top;
-		const lines = [...range.getClientRects()].filter((q) => q.width > 1).map((q) => ({ left: q.left + dx, top: q.top + dy, width: q.width, height: q.height }));
 		const foot = geometry.pages[n - 1].points[1];
 		const box: Selected['box'] = [(r.left - at.left) / scale, foot - (r.bottom - at.top) / scale, (r.right - at.left) / scale, foot - (r.top - at.top) / scale];
 		held = hovered = null;
 		composing = null;
-		const asked = (offered = { v, range, picked: null, page: n, top: r.top + dy, bottom: r.bottom + dy, lines, sel: { page: n, x, y, text, box: box.map((v) => Math.round(v * 10) / 10) as Selected['box'] } });
+		const asked = (offered = { ...stands, v, page: n, sel: { page: n, x, y, text, box: box.map((v) => Math.round(v * 10) / 10) as Selected['box'] } });
 		const answer = await send('/api/selection', { document: tab.path, v, page: n, x, y, text });
 		if (answer.ok && v === shown && offered === asked) offered = { ...asked, picked: answer.body as unknown as Picked };
 	}
 
-	/** Words selected on a file's page or source (`within`, of `file`), once the pointer is up, are offered Quote. */
+	/** Words selected on a `.tex` file's source (`within`, of `file`), once the pointer is up, are offered Quote. */
 	function selectedOn(within: HTMLElement, file: string | null): void {
 		setTimeout(() => {
 			const got = selectedIn(within);
@@ -594,7 +653,7 @@
 			const node = sel.getRangeAt(0).commonAncestorContainer;
 			const text = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.text');
 			if (scroller?.contains(node)) void selected();
-			else if (text) selectedOn(text, text.querySelector('.source') ? sourceFile : tab.path);
+			else if (text) selectedOn(text, sourceFile);
 		};
 		const changed = () => {
 			const t = getSelection()?.toString() ?? '';
@@ -623,15 +682,16 @@
 		offered = null;
 	}
 
-	/** What the menu at words on the PDF offers before Quote, where they are, and its button's hover card. */
+	/** What the menu at words on the PDF or a note offers before Quote, where they are, and its button's hover card. */
 	const offer = $derived.by(() => {
 		const p = offered?.picked;
 		const r = results.find((x) => x.id === p?.result);
 		const head = p?.head || r?.printed || '';
 		const at = r?.labels.length ? { link: `loom:${r.labels[0]}`, name: head } : { link: `/${tab.path}`, name: head || tab.path };
 		// the words as their LaTeX where loom mapped them, else as the PDF prints them
-		const text = p?.quote || unhyphenated(offered?.sel.text ?? '');
-		if (!p) return { acts: [], at, text, hint: words.selection.unmapped };
+		const text = p?.quote || offered?.as || unhyphenated(offered?.sel.text ?? '');
+		if (note) at.name = tab.path.split('/').pop() ?? tab.path;
+		if (!p) return { acts: [], at, text, hint: offered?.why === undefined ? words.selection.unmapped : words.selection.nowhere(offered.why) };
 		if (p.result === null && p.paragraph == null) return { acts: [], at, text, hint: words.selection.noSource };
 		const acts: Act[] = [
 			{ label: words.records.comment, hint: words.records.commentHint, run: () => compose('comment') },
@@ -646,13 +706,13 @@
 		void scrolled;
 		if (!on) return;
 		const edges = kind === 'document' && !verbatim && ui.view === 'docs' ? untrack(() => pages?.view()) : null;
-		const marked = ui.view === 'docs' && passage && passage.file === (verbatim ? sourceFile : tab.path) ? passage : null;
-		tell({ view: ui.view, opened: tab.path, verbatim, v: shown, top: edges?.top ?? null, bottom: edges?.bottom ?? null, selection: edges ? ((composing ?? offered)?.sel ?? null) : null, passage: marked });
+		const selected = ui.view === 'docs' && passage && passage.file === (verbatim ? sourceFile : tab.path) ? passage : null;
+		tell({ view: ui.view, opened: tab.path, verbatim, v: shown, top: edges?.top ?? null, bottom: edges?.bottom ?? null, selection: edges ? ((composing ?? offered)?.sel ?? null) : null, passage: selected });
 	});
 
 	/** A click on a mark, or on a Lean glyph in the margin, holds its card; a click elsewhere on the pages lets it go. */
 	function clicked(e: MouseEvent): void {
-		if (overlay.contains(e.target as Node) || !window.getSelection()?.isCollapsed) return;
+		if (overlay.contains(e.target as Node) || !window.getSelection()?.isCollapsed || (note && (e.target as Element).closest('a, input, button'))) return;
 		clearTimeout(hovering);
 		held = pointedAt(e as PointerEvent);
 		hovered = null;
@@ -673,7 +733,7 @@
 		const seen = r && r.bottom > scroller.scrollTop && r.top < scroller.scrollTop + scroller.clientHeight;
 		let i = from && (held || seen) ? order.indexOf(from) : -1;
 		if (i < 0) {
-			const here = pages?.here() ?? { page: 1, y: Infinity };
+			const here = note ? { page: 1, y: -scroller.scrollTop } : (pages?.here() ?? { page: 1, y: Infinity });
 			const firsts = order.map((id) => marks.find((m) => m.id === id)!);
 			const below = firsts.findIndex((m) => m.page > here.page || (m.page === here.page && m.top <= here.y));
 			i = by > 0 ? (below < 0 ? order.length : below) - 1 : below < 0 ? order.length : below;
@@ -681,13 +741,14 @@
 		const id = order[(i + by + order.length) % order.length];
 		const record = recs?.comments.find((n) => n.id === id) ?? recs?.suggestions.find((s) => s.id === id);
 		const at = record && anchorOf(record, outlined);
-		if (at) pages?.goTo(at.page, at.y + 40);
+		if (at && note) scroller.scrollTop = -at.y - 40;
+		else if (at) pages?.goTo(at.page, at.y + 40);
 		hovered = null;
 		held = id;
 	}
 
-	/** What a request says of the words `p`, selected on the PDF `v`: what they stand in there, and what finds them again in a PDF that replaced it (`chosen`). */
-	function chosenOn(v: number, p: Picked): object {
+	/** What a request says of the words `p`, selected on the PDF, or the text of a note, `v`: what they stand in there, and what finds them again in a PDF that replaced it (`chosen`). */
+	function chosenOn(v: number | string, p: Picked): object {
 		return { document: tab.path, v, result: p.result, proof: p.proof ?? null, paragraph: p.paragraph ?? null, chosen: p.chosen };
 	}
 
@@ -879,7 +940,7 @@
 			remember,
 			commands: {
 				...(at ? { pageUp: () => page(-1), pageDown: () => page(1), page: () => bar?.focusPage(), zoomIn: () => zoom(1), zoomOut: () => zoom(-1), fit: () => ui.setZoom(null) } : {}),
-				...(paper || together ? { marks: () => ui.showMarks(!ui.marks), next: () => step(1), previous: () => step(-1) } : {}),
+				...(marked ? { marks: () => ui.showMarks(!ui.marks), next: () => step(1), previous: () => step(-1) } : {}),
 				...((paper && pending) || kind === 'review' ? { copy: toggleCopy } : {}),
 				...(kind === 'review' && paneWidth >= BESIDE ? { beside: () => ui.setBeside(!ui.beside) } : {})
 			}
@@ -986,6 +1047,7 @@
 					onredo={() => act(id, '/api/redo', null)}
 					onreply={(text) => reply(id, text)}
 					onunreply={(n) => unreply(id, n)}
+					{note}
 					onpreview={() => {
 						previewing = previewing === id ? null : id;
 						if (previewing) void ensureCopy();
@@ -1023,6 +1085,16 @@
 	</div>
 {/snippet}
 
+<!-- a note's marks, under what stands over it -->
+{#snippet laid()}
+	<div class="laid">
+		{#each marksOf(drawn, outlined, shared.settings.variants) as m, i (i)}
+			<div class="mark {m.kind} look-{m.look.style}" data-record={m.id} style={`${vars(m.look)}; left:${m.left}px; top:${-m.top}px; width:${m.right - m.left}px; height:${m.top - m.bottom}px`}></div>
+		{/each}
+	</div>
+	{@render standing()}
+{/snippet}
+
 <div class="one" class:off={!on} inert={!on} data-tab={tab.path}>
 	<header>
 		<span class="what">
@@ -1033,7 +1105,7 @@
 		<ReaderBar
 			bind:this={bar}
 			view={barView}
-			steps={paper || kind === 'review' ? { at: held ? order.indexOf(held) + 1 : 0, count: order.length, off: !paper && !together } : null}
+			steps={marked || kind === 'review' ? { at: held ? order.indexOf(held) + 1 : 0, count: order.length, off: !marked } : null}
 			copy={kind === 'review' ? 'on' : paper ? (showing ? 'busy' : pending ? 'off' : 'none') : null}
 			beside={(paper || kind === 'review') && paneWidth >= BESIDE ? kind === 'review' : null}
 			onpage={(n) => onScreen?.pdf?.goToPage(n)}
@@ -1045,7 +1117,8 @@
 				{verbatim}
 				rendered={kind === 'source' ? words.view.sourceOnly : unrendered ? words.page.noEmacs : ''}
 				keys={`${describe(ui.leader)} ${KEYS.view}`}
-				marks={paper || together ? `${describe(ui.leader)} ${KEYS.marks}` : null}
+				{note}
+				marks={marked ? `${describe(ui.leader)} ${KEYS.marks}` : null}
 				onchoose={(v) => {
 					paperAgain();
 					void tick().then(() => toggle(v));
@@ -1080,7 +1153,7 @@
 		{/if}
 		{#if kind === 'pdf' || kind === 'review'}<div class="reader file" data-file={kind === 'pdf' ? tab.path : ''} bind:this={layer}></div>{/if}
 		{#if kind === 'markup'}
-				<div class="text" class:under={verbatim} role="presentation" onpointerup={(e) => selectedOn(e.currentTarget, tab.path)}>
+				<div class="reader text" class:under={verbatim} class:unmarked={!ui.marks} role="presentation" onpointerup={(e) => void selected(e)} onclick={clicked} onpointermove={pointed} onpointerleave={leave}>
 					<Page
 						bind:this={pageView}
 						path={tab.path}
@@ -1092,13 +1165,20 @@
 						onfollow={follow}
 						onresult={toResult}
 						onselect={(p) => (passage = p)}
+						ondrawn={(page) => (drawing = { ...drawing, page })}
 						linked={noted.linkedFrom(tab.path)}
-					/>
+					>
+						{#if !verbatim}{@render laid()}{/if}
+					</Page>
 				</div>
 		{/if}
 		{#if verbatim}
 			{#key sourceFile}
-				<div class="text" role="presentation" onpointerup={(e) => selectedOn(e.currentTarget, sourceFile)}><Source bind:this={sourceView} path={sourceFile} version={now?.pages ?? 0} onselect={(p) => (passage = p)} /></div>
+				<div class="reader text" class:unmarked={!ui.marks} role="presentation" onpointerup={(e) => (note ? void selected(e) : selectedOn(e.currentTarget, sourceFile))} onclick={(e) => note && clicked(e)} onpointermove={(e) => note && pointed(e)} onpointerleave={() => note && leave()}>
+					<Source bind:this={sourceView} path={sourceFile} version={now?.pages ?? 0} onselect={(p) => (passage = p)} ondrawn={(source) => (drawing = { ...drawing, source })}>
+						{#if note}{@render laid()}{/if}
+					</Source>
+				</div>
 			{/key}
 		{/if}
 		{#if (kind === 'pdf' || kind === 'review') && unreadable}
@@ -1166,13 +1246,6 @@
 		background: var(--paper);
 		border-bottom: 1px solid var(--rule);
 	}
-	.text {
-		position: absolute;
-		inset: 0;
-	}
-	.text.under {
-		visibility: hidden;
-	}
 	.status[data-tone='failed'] {
 		color: var(--state-incomplete);
 	}
@@ -1210,6 +1283,11 @@
 	}
 	.reader.under {
 		visibility: hidden;
+	}
+	.laid {
+		position: absolute;
+		top: 0;
+		left: 0;
 	}
 	/* a result's outline, unseen at rest: it flashes once ⌘K lands on it (`found`), and holds that look while its Lean's card is open (`open`) */
 	.reader :global(.outline) {

@@ -1,6 +1,6 @@
 <script lang="ts">
-	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in its document (`onresult`), its hover card naming the head printed there now, or, where several documents hold the label and the person has none of them open to settle it, each of those, one within the page scrolls to its anchor, one to the web opens in a new tab. Words selected on it are said with the lines of the file they stand on (`onselect`). Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. A checkbox of the file is checked and unchecked by a click, which loom writes into the file at once, one click after another; one it does not write, the file having changed, says so over the page, which shows the file as it stands. Read again whenever the quilt's markup is saved (`version`) or a document is opened, closed or compiled (`open`, `printed`), keeping the line at the view's place, or, where only its boxes changed, moving nothing. A file that does not render says why (`onread`), and Docs shows its source.
-	import { tick } from 'svelte';
+	// A Markdown or Org file's page (Rendered), as `loom serve` rebuilt it from its allowlist, its mathematics typeset by MathJax; each block marked with its line, so Rendered and Verbatim scroll to one place. A link into the quilt opens its file in Docs (`onfollow`), one to a result by its label (`loom:LABEL`) shows it in its document (`onresult`), its hover card naming the head printed there now, or, where several documents hold the label and the person has none of them open to settle it, each of those, one within the page scrolls to its anchor, one to the web opens in a new tab. Words selected on it are said with the lines of the file they stand on (`onselect`). Under the page stand the notes that link to it (`linked`), each opening as a link into the quilt does. A checkbox of the file is checked and unchecked by a click, which loom writes into the file at once, one click after another; one it does not write, the file having changed, says so over the page, which shows the file as it stands. Read again whenever the quilt's markup is saved (`version`) or a document is opened, closed or compiled (`open`, `printed`), keeping the line at the view's place, or, where only its boxes changed, moving nothing. What marks the page and stands over it scrolls with it (`children`), told which text is drawn (`ondrawn`). A file that does not render says why (`onread`), and Docs shows its source.
+	import { tick, type Snippet } from 'svelte';
 	import { page, send, type Note, type Page } from './api';
 	import { settled as meant } from './documents';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -19,7 +19,9 @@
 		onfollow = () => {},
 		onresult = () => {},
 		onselect = () => {},
-		linked = []
+		ondrawn = () => {},
+		linked = [],
+		children
 	}: {
 		path: string;
 		version?: number;
@@ -34,7 +36,10 @@
 		onresult?: (label: string, holders: [string, string][]) => void;
 		/** The words selected on the page, with the lines of the file they stand on; null once none are. */
 		onselect?: (p: Passage | null) => void;
+		/** The digest of the text the page on screen is drawn from, each time it changes. */
+		ondrawn?: (digest: string) => void;
 		linked?: Note[];
+		children?: Snippet;
 	} = $props();
 	let scroller: HTMLDivElement;
 	let body: HTMLDivElement;
@@ -75,7 +80,7 @@
 				digest = got.digest ?? '';
 				labels = got.labels ?? {};
 				if (got.html === null) return;
-				if (settled && unchecked(got.html) === shown) return check(got.html);
+				if (settled && unchecked(got.html) === shown) return (check(got.html), ondrawn(digest));
 				settled = false;
 				shown = unchecked(got.html);
 				// a line asked for and not yet scrolled to, as when a save read the page again while it was first typeset, wins over the view's place, unless the person scrolled meanwhile; a page at its top stays there
@@ -100,6 +105,7 @@
 					cards.push(hovercard(box, { text: box.indeterminate ? words.page.half : words.page.away, delay: QUICK }));
 				}
 				drawn = true;
+				ondrawn(digest);
 				await tick();
 				// the person scrolling while the formulas are typeset keeps the place they scrolled to
 				still = scroller.scrollTop;
@@ -149,7 +155,7 @@
 		clicks++;
 		writing = writing.then(async () => {
 			const got = await send('/api/box', { path: file, digest, line, checked });
-			if (got.ok) digest = String(got.body.digest);
+			if (got.ok) ondrawn((digest = String(got.body.digest)));
 			else {
 				box.checked = !checked;
 				unwritten = !got.status ? words.page.boxUnanswered : got.body.error === 'changed' ? words.page.boxChanged(file) : words.page.boxRefused(got.body.message ?? '');
@@ -164,6 +170,7 @@
 	}
 
 	function click(e: MouseEvent): void {
+		if (!body.contains(e.target as Node)) return;
 		if (e.target instanceof HTMLInputElement) {
 			if (!e.target.dataset.box) return e.preventDefault();
 			unwritten = '';
@@ -203,6 +210,7 @@
 		</section>
 	{/if}
 	<div class="room"></div>
+	{@render children?.()}
 </div>
 {#if unwritten}
 	<p class="unwritten" role="alert"><span>{unwritten}</span><button class="icon-button" aria-label={words.page.dismiss} onclick={() => (unwritten = '')}><Icon name="close" /></button></p>

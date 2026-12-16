@@ -1,10 +1,10 @@
 <script lang="ts">
-	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes, or a scan of the person's folder of PDFs ends (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it, and so does a document chosen there, where the quilt has more than one with something in it, when each row says which it stands in; under it, how many records stand on a document no compile here has placed, or on a name no document has now. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
+	// Review: one list of what waits for the person's decision, in the paper's order, read again whenever a log, the PDF or a save changes, or a scan of the person's folder of PDFs ends (`/api/waiting`); or, from the column's foot, what they decided in the last seven days. A sentence atop it, which stays in view, states the whole; the queue chosen in the column narrows it, and so does a document chosen there, where the quilt has more than one with something in it, when each row says which it stands in, as one on a Markdown or Org file always does; under it, how many records stand on a document no compile here has placed, or on a name no document has now. Each item opens in place, and is decided where it stands by a POST from this page. Rows never move under the pointer: a list read while it is over them waits until it leaves, marking each row the logs have moved on from meanwhile, which then offers nothing; a row acted on stays between the neighbours it had on screen, saying what was done, with the act that takes it back where the pointer is, until Review is left; an undone Keep stays so until the compile that places it again, and an edit left for an agent or taken back shows the task or the edit at once. The sentence atop it wraps where the pane is narrow and stands two lines tall, so no count it gives moves the rows. j and k move between rows.
 	import { tick, untrack } from 'svelte';
 	import { send, waiting, type Answer, type Item, type Reply, type State, type Waiting } from './api';
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
-	import { named } from './documents';
+	import { isNote, named } from './documents';
 	import { scan } from './scan.svelte';
 	import { ui } from './ui.svelte';
 	import { QUEUES, review as words, type Queue } from './words/review';
@@ -200,8 +200,8 @@
 				moved={moved[item.id] ?? null}
 				busy={busy === item.id}
 				refused={refused[item.id] || null}
-				paper={several && item.document ? titles[item.document] : ''}
-				names={list?.pdfs[item.document]?.printed}
+				paper={item.document && (several || isNote(item.document)) ? titles[item.document] : ''}
+				names={isNote(item.document) ? { note: true } : list?.pdfs[item.document]?.printed}
 				ontoggle={() => void toggle(item)}
 				onact={(what) => void act(item, what)}
 				onreply={async (said) => ((await act(item, 'reply', said))?.reply as Reply | undefined) ?? null}

@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The button at selected words, against a stand-in for `loom serve` (`stand-in.ts`): a selection shows it alone, a click opens its menu, which offers what works where the words are (Comment, Suggest, New note and Quote on the PDF; Quote alone on a file's page or source, its hover card saying why), each act doing what it says; neither the button nor an act ends the selection, and Escape closes the menu.
+// The button at selected words, against a stand-in for `loom serve` (`stand-in.ts`): a selection shows it alone, a click opens its menu, which offers what works where the words are (Comment, Suggest, New note and Quote on the PDF; Quote alone on a file's page where loom cannot place them, its hover card saying why), each act doing what it says; neither the button nor an act ends the selection, and Escape closes the menu.
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 800 } });
 
@@ -206,8 +206,8 @@ test('the menu offers only what works: no Suggest where the words stand for the 
 });
 
 for (const view of ['Rendered', 'Verbatim']) {
-	test(`on a note’s page (${view}) the button is Quote itself, its hover card saying why, and copies at a click with a link back to the note`, async ({ page }) => {
-		const sent = await stand(page);
+	test(`on a note’s words loom cannot place (${view}) the menu offers Quote alone, its hover card saying why, and copies them with a link back to the note`, async ({ page }) => {
+		const sent = await stand(page, null);
 		await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: '▸ notes' }).click();
 		await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'a.md' }).click();
 		await expect(page.locator('.rendered')).toContainText('Even cycles');
@@ -218,14 +218,15 @@ for (const view of ['Rendered', 'Verbatim']) {
 		const within = view === 'Rendered' ? '.rendered' : '.source';
 		await expect(page.locator(within).getByText('Even cycles meet')).toBeVisible();
 		await select(page, within, 'Even cycles');
-		const quote = page.getByRole('button', { name: 'Quote the selected words' });
-		await quote.hover();
-		await expect(page.getByRole('tooltip')).toHaveText('Quote: copy the words with a link back. Comments and notes start on the PDF.');
-		await quote.click();
-		await expect(menu(page)).toHaveCount(0);
+		await button(page).hover();
+		await expect(page.getByRole('tooltip')).toContainText('nothing is filed on them');
+		await button(page).click();
+		await expect(menu(page).getByRole('menuitem')).toHaveText(['Quote']);
+		await menu(page).getByRole('menuitem', { name: 'Quote' }).click();
 		await expect(page.getByRole('status')).toHaveText('Copied, with a link back');
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('> Even cycles\n\n— [a.md](/notes/a.md)\n');
 		expect(await selected(page)).toBe('Even cycles');
-		expect(sent['/api/selection']).toBeUndefined();
+		// this page marks no place of its words, and a source always does
+		expect(sent['/api/selection']).toEqual(view === 'Rendered' ? undefined : [{ document: 'notes/a.md', digest: '', at: [5, 16] }]);
 	});
 }

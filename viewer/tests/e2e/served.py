@@ -46,6 +46,7 @@ shutil.copy(HERE / "probe.html", viewer / "probe.html")
 quilt = scratch / "quilt"
 (quilt / "notes").mkdir(parents=True)
 (quilt / "notes/a.md").write_text("# A note\n\nIts formula is $x^2 + y^2$.\n", encoding="utf-8")
+(quilt / "quilt.toml").touch()  # so an agent's commands run in it know it for a quilt (`filed.e2e.ts`)
 (quilt / "plan.pdf").write_bytes(pdf(["one", "two"]))
 
 from loom.cli import AGENT_MARKERS, main  # noqa: E402 -- after HOME and the XDG folders are the scratch ones

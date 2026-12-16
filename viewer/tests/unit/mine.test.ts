@@ -12,7 +12,7 @@ describe('the person’s settings', () => {
 	});
 
 	it('set the theme on <html> only where it is not Auto, and dark pages only where the dark theme shows', () => {
-		expect(attributes(DEFAULTS.appearance, false)).toEqual({ 'data-theme': null, 'data-face': 'serif', 'data-size': 'medium', 'data-width': 'medium', 'data-pages': null });
+		expect(attributes(DEFAULTS.appearance, false)).toEqual({ 'data-theme': null, 'data-face': 'serif', 'data-size': 'medium', 'data-width': 'medium', 'data-pages': null, 'data-dark': null });
 		const dark = { ...DEFAULTS.appearance, theme: 'dark' as const, dark_pages: true };
 		expect(attributes(dark, true)['data-pages']).toBe('dark');
 		expect(attributes({ ...dark, theme: 'light' }, false)['data-pages']).toBeNull();

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`), the thread alone scrolling where the card meets its height (`--tall`), so its head and acts stay in view. The preview opens under the acts, so they stay where they are; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
+	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. On a Markdown or Org file (`note`) there is no Preview. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`), the thread alone scrolling where the card meets its height (`--tall`), so its head and acts stay in view. The preview opens under the acts, so they stay where they are; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
 	import type { Snippet } from 'svelte';
 	import type { Comment, Reply, Suggestion } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
@@ -23,6 +23,7 @@
 		refused = null,
 		busy = false,
 		previewing = false,
+		note = false,
 		preview,
 		style,
 		onheight,
@@ -48,6 +49,8 @@
 		refused?: string | null;
 		busy?: boolean;
 		previewing?: boolean;
+		/** Whether it stands on a Markdown or Org file, which has no review copy to preview it in. */
+		note?: boolean;
 		/** How the suggestion prints, drawn under its words while `previewing`. */
 		preview?: Snippet;
 		style: string;
@@ -70,6 +73,7 @@
 		/** Where its buttons' hover cards open: away from the words it is about, `above` where it stands over them. */
 		place?: Placement;
 	} = $props();
+	const cut = (tex: string) => fragment(tex, note ? false : undefined);
 	let height = $state(0);
 	/** Whether the pointer rests on the card, while which its thread waits. */
 	let inside = $state(false);
@@ -130,13 +134,13 @@
 	{@const stale = !done && suggestion.state === 'stale'}
 	<div class="card suggestion" class:stale role="dialog" tabindex="-1" aria-label={words.card} data-record={suggestion.id} {style} bind:clientHeight={height} onpointerenter={enter} onpointerleave={leave}>
 		{@render head('suggestion', suggestion.variant, who(suggestion.by, suggestion.name))}
-		<p class="edit"><Tex html={changed(fragment(suggestion.old), fragment(suggestion.new), names(), 6)} /></p>
+		<p class="edit"><Tex html={changed(cut(suggestion.old), cut(suggestion.new), names(), 6)} /></p>
 		{#if suggestion.body}<p class="why"><Tex tex={suggestion.body} /></p>{/if}
 		{#if refused}<p class="refused">{refused}</p>{/if}
-		{#if stale}<p class="said">{suggestion.made ? words.made : suggestion.task ? words.asked : words.stale}</p>{/if}
+		{#if stale}<p class="said">{suggestion.made ? words.made : suggestion.task ? words.asked : note ? words.staleNote : words.stale}</p>{/if}
 		<div class="actions">
 			{#if done === 'undone'}
-				<span class="said">{words.undone}</span>
+				<span class="said">{note ? words.undoneNote : words.undone}</span>
 			{:else if done}
 				<span class="said">{done === 'kept' ? words.kept : words.discarded}</span>
 				{#if done === 'kept'}{@render act(words.undo, words.undoHint, onundo)}{:else}{@render act(words.reopen, words.reopenHint, onreopen)}{/if}
@@ -145,7 +149,7 @@
 				{#if !suggestion.task && !suggestion.made}{@render act(words.redo, words.redoHint, onredo)}{/if}
 				{@render act(words.discard, words.discardHint, ondiscard)}
 			{:else}
-				<span class="lead"><button class="quiet" aria-pressed={previewing} use:hovercard={{ text: docs.preview.hint, place, delay: QUICK }} onclick={onpreview}>{docs.preview.show}</button>{@render reply(suggestion.id)}</span>
+				<span class="lead">{#if !note}<button class="quiet" aria-pressed={previewing} use:hovercard={{ text: docs.preview.hint, place, delay: QUICK }} onclick={onpreview}>{docs.preview.show}</button>{/if}{@render reply(suggestion.id)}</span>
 				{@render act(words.discard, words.discardHint, ondiscard)}
 				{@render act(words.keep, words.keepHint, onkeep, true)}
 			{/if}

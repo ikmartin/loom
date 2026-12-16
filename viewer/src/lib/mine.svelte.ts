@@ -40,9 +40,9 @@ export function over<S extends Changes>(base: S, changes: Changes): S {
 	return out as S;
 }
 
-/** The attributes on <html> the stylesheet keys off; the theme's is left off for Auto, so the computer's setting holds, and the pages turn dark only where the dark theme shows (`dark`, whether it does). */
+/** The attributes on <html> the stylesheet keys off; the theme's is left off for Auto, so the computer's setting holds, the pages turn dark only where the dark theme shows (`dark`, whether it does), and the marks on a Markdown or Org file's page always then. */
 export function attributes(a: Settings['appearance'], dark: boolean): Record<string, string | null> {
-	return { 'data-theme': a.theme === 'auto' ? null : a.theme, 'data-face': a.typeface, 'data-size': a.size, 'data-width': a.width, 'data-pages': a.dark_pages && dark ? 'dark' : null };
+	return { 'data-theme': a.theme === 'auto' ? null : a.theme, 'data-face': a.typeface, 'data-size': a.size, 'data-width': a.width, 'data-pages': a.dark_pages && dark ? 'dark' : null, 'data-dark': dark ? '' : null };
 }
 
 class Mine {

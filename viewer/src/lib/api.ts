@@ -103,10 +103,10 @@ export async function page(path: string, open: string[] = [], get: typeof fetch 
 }
 
 /** The quilt's markup or `.tex` file `path` as it stands. */
-export async function source(path: string, get: typeof fetch = fetch): Promise<string> {
+export async function source(path: string, get: typeof fetch = fetch): Promise<{ text: string; digest: string }> {
 	const res = await get(`/api/source?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
 	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
-	return res.text();
+	return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(await res.arrayBuffer()), digest: res.headers.get('X-Loom-Digest') ?? '' };
 }
 
 /** The `.tex` file and line SyncTeX gives at height `y` (PDF points from the foot) of `page` of `document`'s PDF; null where it does not say. */
@@ -150,8 +150,8 @@ export type Box = [number, number, number, number, number];
 /** One reply in a record's flat thread: who wrote it (`by`, and the person's `name` beside it where they had given one), when, its words, and its place among the record's replies, those taken back counted (`n`), which names it to take it back. */
 export type Reply = { by: string; name?: string; time: string; body: string; n: number };
 
-/** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), the variant it carries by its id ('' for none), its `thread` of replies, oldest first, with the task left for an agent to answer the person's last (`answering`, null for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print. */
-type Spot = { id: string; by: string; name?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
+/** A record as `/api/records` gives it: who filed it (`by`, and the person's `name` beside it where they had given one), the variant it carries by its id ('' for none), its `thread` of replies, oldest first, with the task left for an agent to answer the person's last (`answering`, null for none), `state` (`placed`, `whole`, `stale`, `removed`, `ambiguous`, `kept`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (null for prose), its span in its source, the source standing there now, where what it stands on begins on the page (`at`), and where its words print; on a Markdown or Org file, where nothing prints, the characters of the file its block and its words stand at (`block`, `place`), null where they stand nowhere now. */
+type Spot = { block?: [number, number] | null; place?: [number, number] | null; id: string; by: string; name?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
 export type Comment = Spot & { quote: string };
 /** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
 export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };
@@ -165,11 +165,11 @@ export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' 
 export type Used = { head: string; text: string };
 
 /** `/api/records`: the document's comments and suggestions on one PDF, and each result whose `\lean` names its Lean. */
-export type Records = { comments: Comment[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[] };
+export type Records = { comments: Comment[]; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[]; digest?: string };
 
-/** The records of PDF `version` of `document`; throws once a newer compile has replaced it. */
-export async function records(document: string, version: number, get: typeof fetch = fetch): Promise<Records> {
-	const res = await get(`/api/records?${about(document, { v: version })}`, { cache: 'no-store' });
+/** The records of PDF `version` of `document`, throwing once a newer compile has replaced it; or, with no version, those of a Markdown or Org file as it stands, its `digest` saying of which text. */
+export async function records(document: string, version: number | null = null, get: typeof fetch = fetch): Promise<Records> {
+	const res = await get(`/api/records?${about(document, version === null ? {} : { v: version })}`, { cache: 'no-store' });
 	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
 	return (await res.json()) as Records;
 }
@@ -239,8 +239,8 @@ export async function waiting(get: typeof fetch = fetch): Promise<Waiting> {
 	return (await res.json()) as Waiting;
 }
 
-/** `/api/selection`: where a selection came from: a result by its id, with the index of its proof where the words are in one, or a paragraph of prose by its index (all null for words no source holds, as a running head); how the filing box names it (`head`); the span of its source and that source (`quote`, '' for it whole), and whether a display was taken whole. */
-export type Picked = { result: number | null; proof?: number | null; paragraph?: number | null; head?: string; span: [number, number] | null; quote: string; display: boolean; chosen?: object };
+/** `/api/selection`: where a selection came from: a result by its id, with the index of its proof where the words are in one, or a paragraph of prose by its index (all null for words no source holds, as a running head), and, on a Markdown or Org file, the version of the text it read (`v`); how the filing box names it (`head`); the span of its source and that source (`quote`, '' for it whole), and whether a display was taken whole. */
+export type Picked = { result: number | null; proof?: number | null; paragraph?: number | null; head?: string; span: [number, number] | null; quote: string; display: boolean; chosen?: object; v?: string };
 
 /** What `loom serve` answered a POST: `ok` when it did what was asked, and its JSON; status 0 where the request failed. */
 export type Answer = { ok: boolean; status: number; body: { error?: string; message?: string } & Record<string, unknown> };
