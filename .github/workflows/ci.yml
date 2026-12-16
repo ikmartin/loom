@@ -82,6 +82,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: uv, which runs the real loom serve for the end-to-end tests of its headers
         uses: astral-sh/setup-uv@v5
+      - name: Emacs, for the end-to-end tests on Org notes
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emacs-nox
       - run: npm run test:e2e
 
   hardwrap:
