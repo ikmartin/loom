@@ -49,8 +49,11 @@ test('a text file of any name opens as its source, and one that is not text is g
 	await expect(source(page).locator('.line')).toHaveText(['1 ']);
 
 	await expect(file(page, 'out.o')).toHaveCount(0);
-	await page.locator('.file.inert', { hasText: 'out.o' }).hover();
-	await expect(page.getByRole('tooltip')).toHaveText('Loom can’t show out.o: it isn’t text.');
+	// the folders of tests that run beside this one move the row from under the pointer
+	await expect(async () => {
+		await page.locator('.file.inert', { hasText: 'out.o' }).hover();
+		await expect(page.getByRole('tooltip')).toHaveText('Loom can’t show out.o: it isn’t text.', { timeout: 1000 });
+	}).toPass();
 });
 
 test('of a long file, or a file of one long line, the beginning shows at once and the head says how much it is', async ({ page }) => {
@@ -128,6 +131,21 @@ test('a note’s link opens a text file at the line it names', async ({ page }) 
 	await page.getByRole('tab', { name: 'a.md' }).click();
 	await page.getByRole('link', { name: 'far' }).click();
 	await expect(page.locator('.one .status')).toHaveText('Showing the first 60 KB of 120 KB, which ends before line 500,000');
+});
+
+test('an image that can’t be shown says so, also where the code for PDFs comes after it', async ({ page }) => {
+	await course(page, { 'bad.png': 'no image' });
+	let late = 0;
+	await page.route('**/_app/immutable/**', async (route) => {
+		await new Promise((r) => setTimeout(r, 1000));
+		late++;
+		await route.continue();
+	});
+	await file(page, 'bad.png').click();
+	await expect(page.getByText('This image could not be shown.')).toBeVisible();
+	await expect.poll(() => late).toBeGreaterThan(0);
+	await page.waitForTimeout(500);
+	await expect(page.getByText('This image could not be shown.')).toBeVisible();
 });
 
 test('an image opens as itself, fitted to its tab, and follows a save; an SVG’s script and what it names elsewhere do nothing', async ({ page }) => {

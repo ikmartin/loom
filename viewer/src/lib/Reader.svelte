@@ -380,7 +380,8 @@
 	// a PDF of the quilt opens at the page a link names, else where its tab was last read, else at its first page; the review copy opens where the document stands, and beside it scrolls with it
 	$effect(() => {
 		const copied = kind === 'review' ? copy : null;
-		unreadable = false;
+		// an image's own events say whether it reads, which may come before the reader of PDFs does
+		if (kind !== 'image') unreadable = false;
 		const on = layer;
 		if (!reader || !on || !(copied || (kind === 'pdf' && pdfAtUrl))) return;
 		const opened = new reader(on, () => {}, { onreading: (v) => (fileView = v) });
