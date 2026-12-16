@@ -674,6 +674,8 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
     elif found:
         _say(f"{query!r} names {len(found)} sections or paragraphs of {document}", "Ask with a label or FILE:LINE")
     else:
+        if not named:
+            _headed(quilt, query)
         click.echo(resolving.refusal(query, named, document, folder, command), err=True)
         sys.exit(2)
     held = [u for u in units if u is not None]
@@ -822,10 +824,28 @@ def _aimed(quilt: Path, document: str | None, what: tuple[str, ...], command: st
     return _document(quilt, document, query, command, sure=False) or _nowhere(quilt, query, command)
 
 
+def _headed(quilt: Path, query: str) -> None:
+    """Refuse a WHAT that names nothing in a document but a heading of a Markdown or Org file, exit 2, naming the file for `--document`."""
+    from loom import blocks, files, resolve
+    from loom.texsource import Heading
+
+    held = []
+    for rel in filter(blocks.holds, sorted(files.shown(quilt))):
+        with contextlib.suppress(OSError, ValueError):
+            found = resolve.find_prose(blocks.prose((quilt / rel).read_text(encoding="utf-8"), rel), query)
+            held += [rel] if any(isinstance(x, Heading) for x in found) else []
+    if held:
+        _say(
+            f"{query!r} is a heading of {' and '.join(held)}, not of a document", f"Ask again with --document {held[0]}"
+        )
+
+
 def _nowhere(quilt: Path, query: str, command: str) -> NoReturn:
     """Say that a query names nothing in any document of the quilt, and exit 2."""
     from loom import documents, resolve
 
+    if command != "loom resolve":
+        _headed(quilt, query)
     found = documents.listed(quilt)
     if not found:
         raise click.UsageError(f"no .tex file in {quilt} begins a document")

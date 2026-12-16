@@ -189,6 +189,8 @@ def test_an_agent_files_on_a_note_by_a_heading_an_id_a_line_or_the_words_alone(t
         ("comment", *md, "--says", "y"): f"or --quote, words that stand once in {MD}",
         ("comment", MD, "--quote", "equal chance", "--says", "x"): f"Ask with --document {MD}, and leave WHAT out",
         ("suggest", MD, "--old", "equal chance", "--new", "x"): f"Ask with --document {MD}, and leave WHAT out",
+        ("comment", "The reflection principle", "--quote", "x", "--says", "x"): f"Ask again with --document {MD}",
+        ("suggest", "Statement", "--old", "x", "--new", "y"): f"Ask again with --document {ORG}",
         ("suggest", *md, "--old", "", "--new", "x"): "Give --old the words to replace",
         ("suggest", *md, "--old", "equal chance", "--new", "equal chance"): "Give --old the words to replace",
         ("comment", "--document", "plain.txt", "--quote", "x", "--says", "x"): "no .tex, Markdown or Org file",
