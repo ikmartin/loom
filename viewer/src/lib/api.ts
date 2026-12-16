@@ -33,7 +33,7 @@ export type Result = {
 	stop: Point | null;
 };
 
-/** A label that names no result, as TeX placed it: what a reference to it prints ('' for nothing), its number alone, the title of the heading it names (`note`), and where the view goes for it. */
+/** A place whose labels name no result, as TeX placed it: what a reference to it prints ('' for nothing), its number alone, the title of the heading it names (`note`), and where the view goes for it. */
 export type Labelled = Pick<Result, 'labels' | 'printed' | 'number' | 'note' | 'start'>;
 
 /** The text block in PDF points: the PDF page's height, the block's left edge and width, its top edge measured down from the page's, and its height. */

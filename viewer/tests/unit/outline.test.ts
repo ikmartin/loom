@@ -133,11 +133,22 @@ describe('finding a result', () => {
 		expect(ids('three', [labelled('three:steps', 'Section 9', '9')])).toEqual([4, 'three:steps']);
 	});
 
-	it('gives labels no more than half the list while results would fill it, and puts those that answer in part last', () => {
-		const many = Array.from({ length: 20 }, (_, i) => result(i + 1, `Lemma 1.${i + 1}`, [1, 500], null));
+	it('finds a title’s quotes and dashes as they are typed', () => {
+		const labels = [labelled('euler', 'Section 4', '4', 'Euler’s “sum” — a first–order term')];
+		for (const q of ['euler\'s "sum"', 'sum" - a', 'sum" --- a', 'first-order', 'first–order']) expect(ids(q, labels)).toEqual(['euler']);
+	});
+
+	it('gives labels that answer in part the rows results leave, or two where results would fill the list, and those that answer exactly up to half', () => {
+		const many = (n: number) => Array.from({ length: n }, (_, i) => result(i + 1, `Lemma 1.${i + 1}`, [1, 500], null));
 		const steps = Array.from({ length: 20 }, (_, i) => labelled(`step:${i}`, `Step 1.${i + 1}`, `1.${i + 1}`));
-		const got = find('1.', many, steps).map((r) => ('id' in r ? r.id : r.labels[0]));
-		expect(got).toEqual([1, 2, 3, 4, 'step:0', 'step:1', 'step:2', 'step:3']);
-		expect(find('step', many, steps)).toHaveLength(8);
+		const told = (q: string, n: number, labels: Labelled[]) => find(q, many(n), labels).map((r) => ('id' in r ? r.id : r.labels[0]));
+		expect(told('1.', 20, steps)).toEqual([1, 2, 3, 4, 5, 6, 'step:0', 'step:1']);
+		expect(told('1.', 7, steps)).toEqual([1, 2, 3, 4, 5, 6, 7, 'step:0']);
+		expect(told('1.', 5, steps)).toEqual([1, 2, 3, 4, 5, 'step:0', 'step:1', 'step:2']);
+		expect(told('step', 20, steps)).toHaveLength(8);
+		const same = Array.from({ length: 6 }, (_, i) => labelled(`eq:${i}`, '(1.1)', '1.1'));
+		expect(told('1.1', 20, [...steps, ...same])).toEqual([1, 'step:0', 'eq:0', 'eq:1', 'eq:2', 10, 11, 12]);
+		// seven results hold it and three labels answer exactly, so a label that only holds it has no row
+		expect(told('1.1', 15, [...steps.slice(9, 10), ...same.slice(0, 3)])).toEqual([1, 'eq:0', 'eq:1', 'eq:2', 10, 11, 12, 13]);
 	});
 });

@@ -33,6 +33,9 @@ _FLOATS = ("figure", "table", "algorithm", "listing")
 _WORD = re.compile(r"\b(?!(?i:[ivxlcdm]+) )[^\W\d_]{2,}(?= )")
 _MATH = re.compile(r"\$([^$]*)\$|\\\((.*?)\\\)")
 _COUNTED = re.compile(r"\\(?:arabic|alph|Alph|roman|Roman)\s*\{[^{}]*\}")
+#: What TeX sets for the characters a title writes otherwise; a formula's are its own.
+_SET = {"---": "—", "--": "–", "``": "“", "''": "”", "`": "‘", "'": "’", "\\&": "&", "\\%": "%", "\\#": "#", "\\_": "_"}
+_SETS = re.compile(r"\\\(.*?\\\)|" + "|".join(map(re.escape, _SET)))
 #: What a title holds that its words do not: a label, a note, and what hyperref puts in the bookmark in place of its first argument.
 _DROPPED = re.compile(
     r"\\(?:label|footnote|thanks)\s*\{[^{}]*\}|\\texorpdfstring\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*\{(?:[^{}]|\{[^{}]*\})*\}"
@@ -381,7 +384,7 @@ def read(path: Path) -> Report:
             r.name, r.number = written["name"], written["number"]
             r.note = r.note or (written["note"] or "")
     for s in sections.values():
-        s.title = _worded(s.title, labels)
+        s.title = _SETS.sub(lambda m: _SET.get(m[0], m[0]), _worded(s.title, labels))
     named = {key for r in results.values() for key in r.labels}
     spots = {k: _spot(said, labels, sections, places.get(k), k) for k, said in marks.items() if k not in named}
     synctex = next((p for p in (path.with_suffix(".synctex.gz"), path.with_suffix(".synctex")) if p.exists()), None)

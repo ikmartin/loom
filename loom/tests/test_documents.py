@@ -612,6 +612,10 @@ secnum|1|%s
 title|1|Walks in $\\Gamma $
 mark|0|section|sec:walks|||%s
 at|sec:walks|2|4736286|39465123
+mark|0|section|id-7|||%s
+at|id-7|2|4736286|39465123
+mark|0|section|below|||%s
+at|below|2|4736286|30000000
 section|2|./d.tex|12|section
 title|2|Notation
 mark|2|section|sec:star|||%s
@@ -631,7 +635,7 @@ def test_a_bare_link_to_any_label_shows_what_a_reference_prints_and_a_result_s_i
     root = drafts[0].root
     for q, n in zip(drafts, "35", strict=True):
         with Build(root, q.document).report.open("a") as report:
-            report.write(MARKS % (n, n, n))
+            report.write(MARKS % ((n,) * 5))
     drafts[0].edit("\\end{document}", "\\section{New}\\label{sec:new}\\label{step}\n\\end{document}")
     asked = ["sec:walks", "sec:star", "step", "eq:a", "tab", "sec:new", "new", "gone"]
     bare = "[[loom:%s]]" if suffix == ".org" else "<loom:%s>"
@@ -658,9 +662,11 @@ def test_a_bare_link_to_any_label_shows_what_a_reference_prints_and_a_result_s_i
 def test_the_report_gives_each_placed_label_that_names_no_result_with_what_it_prints_and_where(drafts: list[Quilt]) -> None:  # fmt: skip
     report = Build(drafts[0].root, "draft1.tex").report
     with report.open("a") as out:
-        out.write("page|52223713|4736286|30000000|4736286|42000000\n" + MARKS % (3, 3, 3))
-    found = {x["labels"][0]: x for x in serve.outlines(report)["labels"]}
-    assert list(found) == ["sec:walks", "sec:star", "step", "eq:a"]  # no table, which TeX placed on no page
+        out.write("page|52223713|4736286|30000000|4736286|42000000\n" + MARKS % ((3,) * 5))
+    placed = serve.outlines(report)["labels"]
+    # two labels of one heading are one place, the next one under it another; no table, which TeX placed on no page
+    assert [x["labels"] for x in placed] == [["sec:walks", "id-7"], ["below"], ["sec:star"], ["step"], ["eq:a"]]
+    found = {x["labels"][0]: x for x in placed if x["labels"] != ["below"]}
     assert [(x["printed"], x["number"], x["note"]) for x in found.values()] == [
         ("Section 3", "3", "Walks in \\(\\Gamma\\)"),
         ("Notation", "", ""),

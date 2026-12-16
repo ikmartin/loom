@@ -1,10 +1,10 @@
 <script lang="ts">
-	// A fragment of the paper's LaTeX as it reads (`tex.ts`), its formulas typeset by MathJax from source with the quilt's macros (`mathjax.ts`), its references and citations as the PDF prints them; until MathJax has run, the source shows, and a formula MathJax cannot set shows as its source, wrapped. A display wider than the text scrolls sideways inside it. Given a span, its words are marked, or struck through and followed by `insert`, wherever no formula is cut, and brought into view; given `html`, a change already marked (`changed`), that is shown.
+	// A fragment of the paper's LaTeX as it reads (`tex.ts`), its formulas typeset by MathJax from source with the quilt's macros (`mathjax.ts`), its references and citations as the PDF prints them; until MathJax has run, the source shows, and a formula MathJax cannot set shows as its source, wrapped. A display wider than the text scrolls sideways inside it. Given a span, its words are marked, or struck through and followed by `insert`, wherever no formula is cut, and brought into view; given `html`, as a change already marked (`changed`) is, that is shown. Where a formula cannot be set, or holds a macro MathJax does not know, whose name it draws in red, `instead`, if given, shows in place of the whole.
 	import { typeset } from './mathjax';
 	import { marked } from './tex';
 	import { namesHere } from './names';
 
-	let { tex = '', span = null, insert, html }: { tex?: string; span?: [number, number] | null; insert?: string; html?: string } = $props();
+	let { tex = '', span = null, insert, html, instead = '' }: { tex?: string; span?: [number, number] | null; insert?: string; html?: string; instead?: string } = $props();
 	let el: HTMLElement;
 	const names = namesHere();
 
@@ -12,6 +12,7 @@
 		el.innerHTML = html ?? marked(tex, span, insert, names());
 		void typeset(el)
 			.then(() => {
+				if (instead && (el.querySelector('[data-mml-node="merror"], [data-mml-node="mtext"][fill="red"]') || el.textContent?.includes('\\('))) el.textContent = instead;
 				for (const f of el.querySelectorAll('mjx-container:has([data-mml-node="merror"])')) {
 					const source = Object.assign(document.createElement('code'), { className: 'unset', textContent: f.getAttribute('data-tex') ?? f.textContent });
 					f.replaceWith(source);

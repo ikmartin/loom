@@ -242,7 +242,7 @@ export const docs = {
 			scheme: 'A link loom does not follow.',
 			'no-id': 'No note in this quilt has this id.',
 			'no-cite': 'No note in this quilt has this citation key.',
-			'no-label': 'No result of this quilt’s documents has this label, as loom last read them. A label loom suggested stands once you keep it.',
+			'no-label': 'Nothing in this quilt’s documents has this label, as loom last read them. A label loom suggested stands once you keep it.',
 			macro: 'A macro that runs code, which loom does not run.'
 		} as Record<string, string>
 	},
@@ -463,7 +463,7 @@ export const docs = {
 		whichLabel: 'which document',
 		which: (label: string) => `More than one document has the label ${label}. Show it in:`,
 		whichOne: (head: string, document: string) => `${document}: ${head}`,
-		unfound: (label: string, document: string) => `No result of ${document} has the label ${label}, as it last compiled.`
+		unfound: (label: string, document: string) => `Nothing in ${document} has the label ${label}, as it last compiled.`
 	},
 	/** The button at selected words, its menu and their hover cards: what the menu offers where the words are, and why less where it offers less. */
 	selection: {

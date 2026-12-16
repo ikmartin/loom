@@ -117,6 +117,21 @@ test('⌘K goes to a result of the document on screen, which the box names where
 	await expect(tab(page, 'v2.tex')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('the buttons that ask which document typeset a heading’s formula, and one whose formula cannot be set, or holds a macro loom does not know, has the label', async ({ page }) => {
+	await stand(page);
+	const html = '<p>See the lemma, or <a href="loom:sec" data-label="sec" title="sec">the section</a>.</p>';
+	const labels = { sec: [['v1.tex', 'Walks & 5% of \\(\\Gamma\\)'], ['v2.tex', 'Walks in \\(x^\\)'], ['v3.tex', 'Walks on \\(\\ours\\)']] };
+	await page.route('**/api/page?*', (route: Route) => route.fulfill({ json: { html, why: null, message: '', refused: [], labels } }));
+	await note(page);
+	await page.getByRole('link', { name: 'the section' }).click();
+	const choices = page.getByRole('group', { name: 'which document' }).locator('.choose');
+	await expect(choices.nth(0).locator('mjx-container svg').first()).toBeVisible();
+	await expect(choices.nth(0)).toContainText('v1.tex: Walks & 5% of');
+	await expect(choices.nth(0)).not.toContainText('\\(');
+	await expect(choices.nth(1)).toHaveText('v2.tex: sec');
+	await expect(choices.nth(2)).toHaveText('v3.tex: sec'); // a macro only the paper defines
+});
+
 /** Select the first page's first words in document `name`, as a drag would, and choose `act` of them. */
 async function chooseOn(page: Page, name: string, act: string): Promise<void> {
 	await expect(reader(page, name).locator('.page[data-page="1"] .textLayer span').first()).toBeAttached();

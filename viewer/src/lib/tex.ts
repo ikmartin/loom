@@ -190,6 +190,9 @@ export function prose(tex: string, names: Names = {}): string {
 	return formulas(lists(out.replaceAll(TODO, '<mark class="todo">').replaceAll(TODO_END, '</mark>')));
 }
 
+/** HTML for words loom tells as they print (`Labelled`), their formulas in `\(…\)`. */
+export const told = (words: string): string => prose(words, { note: true });
+
 /** `html` with its `$` delimiters as the ones MathJax reads, and an environment it does not typeset kept from it. */
 function formulas(html: string): string {
 	return html

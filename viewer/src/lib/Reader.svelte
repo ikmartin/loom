@@ -54,6 +54,8 @@
 	import { shelf } from './shelf.svelte';
 	import Source from './Source.svelte';
 	import { statusOf, stoppedAt } from './status';
+	import { told } from './tex';
+	import Tex from './Tex.svelte';
 	import { CARD as CARDS, mine } from './mine.svelte';
 	import { shared } from './quilt.svelte';
 	import { ui, type DocsTab, type Front } from './ui.svelte';
@@ -256,7 +258,7 @@
 			const r = results.find((x) => (goal.label === undefined ? x.id === goal.result : x.labels.includes(goal.label)));
 			tab.verbatim = showing = false;
 			ui.keepTabs();
-			const spot = outlined?.labels?.find((x) => x.labels[0] === goal.label);
+			const spot = outlined?.labels?.find((x) => goal.label !== undefined && x.labels.includes(goal.label));
 			if (r) void tick().then(() => pages?.reveal(r.id));
 			else if (spot) void tick().then(() => pages?.goTo(spot.start.page, spot.start.y));
 			else reviewSaid = words.notes.unfound(goal.label ?? '', tab.path);
@@ -1224,7 +1226,7 @@
 			<div class="over unrendered which" role="group" aria-label={words.notes.whichLabel}>
 				<span>{words.notes.which(choosing.label)}</span>
 				{#each choosing.holders as [document, head], i (document)}
-					<button class="choose" use:focused={i === 0} onclick={() => choosing && show(document, choosing.label)}>{words.notes.whichOne(head || choosing.label, document)}</button>
+					<button class="choose" use:focused={i === 0} onclick={() => choosing && show(document, choosing.label)}><Tex html={told(words.notes.whichOne(head || choosing.label, document))} instead={words.notes.whichOne(choosing.label, document)} /></button>
 				{/each}
 				<button class="icon-button" aria-label={words.page.dismiss} onclick={() => (choosing = null)}><Icon name="close" /></button>
 			</div>

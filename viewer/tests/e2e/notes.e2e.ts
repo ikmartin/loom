@@ -390,7 +390,7 @@ test('at 720 wide every section of Settings can be reached, the Quilt group’s 
 
 test('a note’s link to a label that names no result goes to its place, as ⌘K does, one only the source has is said, and a link to a page of a PDF opens it there', async ({ page }) => {
 	const at = (label: string, printed: string, n: number, note = '') => ({ labels: [label], printed, number: printed.replace(/\D/g, ''), note, start: { page: n, x: 72, y: 600 } });
-	const labels = [at('sec:walks', 'Section 2', 2, 'Walks'), at('eq:a', '(3)', 3), at('sec:star', 'Notation', 4)];
+	const labels = [{ ...at('sec:walks', 'Section 2', 2, 'Walks & 5% of them'), labels: ['id-7', 'sec:walks'] }, at('eq:a', '(3)', 3), at('sec:star', 'Notation', 4)];
 	const pages = ['one', 'two', 'three', 'four', 'five', 'six'];
 	const files = { quilt: 'paper', files: [...listing.files, { path: 'refs/b.pdf', opens: 'pdf' }] };
 	await serve(page, { 1: pdf(pages) }, { 1: { ...report, labels } }, new Set(), files, { tabs: [{ path: 'draft.tex', document: true }, { path: 'notes/even.org', document: false }], shown: 0 });
@@ -422,12 +422,13 @@ test('a note’s link to a label that names no result goes to its place, as ⌘K
 	await expect(page.locator('.outline[data-result="1"].found')).toHaveCount(1);
 	await note.click();
 	await page.getByRole('link', { name: 'new' }).click();
-	await expect(page.locator('.over')).toHaveText('No result of draft.tex has the label new, as it last compiled.');
+	await expect(page.locator('.over')).toHaveText('Nothing in draft.tex has the label new, as it last compiled.');
 
 	// ⌘K, by what a reference prints and by a title
 	for (const [said, n] of [['(3)', 3], ['walks', 2]] as const) {
 		await page.keyboard.press('ControlOrMeta+k');
 		await page.getByRole('textbox', { name: 'result to go to' }).fill(said);
+		if (said === 'walks') await expect(page.getByRole('dialog', { name: 'go to a result' }).getByRole('button')).toHaveText('Section 2 Walks & 5% of them id-7, sec:walks p. 2');
 		await page.keyboard.press('Enter');
 		await reads(n);
 	}

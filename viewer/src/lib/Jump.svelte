@@ -2,6 +2,7 @@
 	// ⌘K: find a result by what its head prints ("Lemma 3.2"), its number or a label, or a section, an equation, an item or a float by its label or what a reference to it prints, and jump to it; the document they are of named where several are open (`of`), and said where none is (`results` null); Enter jumps to the chosen match, the arrows choose, Escape or a click elsewhere closes.
 	import type { Result, Labelled } from './api';
 	import { find } from './search';
+	import { told } from './tex';
 	import Tex from './Tex.svelte';
 	import { docs as words } from './words/docs';
 
@@ -49,9 +50,9 @@
 			{#each matches as r, i (r)}
 				<li>
 					<button class:chosen={i === chosen} onclick={() => onjump(r)}>
-						<b><Tex tex={r.printed || ('env' in r ? r.env : r.labels[0])} /></b>
-						{#if r.note}<span class="note">{#if 'env' in r}{r.note}{:else}<Tex tex={r.note} />{/if}</span>{/if}
-						<span class="where">{r.labels[0] ?? ''}</span>
+						<b><Tex html={told(r.printed || ('env' in r ? r.env : r.labels[0]))} /></b>
+						{#if r.note}<span class="note">{#if 'env' in r}{r.note}{:else}<Tex html={told(r.note)} />{/if}</span>{/if}
+						<span class="where">{r.labels.join(', ')}</span>
 						<span class="page">{words.jump.page(r.start.page)}</span>
 					</button>
 				</li>

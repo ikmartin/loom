@@ -1668,7 +1668,7 @@ def keep(quilt: Path, tabs: Any) -> bool:
 def outlines(path: Path | None) -> dict[str, Any]:
     """What the viewer draws from TeX's report at `path`: the text block and each result TeX placed on the page, in PDF points from the page's lower left.
 
-    `block` is the text block (`paper` the PDF page's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends; `labels`, each label that names no result, as ⌘K and a link find it: what it `printed`, its `number`, the title of its heading (`note`), and where (`start`), above it as far as shows what it stands on, a float most; `provided`, each command the paper uses that loom's hooks defined because the paper left it undefined. A missing or unreadable report gives no results.
+    `block` is the text block (`paper` the PDF page's height, `top` the block's distance from its top edge); a result's `start` is its head's baseline and `stop` where it ends; `labels`, each place whose labels name no result, as ⌘K and a link find it: its `labels`, what a reference `printed`, its `number`, the title of its heading (`note`), and where (`start`), above it as far as shows what it stands on, a float most; `provided`, each command the paper uses that loom's hooks defined because the paper left it undefined. A missing or unreadable report gives no results.
     """
     try:
         report = texreport.read(path) if path is not None else None
@@ -1692,18 +1692,21 @@ def outlines(path: Path | None) -> dict[str, Any]:
         for r in report.results
         if r.start is not None
     ]
+    spots: dict[texreport.Spot, list[str]] = {}
+    for key, s in report.spots.items():
+        spots.setdefault(s, []).append(key)
     return {
         "block": dict(zip(("paper", "left", "width", "top", "height"), report.block, strict=False)),
         "results": results,
         "labels": [
             {
-                "labels": [key],
+                "labels": keys,
                 "printed": s.printed,
                 "number": s.number,
                 "note": s.title if s.title != s.printed else "",
                 "start": {**vars(s.place), "y": min(report.block[0], s.place.y + (240 if s.floats else 40))},
             }
-            for key, s in report.spots.items()
+            for s, keys in spots.items()
             if s.place is not None
         ],
         "printed": printed(path, report) if path is not None else {},

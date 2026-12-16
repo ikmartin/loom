@@ -297,6 +297,15 @@ def test_a_class_whose_sections_tex_reports_none_of_has_their_labels_called_sect
     assert [s.printed for s in spots.values()] == ["Section 1", "7"]
 
 
+def test_a_title_is_told_as_it_prints_and_a_formula_in_it_as_written(tmp_path: Path) -> None:
+    title = "``Fuchs'' \\& Euler's 5\\% --- pages 1--2 of $f'' \\& a--b$"
+    (tmp_path / "t.loom").write_text(f"loom|1\nsection|1|t.tex|1|section\ntitle|1|{title}\n")
+    assert (
+        texreport.read(tmp_path / "t.loom").sections[0].title
+        == "“Fuchs” & Euler’s 5% — pages 1–2 of \\(f'' \\& a--b\\)"
+    )
+
+
 def test_the_first_item_s_label_in_lemma_1_is_not_taken_for_the_lemma_s(tmp_path: Path) -> None:
     (tmp_path / "item.tex").write_text(
         "\\documentclass{article}\\usepackage{amsthm}\\newtheorem{lemma}{Lemma}\\begin{document}\n"
