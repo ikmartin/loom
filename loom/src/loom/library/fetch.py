@@ -32,9 +32,9 @@ FILES = 4000
 TIMEOUT = 60
 
 
-def _stand_in() -> str | None:
-    """The stand-in `STAND_IN` names, where it is an http address on this machine's own loopback; None otherwise."""
-    named = os.environ.get(STAND_IN, "")
+def stand_in(name: str = STAND_IN) -> str | None:
+    """The stand-in `name` names in the environment, where it is an http address on this machine's own loopback; None otherwise."""
+    named = os.environ.get(name, "")
     host = urllib.parse.urlsplit(named).hostname if named else None
     return named.rstrip("/") if host in ("127.0.0.1", "localhost", "::1") else None
 
@@ -71,7 +71,7 @@ def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
     number = bib.arxiv(bib.read(ref.body)[0]) if bib.read(ref.body) else ""
     if not number:
         raise records.Refused("no-arxiv", f"{store.entry_key(ref.body)}'s entry states no arXiv number to fetch")
-    base = base or _stand_in() or ARXIV
+    base = base or stand_in() or ARXIV
     request = urllib.request.Request(f"{base}/e-print/{number}", headers={"User-Agent": f"loom/{__version__}"})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 (an https address, or a test's)

@@ -1,0 +1,330 @@
+"""Works added to the library by hand: what is pasted or chosen read into rows, its identifiers asked of stand-ins for arXiv and doi.org on this machine, and nothing written before Add; an entry of a bibliography taking over the work it names; a work taken out; and the person's `loom library add`."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import pytest
+from click.testing import CliRunner
+
+from loom import person, records
+from loom.cli import main
+from loom.library import add, api, bib, fetch, gather, lookup, pdfs, store
+from loom.library.node import Node
+from loom.serve import Session, listen
+from written_pdf import pdf
+
+FEED = """<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">{}</feed>"""  # fmt: skip
+PAPER = """<entry><id>http://arxiv.org/abs/{}v3</id><published>2024-01-02T00:00:00Z</published><title>Widgets &amp; their
+  $\\mathbb{{P}}^1$ bounds</title><author><name>Jane van der Berg</name></author><author><name>Ana Kovač</name></author><arxiv:primary_category term="math.AG"/></entry>"""  # fmt: skip
+CSL = {"type": "journal-article", "title": ["On <i>gadget</i> towers {"], "author": [{"family": "Okafor", "given": "Ngozi"}, {"literal": "Widgets and Co"}], "issued": {"date-parts": [[2022, 5]]}, "container-title": "J. Gadgets", "volume": "7", "page": "1-20", "publisher": "X"}  # fmt: skip
+
+
+class Services:
+    """What the stand-ins for arXiv's API and doi.org know, and each request they got, its path and its headers."""
+
+    def __init__(self) -> None:
+        self.papers, self.dois = {"2401.01234", "math/0601001"}, {"10.1007/s00222-022-01": CSL}
+        self.asked: list[tuple[str, dict[str, str]]] = []
+        self.to: dict[str, str] = {}  # a DOI sent on to another address
+
+
+@pytest.fixture
+def services(monkeypatch: pytest.MonkeyPatch) -> Iterator[Services]:
+    known = Services()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            known.asked.append((self.path, dict(self.headers)))
+            url, data = urlsplit(self.path), None
+            if url.path == "/api/query":
+                ids = parse_qs(url.query)["id_list"][0].split(",")
+                data = FEED.format("".join(PAPER.format(n) for i in ids if (n := i.split("v")[0]) in known.papers))
+            elif (doi := unquote(url.path.removeprefix("/registry")[1:])) in known.to and "/registry" not in url.path:
+                self.send_response(302)
+                self.send_header("Location", known.to[doi])
+                return self.end_headers()
+            elif doi in known.dois:
+                data = json.dumps(known.dois[doi])
+            self.send_response(200 if data is not None else 404)
+            self.end_headers()
+            self.wfile.write((data or "").encode())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    for name in (fetch.STAND_IN, lookup.DOI_STAND_IN):
+        monkeypatch.setenv(name, f"http://127.0.0.1:{server.server_port}")
+    yield known
+    server.shutdown()
+    server.server_close()
+
+
+def _works(quilt: Path) -> list[tuple[str, str]]:
+    return [(w.id, store.entry_key(w.body)) for w in store.load(quilt).works()]
+
+
+def _add(quilt: Path, row: dict[str, Any], **more: Any) -> dict[str, Any]:
+    return add.add(quilt, [{"entry": row["entry"], "from": row["from"], **more}], by="person")[0]
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("2401.01234v2", ("arxiv", "2401.01234v2")),
+        ("arXiv:2401.01234 [math.AG]", ("arxiv", "2401.01234")),
+        ("https://arxiv.org/pdf/2401.01234v1.pdf", ("arxiv", "2401.01234v1")),
+        ("http://arxiv.org/abs/math.AG/0601001?x=1", ("arxiv", "math/0601001")),
+        ("10.48550/arXiv.2401.01234", ("arxiv", "2401.01234")),
+        ("https://doi.org/10.1007%2Fs00222-1", ("doi", "10.1007/s00222-1")),
+        ("doi:10.1016/S0022-4049(98)00021-9.", ("doi", "10.1016/S0022-4049(98)00021-9")),
+        ("(10.1007/x)", ("doi", "10.1007/x")),
+        ("2413.01234", None),
+        ("https://example.org/10.1007/x", None),
+        ("Widgets", None),
+    ],
+)
+def test_an_identifier_is_recognised_as_people_paste_it(text: str, named: tuple[str, str] | None) -> None:
+    assert lookup.recognise(text) == named
+
+
+def test_a_pasted_text_makes_a_row_for_each_thing_in_it_and_writes_nothing(tmp_path: Path) -> None:
+    text = "2401.01234, 10.1007/a,b; doi: 10.1007/c\r\n@article{Smi24, title = {Widgets}, author = {Smith, Jane}}\r\n@misc{, title={Gadget towers}, author={Okafor, N.}, year=2022}\r\nSmith, Widgets, arXiv:2401.01235\r\nhello there\r\n@article{broken, title = {x"  # fmt: skip
+    rows = add.read(tmp_path, text)
+    assert [r.get("lookup") or r.get("problem") or r["key"] for r in rows] == [["arxiv", "2401.01234"], ["doi", "10.1007/a,b"], ["doi", "10.1007/c"], "Smi24", "okaforGadgetTowers2022", ["arxiv", "2401.01235"], "unknown", "entry"]  # fmt: skip
+    assert rows[0]["untitled"] and rows[0]["from"] == "hand" and "eprint = {2401.01234}" in rows[0]["entry"]
+    assert not (tmp_path / ".loom").exists()
+    assert add.read(tmp_path, "a comment\n@comment{x}", file=True) == [{"problem": "empty", "text": ""}]
+
+
+def test_arxiv_and_doi_org_are_asked_for_the_details_and_told_nothing_else(tmp_path: Path, services: Services) -> None:
+    paper, none = add.look_up(tmp_path, "arxiv", ["2401.01234v2", "2401.09999"])
+    assert (paper["state"], paper["key"], paper["year"], none) == ("found", "vanderbergWidgetsTheirP2024", "2024", {"state": "missing"})  # fmt: skip
+    e = bib.read(paper["entry"])[0]
+    assert e.fields["title"] == "Widgets \\& their $\\mathbb{P}^1$ bounds" and e.fields["author"] == "van der Berg, Jane and Kovač, Ana"  # fmt: skip
+    assert bib.arxiv(e) == "2401.01234v2"
+    (gadget,) = add.look_up(tmp_path, "doi", ["10.1007/s00222-022-01"])
+    f = bib.read(gadget["entry"])[0]
+    assert f.type == "article" and f.fields == {"author": "Okafor, Ngozi and {Widgets and Co}", "title": "On gadget towers", "journal": "J. Gadgets", "volume": "7", "pages": "1--20", "year": "2022", "doi": "10.1007/s00222-022-01"}  # fmt: skip
+    assert len(services.asked) == 2  # both numbers in one request
+    for _, headers in services.asked:
+        assert headers["User-Agent"].startswith("loom/") and set(headers) == {"Accept-Encoding", "Host", "User-Agent", "Accept", "Connection"}  # fmt: skip
+
+
+def test_with_a_switch_off_no_request_leaves(tmp_path: Path, services: Services) -> None:
+    person.save({"library": {"fetch": False}})
+    assert add.look_up(tmp_path, "arxiv", ["2401.01234"]) == [{"state": "off"}]
+    assert add.look_up(tmp_path, "doi", ["10.1007/s00222-022-01"])[0]["state"] == "found"
+    person.save({"library": {"doi": False}})
+    services.asked.clear()
+    assert add.look_up(tmp_path, "doi", ["10.1007/s00222-022-01"]) == [{"state": "off"}]
+    with pytest.raises(records.Refused):
+        add.look_up(tmp_path, "doi", ["my secret"])
+    assert services.asked == []
+
+
+def test_a_doi_is_followed_to_its_registry_but_never_into_this_machine_or_a_private_network(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doi = "10.1007/s00222-022-01"
+    here = f"{lookup.stand_in(lookup.DOI_STAND_IN)}/registry/{doi}"
+    services.to[doi] = here
+    assert add.look_up(tmp_path, "doi", [doi])[0]["state"] == "found"
+    for elsewhere in (here.replace("127.0.0.1", "localhost"), "http://example.org/x", "file:///etc/passwd", "https://127.0.0.1:1/x"):  # fmt: skip
+        services.to[doi] = elsewhere
+        assert add.look_up(tmp_path, "doi", [doi]) == [{"state": "unanswered"}]
+    reached = []
+    monkeypatch.setattr(lookup.socket, "create_connection", lambda at, *_: reached.append(at))
+    for private in ("10.0.0.5", "192.168.1.1", "127.0.0.1", "169.254.169.254", "::1", "fd00::1"):
+        monkeypatch.setattr(lookup.socket, "getaddrinfo", lambda *_, at=private, **__: [(0, 0, 0, "", (at, 443))])
+        with pytest.raises(OSError, match="no public address"):
+            lookup._reach(("registry.example", 443))
+    monkeypatch.setattr(lookup.socket, "getaddrinfo", lambda *_, **__: [(0, 0, 0, "", ("93.184.216.34", 443))])
+    lookup._reach(("registry.example", 443))
+    assert reached == [("93.184.216.34", 443)]
+
+
+def test_an_answer_too_long_or_not_the_service_s_is_no_answer(tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    doi = "10.1007/s00222-022-01"
+    for wrong in ([], {"title": {"a": 1}, "author": "x"}, {"issued": 3}):
+        services.dois[doi] = wrong
+        assert add.look_up(tmp_path, "doi", [doi])[0]["state"] in ("unanswered", "missing")
+    services.dois[doi] = CSL
+    monkeypatch.setattr(lookup, "MOST", 10)
+    assert add.look_up(tmp_path, "doi", [doi]) == [{"state": "unanswered"}]
+
+
+def test_a_pdf_is_known_by_the_identifier_it_states_else_by_its_title_and_authors(tmp_path: Path) -> None:
+    stamped = add.read_pdf(tmp_path, pdf(["Widgets", "arXiv:2401.01234v2 [math.AG] 3 Jan 2024"]))
+    assert stamped["lookup"] == ["arxiv", "2401.01234v2"]
+    stated = add.read_pdf(tmp_path, pdf(["doi:10.1007/s00222-1", "Widgets and bounds", "by Jane Smith"]))
+    assert stated["lookup"] == ["doi", "10.1007/s00222-1"] and stated["title"] == "Widgets and bounds"
+    plain = add.read_pdf(tmp_path, pdf(["On the widgets of", "Equivariant towers and bounds", "Jane Smith* and Dirk van der Berg", "University of Widgets", "Abstract. As in arXiv:2401.09999"], Title="main.dvi"))  # fmt: skip
+    assert (plain["title"], plain["authors"], plain["from"]) == ("On the widgets of Equivariant towers and bounds", "Jane Smith and Dirk van der Berg", "pdf")  # fmt: skip
+    assert "lookup" not in plain and plain["key"] == "smithWidgetsEquivariantTowers"
+    named = add.read_pdf(tmp_path, pdf(["x"], Title="Graded quivers", Author="Ana Kovac"))
+    assert (named["title"], named["authors"]) == ("Graded quivers", "Ana Kovac")
+    assert add.read_pdf(tmp_path, b"%PDF-1.4 nothing")["untitled"]
+
+
+def test_the_same_things_again_add_nothing_twice_and_a_row_says_by_what_the_work_is_held(tmp_path: Path) -> None:
+    fifty = "\n".join(f"@article{{K{n}, title = {{Widgets of order {n}}}, author = {{Smith, Jane}}, doi = {{10.1007/k{n}}}}}" for n in range(50))  # fmt: skip
+    rows = add.read(tmp_path, fifty, file=True)
+    made = add.add(tmp_path, [{"entry": r["entry"], "from": "bibtex"} for r in rows], by="person")
+    assert len(made) == len({m["id"] for m in made}) == len(_works(tmp_path)) == 50
+    assert store.written(tmp_path)[made[0]["id"]][1] == "added"
+    assert all(r["held"]["by"] == "doi" for r in add.read(tmp_path, fifty, file=True))
+    again = add.add(tmp_path, [{"entry": r["entry"], "from": "bibtex"} for r in rows], by="person")
+    assert {m["error"] for m in again} == {"held"} and len(_works(tmp_path)) == 50
+    by_title, by_key, other = add.read(tmp_path, "@misc{x, title={{W}idgets of Order 3}, author={Jane Smith}}\n@misc{k4, title={Towers}}\n@misc{y, title={Widgets of order 3}, author={Okafor, N.}}")  # fmt: skip
+    assert (by_title["held"]["key"], by_title["held"]["by"], by_key["held"]["by"], other["held"]) == ("K3", "title", "key", None)  # fmt: skip
+    assert _add(tmp_path, by_key, another=True)["key"] == "k4a" and len(_works(tmp_path)) == 51
+    twice = add.read(tmp_path, "@misc{n1, title={New}, doi={10.1007/n}}@misc{n2, title={New}, doi={10.1007/N}}")
+    assert ["id" in x for x in add.add(tmp_path, twice, by="person")] == [True, False]
+
+
+def test_an_entry_filled_in_by_hand_is_keyed_by_what_it_says_and_one_naming_no_work_is_refused(tmp_path: Path) -> None:
+    (row,) = add.read(tmp_path, "10.1007/x")
+    assert _add(tmp_path, row) == {"error": "no-title"}
+    (filled,) = add.read(tmp_path, row["entry"].replace("title = {}", "title = {Gadget towers}").replace("author = {}", "author = {Okafor, N.}"), origin="you")  # fmt: skip
+    assert filled["key"] == "okaforGadgetTowers"
+    made = _add(tmp_path, filled)
+    assert store.load(tmp_path).nodes[made["id"]].body == "@misc{okaforGadgetTowers,\n  author = {Okafor, N.},\n  title = {Gadget towers},\n  doi = {10.1007/x},\n}\n"  # fmt: skip
+    for bad in ("", "no entry", "@misc{a, title={x}} @misc{b, title={y}}", "@misc{a, title={x}} trailing"):
+        assert add.add(tmp_path, [{"entry": bad}], by="person") == [{"error": "entry"}]
+
+
+def test_a_work_a_digest_took_from_another_s_bibliography_is_the_person_s_once_they_add_it(tmp_path: Path) -> None:
+    copy = Node("q-0001-ref", "reference", "@misc{BF,\n  title = {The cone},\n  doi = {10.1007/bf},\n}\n")
+    store.write(tmp_path, [copy], how="extracted", by="loom")
+    (row,) = add.read(tmp_path, "@article{BF97, title={The intrinsic normal cone}, doi={10.1007/BF}}")
+    assert row["held"] is None and _add(tmp_path, row) == {"id": copy.id, "key": "BF97"}
+    assert _works(tmp_path) == [(copy.id, "BF97")] and store.written(tmp_path)[copy.id][1] == "added"
+
+
+def _document(tmp_path: Path, entries: str) -> tuple[Path, Path]:
+    """A quilt whose one document reads `refs.bib`, holding `entries`, and the folder of its compile."""
+    quilt, out = tmp_path / "q", tmp_path / "out"
+    quilt.mkdir(exist_ok=True)
+    out.mkdir(exist_ok=True)
+    (quilt / "main.tex").write_text("\\documentclass{article}\n")
+    (quilt / "refs.bib").write_text(entries)
+    (out / "main.aux").write_text("\\bibdata{refs}\n")
+    return quilt, out
+
+
+def test_a_bibliography_naming_a_work_added_by_hand_takes_over_its_entry_and_leaves_one_work(tmp_path: Path) -> None:
+    quilt, out = _document(tmp_path, "@article{Smi24,\n  title = {Widgets},\n  eprint = {2401.01234},\n}\n@misc{Oka, title = {Towers}}\n")  # fmt: skip
+    made = _add(quilt, add.read(quilt, "@misc{mine, title={Widgets}, eprint={2401.01234v2}}")[0])["id"]
+    kept = fetch.attach(quilt, made, b"%PDF-1.5 w", ".pdf", by="person")
+    corrected = store.load(quilt).nodes[made]
+    store.write(quilt, [Node(made, "reference", corrected.body.replace("Widgets", "Widgets!"), pdf=kept), Node("q-000A", "lemma", "x\n", source=made)], how="transcribed", by="agent")  # fmt: skip
+    gather.gather(quilt, {"main.tex": out})
+    work = store.load(quilt).nodes[made]
+    assert sorted(k for _, k in _works(quilt)) == ["Oka", "Smi24"] and work.pdf == kept and work.body.startswith("@article{Smi24")  # fmt: skip
+    assert store.added(quilt) == set() and gather.gather(quilt, {"main.tex": out}) == []
+    assert add.read(quilt, "2401.01234")[0]["held"] == {"id": made, "key": "Smi24", "by": "arxiv", "pdf": True, "title": "Widgets"}  # fmt: skip
+
+
+def test_two_named_versions_of_a_paper_stay_two_works_and_a_key_alone_takes_nothing_over(tmp_path: Path) -> None:
+    quilt, out = _document(tmp_path, "@misc{a, title={W}, eprint={2401.01234v1}}\n@misc{B, title={Other}}\n")
+    _add(quilt, add.read(quilt, "@misc{mine, title={W}, eprint={2401.01234v2}}")[0])
+    _add(quilt, add.read(quilt, "@misc{b, title={Mine}}")[0])
+    gather.gather(quilt, {"main.tex": out})
+    assert sorted(k for _, k in _works(quilt)) == ["a", "b", "mine"]
+
+
+def test_a_work_added_by_hand_is_taken_out_with_its_pdf_unless_something_rests_on_it(tmp_path: Path) -> None:
+    one, two, three = (_add(tmp_path, r)["id"] for r in add.read(tmp_path, "@misc{a, title={A}} @misc{b, title={B}} @misc{c, title={C}}"))  # fmt: skip
+    kept = [fetch.attach(tmp_path, i, d, ".pdf", by="person") for i, d in ((one, b"%PDF-1"), (two, b"%PDF-1"), (three, b"%PDF-3"))]  # fmt: skip
+    store.write(tmp_path, [Node("q-000A", "lemma", number="1", source=two)], how="stub", by="loom")
+    for held, cited in ((two, []), (one, [one])):
+        with pytest.raises(records.Refused):
+            add.remove(tmp_path, held, cited, by="person")
+    add.remove(tmp_path, one, [], by="person")
+    add.remove(tmp_path, three, [], by="person")
+    assert [i for i, _ in _works(tmp_path)] == [two]
+    assert store.document(tmp_path, kept[0], ".pdf").exists() and not store.document(tmp_path, kept[2], ".pdf").exists()
+    assert _add(tmp_path, add.read(tmp_path, "@misc{d, title={D}}")[0])["id"] not in (one, two, three)
+
+
+@pytest.fixture
+def served(tmp_path: Path) -> Iterator[tuple[int, Path]]:
+    quilt = tmp_path / "served"
+    quilt.mkdir()
+    session = Session(quilt, poll=0.05, look=0.05)
+    server = listen(session, tmp_path, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1], quilt
+    server.shutdown()
+    server.server_close()
+
+
+def _post(port: int, path: str, body: bytes | dict[str, Any], *, site: str = "same-origin", length: int | None = None) -> tuple[int, Any]:  # fmt: skip
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    data = body if isinstance(body, bytes) else json.dumps(body).encode()
+    headers = {"Origin": f"http://127.0.0.1:{port}", "Sec-Fetch-Site": site, "Content-Length": str(length or len(data))}
+    conn.request("POST", path, body=data, headers=headers)
+    res = conn.getresponse()
+    said = res.read()
+    conn.close()
+    return res.status, json.loads(said) if said else None
+
+
+def test_the_viewer_reads_looks_up_adds_and_removes_from_its_own_page_alone(served: tuple[int, Path], services: Services) -> None:  # fmt: skip
+    port, quilt = served
+    assert _post(port, "/api/library/read", {"text": "x"}, site="cross-site")[0] == 403
+    assert _post(port, "/api/library/read", {"text": "x"}, length=api.TEXT + 1)[0] == 413
+    assert _post(port, api.READ_PDF, b"%PDF-", length=pdfs.LARGEST + 1)[0] == 413
+    assert _post(port, api.READ_PDF, b"GIF89a")[1]["error"] == "not-pdf"
+    status, got = _post(port, api.READ_PDF, pdf(["Widgets", "arXiv:2401.01234v2 [math.AG] 3 Jan 2024"]))
+    assert status == 200 and got["rows"][0]["lookup"] == ["arxiv", "2401.01234v2"]
+    _, got = _post(port, "/api/library/lookup", {"kind": "arxiv", "values": ["2401.01234v2"]})
+    _, got = _post(port, "/api/library/add", {"items": [{"entry": got["rows"][0]["entry"], "from": "arxiv"}]})
+    made = got["rows"][0]["id"]
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("GET", "/api/library")
+    (work,) = json.loads(conn.getresponse().read())["works"]
+    assert (work["id"], work["removable"], work["cited_by_work"], work["arxiv"]) == (made, True, False, "2401.01234v2")
+    assert work["entry"].startswith("@misc{vanderberg")
+    assert _post(port, "/api/library/remove", {"work": made})[0] == 200 and _works(quilt) == []
+    assert _post(port, "/api/library/remove", {"work": made})[1]["error"] == "not-removable"
+    assert _post(port, "/api/library/add", {"items": ["x"]})[0] in (400, 409)
+
+
+def _run(quilt: Path, *what: str, said: str = "") -> tuple[int, str]:
+    got = CliRunner().invoke(main, ["library", "add", *what, "--quilt", str(quilt)], input=said)
+    return got.exit_code, got.output
+
+
+def test_the_person_adds_from_the_terminal_once_they_say_so_and_an_agent_never(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "refs.bib").write_bytes("@misc{Kov, title = {Quivers}, author = {Müller, Ana}}".encode("cp1252"))
+    (tmp_path / "w.pdf").write_bytes(pdf(["Widgets", "arXiv:2401.01234v2 [math.AG] 3 Jan 2024"]))
+    what = ("10.1007/s00222-022-01", str(tmp_path / "refs.bib"))
+    code, said = _run(tmp_path, *what, said="no\n")
+    assert code == 0 and "@misc{Kov," in said and "Nothing was added." in said and _works(tmp_path) == []
+    code, said = _run(tmp_path, *what, "2401.01234", "2401.01234", said="yes\n")
+    assert "Add these 4 works?" in said and "Added okaforGadgetTowers2022 (q-0001-ref)." in said and "holds already" in said  # fmt: skip
+    assert len(_works(tmp_path)) == 3
+    code, said = _run(tmp_path, str(tmp_path / "w.pdf"), said="y\n")
+    assert "In the library already" in said and "Kept." in said and len(_works(tmp_path)) == 3
+    assert any(w.pdf for w in store.load(tmp_path).works())
+    assert "as vanderberg" in _run(tmp_path, str(tmp_path / "w.pdf"))[1]
+    assert _run(tmp_path, "gone.pdf")[0] == 2
+    monkeypatch.setattr("click.edit", lambda text, **_: text.replace("title = {}", "title = {Towers}"))
+    code, said = _run(tmp_path, "10.1007/none", said="yes\nedit\nyes\n")
+    assert "doi.org knows no such DOI" in said and "has no title" in said and "Added Towers (" in said
+    monkeypatch.setenv("CLAUDECODE", "1")
+    code, said = _run(tmp_path, "2401.01234")
+    assert code == 2 and "loom library add is the person's to run" in said

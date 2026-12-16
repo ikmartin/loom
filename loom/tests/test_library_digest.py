@@ -281,7 +281,7 @@ def test_a_work_a_digest_cites_is_the_person_s_own_where_its_note_gives_the_titl
 
 def test_a_stand_in_for_arxiv_is_taken_only_on_this_machine_s_own_address(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(fetch.STAND_IN, "http://127.0.0.1:8977/")
-    assert fetch._stand_in() == "http://127.0.0.1:8977"
+    assert fetch.stand_in() == "http://127.0.0.1:8977"
     for elsewhere in ("https://example.org", "http://10.0.0.5:8977", "file:///etc", "nonsense"):
         monkeypatch.setenv(fetch.STAND_IN, elsewhere)
-        assert fetch._stand_in() is None
+        assert fetch.stand_in() is None

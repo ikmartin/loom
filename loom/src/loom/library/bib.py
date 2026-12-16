@@ -6,9 +6,12 @@ An entry is kept as the file writes it, unless it names an `@string` abbreviatio
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+#: How a DOI that arXiv mints for one of its numbers begins.
+MINTED = "10.48550/arxiv."
 
 
 @dataclass(frozen=True)
@@ -33,19 +36,27 @@ def read(text: str) -> list[Entry]:
     -------
     list of Entry
     """
+    return [e for _, e in pieces(text) if e is not None]
+
+
+def pieces(text: str) -> Iterator[tuple[str, Entry | None]]:
+    """A text holding entries, piece by piece in order: each entry as written with it read, one that does not read with None, and each stretch of other text with None; `@comment`, `@preamble` and `@string` are passed over."""
     strings: dict[str, str] = {}
-    out: list[Entry] = []
     at = 0
-    while (start := text.find("@", at)) >= 0:
-        m = re.compile(r"@\s*(\w+)\s*([{(])").match(text, start)
-        if m is None:
-            at = start + 1
+    for m in re.finditer(r"@\s*(\w+)\s*([{(])", text):
+        start = m.start()
+        if start < at:  # inside the entry before
             continue
+        if text[at:start].strip():
+            yield text[at:start].strip(), None
         kind = m[1]
         end = _closing(text, m.end() - 1, m[2])
         at = end + 1 if end > 0 else len(text)
         inner = text[m.end() : end] if end > 0 else ""
-        if kind.lower() in ("comment", "preamble") or end < 0:
+        if kind.lower() in ("comment", "preamble"):
+            continue
+        if end < 0:
+            yield text[start:], None
             continue
         if kind.lower() == "string":
             name, _, value = inner.partition("=")
@@ -53,6 +64,7 @@ def read(text: str) -> list[Entry]:
             continue
         key, comma, rest = inner.partition(",")
         if not comma or not re.fullmatch(r"[^\s{}(),=\"#%'~\\]+", key.strip()):
+            yield text[start : end + 1], None
             continue
         fields: dict[str, str] = {}
         named = False
@@ -61,10 +73,33 @@ def read(text: str) -> list[Entry]:
             named |= used
         raw = text[start : end + 1]
         if named:
-            lines = [f"  {name} = {{{value}}}," for name, value in fields.items()]
-            raw = "\n".join([f"@{kind}{{{key.strip()},", *lines, "}"])
-        out.append(Entry(kind.lower(), key.strip(), fields, raw + "\n"))
-    return out
+            raw = write(kind, key.strip(), fields).rstrip("\n")
+        yield raw, Entry(kind.lower(), key.strip(), fields, raw + "\n")
+    if text[at:].strip():
+        yield text[at:].strip(), None
+
+
+def decoded(data: bytes) -> str:
+    """A `.bib` file's text: UTF-8, or Windows' Latin letters where it is not."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", "replace")
+
+
+def write(kind: str, key: str, fields: dict[str, str]) -> str:
+    """An entry loom sets down, its fields in the order given, one a line."""
+    return "\n".join([f"@{kind}{{{key},", *(f"  {name} = {{{value}}}," for name, value in fields.items()), "}"]) + "\n"
+
+
+def ids(entry: Entry) -> dict[str, str]:
+    """What an entry states of which work it is, to compare two entries by: its `arxiv` number, without its version or an old one's subject class, and its `doi`, lower case; a DOI arXiv itself mints is the number."""
+    doi = re.sub(
+        r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", entry.fields.get("doi", "").strip(), flags=re.I
+    ).lower()
+    number = arxiv(entry) or (doi.removeprefix(MINTED) if doi.startswith(MINTED) else "")
+    plain = re.sub(r"v\d+$|(?<=[a-z])\.[a-z]{2}(?=/)", "", number.strip().lower())
+    return {k: v for k, v in (("arxiv", plain), ("doi", "" if doi.startswith(MINTED) else doi)) if v}
 
 
 def arxiv(entry: Entry) -> str:

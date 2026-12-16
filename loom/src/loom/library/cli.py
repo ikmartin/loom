@@ -1,14 +1,15 @@
-"""`loom library`: the library's works, a search of its results, what the documents rest on, digesting a work, and the person's scan of their folder of PDFs; and how `loom resolve` describes a node."""
+"""`loom library`: the library's works, a search of its results, what the documents rest on, digesting a work, and the person's adding a work by hand and scan of their folder of PDFs; and how `loom resolve` describes a node."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import click
 
 from loom import documents, records
 from loom.cli import AGENT, QUILT, _compiled, _document, _Group, _quilt, _say
-from loom.library import confirm, find, node, store, tasks
+from loom.library import bib, confirm, find, node, store, tasks
 from loom.library.node import Node
 
 _QUILT = click.option(
@@ -17,6 +18,11 @@ _QUILT = click.option(
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help=QUILT,
 )
+
+
+_SERVICE = {"arxiv": "arXiv", "doi": "doi.org"}
+#: What showed that a work is one the library holds (`add.Shelf.same`).
+_BY = {"arxiv": "arXiv number", "doi": "DOI", "title": "title and first author", "key": "key", "pdf": "PDF, the same file"}  # fmt: skip
 
 
 def resolved(quilt: Path, query: str) -> tuple[str, bool] | None:
@@ -35,7 +41,7 @@ def describe(quilt: Path, lib: store.Library, n: Node) -> str:
     """A node as `loom resolve` prints it: what it is, its file and how it was made; a statement's or a proof's text, what it uses and what uses it, its proofs and the person's confirmations; a work's entry, documents, results and the tasks open on it."""
     file = (store.NODES / f"{n.id}{node.SUFFIX}").as_posix()
     wrote = store.written(quilt).get(n.id)
-    made = (f"loom's, {wrote[1]}" if wrote[0] == lib.hashes[n.id] else "written since loom wrote it") if wrote else "written by another hand"  # fmt: skip
+    made = ("added by the person" if wrote[1] == "added" else f"loom's, {wrote[1]}" if wrote[0] == lib.hashes[n.id] else "written since loom wrote it") if wrote else "written by another hand"  # fmt: skip
     if n.kind == node.REFERENCE:
         return _work(quilt, lib, n, file, made)
     where = ", ".join(x for x in (f"page {n.pages}" if n.pages else "", f"its work's label {n.label}" if n.label else "") if x)  # fmt: skip
@@ -86,7 +92,7 @@ def library(ctx: click.Context, quilt: Path) -> None:
         return
     lib = store.load(quilt.resolve())
     if not lib.works():
-        return click.echo("The library holds no work yet: loom serve makes one for each entry of the bibliographies the documents read.")  # fmt: skip
+        return click.echo("The library holds no work yet: loom serve makes one for each entry of the bibliographies the documents read, and the person adds others with loom library add.")  # fmt: skip
     click.echo(f"The library holds {len(lib.works())} works:")
     for w in lib.works():
         results = [x for x in lib.of(w.id) if x.kind == node.STATEMENT]
@@ -175,6 +181,79 @@ def digest_(work: str, whole: bool, quilt: Path) -> None:
     click.echo(f"Wrote {len(done.written)} nodes of {find.head(ref, lib)}; loom resolve shows each, and its files are in {store.NODES.as_posix()}.")  # fmt: skip
     for head, why in done.waiting.items():
         click.echo(f"  {head} waits: {why}")
+
+
+@library.command("add")
+@click.argument("what", nargs=-1, required=True)
+@click.option("--another", is_flag=True, help="Add each WHAT the library looks to hold already as another work. Default: it is left as it is.")  # fmt: skip
+@_QUILT
+def add_(what: tuple[str, ...], another: bool, quilt: Path) -> None:
+    """Add works to the library: each WHAT an arXiv number, a DOI, a link to either, a BibTeX entry, a .bib file or a PDF. The entries are shown first, and nothing is written until you say so; you may correct them in your editor before.
+
+    An arXiv number is looked up at arXiv and a DOI at doi.org, each while Settings › Library allows it; a PDF by the number or DOI it states of itself, and otherwise its title and authors are read from it, for you to check. A PDF of a work the library holds without one is offered to it.
+    """
+    from loom.library import add, fetch, pdfs
+
+    quilt, rows = quilt.resolve(), list[dict[str, Any]]()
+    for w in what:
+        path = Path(w).expanduser()
+        try:
+            data = path.read_bytes() if len(w) < 1000 and path.is_file() else None
+            if data is None and path.suffix.lower() in (".pdf", ".bib") and "://" not in w:
+                _say(f"there is no file {w}", "")
+            if data is None or not data.startswith(b"%PDF-"):
+                rows += add.read(quilt, w if data is None else bib.decoded(data), file=data is not None)
+            elif len(data) > pdfs.LARGEST:
+                _say(f"{w} is over {pdfs.LARGEST >> 20} MB", "")
+            else:
+                rows.append({**add.read_pdf(quilt, data), "file": path})
+        except (OSError, records.Refused) as no:
+            _say(f"{w} could not be read: {no}", "")
+    for kind in ("arxiv", "doi"):
+        asking = [r for r in rows if r.get("lookup", [""])[0] == kind]
+        for r, got in zip(asking, add.look_up(quilt, kind, [r["lookup"][1] for r in asking]) if asking else [], strict=True):  # fmt: skip
+            r.update(got)
+            if got["state"] != "found":
+                said = {"off": "looking it up is off in Settings › Library", "missing": f"{_SERVICE[kind]} knows no such {'number' if kind == 'arxiv' else 'DOI'}"}  # fmt: skip
+                click.echo(f"{r['lookup'][1]}: {said.get(got['state'], f'{_SERVICE[kind]} did not answer')}.")
+    for r in rows:
+        if "problem" in r:
+            why = {"entry": "is no BibTeX entry loom reads", "empty": "the file holds no entry"}.get(r["problem"], "is no arXiv number, DOI or BibTeX entry")  # fmt: skip
+            click.echo(f"Passed over: {r['text'] or 'a .bib file,'} {why}.")
+    rows = [r for r in rows if "problem" not in r]
+    for r in [r for r in rows if r["held"] and not another]:
+        click.echo(f"In the library already, as {r['held']['key']} ({r['held']['id']}), by its {_BY[r['held']['by']]}.")
+        if "file" in r and not r["held"]["pdf"] and click.confirm(f"Keep {r['file'].name} as its PDF?"):
+            fetch.attach(quilt, r["held"]["id"], r["file"].read_bytes(), ".pdf", by=records.PERSON)
+            click.echo("Kept.")
+    rows = [r for r in rows if another or not r["held"]]
+    while rows:
+        shown = [add.rekey(r["entry"], r["free"]) for r in rows]
+        for r, text in zip(rows, shown, strict=True):
+            click.echo(f"\n{text}" + (f"  with {r['file'].name}\n" if "file" in r else ""), nl=False)
+        blank = sum(r["untitled"] for r in rows)
+        if blank:
+            click.echo(f"\n{blank} of these has no title, which a work needs: edit to give one.")
+        answer = click.prompt(f"\nAdd {'this work' if len(rows) == 1 else f'these {len(rows)} works'}?", type=click.Choice(["yes", "no", "edit"]), default="no")  # fmt: skip
+        if answer == "no":
+            return click.echo("Nothing was added.")
+        if answer == "edit":
+            edited = click.edit("\n".join(shown), extension=".bib")
+            again = add.read(quilt, edited, file=True, origin="you") if edited else rows
+            if len(again) != len(rows) or any("problem" in g for g in again):
+                click.echo(f"The edit does not hold {len(rows)} entries loom reads, so it is set aside.", err=True)
+            elif edited:
+                rows = [{**r, **g} for r, g in zip(rows, again, strict=True)]
+            continue
+        if blank:
+            continue
+        done = add.add(quilt, [{"entry": t, "from": r["from"], "another": another and bool(r["held"])} for t, r in zip(shown, rows, strict=True)], by=records.PERSON)  # fmt: skip
+        for r, d in zip(rows, done, strict=True):
+            if "id" in d and "file" in r:
+                fetch.attach(quilt, d["id"], r["file"].read_bytes(), ".pdf", by=records.PERSON)
+            why = f"which the library holds already, as {d['row']['held']['key']}" if "row" in d else "whose entry loom does not read"  # fmt: skip
+            click.echo(f"Added {d['key']} ({d['id']})." if "id" in d else f"Not added: {r['key']}, {why}.")
+        return None
 
 
 @library.command("attach")

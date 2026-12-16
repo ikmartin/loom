@@ -40,6 +40,11 @@ _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>]+")
 _HEAD = re.compile(r"\s*(?:[\dIVX]+\.?\s+)?(?:abstract\b|(?:introduction|(?:table of )?contents|references|bibliography)\s*(?:[.:—-]|$))", re.I)  # fmt: skip
 _OWN = re.compile(r"\s*(?:arxiv\s*:|doi\b|https?://(?:dx\.)?doi\.org/|https?://arxiv\.org/|10\.\d)", re.I)
 _AMENDS = re.compile(r"\b(?:errat(?:um|a)|corrigend(?:um|a)|addend(?:um|a))\b", re.I)
+#: A PDF's title field that names a file or a program, not a paper; and a word that says a line is an affiliation, not names.
+_JUNK = re.compile(r"\.(?:dvi|docx?|pdf|tex|ps|indd)\b|^(?:microsoft word|untitled)\b", re.I)
+_PLACE = re.compile(r"\b(?:universi\w+|department|dept|institut\w*|school|college|laborator\w+|faculty|cent(?:re|er)|academy|abstract|e-?mail)\b|@", re.I)  # fmt: skip
+#: The small words a surname may begin with.
+PARTICLES = frozenset("van von der den de da di du del della la le dos das ter zu y".split())
 _ENTRY = re.compile(r"\s*\[\d+\]|.*(?:\.\s*){3,}\d+\s*$")
 
 
@@ -214,7 +219,7 @@ def wants(work: node.Node) -> dict[str, Any] | None:
         return None
     e = entries[0]
     ids = {k: v for k, v in (("arxiv", _arxiv(bib.arxiv(e))), ("doi", _doi(e.fields.get("doi", "")))) if v}
-    return {"ids": ids, "title": _words(e.fields.get("title", "")), "said": e.fields.get("title", ""), "surname": _words(_surname(e.fields.get("author", "")))}  # fmt: skip
+    return {"ids": ids, "title": words_of(e.fields.get("title", "")), "said": e.fields.get("title", ""), "surname": words_of(surname_of(e.fields.get("author", "")))}  # fmt: skip
 
 
 def match(want: dict[str, Any], reading: dict[str, Any]) -> dict[str, str] | None:
@@ -253,10 +258,19 @@ def _read(path: Path, size: int) -> dict[str, Any]:
         h = hashlib.sha256()
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    out: dict[str, Any] = {"pdf": True, "hash": f"sha256:{h.hexdigest()}", "pages": 0, "ids": [], "version": "", "title": "", "author": "", "top": [], "heading": ""}  # fmt: skip
+    got = said(path)
+    words = {k: " ".join(words_of(got[k])) for k in ("title", "author")}
+    top = [" ".join(w) for x in got["top"] if (w := words_of(x))]
+    heading = got["title"].strip() or _heading(got["top"])
+    return {"pdf": True, "hash": f"sha256:{h.hexdigest()}", **got, **words, "top": top, "heading": heading}
+
+
+def said(source: Path | bytes) -> dict[str, Any]:
+    """What a PDF says of itself, as it says it: its `pages`, its own arXiv numbers and DOIs (`ids`) and arXiv `version`, its `title` and `author` fields, and the lines of its first page's top block (`top`); nothing of each where it does not open."""
+    out: dict[str, Any] = {"pages": 0, "ids": [], "version": "", "title": "", "author": "", "top": []}
     with pdfmap.PDFIUM:
         try:
-            doc = pdfium.PdfDocument(str(path))
+            doc = pdfium.PdfDocument(source)
         except pdfium.PdfiumError:
             return out
         try:
@@ -271,13 +285,38 @@ def _read(path: Path, size: int) -> dict[str, Any]:
     top = [] if _listing(lines) else [x for x in _top(lines) if not _STAMP.search(x)]
     if any(_AMENDS.search(x) for x in top):  # an erratum or addendum names the paper it amends, not itself
         top = []
-    said = "\n".join([*(meta.get(k, "") for k in ("Title", "Subject", "Keywords")), *(x for x in top if _OWN.match(x))])
-    ids = {f"arxiv:{_arxiv(m[1])}" for m in _ARXIV.finditer(said)} | {f"doi:{_doi(m[0])}" for m in _DOI.finditer(said)}
+    own = "\n".join([*(meta.get(k, "") for k in ("Title", "Subject", "Keywords")), *(x for x in top if _OWN.match(x))])
+    ids = {f"arxiv:{_arxiv(m[1])}" for m in _ARXIV.finditer(own)} | {f"doi:{_doi(m[0])}" for m in _DOI.finditer(own)}
     out |= {"ids": sorted(ids | ({f"arxiv:{_arxiv(stamp[1])}"} if stamp else set())), "version": (stamp[2] or "") if stamp else ""}  # fmt: skip
-    out |= {"title": " ".join(_words(meta.get("Title", ""))), "author": " ".join(_words(meta.get("Author", "")))}
-    out["top"] = [" ".join(w) for x in top if (w := _words(x))]
-    out["heading"] = meta.get("Title", "").strip() or _heading(top)
-    return out
+    return out | {"title": meta.get("Title", ""), "author": meta.get("Author", ""), "top": top}
+
+
+def printed(told: dict[str, Any]) -> tuple[str, str]:
+    """The title and the authors, as BibTeX writes them, that a PDF's own fields (`said`) or else its first page's top block gives, for the person to check; '' for either it does not.
+
+    On the page the title is the lines from its heading to the first line that is names alone, and the authors that line and those like it after it.
+    """
+    top, title = told["top"], " ".join(told["title"].split())
+    if len(title.split()) < 2 or _JUNK.search(title):
+        title = ""
+    start = next((i for i, x in enumerate(top) if x.startswith(_heading(top)[:20])), 0)
+    first = next((i for i in range(start + 1, min(start + 5, len(top))) if _names(top[i])), None)
+    authors = _names(told["author"])
+    if first is not None:
+        title = title or " ".join(top[start:first])
+        for x in top[first:] if not authors else ():
+            if not (more := _names(x)):
+                break
+            authors += more
+    return re.sub(r"[{}\\]|[*†‡∗⋆]+$", "", title or _heading(top)), " and ".join(authors)
+
+
+def _names(line: str) -> list[str]:
+    """The people's names a line holds, footnote marks and a leading "by" dropped; [] for a line that is not names alone, each of two to five words, capitalised but for a particle."""
+    plain = re.sub(r"[*†‡§¶∗⋆\d{}\\]+", " ", re.sub(r"^\s*by\s+", "", line, flags=re.I))
+    names = [" ".join(x.split()) for x in re.split(r"\s+and\s+|\s*[&,;·]\s*", plain, flags=re.I) if x.strip()]
+    ok = all(2 <= len(n.split()) <= 5 and not _PLACE.search(n) and all(w[0].isupper() or w in PARTICLES for w in n.split()) for n in names)  # fmt: skip
+    return names if ok else []
 
 
 def _heading(top: list[str]) -> str:
@@ -330,7 +369,7 @@ def _wanting(quilt: Path, lib: store.Library) -> list[node.Node]:
     return [w for w in lib.works() if not w.pdf and made.get(w.id, ("", ""))[1] != "extracted"]
 
 
-def _surname(authors: str) -> str:
+def surname_of(authors: str) -> str:
     """The first author's surname, as BibTeX writes the field: `Last, First` or `First Last`, braces kept whole."""
     first = re.split(r"\s+and\s+", authors.strip(), maxsplit=1)[0]
     parts, depth, cut = [], 0, 0
@@ -345,7 +384,8 @@ def _surname(authors: str) -> str:
     return named[-1] if named else ""
 
 
-def _words(text: str) -> list[str]:
+def words_of(text: str) -> list[str]:
+    """A text's words as a title or a name is compared by them."""
     return find.plain(text, commands=False).split()
 
 

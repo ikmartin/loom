@@ -22,7 +22,7 @@ from loom.library.node import Node
 ROOT = Path(".loom") / "library"
 NODES = ROOT / "nodes"
 DOCUMENTS = ROOT / "documents"
-#: The library's log, quilt-relative: `wrote` (nodes written, by hash), `digested` and `fetched` (a work's), `set-aside` and `set-aside-taken-back` (a found PDF Not this set aside for a work, and Decided taking that back), one JSON line each.
+#: The library's log, quilt-relative: `wrote` (nodes written, by hash), `removed` (a work taken out, by its id), `digested` and `fetched` (a work's), `set-aside` and `set-aside-taken-back` (a found PDF Not this set aside for a work, and Decided taking that back), one JSON line each.
 LOG = ROOT / "log.jsonl"
 #: The prefix of the library's ids where the quilt names none: `[library] prefix` in `quilt.toml`.
 PREFIX = "q"
@@ -101,11 +101,20 @@ def events(quilt: Path) -> list[dict[str, Any]]:
 
 
 def written(quilt: Path) -> dict[str, tuple[str, str]]:
-    """Each node's last write by loom, by id: the hash it wrote and how (`gathered`, `cited`, `stub`, `extracted`, `macros`). A node whose file still has that hash is loom's own, which loom may write again."""
+    """Each node's last write by loom, by id: the hash it wrote and how (`gathered`, `added`, `stub`, `extracted`, `attached`). A node whose file still has that hash is loom's own, which loom may write again."""
     out: dict[str, tuple[str, str]] = {}
     for e in events(quilt):
         if e.get("event") == "wrote":
             out.update((i, (h, str(e.get("how", "")))) for i, h in e.get("nodes", {}).items())
+    return out
+
+
+def added(quilt: Path) -> set[str]:
+    """The works the person added by hand (`added`) whose entry no bibliography has taken over since (`gathered`), whoever corrected them."""
+    out: set[str] = set()
+    for e in events(quilt):
+        if e.get("event") == "wrote" and e.get("how") in ("added", "gathered"):
+            (out.update if e["how"] == "added" else out.difference_update)(e.get("nodes", {}))
     return out
 
 
@@ -170,6 +179,19 @@ def write(quilt: Path, nodes: list[Node], *, how: str, by: str, **fields: Any) -
         entry = {"event": "wrote", "time": stamp, **records.signed(by), "how": how, "nodes": placed, **fields}
         door.append(quilt / LOG, entry)
         return load(quilt)
+
+
+def remove(quilt: Path, work: str, *, by: str) -> None:
+    """Take the reference `work` out of the library, with its documents that no other names, and log it; whether it may go is the caller's to check, holding the lock."""
+    with door.lock(quilt):
+        lib = load(quilt)
+        ref = lib.nodes[work]
+        (quilt / NODES / f"{work}{node.SUFFIX}").unlink()
+        for key, suffix in (("pdf", ".pdf"), ("tex", ".tar")):
+            held = getattr(ref, key)
+            if held and not any(getattr(n, key) == held for n in lib.nodes.values() if n.id != work):
+                document(quilt, held, suffix).unlink(missing_ok=True)
+        log(quilt, "removed", by, work=work)
 
 
 def seen(quilt: Path, lib: Library) -> str:

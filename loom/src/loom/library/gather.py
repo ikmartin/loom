@@ -1,6 +1,6 @@
 """What the documents' compiles make in the library, by loom's own hand: a reference for each entry of the bibliographies they read, and a stub for each result they cite by kind and number (`docs/specs/nodes.md` §6, §7).
 
-The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from each document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
+The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from each document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A work the person added by hand (`add`) that an entry states the arXiv number or DOI of is that entry's: it takes the entry's text and key, whoever corrected it, and keeps its id, documents and results. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
 """
 
 from __future__ import annotations
@@ -102,15 +102,27 @@ def gather(quilt: Path, documents: Mapping[str, Path]) -> list[str]:
 
 def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) -> list[Node]:
     """A reference for each entry no reference holds, and loom's own written again where its entry changed; an entry the checks refuse is left out."""
-    mine, made = store.written(quilt), []
+    mine, made, theirs = store.written(quilt), list[Node](), store.added(quilt)
+    by_hand = [w for w in lib.works() if w.id in theirs]
     stems = iter(store.mint(quilt, lib, len(entries))) if entries else iter(())
     for e in entries.values():
         ref = lib.reference(e.key)
-        if ref is None:
+        at = next((w for w in ([ref] if ref else by_hand) if w.id in theirs and _states(w, e)), None)
+        if at is not None:
+            made.append(Node(at.id, "reference", e.text, pdf=at.pdf, tex=at.tex))
+            theirs.discard(at.id)
+        elif ref is None:
             made.append(Node(next(stems) + "-ref", "reference", e.text))
         elif ref.body != e.text and mine.get(ref.id) == (lib.hashes[ref.id], "gathered"):
             made.append(Node(ref.id, "reference", e.text, pdf=ref.pdf, tex=ref.tex))
     return [n for n in made if not node.problems(n, {**lib.nodes, n.id: n})]
+
+
+def _states(work: Node, e: bib.Entry) -> bool:
+    """Whether `work`'s entry states the arXiv number or the DOI `e` does; two versions of one paper, each named, are two works."""
+    held = (bib.read(work.body) or [bib.Entry("misc", "")])[0]
+    versions = {v[0] for x in (held, e) if (v := re.findall(r"v\d+$", bib.arxiv(x)))}
+    return len(versions) < 2 and bool(bib.ids(held).items() & bib.ids(e).items())
 
 
 def _stubs(quilt: Path, lib: store.Library, cited: list[texreport.Reference]) -> list[Node]:
