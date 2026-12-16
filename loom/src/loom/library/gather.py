@@ -1,6 +1,6 @@
 """What the documents' compiles make in the library, by loom's own hand: a reference for each entry of the bibliographies they read, and a stub for each result they cite by kind and number (`docs/specs/nodes.md` §6, §7).
 
-The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from each document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A work the person added by hand (`add`) that an entry states the arXiv number or DOI of is that entry's: it takes the entry's text and key, whoever corrected it, and keeps its id, documents and results, with its own arXiv number, DOI and note where the entry states none (`KEPT`), which stay as the entry changes, while it is still that paper; once the key is another paper's, the work comes back as the person gave it. One whose key alone is an entry's, its title, author or identifiers another work's, is re-keyed, and the entry has a reference of its own with the key and the stubs citations of it made; the log's `rekeyed` says so. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
+The bibliographies are those TeX's run named, BibTeX's `\\bibdata` in the `.aux` and biblatex's data sources in the `.bcf`, read from each document's folder in the quilt. A reference is made for an entry key no reference holds, compared ignoring case, and one loom made is written again when its entry changes, until someone else writes it. A work the person added by hand (`add`) that an entry states the arXiv number or DOI of is that entry's: it takes the entry's text and key, whoever corrected it, and keeps its id, documents and results, with its own arXiv number, DOI and note where the entry states none (`KEPT`), which stay as the entry changes, while it is still that paper; once the key is another paper's, the work comes back as the person gave it. One whose key alone is an entry's, its title, author or identifiers another work's, is re-keyed, and the entry has a reference of its own with the key and the stubs citations of it made that no node rests on; the log's `rekeyed` says so. A stub is made where TeX's report has a citation of one work with a locator naming a result by its kind and number (`\\cite[Lemma~2.1]{key}`), the work is a reference of the library, and no statement of that work has that kind and number; a page, a section or a part of a work makes none, and loom corrects no kind.
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ def gather(quilt: Path, documents: Mapping[str, Path]) -> list[str]:
 
 
 def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) -> list[tuple[str, list[Node], dict[str, Any]]]:  # fmt: skip
-    """The writes the entries call for, each `how`, its nodes and what else the log says: a hand-added work re-keyed whose key an entry of another work has; a reference for each entry no reference holds, and loom's own written again where its entry changed, an entry the checks refuse left out; and the stubs the citations of a key made under the work that had it, now under the entry's."""
+    """The writes the entries call for, each `how`, its nodes and what else the log says: a hand-added work re-keyed whose key an entry of another work has; a reference for each entry no reference holds, and loom's own written again where its entry changed, an entry the checks refuse left out; and the stubs the citations of a key made under the work that had it, now under the entry's, but for one a node uses, mentions or proves, which is of the work that node read."""
     mine, theirs = store.written(quilt), store.added(quilt)
     first = {i: _entry(body) for i, body in store.kept(quilt).items()}
     keyed, by_hand = dict[str, Node](), dict[tuple[str, str], list[Node]]()
@@ -118,6 +118,7 @@ def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) 
         for named in bib.ids(_entry(w.body)).items() if w.id in theirs else ():
             by_hand.setdefault(named, []).append(w)
     stated = Counter(i for e in entries.values() for i in bib.ids(e).items()) if first or theirs else Counter()
+    rested = {x for n in lib.nodes.values() for x in (*n.uses, *n.mentions, node.parent(n.id))}
     taken = set(keyed) | set(entries)
     stems = iter(store.mint(quilt, lib, len(entries))) if entries else iter(())
     made, stubs, kept = dict[str, Node](), list[Node](), dict[str, str]()
@@ -152,7 +153,7 @@ def _references(quilt: Path, lib: store.Library, entries: dict[str, bib.Entry]) 
             moved[other.id] = replace(other, body=bib.rekey(body, key))
             rekeyed[other.id] = [store.entry_key(other.body), key]
             to = at.id if at is not None else new
-            stubs += [replace(n, source=to) for n in lib.of(other.id) if n.stub and mine.get(n.id, ("", ""))[1] == "stub"]  # fmt: skip
+            stubs += [replace(n, source=to) for n in lib.of(other.id) if n.stub and n.id not in rested and mine.get(n.id, ("", ""))[1] == "stub"]  # fmt: skip
     good = [n for n in made.values() if not node.problems(n, {**lib.nodes, n.id: n})]
     ids = {n.id for n in good}
     stubs = [n for n in stubs if n.source in ids]
@@ -188,26 +189,17 @@ def _states(held: bib.Entry, e: bib.Entry) -> bool:
 
 
 def _alike(held: bib.Entry, e: bib.Entry) -> bool:
-    """Whether the two have one title and first author, and no identifier that differs."""
-    stated = bib.ids(e)
-    differ = any(stated.get(k, v) != v for k, v in bib.ids(held).items())
-    return not differ and len(_versions(held, e)) < 2 and _titled(held, e)
+    """Whether the two are of one paper by title and first author (`alike.same`), and not two versions of it, each named."""
+    from loom.library import alike
+
+    return len(_versions(held, e)) < 2 and alike.same(held, e)
 
 
 def _still(was: bib.Entry, e: bib.Entry) -> bool:
-    """Whether `e` is still the paper `was` is: it states an identifier of it, in any version, or has its title and first author and no other arXiv number."""
-    a, b = bib.ids(was), bib.ids(e)
-    return bool(a.items() & b.items()) or (_titled(was, e) and a.get("arxiv", "") in ("", b.get("arxiv", a.get("arxiv"))))  # fmt: skip
+    """Whether `e` is still the paper `was` is: it states an identifier of it, in any version, or is alike."""
+    from loom.library import alike
 
-
-def _titled(a: bib.Entry, b: bib.Entry) -> bool:
-    """Whether the two have one title, as `pdfs.words_of` compares it, and one first author, where both name one."""
-    from loom.library import pdfs
-
-    title, other = (pdfs.words_of(x.fields.get("title", "")) for x in (a, b))
-    one, two = (pdfs.words_of(pdfs.surname_of(x.fields.get("author", ""))) for x in (a, b))
-    k = min(len(one), len(two))
-    return bool(title) and title == other and (not k or one[-k:] == two[-k:])
+    return bool(bib.ids(was).items() & bib.ids(e).items()) or alike.same(was, e)
 
 
 def _versions(*entries: bib.Entry) -> set[str]:

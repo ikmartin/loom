@@ -1,6 +1,6 @@
 """Works the person adds to the library by hand: what they paste or choose read into rows, each the entry loom would keep, for them to check; then the rows they choose written at once, `how` `added`, and a work so added taken out again.
 
-Nothing here is written before `add`. A row is read from a pasted text or a `.bib` (`read`), from a PDF (`read_pdf`), or from what a service answers for an identifier (`look_up`). Each says whether the library holds the work already, by its arXiv number or DOI, its whole title and first author as `pdfs.match` has it, or, for an entry whose key someone chose, its key; a work only a digested work's bibliography named, which the Library does not list, is the person's once they add it, and no reason to hold a row back.
+Nothing here is written before `add`. A row is read from a pasted text or a `.bib` (`read`), from a PDF (`read_pdf`), or from what a service answers for an identifier (`look_up`). Each says whether the library holds the work already, by its arXiv number or DOI, its whole title and first author (`alike.same`), or, for an entry whose key someone chose, its key; a work only a digested work's bibliography named, which the Library does not list, is the person's once they add it, and no reason to hold a row back.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from loom import door, records
-from loom.library import bib, lookup, node, pdfs, store, tasks
+from loom.library import alike, bib, lookup, node, pdfs, store, tasks
 from loom.library.node import Node
 
 #: The longest entry and the longest text read at once, in characters.
@@ -34,17 +34,16 @@ class Shelf:
         self.copies = {w.id for w in self.lib.works() if made.get(w.id, ("", ""))[1] == "extracted" and not w.pdf}
         self.taken: set[str] = set()  #: keys given to rows not yet added
         self.ids: dict[tuple[str, str], Node] = {}
-        self.titles: dict[str, list[tuple[Node, dict[str, Any]]]] = {}
+        self.titles: dict[str, list[tuple[Node, bib.Entry]]] = {}
         self.keys: dict[str, Node] = {}
         for w in self.lib.works():
             self.take(w)
 
     def take(self, w: Node) -> None:
         e = (bib.read(w.body) or [bib.Entry("misc", "")])[0]
-        want = {**(pdfs.wants(w) or {"title": [], "surname": [], "said": ""}), "ids": {}}
         for named in bib.ids(e).items():
             self.ids.setdefault(named, w)
-        self.titles.setdefault(" ".join(want["title"]), []).append((w, want))
+        self.titles.setdefault(alike.title(e.fields.get("title", "")), []).append((w, e))
         self.keys[store.entry_key(w.body).casefold()] = w
 
     def same(self, e: bib.Entry, *, key: bool) -> tuple[Node, str] | None:
@@ -52,9 +51,8 @@ class Shelf:
         for named in bib.ids(e).items():
             if named in self.ids:
                 return self.ids[named], named[0]
-        reading = {f: " ".join(pdfs.words_of(e.fields.get(f, ""))) for f in ("title", "author")}
-        for w, want in self.titles.get(reading["title"], []):
-            if pdfs.match(want, reading):
+        for w, its in self.titles.get(alike.title(e.fields.get("title", "")), []):
+            if alike.same(its, e, named=True):
                 return w, "title"
         w_ = self.keys.get(e.key.casefold()) if key else None
         return (w_, "key") if w_ and w_.id not in self.copies else None

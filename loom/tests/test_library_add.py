@@ -339,12 +339,85 @@ def test_a_work_taken_over_comes_back_when_its_key_is_another_paper_s(tmp_path: 
 def test_an_entry_still_of_the_paper_by_its_title_keeps_what_the_work_said(tmp_path: Path) -> None:
     quilt, out = _document(tmp_path, "@article{Kov, title={Towers}, author={Okafor, N.}, doi={10.1/x}}\n")
     _add(quilt, add.read(quilt, "@article{g, title={Towers}, author={Okafor, Ngozi}, journal={arXiv preprint arXiv:2401.07777}, doi={10.1/x}}")[0])  # fmt: skip
-    for doi in ("doi={10.1/x}", "", "doi={10.1/new}"):
+    for doi in ("doi={10.1/x}", "", "doi={10.1/new}, eprint={2401.07777v2}"):
         (quilt / "refs.bib").write_text(f"@article{{Kov, title={{{{T}}owers}}, author={{Okafor, N.}}, {doi}}}\n")
         gather.gather(quilt, {"main.tex": out})
         (work,) = store.load(quilt).works()
-        assert bib.arxiv(bib.read(work.body)[0]) == "2401.07777" and "eprint = {2401.07777}" in work.body
+        assert bib.ids(bib.read(work.body)[0])["arxiv"] == "2401.07777"
     assert add.read(quilt, "2401.07777")[0]["held"]["by"] == "arxiv"
+    # another DOI, and no number that says it is this paper, is another paper's
+    (quilt / "refs.bib").write_text("@article{Kov, title={Towers}, author={Okafor, N.}, doi={10.1/other}}\n")
+    gather.gather(quilt, {"main.tex": out})
+    assert sorted(k for _, k in _works(quilt)) == ["Kov", "g"]
+
+
+@pytest.mark.parametrize("taken", [True, False])
+def test_a_stub_a_proof_rests_on_stays_with_its_paper_when_the_key_goes_to_another(tmp_path: Path, taken: bool) -> None:
+    quilt, out = _document(tmp_path, "@article{K, title={Paper X}, author={Ex, A}, doi={10.1/x}}\n" if taken else "")
+    key = "Kmine" if taken else "K"
+    x = _add(quilt, add.read(quilt, f"@misc{{{key}, title={{Paper X}}, author={{Ex, A}}, doi={{10.1/x}}}}")[0])["id"]
+    (out / "main.loom").write_text("loom|1\n" + "".join(f"cite|0|./main.tex|1|K|Lemma~{n}\n" for n in (1, 2, 3, 4)))
+    gather.gather(quilt, {"main.tex": out})
+    one, two, three, four = (n.id for n in sorted(store.load(quilt).of(x), key=lambda n: n.number))
+    other = _add(quilt, add.read(quilt, "@misc{Z, title={Paper Z}, author={Zed, C}}")[0])["id"]
+    proofs = [Node("q-000A", "theorem", "Widgets are bounded.\n", number="5", source=x), Node("q-000A-proof00", "proof", "By Lemma 1.\n", source=x, uses=(one,))]  # fmt: skip
+    proofs += [Node("q-000B", "theorem", "So are gadgets.\n", number="1", source=other), Node("q-000B-proof00", "proof", "By Lemma 2 of X, and see Lemma 3.\n", source=other, uses=(two,), mentions=(three,))]  # fmt: skip
+    store.write(quilt, proofs, how="extracted", by="loom")
+    (quilt / "refs.bib").write_text("@article{K, title={Paper Y}, author={Why, B}, doi={10.1/y}}\n")
+    gather.gather(quilt, {"main.tex": out})
+    lib = store.load(quilt)
+    y = lib.reference("K")
+    assert y is not None and "Paper Y" in y.body
+    assert {n.id for n in lib.of(x)} == {one, two, three, "q-000A", "q-000A-proof00"} and lib.nodes[
+        "q-000A-proof00"
+    ].uses == (one,)
+    theirs = {n.number: n.id for n in lib.of(y.id)}
+    assert sorted(theirs) == ["1", "2", "3", "4"] and theirs["4"] == four and not {one, two, three} & {*theirs.values()}
+    assert gather.gather(quilt, {"main.tex": out}) == []
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "one"),
+    [
+        (r"On $\alpha$-widgets", r"On $\beta$-widgets", False),
+        ("Widgets of rank $<2$", "Widgets of rank $>2$", False),
+        ("Widgets of rank >2", "Widgets of rank $<2$", False),
+        ("On $n+1$ widgets", "On $n-1$ widgets", False),
+        (r"The $\Gamma$ widgets", r"The $\gamma$ widgets", False),
+        ("On $f_*$", "On $f^*$", False),
+        (r"The $\mathbb{P}^1$ case", r"The {$\mathbb P^{1}$} case", True),
+        (r"The $\mathbb{P}^1$ case", "The ℙ¹ Case", True),
+        (r"On $\varphi$-modules of rank $\le 2$", "On φ-modules of rank ≤2", True),
+        ("$C^*$-algebras", "C*-Algebras", True),
+        (r"{\'E}tale \emph{maps} \& {\bf K}-theory", "Étale maps and $K$-theory", True),
+    ],
+)
+def test_mathematics_counts_in_a_title_and_how_it_is_set_does_not(tmp_path: Path, a: str, b: str, one: bool) -> None:
+    _add(tmp_path, add.read(tmp_path, f"@misc{{a, title={{{a}}}, author={{Smith, John}}}}")[0])
+    (row,) = add.read(tmp_path, f"@misc{{b, title={{{b}}}, author={{Smith, John}}}}")
+    assert (row["held"] or {}).get("by") == ("title" if one else None)
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "one"),
+    [
+        ("author={Smith, John}", "author={Smith, Jane}", False),
+        ("author={Smith, John A.}", "author={Smith, John B.}", False),
+        ("author={Smith, John A. and Zed, C}", "author={J. Smith}", True),
+        ("author={van der Berg, Jane}", "author={Jane Q. van der Berg}", True),
+        ("author={Garc{\\'i}a M{\\'a}rquez, G. J.}", "author={Gabriel García Márquez}", True),
+        ("author={Smith, John}, doi={10.1/a}", "author={Smith, John}, doi={10.1/b}", False),
+        ("author={Smith, John}, eprint={2401.00001}", "author={Smith, John}, eprint={2401.00002}", False),
+        ("author={Smith, John}, doi={10.48550/arXiv.2401.00001}", "author={Smith, John}, doi={10.1/b}", True),
+    ],
+)
+def test_two_authors_dois_or_numbers_that_conflict_are_two_works_in_the_panel_and_in_a_compile(tmp_path: Path, a: str, b: str, one: bool) -> None:  # fmt: skip
+    quilt, out = _document(tmp_path, f"@misc{{K, title={{Widgets}}, {b}}}\n")
+    _add(quilt, add.read(quilt, f"@misc{{K, title={{Widgets}}, {a}}}")[0])
+    (row,) = add.read(quilt, f"@misc{{other, title={{Widgets}}, {b}}}")
+    assert bool(row["held"]) == one
+    gather.gather(quilt, {"main.tex": out})
+    assert len(_works(quilt)) == 2 - one
 
 
 def test_a_long_bibliography_with_nothing_due_is_read_once_an_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
