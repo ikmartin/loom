@@ -13,17 +13,17 @@
 	let busy = false;
 	let refused = $state('');
 
-	/** When the card was first drawn, and the milliseconds in which a person sees it: a press made before that was meant for what the page had there, as where it held the browser up since Show. */
-	let drawn = Infinity;
+	/** The milliseconds in which a person sees the card once it is drawn, and when they are over, which readies its buttons: a press made before was meant for what the page had there, as where it held the browser up since Show, and one may be handled late. */
 	const SEEN = 500;
+	let ready = $state(Infinity);
 
 	onMount(() => {
 		card.focus();
-		requestAnimationFrame(() => requestAnimationFrame(() => (drawn = performance.now())));
+		requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => (ready = performance.now()), SEEN)));
 	});
 
 	async function leave(e: MouseEvent): Promise<void> {
-		if (busy || e.timeStamp < drawn + SEEN) return;
+		if (busy || e.timeStamp < ready) return;
 		busy = true;
 		const answer = await send('/api/run', { file: run.file, says: run.says, values: Object.fromEntries(run.values) });
 		busy = false;
@@ -44,8 +44,8 @@
 		<p class="what">{words.what}</p>
 		{#if refused}<p class="refused" role="alert">{refused}</p>{/if}
 		<div class="acts">
-			<button onclick={() => busy || onend(false)}>{words.dismiss}</button>
-			<button class="leave" onclick={(e) => void leave(e)}>{words.leave}</button>
+			<button disabled={ready === Infinity} onclick={() => busy || onend(false)}>{words.dismiss}</button>
+			<button class="leave" disabled={ready === Infinity} onclick={(e) => void leave(e)}>{words.leave}</button>
 		</div>
 	</div>
 </div>
@@ -87,7 +87,7 @@
 		padding: 4px 8px;
 		overflow: hidden;
 		line-height: 1.5;
-		white-space: pre-wrap;
+		white-space: break-spaces;
 		unicode-bidi: isolate;
 		background: var(--leaf);
 		border: 1px solid var(--rule);
@@ -105,6 +105,10 @@
 	bdi,
 	dd {
 		font-family: var(--mono);
+	}
+	/* a value's characters in the order they are filed in */
+	dd {
+		unicode-bidi: isolate-override;
 	}
 	bdi {
 		padding: 2px 5px;
@@ -128,6 +132,9 @@
 		background: var(--sheet);
 		border: 1px solid var(--rule-strong);
 		border-radius: var(--rad-control);
+	}
+	button:disabled {
+		opacity: 0.5;
 	}
 	.leave {
 		color: var(--sheet);

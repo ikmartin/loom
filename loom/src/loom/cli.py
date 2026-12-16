@@ -556,7 +556,7 @@ def tasks(ctx: click.Context, quilt: Path) -> None:
 
     button.onclick = () => parent.postMessage({loom: "run", says, values}, "*")
 
-    The bar over the page says that it asks for a run. Show, there, gives the person the words and the values in place of the page, and they are filed only if the person chooses Leave for an agent; until they settle it, the page can ask for no other. The words are one line of at most 300 characters; there are at most 12 values, each a text, a number or true or false of at most 80 characters, its name at most 30. The file's path is held to one line too. The page is told nothing back, but loads again once the run writes a file it fetched.
+    The bar over the page says that it asks for a run. Show, there, gives the person the words and the values in place of the page, and they are filed only if the person chooses Leave for an agent; until they press Show, what the page asks next takes its place. The words are one line of at most 300 characters; there are at most 12 values, each a text, a number or true or false of at most 80 characters, its name at most 30. The file's path is held to one line too. The page is told nothing back, but loads again once the run writes a file it fetched.
     """
     from loom import asked
 

@@ -82,7 +82,7 @@ export const docs = {
 		unfinished: 'This page never finished loading when it was last open, so it was not started: its script may run without end. Load it again to run it.',
 		waiting: 'Its files are saved again and again, so this page loads again every ten seconds, not at each save.',
 		moved: 'loom serve started again since this page of loom was opened. Reload this browser tab to run this page.',
-		/** A run the page asks for: what the bar says on its one line, after the file's name, of one that waits for Show, of one left for an agent, and of one a page may not ask for; and the card, after the file's name too. */
+		/** A run the page asks for: what the bar says on its one line, after the file's name, of one that waits for Show or stands under it, of one left for an agent, and of one a page may not ask for; and the card, after the file's name too. */
 		run: {
 			name: 'A run this page asks for',
 			asks: 'asks for a run',

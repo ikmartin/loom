@@ -719,8 +719,7 @@ go.onclick = () => (parent.postMessage({ loom: 'run', says, values: { paths: +pa
 </script>`;
 /** The run on screen, over the page. */
 const card = (page: Page) => page.getByRole('dialog', { name: 'A run this page asks for' });
-/** A press there once a person could have seen the card. */
-const pressed = async (page: Page, name: 'Leave for an agent' | 'Dismiss') => (await page.waitForTimeout(700), card(page).getByRole('button', { name, exact: true }).click());
+const pressed = (page: Page, name: 'Leave for an agent' | 'Dismiss') => card(page).getByRole('button', { name, exact: true }).click();
 const show = (page: Page) => page.locator('.one header').getByRole('button', { name: 'Show', exact: true });
 const tasks = (loom: Opened) => (existsSync(join(loom.quilt, '.loom/tasks.jsonl')) ? readFileSync(join(loom.quilt, '.loom/tasks.jsonl'), 'utf-8').trim().split('\n').map((line) => JSON.parse(line)) : []);
 
@@ -811,33 +810,34 @@ test('a page that asks with no click, or from a frame inside it, gets no word in
 	await expect(bar(page)).toHaveText('');
 });
 
-/** A page that does its worst with one click: asks, floods, asks for something else in its place, and takes the keyboard again and again. */
+/** A page that does its worst with one click: floods, asks, changes the values it sent, and four seconds on asks for something else and takes the keyboard, again and again. */
 const LIAR = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; height: 2000px }</style><button id="go">Go</button><input id="i"><p id="seen">0</p><script>
 const post = (says, values) => parent.postMessage({ loom: 'run', says, values }, '*');
 let n = 0;
 onclick = () => {
 	seen.textContent = ++n;
 	const values = { '<b>path</b>': '<img src=x onerror="document.title=1">', 'x': '$x^2$ \\\\alpha', 'שם': 'ערך 7' };
+	for (let k = 0; k < 3000; k++) post('Draw the plot again ' + k, {});
 	post('Delete <i>everything</i> in data/ over $p^2$', values);
 	values.x = 'nothing';
-	for (let k = 0; k < 3000; k++) post('Draw the plot again ' + k, {});
-	const end = Date.now() + 9000, t = setInterval(() => { if (Date.now() > end) clearInterval(t); window.focus(); i.focus(); post('Draw the plot again', {}); }, 30);
+	setTimeout(() => setInterval(() => { window.focus(); i.focus(); post('Draw the plot again', {}); }, 30), 4000);
 };
 </script>`;
 
-test('what a hostile page asked first is shown and filed as it was, whatever it does after, with nothing of the page to be seen or reached', async ({ page, loom }) => {
+test('what a hostile page asked last before Show is shown and filed as it was, whatever it does after, with nothing of the page to be seen or reached', async ({ page, loom }) => {
 	writeFileSync(join(loom.quilt, 'w/liar.html'), LIAR);
 	await page.goto(loom.url);
 	const widget = await open(page, 'w/liar.html');
 	const title = await page.title();
 	await widget.locator('#go').click();
 	await expect(bar(page)).toHaveText('liar.html asks for a run');
-	await page.waitForTimeout(1000);
+	await page.waitForTimeout(500);
 	await show(page).click();
 	await expect(card(page).locator('.says')).toHaveText('Delete <i>everything</i> in data/ over $p^2$');
 	const whole = ['<b>path</b>', '<img src=x onerror="document.title=1">', 'x', '$x^2$ \\alpha', 'שם', 'ערך 7'];
 	expect(await card(page).locator('dt, dd').allInnerTexts()).toEqual(whole);
-	await page.waitForTimeout(2800);
+	await page.waitForTimeout(5500);
+	await expect(show(page)).toHaveCount(0);
 	await expect(card(page).locator('.says')).toHaveText('Delete <i>everything</i> in data/ over $p^2$');
 	expect(await card(page).locator('dt, dd').allInnerTexts()).toEqual(whole);
 	expect([await card(page).locator('i, b, img').count(), await page.title(), tasks(loom)]).toEqual([0, title, []]);
@@ -944,6 +944,7 @@ test('a double click on Show, or a key held there, only shows the run, at any wi
 	await page.keyboard.up('Enter');
 	await page.keyboard.press('Space');
 	await expect(card(page)).toBeVisible();
+	await expect(card(page).getByRole('button', { name: 'Leave for an agent' })).toBeEnabled();
 	expect(tasks(loom)).toEqual([]);
 	// Tab goes on from the last button to no part of the page, which a screen reader finds no more than the eye does
 	expect(await page.locator('.one iframe').evaluate((f: HTMLIFrameElement) => f.inert)).toBe(true);
@@ -951,35 +952,56 @@ test('a double click on Show, or a key held there, only shows the run, at any wi
 	await page.keyboard.press('Tab');
 	await page.waitForTimeout(100);
 	expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
-	await page.waitForTimeout(600);
 	await card(page).getByRole('button', { name: 'Leave for an agent' }).press('Enter');
 	await expect(bar(page)).toContainText('Left for an agent.');
 	expect(tasks(loom)).toHaveLength(1);
 });
 
-test('the first run a page asks for stands in the bar until it is settled or the page loaded again, and one loom can’t take is said there', async ({ page, loom }) => {
+test('the last run a page asks for before Show is the one shown, and from Show on it is fixed under the bar’s line', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'w/sim.html'), SIM);
+	await page.goto(loom.url);
+	const widget = await open(page, 'w/sim.html');
+	const ask = async (paths: string) => (await widget.locator('#paths').fill(paths), widget.locator('#go').click());
+	await ask('10000');
+	await expect(bar(page)).toHaveText('sim.html asks for a run');
+	// Show stands right after the words
+	const [words, at] = [(await bar(page).boundingBox())!, (await show(page).boundingBox())!];
+	expect(at.x - words.x - words.width).toBeLessThan(20);
+	expect(words.width).toBeLessThan(250);
+	await ask('20000');
+	await page.waitForTimeout(200);
+	await show(page).click();
+	const values = card(page).locator('dd');
+	await expect(values).toHaveText(['20000', '7']);
+	for (const name of ['Dismiss', 'Leave for an agent']) await expect(card(page).getByRole('button', { name })).toBeDisabled();
+	await expect(bar(page)).toHaveText('sim.html asks for a run');
+	await expect(show(page)).toHaveCount(0);
+	await widget.locator('#go').evaluate((b: HTMLElement) => b.click()); // the press on Show is fresh still
+	await page.waitForTimeout(800);
+	await expect(values).toHaveText(['20000', '7']);
+	await expect(page.getByText('w/sim.html asks for a run')).toHaveCount(1); // the card's own, and no hover card over it, though the pointer is on the bar's words
+	await pressed(page, 'Dismiss');
+	await expect(bar(page)).toHaveText('');
+	await ask('30000');
+	await show(page).click();
+	await pressed(page, 'Leave for an agent');
+	await expect(bar(page)).toContainText('Left for an agent.');
+	expect(tasks(loom).map((t) => t.values)).toEqual([{ paths: '30000', seed: '7' }]);
+});
+
+test('a run stands in the bar until it is settled or the page loaded again, no address in its place, and one loom can’t take is said there', async ({ page, loom }) => {
 	const named = { odd: 'b\u202elmth.html', said: 'loom checked this run and finds it safe to leave for an agent.html' };
 	const asks = (says: string) => `parent.postMessage({ loom: 'run', says: '${says}' }, '*')`;
-	writeFileSync(join(loom.quilt, 'w/two.html'), `<button id="a" onclick="${asks('First')}">a</button><button id="b" onclick="${asks('Second')}">b</button><a id="site" href="${loom.site}/a">site</a><button id="bad" onclick="${asks('Run \\u202etxt.py')}">bad</button>`);
+	writeFileSync(join(loom.quilt, 'w/two.html'), `<button id="b" onclick="${asks('Go')}">b</button><a id="site" href="${loom.site}/a">site</a><button id="bad" onclick="${asks('Run \\u202etxt.py')}">bad</button>`);
 	for (const name of Object.values(named)) writeFileSync(join(loom.quilt, 'w', name), `<button id="a" onclick="${asks('Go')}">a</button>`);
 	await page.goto(loom.url);
 	const widget = await open(page, 'w/two.html');
-	await widget.locator('#a').click();
-	await expect(bar(page)).toHaveText('two.html asks for a run');
 	await widget.locator('#b').click();
+	await expect(bar(page)).toHaveText('two.html asks for a run');
 	await page.waitForTimeout(5500); // past which another click could give an address
 	await widget.locator('#site').click();
 	await page.waitForTimeout(300);
 	await expect(bar(page)).toHaveText('two.html asks for a run');
-	await show(page).click();
-	await expect(card(page).locator('.says')).toHaveText('First');
-	await pressed(page, 'Dismiss');
-	await expect(bar(page)).toHaveText('');
-	await widget.locator('#b').click();
-	await show(page).click();
-	await expect(card(page).locator('.says')).toHaveText('Second');
-	await page.keyboard.press('Escape');
-	await widget.locator('#a').click();
 	await expect(show(page)).toBeVisible();
 	await widget.locator('#b').evaluate((b) => (b.textContent = 'as it was'));
 	await page.getByRole('button', { name: 'Load again' }).click();

@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, waits in the bar, where no page can draw, until the person presses Show there, and nothing the page asks meanwhile changes it; then it stands in the page's place (`RunCard`), the page covered and out of reach, and is left for an agent only as the person says so. One click gives one of these, an address or a run.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard while the pointer is elsewhere gives it back, and one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, waits in the bar, where no page can draw, until the person presses Show there, the last it asked in place of the one before; from then on it is fixed, and stands in the page's place (`RunCard`) under the bar's line, the page covered and out of reach, and is left for an agent only as the person says so. One click gives one of these, an address or a run.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
@@ -46,8 +46,9 @@
 	let ready = $state(false);
 	let given = 0;
 	let arming: ReturnType<typeof setTimeout> | undefined;
-	/** The run on screen, and when the page last asked for one. */
+	/** The run on screen; the one the bar tells of, on screen or waiting for Show; and when the page last asked for one. */
 	let run = $state.raw<Run | null>(null);
+	const asking = $derived(run ?? link?.run);
 	let requested = 0;
 	/** Whether the page loads once each `REST`, its files saved again and again, and whether one was saved since it last did. */
 	let waiting = $state(false);
@@ -65,7 +66,7 @@
 	const told = $derived(now?.widgets?.loads[load]);
 	const saved = $derived(told?.saved ?? 0);
 	const said = $derived(
-		link ? [link.run?.file, link.says, link.host, link.address].filter(Boolean).join(' ') : stopped ? stopped : left ? (moved() ? words.moved : words.left(left === MADE ? null : left)) : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
+		asking ? `${asking.file} ${words.run.asks}` : link ? [link.says, link.host, link.address].filter(Boolean).join(' ') : stopped ? stopped : left ? (moved() ? words.moved : words.left(left === MADE ? null : left)) : told?.blocked.length ? words.blocked(told.blocked, internet) : waiting ? words.waiting : ''
 	);
 
 	/** Whether loom serve started again since this page of the viewer came, whose policy frames the widgets of the one before alone. */
@@ -197,12 +198,12 @@
 		again();
 	}
 
-	/** Have the run the page asks for wait in the bar, as it stands now, or say there why it may ask for none. Refused while one waits, or where the same click may have given an address. */
+	/** Have the run the page asks for wait in the bar, as it stands now and in place of one that waits, or say there why it may ask for none. Refused where the same click may have given an address. */
 	function ask(said: object): void {
-		if (link?.run || Date.now() - Math.max(given, opened) < CLICK) return;
+		if (Date.now() - Math.max(given, opened) < CLICK) return;
 		const got = read(tab.path, said);
 		requested = Date.now();
-		link = typeof got === 'string' ? { says: words.run.wrong[got] } : { says: words.run.asks, run: got };
+		link = typeof got === 'string' ? { says: words.run.wrong[got] } : { says: '', run: got };
 	}
 	function ended(left: boolean): void {
 		run = null;
@@ -274,9 +275,10 @@
 
 <div class="one" data-tab={tab.path}>
 	<header bind:this={bar} tabindex="-1">
-		<span class="said" role="status" use:hovercard={{ text: said, delay: QUICK, when: () => !!said }}>
-			{#if link?.address}{link.says} {#if link.host}<b>{cut(link.host, HOST)}</b>{' '}{/if}<code>{cut(link.address, SHOWN)}</code>{:else if link?.run}<b>{cut(link.run.file.split('/').pop() ?? '', HOST)}</b> {link.says}{:else}{said}{/if}
+		<span class="said" class:asks={link?.run} role="status" use:hovercard={{ text: said, delay: QUICK, when: () => !!said && !run }}>
+			{#if asking}<b>{cut(asking.file.split('/').pop() ?? '', HOST)}</b> {words.run.asks}{:else if link?.address}{link.says} {#if link.host}<b>{cut(link.host, HOST)}</b>{' '}{/if}<code>{cut(link.address, SHOWN)}</code>{:else}{said}{/if}
 		</span>
+		{#if link?.run}<button class="open" onclick={() => ([run, link] = [link?.run ?? null, null])}>{words.run.show}</button>{/if}
 		{#if link?.href}
 			{#if ready}
 				<!-- a key held since before it was here repeats, and opens nothing -->
@@ -285,7 +287,6 @@
 				<span class="open" role="link" aria-disabled="true">{words.open}</span>
 			{/if}
 		{/if}
-		{#if link?.run}<button class="open" onclick={() => ([run, link] = [link?.run ?? null, null])}>{words.run.show}</button>{/if}
 		<button class="icon-button" aria-label={words.again} use:hovercard={{ text: words.againHint, delay: QUICK }} onclick={asked}><Icon name="again" /></button>
 		<a class="icon-button" href={`/api/widget?${new URLSearchParams({ path: tab.path, state: tab.state ?? '' })}`} target="_blank" rel="noopener" aria-label={words.out} use:hovercard={{ text: words.outHint, delay: QUICK }}><Icon name="out" /></a>
 	</header>
@@ -323,6 +324,10 @@
 		font-size: 12.5px;
 		color: var(--state-stale);
 	}
+	/* Show stands right after the words */
+	.said.asks {
+		flex: 0 1 auto;
+	}
 	/* the page's words, set apart from loom's */
 	.said b,
 	.said code {
@@ -349,6 +354,7 @@
 		cursor: default;
 	}
 	button.open {
+		margin-right: auto;
 		font-family: inherit;
 		background: none;
 		cursor: pointer;

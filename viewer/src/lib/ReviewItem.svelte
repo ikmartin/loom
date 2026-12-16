@@ -343,7 +343,7 @@
 	.page {
 		overflow: hidden;
 		overflow-wrap: anywhere;
-		white-space: pre-wrap;
+		white-space: break-spaces;
 		unicode-bidi: isolate;
 	}
 	.label,
