@@ -1,6 +1,6 @@
 """TeX's report of a document's structure (`loom.texreport`), held against what the PDF prints.
 
-Each document is compiled with pdflatex in an isolated TeX tree (an empty HOME and TEXMF trees, no TEXINPUTS) in its own folder. The synthetic documents in `texreport/` cover each case; the real papers are compiled where a copy is at hand, in the main checkout's `tests/fixtures/` or under `$LOOM_PAPERS/<id>/`, and skipped elsewhere.
+Each document is compiled with pdflatex, and one with lualatex too, in an isolated TeX tree (an empty HOME and TEXMF trees, no TEXINPUTS) in its own folder. The synthetic documents in `texreport/` cover each case; the real papers are compiled where a copy is at hand, in the main checkout's `tests/fixtures/` or under `$LOOM_PAPERS/<id>/`, and skipped elsewhere.
 """
 
 from __future__ import annotations
@@ -62,8 +62,10 @@ def fresh(source: Path, folder: Path, stem: str) -> Path:
     return folder
 
 
-def compile_tex(folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, synctex: bool = False) -> None:
-    """Compile `folder/stem.tex` in place, with an empty HOME and TEXMF trees beside the folder, shared by its siblings, and no TEXINPUTS.
+def compile_tex(
+    folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, synctex: bool = False, engine: str = "pdflatex"
+) -> None:
+    """Compile `folder/stem.tex` in place by `engine`, with an empty HOME and TEXMF trees beside the folder, shared by its siblings, and no TEXINPUTS.
 
     Fails with TeX's first error where no PDF is made, so a missing package reads as one and not as an empty report.
     """
@@ -76,7 +78,7 @@ def compile_tex(folder: Path, stem: str, *, hooks: bool = True, runs: int = 1, s
     env.update({var: str(home / sub) for var, sub in trees.items()})
     args = [f"-jobname={stem}", texreport.pretex() + "\\input{" + stem + "}"] if hooks else [f"{stem}.tex"]
     for _ in range(runs):
-        cmd = [PDFLATEX, "-interaction=nonstopmode", f"-synctex={int(synctex)}", *args]
+        cmd = [str(Path(PDFLATEX).with_name(engine)), "-interaction=nonstopmode", f"-synctex={int(synctex)}", *args]
         subprocess.run(cmd, cwd=folder, env=env, capture_output=True, timeout=600)
     if not (folder / f"{stem}.pdf").exists():
         log = folder / f"{stem}.log"
@@ -124,13 +126,13 @@ def against_the_pdf(
     return pdf, rep
 
 
-def unchanged(source: Path, folder: Path, stem: str, runs: int) -> list[int]:
+def unchanged(source: Path, folder: Path, stem: str, runs: int, engine: str = "pdflatex") -> list[int]:
     """The pages whose glyphs differ between `folder`, a fresh copy of `source` compiled `runs` times with the hooks, and another fresh copy compiled as often without them.
 
     Both start with no auxiliary files and read the same ones at every run, which the hooks leave as they would be; a PDF compared with a compile that read a later run's `.aux` differs wherever a reference or the contents changed.
     """
     plain = fresh(source, folder.with_name(folder.name + "-plain"), stem)
-    compile_tex(plain, stem, hooks=False, runs=runs)
+    compile_tex(plain, stem, hooks=False, runs=runs, engine=engine)
     with_hooks, without = glyphs(folder / f"{stem}.pdf"), glyphs(plain / f"{stem}.pdf")
     assert len(with_hooks) == len(without), "as many pages"
     return [i + 1 for i, (a, b) in enumerate(zip(with_hooks, without, strict=True)) if a != b]
@@ -150,6 +152,19 @@ def test_every_result_the_pdf_prints_is_reported_with_its_name_number_and_page(
 @pytest.mark.parametrize("stem", SYNTHETIC)
 def test_the_hooks_change_nothing_on_the_page(built: Callable[[str], Path], stem: str) -> None:
     assert unchanged(DOCS / f"{stem}.tex", built(stem), stem, runs=2) == []
+
+
+@pytest.mark.skipif(shutil.which("lualatex") is None, reason="lualatex is not installed")
+@pytest.mark.parametrize("name", [*SYNTHETIC, *PAPERS] if os.environ.get("LOOM_LUALATEX") else ["unchanged"])
+def test_the_hooks_change_nothing_on_the_page_under_lualatex(name: str, tmp_path: Path) -> None:
+    """Before a release, every document and every paper at hand, from `loom/`: `LOOM_LUALATEX=1 uv run pytest tests/test_texreport.py -k lualatex`."""
+    source = DOCS / f"{name}.tex" if name in SYNTHETIC else paper(name)
+    if source is None:
+        pytest.skip(f"no copy of {name}")
+    stem = name if name in SYNTHETIC else PAPERS[name][0].removesuffix(".tex")
+    folder = fresh(source, tmp_path / name, stem)
+    compile_tex(folder, stem, runs=2, engine="lualatex")
+    assert unchanged(source, folder, stem, runs=2, engine="lualatex") == []
 
 
 def test_a_paper_with_ntheorem_s_marks_compiles_without_an_error(built: Callable[[str], Path]) -> None:
