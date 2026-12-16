@@ -15,7 +15,7 @@ from loom.library import bib, lookup, node, pdfs, store, tasks
 from loom.library.node import Node
 
 #: The longest entry and the longest text read at once, in characters.
-ENTRY, TEXT = 64 * 1024, 4 * 1024 * 1024
+ENTRY, TEXT = 512 * 1024, 4 * 1024 * 1024
 #: The key of an entry nothing names yet: one is made for it from its author, title and year whenever it is read.
 UNNAMED = "untitled"
 #: The rows whose key loom made, which it makes again so that no work holds it; any other's is the person's.

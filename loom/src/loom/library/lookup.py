@@ -28,9 +28,9 @@ ARXIV = "https://export.arxiv.org"
 DOI = "https://doi.org"
 DOI_STAND_IN = "LOOM_DOI"
 #: The most bytes an answer may hold, and the seconds it may take.
-MOST, SECONDS = 256 * 1024, 30
+MOST, SECONDS = 4 * 1024 * 1024, 30
 #: The most numbers arXiv is asked for at once.
-BATCH = 25
+BATCH = 50
 #: The most characters of a title it gives that are kept.
 TITLE = 1000
 #: The setting each kind of identifier is looked up under.
