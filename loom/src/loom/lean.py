@@ -160,6 +160,8 @@ def read(quilt: Path) -> tuple[list[dict[str, Any]], list[str]]:
     except FileNotFoundError:
         lines = []
     for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
         try:
             e = json.loads(line)
             if not isinstance(e, dict) or set(e) != set(FIELDS) or e["event"] != "ran":

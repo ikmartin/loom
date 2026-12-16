@@ -295,3 +295,206 @@ def test_words_that_hold_a_line_break_of_another_kind_are_read_back_as_they_were
     passed, done = (logs.comments[i] for i in ids)
     assert (passed.body, passed.thread[0].body, passed.agents) == (words, words, False)
     assert done.resolved and done.closing is not None and done.closing.body == words
+
+
+@pytest.mark.parametrize("log", [".loom/comments.jsonl", ".loom/confirmations.jsonl", ".loom/lean.jsonl"])
+def test_each_log_s_line_ends_at_a_line_feed_alone(tmp_path: Path, log: str) -> None:
+    (tmp_path / ".loom").mkdir()
+    records.door.append(tmp_path / log, {"event": "one\u2028two\x85three"})
+    problems = [*records.read(tmp_path).problems, *confirmations.read(tmp_path)[1], *lean.read(tmp_path)[1]]
+    assert [p.split(":")[0] for p in problems] == [f"{log} line 1"]
+
+
+def _event(by: str, event: str, **more: Any) -> dict[str, Any]:
+    return {"event": event, "time": "2026-12-15T10:00:00+00:00", "by": by, **more}
+
+
+#: What the person does, or an agent does for them, on one branch of a quilt, each leaving the comment theirs.
+WORDS = {
+    "a reply": [_event(PERSON, "replied", body="Mine.")],
+    "a pass": [_event("agent", "replied", body="Yours to judge.", **{"for": PERSON})],
+    "two replies": [_event("agent", "replied", body="Hm."), _event(PERSON, "replied", body="Mine.")],
+}
+
+
+@pytest.mark.parametrize("words", WORDS)
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_a_merge_s_order_never_puts_an_agent_s_resolution_over_the_person_s_word(q: Quilt, words: str, at: int) -> None:
+    """The resolution on the other branch, put before, among or after these lines: the comment is open and theirs, and says what the agent said."""
+    rid, theirs = filed(q, "--for", "agents"), WORDS[words]
+    lines = [*theirs[:at], _event("agent", "resolved", body="Done."), *theirs[at:]]
+    for e in lines:
+        records.door.append(q.root / records.COMMENTS, {"id": rid, **e})
+    logs = records.read(q.root)
+    c = logs.comments[rid]
+    assert logs.problems == [] and records.standing(c) and not c.agents
+    assert sorted(x.body for x in c.thread) == sorted([*(str(e["body"]) for e in theirs), "Done."])
+    assert [i["id"] for i in listed(q)[0]] == [rid] and listed(q)[1] == []
+    # an agent asked for an answer is still asked, what another said in closing it being none
+    records.door.append(q.root / records.TASKS, {**_event(PERSON, "asked"), "id": "t-aaaaaaaa", "document": "main.tex", "kind": "reply", "record": rid})  # fmt: skip
+    assert (records.read(q.root).answering(rid) is not None) == (words != "a pass")
+
+
+def test_what_the_person_closed_stays_closed_by_them_whatever_an_agent_s_branch_says(q: Quilt) -> None:
+    rid = filed(q, "--for", "agents")
+    records.act(q.root, rid, "resolved", by=PERSON)
+    records.door.append(q.root / records.COMMENTS, {"id": rid, **_event("agent", "resolved", body="Done.")})
+    [done] = listed(q)[1]
+    assert done["done"] == "resolved" and "closing" not in done
+    # a comment they delete and take back is as it was, where one they reopen is theirs
+    other = filed(q, "--for", "agents")
+    records.act(q.root, other, "deleted", by=PERSON)
+    records.act(q.root, other, "reopened", by=PERSON)
+    records.act(q.root, rid, "reopened", by=PERSON)
+    assert {k: c.agents for k, c in records.read(q.root).comments.items()} == {rid: False, other: True}
+
+
+def test_the_person_s_reply_on_a_comment_an_agent_resolved_meanwhile_reopens_it_in_one_act(q: Quilt) -> None:
+    rid = filed(q, "--for", "agents")
+    records.resolve_own(q.root, rid, "Done.", by="agent", called="fixer")
+    shown = drawn(serving(Served(q)))
+    assert shown["comments"] == [] and {k: (c["body"], c["called"]) for k, c in shown["closed"].items()} == {rid: ("Done.", "fixer")}  # fmt: skip
+    session = Served(q)
+    assert record(session, "/api/reply", {"id": rid, "body": "Not yet."})[0] == 409
+    code, answer = record(session, "/api/reply", {"id": rid, "body": "Not yet.", "reopen": True})
+    assert code == 201 and answer["reply"]["body"] == "Not yet." and answer["task"]
+    c = records.read(q.root).comments[rid]
+    assert records.standing(c) and not c.agents and [x.body for x in c.thread] == ["Done.", "Not yet."]
+
+
+def test_what_agents_settled_on_a_document_review_cannot_list_is_counted(q: Quilt) -> None:
+    done, left = filed(q, "--for", "agents"), filed(q, "--for", "agents")
+    filed(q)
+    records.resolve_own(q.root, done, "Done.", by="agent")
+    assert waiting.unplaced(q.root, {"main.tex": q.out})[2] == {}
+    here = {"main.tex": {"agents": 1, "resolved": 1}}
+    assert waiting.unplaced(q.root, {"main.tex": q.out / "none"}) == ({"main.tex": 2}, {}, here)
+    assert waiting.unplaced(q.root, {}) == ({}, {"main.tex": 2}, here) and left
+
+
+def test_an_empty_list_names_the_quilt_and_the_document_and_counts_what_is_elsewhere(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked from a folder of the quilt, by a path from there; an empty answer is of the quilt it names."""
+    assert run(q, "comments")[1] == f"No open comment is filed for agents in {q.root.resolve()}.\n"
+    (q.root / "notes").mkdir()
+    save(q.root, "notes/a.md", "# A\n\nOne even cycle.\n")
+    rid = filed(q, "--for", "agents")
+    monkeypatch.chdir(q.root / "notes")
+    done = CliRunner().invoke(main, ["comments"])
+    assert done.exit_code == 0 and rid in done.output
+    said = CliRunner().invoke(main, ["comments", "--document", "a.md"]).stdout
+    assert (
+        said == f"No open comment is filed for agents on notes/a.md in {q.root.resolve()}. 1 on its other documents.\n"
+    )
+    assert rid in CliRunner().invoke(main, ["comments", "--document", "../main.tex"]).stdout
+
+
+def test_a_document_named_in_another_case_is_the_file_the_disk_has(q: Quilt) -> None:
+    if not (q.root / "Main.TEX").exists():
+        pytest.skip("this disk tells the two names apart")
+    rid = filed(q, "--for", "agents", "--document", "MAIN.tex")
+    assert records.read(q.root).comments[rid].document == "main.tex"
+    assert rid in run(q, "comments", "--document", "Main.tex")[1]
+    assert "Lemma 1" in run(q, "resolve", "Main.tex:4")[1]
+
+
+def test_a_log_with_a_line_that_does_not_read_never_answers_that_none_is_open(q: Quilt) -> None:
+    rid = filed(q, "--for", "agents")
+    log = q.root / records.COMMENTS
+    log.write_text(log.read_text() * 2)  # as a merge that keeps both sides leaves it
+    code, said, _ = run(q, "comments")
+    assert (
+        code == 0 and "No open comment" not in said and "is not all known in" in said and f"{rid} filed twice" in said
+    )
+
+
+def test_a_comment_s_id_or_a_document_given_where_it_does_nothing_is_refused_and_a_suggestion_is_passed_to_no_one(
+    q: Quilt,
+) -> None:
+    rid, edit = filed(q, "--for", "agents"), q.suggest()
+    code, _, err = run(q, "resolve", rid)
+    assert code == 2 and f"loom comment --resolve {rid} --says" in err
+    for flag in ("--resolve", "--reply"):
+        code, _, err = run(q, "comment", flag, rid, "--says", "Done.", "--document", "main.tex")
+        assert code == 2 and f"{flag} takes --says alone" in err
+    code, said, _ = run(q, "comment", "--reply", edit, "--says", "See the proof.", "--for", "person")
+    assert code == 0 and "It is theirs" not in said
+    assert "It is theirs, and waits" in run(q, "comment", "--reply", rid, "--says", "Yours.", "--for", "person")[1]
+
+
+#: What an agent does on the other branch of a quilt.
+THEIRS = {
+    "a reply": _event("agent", "replied", body="It is false.", reply="r-bbbbbbbb"),
+    "a pass": _event("agent", "replied", body="It is false.", reply="r-bbbbbbbb", **{"for": PERSON}),
+    "a resolution": _event("agent", "resolved", body="It is false."),
+}
+
+
+@pytest.mark.parametrize("theirs", THEIRS)
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_a_reply_the_person_took_back_is_the_one_gone_after_a_merge_whatever_the_order(
+    q: Quilt, theirs: str, at: int
+) -> None:
+    rid = filed(q, "--for", "agents")
+    mine = [_event(PERSON, "replied", body="Mine.", reply="r-aaaaaaaa"), _event(PERSON, "withdrawn", reply="r-aaaaaaaa")]  # fmt: skip
+    for e in [*mine[:at], THEIRS[theirs], *mine[at:]]:
+        records.door.append(q.root / records.COMMENTS, {"id": rid, **e})
+    logs = records.read(q.root)
+    c = logs.comments[rid]
+    assert logs.problems == [] and "Mine." not in [x.body for x in c.thread]
+    assert "It is false." in [x.body for x in (*c.thread, *([c.closing] if c.closing else []))]
+
+
+def test_a_withdrawal_by_number_from_before_replies_had_ids_is_read_and_never_takes_another_s_reply(q: Quilt) -> None:
+    def log(*events: dict[str, Any]) -> tuple[list[str], list[str]]:
+        rid = filed(q, "--for", "agents")
+        for e in events:
+            records.door.append(q.root / records.COMMENTS, {"id": rid, **e})
+        logs = records.read(q.root)
+        return [x.body for x in logs.comments[rid].thread], [p.split(": ", 1)[1].replace(rid, "ID") for p in logs.problems]  # fmt: skip
+
+    mine, back = _event(PERSON, "replied", body="Mine."), _event(PERSON, "withdrawn", reply=0)
+    theirs = _event("agent", "replied", body="It is false.")
+    assert log(mine, back, theirs) == (["It is false."], [])
+    assert log(mine, theirs, back) == (["It is false."], [])
+    stands = "withdrawn reply 0 of ID, which is another's, so it stands"
+    assert log(theirs, mine, back) == (["It is false.", "Mine."], [stands])
+    # a co-author's, who is the person too, by another name; and one that has an id, which no number names
+    assert log({**mine, "name": "Ada"}, {**back, "name": "Bo"})[0] == ["Mine."]
+    assert log({**mine, "reply": "r-aaaaaaaa"}, back)[0] == ["Mine."]
+
+
+def test_a_reply_sent_again_is_filed_once_and_answered_with_what_was_filed(q: Quilt) -> None:
+    """As the page does where the answer to its first Send is lost: plain, and where Send reopened a comment an agent had resolved."""
+    session = Served(q)
+    for reopen in (False, True):
+        rid = filed(q, "--for", "agents")
+        if reopen:
+            records.resolve_own(q.root, rid, "Done.", by="agent")
+        asked = {"id": rid, "body": "Not yet.", "reply": "r-abcdefgh", "reopen": reopen}
+        first = record(session, "/api/reply", asked)
+        logs = [(q.root / log).read_bytes() for log in (records.COMMENTS, records.TASKS)]
+        assert (
+            record(session, "/api/reply", asked) == first == record(session, "/api/reply", {**asked, "body": "Other."})
+        )
+        assert first[0] == 201 and first[1]["reply"]["id"] == "r-abcdefgh" and first[1]["task"]
+        assert [(q.root / log).read_bytes() for log in (records.COMMENTS, records.TASKS)] == logs
+    records.withdraw(q.root, rid, "r-abcdefgh", by=PERSON)
+    assert record(session, "/api/reply", asked)[0] == 409
+    for bad in ("r-ABCDEFGH", "r-abc", "m-abcdefgh", 3, ["r-abcdefgh"]):
+        assert record(session, "/api/reply", {**asked, "reply": bad})[0] == 400
+    # a merge that keeps one line twice leaves one reply, and says so
+    records.door.append(q.root / records.COMMENTS, {"id": rid, **_event(PERSON, "replied", body="Not yet.", reply="r-abcdefgh")})  # fmt: skip
+    assert "Not yet." not in [x.body for x in records.read(q.root).comments[rid].thread]
+    assert records.read(q.root).problems[-1].endswith("filed twice; the first stands")
+    # an agent's command draws its own
+    run(q, "comment", "--reply", rid, "--says", "Then why?")
+    assert records.REPLY_ID.fullmatch(str(logged(q, records.COMMENTS)[-1]["reply"]))
+
+
+@pytest.mark.parametrize("log", [records.COMMENTS, confirmations.CONFIRMATIONS, lean.LOG])
+def test_a_blank_line_in_a_log_is_no_problem(tmp_path: Path, log: Path) -> None:
+    (tmp_path / ".loom").mkdir()
+    (tmp_path / log).write_text("\n  \n\r\n")
+    assert [*records.read(tmp_path).problems, *confirmations.read(tmp_path)[1], *lean.read(tmp_path)[1]] == []

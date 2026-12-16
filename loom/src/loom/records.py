@@ -330,7 +330,7 @@ def read(quilt: Path) -> Records:
     Returns
     -------
     Records
-        A line that does not read (unknown event or field, malformed id, an event on no record) and an id filed twice are problems; neither changes a record, and an id filed twice is left out, a reply's aside, whose first line stands.
+        A line that does not read (unknown event or field, malformed id, an event on no record) and an id filed twice are problems; neither changes a record, and an id filed twice is left out, a reply's aside, whose first line stands. A blank line is none.
     """
     out = Records({}, {}, [])
     twice: set[str] = set()
@@ -342,6 +342,8 @@ def read(quilt: Path) -> Records:
             continue
         held: dict[str, Any] = out.comments if prefix == "m" else out.suggestions if prefix == "s" else out.tasks
         for n, line in enumerate(lines, 1):
+            if not line.strip():
+                continue
             where = f"{log.as_posix()} line {n}"
             try:
                 e = json.loads(line)
