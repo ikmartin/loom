@@ -1006,7 +1006,7 @@ def unbuilt(viewer: Path) -> str | None:
 
 
 def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
-    """A document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, the variant it carries among them by its id ('' for none), its `thread` of replies and the task waiting for an agent to answer the person's last (`answering`, None for none), a comment whether it is for `agents` (`records.Comment.agents`) and what the agent that filed it calls itself (`called`), its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); and each log line that did not read. On a Markdown or Org file nothing prints: each record has instead the characters of the file its block and its words stand at (`block`, `place`, None for a record on no block now), and `digest` says of which text."""
+    """A document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, the variant it carries among them by its id ('' for none), its `thread` of replies and the task waiting for an agent to answer the person's last (`answering`, None for none), a comment whether it is for `agents` (`records.Comment.agents`) and what the agent that filed it calls itself (`called`), its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); each comment an agent resolved, by its id, with that resolution (`closed`), so that a card the person is writing on can say so; and each log line that did not read. On a Markdown or Org file nothing prints: each record has instead the characters of the file its block and its words stand at (`block`, `place`, None for a record on no block now), and `digest` says of which text."""
     build = doc.build
     now, spots = records.place(build.quilt, build.document, build.out)
     later = functools.cache(lambda: records.current(build.quilt, build.document, build.out, now))  # type: ignore[arg-type]
@@ -1071,7 +1071,14 @@ def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
         for i, said in confirmations.shown(build.quilt, build.document, current, now.report).items():
             if (reported := current[i].report) is not None:
                 confirmed.append({"result": reported.id, **said})
-    all_ = {"comments": comments, "suggestions": suggestions, "confirmations": confirmed, "problems": logs.problems}
+    closed = {c.id: asdict(c.closing) for c in logs.comments.values() if c.document == build.document and waiting.closed(c) and c.closing}  # fmt: skip
+    all_ = {
+        "comments": comments,
+        "closed": closed,
+        "suggestions": suggestions,
+        "confirmations": confirmed,
+        "problems": logs.problems,
+    }
     return {**all_, "digest": doc.digest()} if isinstance(doc, Note) else all_
 
 
@@ -1251,7 +1258,9 @@ def record(session: Session, path: str, asked: dict[str, Any]) -> tuple[HTTPStat
         if path == "/api/undo":
             return HTTPStatus.OK, {"act": records.undo(quilt, str(asked["id"]), by=PERSON)}
         if path == "/api/reply":
-            task = records.reply(quilt, str(asked["id"]), str(asked["body"]), by=PERSON)
+            task = records.reply(
+                quilt, str(asked["id"]), str(asked["body"]), by=PERSON, reopen=asked.get("reopen") is True
+            )
             logs = records.read(quilt)
             r = logs.comments.get(str(asked["id"])) or logs.suggestions[str(asked["id"])]
             return HTTPStatus.CREATED, {"task": task or None, "reply": asdict(r.thread[-1])}
@@ -1480,7 +1489,7 @@ def passage(session: Session, words: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def waits(session: Session) -> dict[str, Any]:
-    """`/api/waiting`: what waits on every document and in the library, what was decided lately (`waiting.listed`), and, for each document an item is on, its PDF's version and what that PDF prints (`printed`); and how many records stand on each document no compile here has placed (`unplaced`), and on each that is no document of the quilt now (`gone`)."""
+    """`/api/waiting`: what waits on every document and in the library, what was decided lately (`waiting.listed`), and, for each document an item is on, its PDF's version and what that PDF prints (`printed`); and how many records stand on each document no compile here has placed (`unplaced`), and on each that is no document of the quilt now (`gone`), and, of either, how many open comments are for agents and how many an agent resolved lately (`unlisted`)."""
     outs = {d: session.named(d).build.out for d in documents.listed(session.quilt)}
     outs |= records.filed_on_notes(session.quilt)
     items, decided = waiting.listed(session.quilt, outs)
@@ -1488,8 +1497,8 @@ def waits(session: Session) -> dict[str, Any]:
     for name in {i["document"] for i in (*items, *decided) if not blocks.holds(i["document"])} - {""}:
         if (got := session.named(name).report()) is not None:
             pdfs[name] = {"v": got[1], "printed": got[0].get("printed", {})}
-    fresh, gone = waiting.unplaced(session.quilt, outs)
-    return {"pdfs": pdfs, "items": items, "decided": decided, "unplaced": fresh, "gone": gone}
+    fresh, gone, unlisted = waiting.unplaced(session.quilt, outs)
+    return {"pdfs": pdfs, "items": items, "decided": decided, "unplaced": fresh, "gone": gone, "unlisted": unlisted}
 
 
 def page(session: Session, rel: str, listed: dict[str, str | None], opened: Sequence[str]) -> dict[str, Any] | None:

@@ -17,6 +17,7 @@ from conftest import drawn, serving
 from loom import confirmations, lean, records, waiting
 from loom.cli import main
 from loom.records import AGENTS, PERSON, Refused
+from loom.serve import record
 from loom.tex import Build
 from test_agent import logged, q, run  # noqa: F401
 from test_blocks import quilt, save  # noqa: F401
@@ -346,3 +347,26 @@ def test_what_the_person_closed_stays_closed_by_them_whatever_an_agent_s_branch_
     records.act(q.root, other, "reopened", by=PERSON)
     records.act(q.root, rid, "reopened", by=PERSON)
     assert {k: c.agents for k, c in records.read(q.root).comments.items()} == {rid: False, other: True}
+
+
+def test_the_person_s_reply_on_a_comment_an_agent_resolved_meanwhile_reopens_it_in_one_act(q: Quilt) -> None:
+    rid = filed(q, "--for", "agents")
+    records.resolve_own(q.root, rid, "Done.", by="agent", called="fixer")
+    shown = drawn(serving(Served(q)))
+    assert shown["comments"] == [] and {k: (c["body"], c["called"]) for k, c in shown["closed"].items()} == {rid: ("Done.", "fixer")}  # fmt: skip
+    session = Served(q)
+    assert record(session, "/api/reply", {"id": rid, "body": "Not yet."})[0] == 409
+    code, answer = record(session, "/api/reply", {"id": rid, "body": "Not yet.", "reopen": True})
+    assert code == 201 and answer["reply"]["body"] == "Not yet." and answer["task"]
+    c = records.read(q.root).comments[rid]
+    assert records.standing(c) and not c.agents and [x.body for x in c.thread] == ["Done.", "Not yet."]
+
+
+def test_what_agents_settled_on_a_document_review_cannot_list_is_counted(q: Quilt) -> None:
+    done, left = filed(q, "--for", "agents"), filed(q, "--for", "agents")
+    filed(q)
+    records.resolve_own(q.root, done, "Done.", by="agent")
+    assert waiting.unplaced(q.root, {"main.tex": q.out})[2] == {}
+    here = {"main.tex": {"agents": 1, "resolved": 1}}
+    assert waiting.unplaced(q.root, {"main.tex": q.out / "none"}) == ({"main.tex": 2}, {}, here)
+    assert waiting.unplaced(q.root, {}) == ({}, {"main.tex": 2}, here) and left

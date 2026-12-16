@@ -49,13 +49,25 @@ def listed(quilt: Path, documents: dict[str, Path]) -> tuple[list[dict[str, Any]
     return items + library, sorted(decided + aside, key=lambda d: d["decided"], reverse=True)
 
 
-def unplaced(quilt: Path, documents: dict[str, Path]) -> tuple[dict[str, int], dict[str, int]]:
-    """How many comments and suggestions stand open on each document `listed` gives none of: those no compile on this machine has placed; and those on what is no document of the quilt now, its file deleted, moved or renamed."""
+def unplaced(
+    quilt: Path, documents: dict[str, Path]
+) -> tuple[dict[str, int], dict[str, int], dict[str, dict[str, int]]]:
+    """How many comments and suggestions stand open on each document `listed` gives none of: those no compile on this machine has placed; and those on what is no document of the quilt now, its file deleted, moved or renamed. Then, for each of either, how many of those open are for `agents`, and how many comments an agent `resolved` there within `RECENT`, which Decided lists none of."""
     logs = records.read(quilt)
     every: list[records.Comment | records.Suggestion] = [*logs.comments.values(), *logs.suggestions.values()]
     filed = Counter(r.document for r in every if records.standing(r))
     fresh = {d: n for d, n in filed.items() if d in documents and records.compiled(documents[d], d) is None}
-    return fresh, {d: n for d, n in filed.items() if d not in documents}
+    gone = {d: n for d, n in filed.items() if d not in documents}
+    ours = Counter(c.document for c in logs.comments.values() if records.standing(c) and c.agents)
+    since = (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
+    done = Counter(c.document for c in logs.comments.values() if closed(c) and c.decided >= since)
+    out = {d for d in {*ours, *done} if d not in documents or records.compiled(documents[d], d) is None}
+    return fresh, gone, {d: {"agents": ours[d], "resolved": done[d]} for d in sorted(out)}
+
+
+def closed(c: records.Comment) -> bool:
+    """Whether a comment stands closed by an agent's resolution."""
+    return c.resolved and not c.deleted and c.closing is not None and c.closing.by != records.PERSON
 
 
 def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -103,8 +115,7 @@ def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[st
         elif n.document == document and records.standing(n) and records.spoken(n):
             items.append(on(n))
         elif n.document == document and n.decided and n.decided >= since:
-            end = n.closing if n.resolved else None
-            why = {"closing": asdict(end)} if end is not None and end.by != records.PERSON else {}
+            why = {"closing": asdict(n.closing)} if closed(n) and n.closing else {}
             decided.append({**on(n), "done": "deleted" if n.deleted else "resolved", "decided": n.decided, **why})
     for s in logs.suggestions.values():
         task = logs.asked(s.id)

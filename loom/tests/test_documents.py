@@ -502,7 +502,7 @@ def test_review_lists_every_document_s_items_and_compiles_nothing(
     shutil.rmtree(drafts[1].out)  # as on a machine that never compiled it
     said = v.get("/api/waiting")[1]
     assert [i["document"] for i in said["items"]] == ["draft1.tex"] and said["unplaced"] == {"draft2.tex": 1}
-    assert waiting.unplaced(root, {"draft1.tex": drafts[0].out}) == ({}, {"draft2.tex": 1})
+    assert waiting.unplaced(root, {"draft1.tex": drafts[0].out}) == ({}, {"draft2.tex": 1}, {})
 
 
 def test_review_counts_what_stands_on_a_document_renamed_or_deleted_and_names_it(
