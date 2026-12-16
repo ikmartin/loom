@@ -154,7 +154,7 @@
 		if (!path || path.endsWith('/')) path += 'index.html';
 		const f = listing?.files.find((x) => x.path === path);
 		if (!f) give(words.unlisted, asked);
-		else if (!f.opens || f.opens === 'app') give(words.untabbed, asked);
+		else if (f.opens === 'app') give(words.untabbed, asked);
 		else ui.choose(f, f.opens === 'widget' ? to.search + to.hash || null : decode(to.hash.slice(1)) || null);
 	}
 

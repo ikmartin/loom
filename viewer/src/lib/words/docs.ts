@@ -13,6 +13,8 @@ export function day(time: string): string {
 /** Who wrote something, as its card signs it: the person by their name, else “you”; an agent as that, with what it calls itself given as its own word, since loom can't tell one agent from another. */
 export const who = (by: string, name = '', called = '') => name || (by === 'person' ? 'you' : called ? `${by} calling itself “${called}”` : by);
 
+const size = (bytes: number) => (bytes < 1e6 ? `${Math.round(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`);
+
 export const docs = {
 	tree: {
 		/** The head above the quilt's files in Docs' column, and the tree's accessible name. */
@@ -22,6 +24,8 @@ export const docs = {
 		unfold: 'Show the quilt’s files.',
 		/** The hover card of a row that opens in its own application. */
 		inApp: (name: string) => `${name} opens in its own application`,
+		/** The hover card of a file that does not open. */
+		notText: (name: string) => `Loom can’t show ${name}: it isn’t text.`,
 		/** Beside the name of a folder with nothing to open: it holds nothing at all, or only what the tree leaves out, as its hover card says. */
 		empty: '(empty)',
 		nothingShown: '(nothing shown)',
@@ -118,6 +122,8 @@ export const docs = {
 		opening: 'opening the PDF',
 		/** A PDF from the quilt that could not be read. */
 		unreadable: 'This PDF could not be read.',
+		/** An image the browser could not draw, or that is gone. */
+		undrawn: 'This image could not be shown.',
 		/** The compile error under the pages: its accessible name. */
 		error: 'compile error'
 	},
@@ -183,6 +189,12 @@ export const docs = {
 				breaks: `No preview: its new text breaks the compile (${message.split('\n')[0]}).`
 			})[why] ?? `No preview: ${message}`
 	},
+	/** A file shown as its source: how much of one too long to show whole, in bytes; and why one is not shown, by the status loom serve answered with. */
+	source: {
+		cut: (shown: number, whole: number) => `Showing the first ${size(shown)} of ${size(whole)}`,
+		refused: (path: string, status: number) =>
+			({ 415: `Loom can’t show ${path}: it isn’t text.`, 403: `Loom can’t show ${path}: it is a link to a file the file tree leaves out.` })[status] ?? `${path} is no longer in the quilt, or loom can’t read it.`
+	},
 	/** The view menu in the pane's head, the leader's command that switches between its two choices, and the item beneath them that hides or shows the marks. */
 	view: {
 		menu: 'View',
@@ -201,6 +213,7 @@ export const docs = {
 		showMarksHint: (keys: string, note = false) => `Show the marks of comments and suggestions on their words${note ? '' : ', and the glyphs in the margin, Lean’s and your notes’'} (${keys})`,
 		/** Hover text of Rendered where a file has no rendered page. */
 		sourceOnly: 'This .tex file begins no document, so it has no PDF of its own. Open a document that reads it to see where it prints.',
+		textOnly: 'This file has no page of its own: it shows as it is written.',
 		/** The leader's command, by what it would show. */
 		showSource: 'show the source',
 		showPdf: 'show the PDF',

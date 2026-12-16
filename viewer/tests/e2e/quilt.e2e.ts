@@ -10,7 +10,7 @@ const listing = {
 		{ path: 'draft.tex', opens: 'document' },
 		{ path: 'notes/a.md', opens: 'markup' },
 		{ path: 'notes/b.md', opens: 'markup' },
-		{ path: 'quilt.toml', opens: null }
+		{ path: 'quilt.toml', opens: 'text' }
 	],
 	denied: {
 		'quilt.toml': { by: 'quilt.toml', always: true, own: false },

@@ -1,6 +1,6 @@
 <script lang="ts">
-	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left; one with nothing to open has no `▾` and says beside its name that it is empty, or that nothing in it is shown. A `.tex` file that begins a document opens as its PDF; one a document reads, where that PDF sets it, in the document the person has open or the only one that reads it, and else as its source; a Markdown or Org file opens as its page, an HTML file running, and any other `.tex` file as its source; a PDF opens in the reader; each in a tab of its own; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; any other file is listed and opens nowhere yet. Which folders are open, and whether the tree is, is the person's, kept per quilt in this browser: the tree starts open, and so do the folders holding a document. `Files` over it folds it; folded, it counts the files, and the pointer on it, or the keyboard's focus, draws the tree down a little to show its first row's top edge. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
-	import { openInApp, type Listing, type Mark } from './api';
+	// The quilt's files in Docs' column, v0.1's tree: folders fold as `▾ name`, each level ruled down its left; one with nothing to open has no `▾` and says beside its name that it is empty, or that nothing in it is shown. A `.tex` file that begins a document opens as its PDF; one a document reads, where that PDF sets it, in the document the person has open or the only one that reads it, and else as its source; a Markdown or Org file opens as its page, an HTML file running, and any other `.tex` file as its source; a PDF opens in the reader; each in a tab of its own; a notebook, spreadsheet or office document opens in its own application on a click, never by itself; an image opens as itself, and any other file as its source, where it is text: loom serve says which are not (`unshown`) of the folders open, so that the list of files waits on reading none, and those are greyed, their hover card saying why. Which folders are open, and whether the tree is, is the person's, kept per quilt in this browser: the tree starts open, and so do the folders holding a document. `Files` over it folds it; folded, it counts the files, and the pointer on it, or the keyboard's focus, draws the tree down a little to show its first row's top edge. At each row's end, v0.1's AI mark says whether agents may write it: struck through where `quilt.toml` keeps them out, and shown only under the pointer where it does not; a click on it keeps them out or lets them back, written at once with Claude Code's permission file, where the entry keeping them out names nothing else. Its hover card says which. Every row is one line of one height; a name too long for the column is cut, its hover card giving it whole.
+	import { openInApp, unshown, type Listing, type Mark } from './api';
 	import { tick } from 'svelte';
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
 	import { shared } from './quilt.svelte';
@@ -17,6 +17,16 @@
 
 	const open = (path: string) => ui.tree[path] ?? starts.has(path);
 	const toggle = (path: string) => ui.turn(path, !open(path));
+	/** The folders open in `f`, itself among them, with a file whose content says whether it opens; and the files loom serve said do not. */
+	const within = (f: Folder): string[] => [...(f.files.some((r) => r.opens === 'text') ? [f.path] : []), ...f.folders.filter((s) => open(s.path)).flatMap(within)];
+	const asked = $derived(ui.files ? within(root) : []);
+	let binary = $state.raw(new Set<string>());
+	$effect(() => {
+		if (!asked.length) return;
+		let gone = false;
+		void unshown(asked).then((got) => !gone && (binary = new Set(got)));
+		return () => (gone = true);
+	});
 	const first = $derived({ ...root, folders: root.folders.slice(0, 1), files: root.folders.length ? [] : root.files.slice(0, 1) });
 
 	/** Whether a row's name is cut short, so its hover card gives it whole. */
@@ -83,7 +93,7 @@
 	{/each}
 	{#each f.files as row (row.path)}
 		<li class="row">
-			{#if row.opens}
+			{#if !binary.has(row.path)}
 				<button
 					class="file"
 					class:document={row.opens === 'document'}
@@ -94,7 +104,7 @@
 					onclick={() => choose(row)}><span class="name">{row.name}</span>{#if row.opens === 'app'}<span class="away" aria-hidden="true">↗</span>{/if}</button
 				>
 			{:else}
-				<span class="file inert" use:hovercard={{ text: row.name, place: 'beside', delay: QUICK, when: cut }}><span class="name">{row.name}</span></span>
+				<span class="file inert" use:hovercard={{ text: words.tree.notText(row.name), place: 'beside', delay: QUICK }}><span class="name">{row.name}</span></span>
 			{/if}
 			{@render agents(row.path, row.name, false)}
 		</li>

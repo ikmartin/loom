@@ -13,12 +13,12 @@ function quilt() {
 		files: [
 			{ path: 'paper/draft.tex', opens: 'document' },
 			{ path: 'paper/intro.tex', opens: 'part', read_by: ['paper/draft.tex'] },
-			{ path: 'paper/macros.sty', opens: null },
+			{ path: 'paper/macros.sty', opens: 'text' },
 			{ path: 'figures/sketch.pdf', opens: 'pdf' },
 			{ path: 'figures/plan.pdf', opens: 'pdf' },
 			{ path: 'data/table.xlsx', opens: 'app' },
 			{ path: 'data/run.ipynb', opens: 'app' },
-			{ path: 'notes/ideas.md', opens: null }
+			{ path: 'notes/ideas.md', opens: 'markup' }
 		]
 	};
 }
@@ -172,8 +172,7 @@ test('the file tree lists the quilt, opens a PDF in the reader and a spreadsheet
 	await expect(tree.getByRole('button', { name: '▾ paper' })).toHaveAttribute('aria-expanded', 'true');
 	await expect(tree.getByRole('button', { name: '▸ data' })).toHaveAttribute('aria-expanded', 'false');
 	await expect(tree.getByRole('button', { name: 'draft.tex' })).toHaveAttribute('aria-current', 'page');
-	await expect(tree.getByRole('button', { name: 'macros.sty' })).toHaveCount(0);
-	await expect(tree).toContainText('macros.sty');
+	await expect(tree.getByRole('button', { name: 'macros.sty' })).toBeVisible();
 	await expect(tree.getByRole('button', { name: 'table.xlsx' })).toHaveCount(0);
 
 	await tree.getByRole('button', { name: '▸ figures' }).click();
@@ -285,7 +284,7 @@ test('every row of the file tree is one line of 20 pixels, a name too long for t
 		{ path: `lessons/a-folder-whose-name-is-longer-than-the-column/${long}`, opens: 'markup' },
 		{ path: 'lessons/01-trees.md', opens: 'markup' },
 		{ path: `lessons/${long}`, opens: 'markup' },
-		{ path: 'lessons/a-long-name-that-opens-nowhere-in-the-viewer-yet.txt', opens: null },
+		{ path: 'lessons/a-long-name-that-opens-nowhere-in-the-viewer.bin', opens: 'text' },
 		{ path: 'lessons/the-numbers-behind-the-second-lesson-table.xlsx', opens: 'app' }
 	];
 	await serve(page, { 1: pages }, {}, new Set(), { ...quilt(), files: [...quilt().files, ...files] });
@@ -300,10 +299,12 @@ test('every row of the file tree is one line of 20 pixels, a name too long for t
 	expect(rows.slice(1).map((r, i) => r.top - rows[i].bottom)).toEqual(rows.slice(1).map(() => 0));
 	expect(await tree.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 
-	for (const name of [long, 'a-long-name-that-opens-nowhere-in-the-viewer-yet.txt']) {
+	const none = 'a-long-name-that-opens-nowhere-in-the-viewer.bin';
+	for (const [name, said] of [[long, long], [none, `Loom can’t show ${none}: it isn’t text.`]]) {
 		await tree.locator('.file', { hasText: name }).last().hover();
-		await expect(page.getByRole('tooltip')).toHaveText(name);
+		await expect(page.getByRole('tooltip')).toHaveText(said);
 	}
+	await expect(tree.getByRole('button', { name: none })).toHaveCount(0);
 	await tree.getByRole('button', { name: '▾ a-folder' }).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('a-folder-whose-name-is-longer-than-the-column');
 	// a name that fits shows none

@@ -19,5 +19,8 @@ export function named(paths: string[]): Record<string, string> {
 	);
 }
 
+/** Whether `path` is an image a tab shows as itself, by its name. */
+export const isImage = (path: string): boolean => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
+
 /** Whether `path` is a Markdown or Org file, by its name. */
 export const isNote = (path: string): boolean => /\.(md|markdown|org)$/i.test(path);

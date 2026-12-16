@@ -9,7 +9,7 @@
 
 	let { listing }: { listing: Listing | null } = $props();
 	const own = $derived(Object.entries(shared.programs).map(([path, engine]): [string, string] => [path, words.engines[engine][0]]));
-	const openable = $derived((listing?.files ?? []).filter((f) => f.opens && f.opens !== 'app'));
+	const openable = $derived((listing?.files ?? []).filter((f) => f.opens !== 'app'));
 	const landing = $derived(shared.settings.viewer.open_on ? listing?.open_on : null);
 
 	let value = $state('');

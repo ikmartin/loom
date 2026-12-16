@@ -7,8 +7,8 @@ export type Last = { ok: boolean; seconds: number; message: string; file: string
 /** How an open document stands: whether it compiles now or waits its turn, how its last compile ended, the version of its last good PDF (null before one), that of the source and suggestions a review copy stands for, and why it is a document no longer (`missing`, or a file that begins none now), null while it is one. */
 export type Doc = { compiling: boolean; pdf: number | null; review: number; gone: 'missing' | 'not-document' | null; last: Last | null };
 
-/** `/api/state`: the quilt, by a key of its own; the run of `loom serve` that answers (`run`), another once loom is started again; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, that of what the library's answers are read from, and that of the person's own settings. */
-export type State = { version: number; quilt: string; run?: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; library?: number; settings?: number; widgets?: Widgets };
+/** `/api/state`: the quilt, by a key of its own; the run of `loom serve` that answers (`run`), another once loom is started again; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, that of what the library's answers are read from, that of the person's own settings, and that of the text files and images it has served (`texts`). */
+export type State = { version: number; quilt: string; run?: string; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; library?: number; settings?: number; texts?: number; widgets?: Widgets };
 
 /** The quilt's HTML files as they run: where they are served (`at`), whether the person lets them on the internet, and, by each load the viewer named, how often a file it loaded was saved and which sites it was kept from. */
 export type Widgets = { at: string; internet: boolean; loads: Record<string, { saved: number; blocked: string[] }> };
@@ -84,8 +84,8 @@ export function follow(told: (state: State | null) => void, signal: AbortSignal,
 	};
 }
 
-/** How the viewer opens a file of the quilt: a document as its PDF; a `.tex` file documents read (`part`) in the one it is read in; any other as its source; a Markdown or Org file as its page; a PDF in loom's reader; a file in its own application; or not yet. */
-export type Opens = 'document' | 'part' | 'source' | 'markup' | 'widget' | 'pdf' | 'app' | null;
+/** How the viewer opens a file of the quilt: a document as its PDF; a `.tex` file documents read (`part`) in the one it is read in; any other as its source; a Markdown or Org file as its page; a PDF in loom's reader; an image as itself; a file in its own application; any other as its source, where it is text. */
+export type Opens = 'document' | 'part' | 'source' | 'markup' | 'widget' | 'pdf' | 'image' | 'app' | 'text';
 
 /** Why agents may not write a file or folder of the tree: the entry of `quilt.toml`'s list that keeps them out (or `quilt.toml` itself), whether nothing in Settings changes that (`always`), and whether a click on its mark lets them back (`own`), as no entry keeping them out names anything else listed; a folder agents may write that holds what they may not lists those, from inside it (`partial`), and a click keeps agents out of it whole. */
 export type Mark = { by: string; always: boolean; own: boolean; partial?: string[] };
@@ -107,11 +107,18 @@ export async function page(path: string, open: string[] = [], get: typeof fetch 
 	return (await res.json()) as Page;
 }
 
-/** The quilt's markup or `.tex` file `path` as it stands. */
-export async function source(path: string, get: typeof fetch = fetch): Promise<{ text: string; digest: string }> {
+/** The files directly in `folders` of the quilt, '' being its top, that open as text and hold none. */
+export async function unshown(folders: string[], get: typeof fetch = fetch): Promise<string[]> {
+	const res = await get(`/api/unshown?${new URLSearchParams(folders.map((f) => ['in', f || '.']))}`, { cache: 'no-store' }).catch(() => null);
+	return res?.ok ? ((await res.json()) as string[]) : [];
+}
+
+/** The quilt's file `path` as it stands, with the bytes it holds whole where only its beginning is given (`whole`); in place of its text, where loom serve gives none, the status it answered with (`refused`). */
+export async function source(path: string, get: typeof fetch = fetch): Promise<{ text: string; digest: string; whole?: number; shown?: number; refused?: number }> {
 	const res = await get(`/api/source?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
-	if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
-	return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(await res.arrayBuffer()), digest: res.headers.get('X-Loom-Digest') ?? '' };
+	if (!res.ok) return { text: '', digest: '', refused: res.status };
+	const raw = await res.arrayBuffer();
+	return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(raw), digest: res.headers.get('X-Loom-Digest') ?? '', whole: Number(res.headers.get('X-Loom-Whole')) || undefined, shown: raw.byteLength };
 }
 
 /** The `.tex` file and line SyncTeX gives at height `y` (PDF points from the foot) of `page` of `document`'s PDF; null where it does not say. */

@@ -10,7 +10,7 @@ const files = [
 	{ path: 'notes/a.md', opens: 'markup' },
 	{ path: 'notes/b.md', opens: 'markup' },
 	{ path: 'plan.pdf', opens: 'pdf' },
-	{ path: 'quilt.toml', opens: null },
+	{ path: 'quilt.toml', opens: 'text' },
 	{ path: 'table.csv', opens: 'app' }
 ];
 const KEPT = { tabs: [{ path: 'notes/a.md', line: 3 }, { path: 'plan.pdf' }], shown: 1 };
@@ -85,7 +85,7 @@ test('Settings names the file, completing from those a tab can show, says why on
 	const field = window.getByRole('combobox', { name: 'Open on' });
 	const why = window.getByRole('status', { name: 'Open on' });
 	await expect(field).toHaveValue('');
-	expect(await field.evaluate((el) => [...(el as HTMLInputElement).list!.options].map((o) => o.value))).toEqual(['draft.tex', 'home.html', 'notes/a.md', 'notes/b.md', 'plan.pdf']);
+	expect(await field.evaluate((el) => [...(el as HTMLInputElement).list!.options].map((o) => o.value))).toEqual(['draft.tex', 'home.html', 'notes/a.md', 'notes/b.md', 'plan.pdf', 'quilt.toml']);
 	const row = await field.boundingBox();
 	for (const [path, reason, said] of [['gone.html', 'missing', 'is not in this quilt'], ['../x.html', 'outside', 'is not inside this quilt'], ['.x.html', 'hidden', 'is left out of Docs’ file tree'], ['table.csv', 'kind', 'is of a kind no tab shows']]) {
 		await field.fill(path);
