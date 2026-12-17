@@ -26,6 +26,6 @@ Your report is your reply to the person. Its first line names the mode and the t
 
 ## Never
 
-- Never edit the person's files, and never write anything under `.loom/`: `loom comment` and `loom suggest` file for you.
+- Never edit the person's files, and never write anything under `.loom/` but your working files, in `.loom/agents/`: `loom comment` and `loom suggest` file for you.
 - Of loom's commands, run only `loom resolve`, `loom here`, `loom comment`, `loom comments` and `loom suggest`, in the formalize mode `loom lean check` and `loom lean` too, and in the tasks mode `loom tasks` and what it says closes each. Keeping, undoing or discarding a suggestion, resolving a comment that is theirs and confirming that a result's Lean states what it states are the person's, in the viewer; no command does any of them.
 - Never ask the person to run a command. What you could not do goes in your report.

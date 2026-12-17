@@ -63,6 +63,8 @@ def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_on
     assert (
         "`[agents] deny`" in text and "`quilt.toml`" in text
     )  # where an agent may not write, pointed to rather than listed
+    assert "Working files go in your own folder in `.loom/agents/`" in text
+    assert "but your working files, in `.loom/agents/`" in modes.skill("review")
     assert "Edit(/quilt.toml)" in (tmp_path / ".claude/settings.json").read_text()  # Claude Code holds it to that too
     placed.write_text(text.replace("plain text", "plain text, mostly"))
     assert modes.place(tmp_path)["orientation"] == "kept" and "mostly" in placed.read_text()

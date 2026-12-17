@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from loom import person, quiltfile, variants
+from loom.serve import Session
 
+#: The rules loom writes whatever the list says.
+LOOMS = [
+    "Edit(/quilt.toml)",
+    "Edit(/.loom/*.*)",
+    "Edit(/.loom/library/**)",
+    "Edit(/.loom/local/**)",
+    "Edit(/.loom/cache/**)",
+    "Edit(/.loom/records/**)",
+]
 DOC = "\\documentclass{article}\\begin{document}x\\end{document}\n"
 
 
@@ -189,25 +201,64 @@ def test_claude_code_s_file_denies_what_quilt_toml_does_and_keeps_the_person_s_o
     assert data["permissions"]["deny"] == [
         "Edit(/notes/**)",
         "Bash(rm *)",
-        "Edit(/quilt.toml)",
-        "Edit(/.loom/**)",
+        *LOOMS,
         "Edit(/**/drafts)",
         "Edit(/**/drafts/**)",
         "Edit(/**/*.bib)",
         "Edit(/**/*.bib/**)",
     ]
     quiltfile.save(q, {"agents": {"deny": []}})
-    assert _claude(q) == ["Edit(/notes/**)", "Bash(rm *)", "Edit(/quilt.toml)", "Edit(/.loom/**)"]
+    assert _claude(q) == ["Edit(/notes/**)", "Bash(rm *)", *LOOMS]
     (q / quiltfile.CLAUDE).write_text("{not json", encoding="utf-8")
     _, said = quiltfile.save(q, {"agents": {"deny": ["/a.tex"]}})
     assert "does not read" in said and (q / quiltfile.CLAUDE).read_text(encoding="utf-8") == "{not json"
+
+
+def test_every_record_loom_names_in_its_folder_is_kept_from_agents_and_their_own_folder_is_not(tmp_path: Path) -> None:
+    """Each `.loom/...` path loom's source names is held to the rules as git reads them, so a record loom gains that they miss fails here."""
+    source = Path(quiltfile.__file__).parent
+    named = {
+        m.strip("./")
+        for f in source.rglob("*")
+        if f.suffix in (".py", ".md", ".toml")
+        for m in re.findall(r"""\.loom(?:/|["']\)? / ["'])([\w.-]+(?:/[\w.-]+)*)""", f.read_text(encoding="utf-8"))
+    }
+    assert {"comments.jsonl", "lean.jsonl", "roles.json", "local", "library/nodes"} <= named
+    records = [f".loom/{n}" if Path(n).suffix else f".loom/{n}/x" for n in sorted(named) if n.split("/")[0] != "agents"]
+    records += [".loom/.gitignore", ".loom/local/lock", ".loom/records/edits/log.jsonl"]
+    theirs = [".loom/agents/note.md", ".loom/agents/s-1/scratch/a.b.py"]
+    q = _quilt(tmp_path, '[agents]\ndeny = ["*.bib"]\n')
+    subprocess.run(["git", "init", "-q", str(q)], check=True)
+    (q / ".gitignore").write_text("".join(f"{r[5:-1]}\n" for r in LOOMS), encoding="utf-8")
+    asked = ["git", "-C", str(q), "check-ignore", "--no-index", *records, *theirs]
+    assert subprocess.run(asked, capture_output=True, text=True).stdout.splitlines() == records
+    assert {quiltfile.keeps(q, q / r) for r in records} == {".loom/"}
+    assert [quiltfile.keeps(q, q / r) for r in theirs] == [None, None]
+    # the person's own list holds there too, and neither `..` nor a link there opens a record
+    assert quiltfile.keeps(q, q / ".loom/agents/refs.bib") == "*.bib"
+    (q / ".loom/agents").mkdir(parents=True)
+    (q / ".loom/agents/out").symlink_to(q / ".loom")
+    assert quiltfile.keeps(q, q / ".loom/agents/../comments.jsonl") == ".loom/"
+    assert quiltfile.keeps(q, q / ".loom/agents/out/comments.jsonl") == ".loom/"
+
+
+def test_serving_a_quilt_takes_out_the_rule_loom_wrote_over_its_whole_folder(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    old = ["Edit(/quilt.toml)", "Edit(/.loom/**)"]
+    for at, said in ((quiltfile.CLAUDE, {"permissions": {"deny": ["Bash(rm *)", *old]}}), (quiltfile.RECORD, old)):
+        (q / at).parent.mkdir()
+        (q / at).write_text(json.dumps(said), encoding="utf-8")
+    session = Session(q, poll=0.05)
+    session.start()
+    session.stop()
+    assert _claude(q) == ["Bash(rm *)", *LOOMS]
 
 
 def test_without_a_claude_folder_only_a_change_through_loom_makes_the_file(tmp_path: Path) -> None:
     q = _quilt(tmp_path, '[agents]\ndeny = ["/notes/"]\n')
     assert quiltfile.claude(q) == "" and not (q / ".claude").exists()
     quiltfile.save(q, {"tex": {"engine": "xelatex"}})
-    assert _claude(q) == ["Edit(/quilt.toml)", "Edit(/.loom/**)", "Edit(/notes/**)"]
+    assert _claude(q) == [*LOOMS, "Edit(/notes/**)"]
 
 
 def test_the_file_the_quilt_opens_on_is_none_until_the_person_names_one_and_no_agent_may(tmp_path: Path) -> None:

@@ -172,7 +172,7 @@ export const settings = {
 	removeHint: 'Let agents write here again.',
 	always: 'Always',
 	alwaysWhat: 'This quilt’s settings and loom’s own records, which no agent writes.',
-	alwaysHint: (path: string) => (path === 'quilt.toml' ? 'The quilt’s settings: only you change them, here.' : 'loom’s own records of comments, suggestions and confirmations: agents add to them only through loom’s commands.'),
+	alwaysHint: (path: string) => (path === 'quilt.toml' ? 'The quilt’s settings: only you change them, here.' : 'loom’s own records of comments, suggestions and confirmations: agents add to them only through loom’s commands. Their own working files go in .loom/agents/, which they may write.'),
 	told: 'How agents are held to it',
 	toldWhat: 'Claude Code: loom rewrites its permission file, `.claude/settings.json`, with each change, beside your own rules there. Other agents: loom’s orientation tells them to read this list.',
 	/** Where Claude Code's file could not be written to match. */

@@ -1,6 +1,6 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's `.loom/`, which agents never write (`ALWAYS`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's records in `.loom/`, which agents never write (`ALWAYS`); their own working files go in `.loom/agents/` (`WORKING`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
@@ -33,8 +33,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
 ENGINES = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
 #: Who gets loom's orientation: every agent, as a rule; every agent but the roles whose files opt out of it; or none until it asks, the orientation then a skill, which the roles naming it start with (`loom.modes`, `loom.roles`).
 ORIENTED = ("every", "except", "request")
-#: What no agent writes, whatever the list says: this file and loom's own folder.
+#: What no agent writes, whatever the list says: this file and loom's own folder, but for what is in `WORKING`.
 ALWAYS = (FILE, ".loom/")
+#: The one folder of `.loom/` agents write, for their working files.
+WORKING = ".loom/agents/"
+#: The rest of `.loom/` as Claude Code's rules name it, no allow of `WORKING` beating a deny of the whole: the files at its top, each with an extension, and each of loom's folders, v0.1's `records` among them. A record loom gains elsewhere in `.loom/` is added here.
+RECORDS = (".loom/*.*", *(f".loom/{folder}/**" for folder in ("library", "local", "cache", "records")))
 #: Claude Code's project permission file, quilt-relative, and loom's record of the rules it last wrote there, so a rule of the person's is never taken out.
 CLAUDE = Path(".claude") / "settings.json"
 RECORD = Path(".loom") / "claude-rules.json"
@@ -260,12 +264,12 @@ def patterns(read: person.Read) -> list[Pattern]:
 
 
 def keeps(quilt: Path, path: Path) -> str | None:
-    """What keeps agents from writing `path`, a file in the quilt or out of it: `quilt.toml`, `.loom/` or the first entry of the list naming it; None where agents may write it, and for any path outside the quilt."""
+    """What keeps agents from writing `path`, a file in the quilt or out of it: `quilt.toml`, `.loom/` outside `WORKING`, or the first entry of the list naming it; None where agents may write it, and for any path outside the quilt."""
     real = Path(os.path.realpath(path))
     if not real.is_relative_to(top := Path(os.path.realpath(quilt))):
         return None
     rel = real.relative_to(top).as_posix()
-    if rel == FILE or rel.startswith(".loom/"):
+    if rel == FILE or (rel.startswith(".loom/") and not rel.startswith(WORKING)):
         return FILE if rel == FILE else ".loom/"
     return next((p.text for p in patterns(read(quilt)) if p.hits(rel)), None)
 
@@ -351,8 +355,8 @@ def toggle(
 
 
 def claude_rules(denying: list[Pattern]) -> list[str]:
-    """Claude Code's `Edit` denies for `ALWAYS` and for each entry, from the quilt's top: an unanchored entry at any depth, an entry without `/` at its end as a file and as a folder."""
-    rules = [f"Edit(/{FILE})", "Edit(/.loom/**)"]
+    """Claude Code's `Edit` denies for `FILE`, `RECORDS` and each entry, from the quilt's top: an unanchored entry at any depth, an entry without `/` at its end as a file and as a folder."""
+    rules = [f"Edit(/{at})" for at in (FILE, *RECORDS)]
     for p in denying:
         at = f"/{p.body}" if p.anchored else f"/**/{p.body}"
         rules += [f"Edit({at}/**)"] if p.directory else [f"Edit({at})", f"Edit({at}/**)"]
