@@ -72,6 +72,8 @@
 	const GRACE = 300;
 	/** A card's widest, in pixels, as rendered text's width in Settings sets it; one showing its preview, or a result's Lean beside its statement, widens to the text block at the page's scale, as far as the view allows. */
 	const CARD = $derived(CARDS[mine.settings.appearance.width]);
+	/** Characters of a suggestion past which its card takes the text block's width. */
+	const LONG = 400;
 	/** Milliseconds after which a request for the review copy still unanswered is taken for lost, and a press asks again. */
 	const STALLED = 45_000;
 	/** Milliseconds a scroll rests before the tab's place is kept for a reload. */
@@ -627,10 +629,20 @@
 	/** The card's width: its own, or, previewing or a result's Lean beside its statement, the text block at the page's scale, as far as the view lets it grow. */
 	const cardWidth = $derived.by(() => {
 		if (!cardAt) return CARD;
-		const base = Math.min(CARD, cardAt.room);
+		const base = cardBase;
 		const block = outlined?.block;
 		const lean = cardAt.id.startsWith('lean:') && !!recs?.confirmations?.some((x) => `lean:${x.result}` === cardAt?.id);
 		return (previewing === cardAt.id || lean) && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
+	});
+
+	/** The card's width before a preview widens it: its own, or, for a suggestion longer than LONG characters, the text block's at the page's scale (1.6 cards where unknown), as far as the view lets it grow. */
+	const cardBase = $derived.by(() => {
+		if (!cardAt) return CARD;
+		const s = card?.suggestion;
+		if (!s || s.old.length + s.new.length + (s.body?.length ?? 0) < LONG) return Math.min(CARD, cardAt.room);
+		const block = outlined?.block;
+		const wide = block && geometry ? (block.width + 12) * geometry.scale + 22 : CARD * 1.6;
+		return Math.min(Math.max(CARD, wide), cardAt.room);
 	});
 
 	// a suggestion's card asks for the review copy its preview crops, so a press of Preview compiles nothing
@@ -1024,8 +1036,8 @@
 	}
 
 	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move. */
-	function placed(at: { left: number; top: number; room: number; tall: number; settled: boolean }, width: number): string {
-		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${Math.min(CARD, at.room)}px` + (at.settled ? `; --tall:${at.tall}px` : '');
+	function placed(at: { left: number; top: number; room: number; tall: number; settled: boolean }, width: number, base: number): string {
+		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${base}px` + (at.settled ? `; --tall:${at.tall}px` : '');
 	}
 
 	/** Whether a press at `t` is elsewhere than the pages, the reader's bar, the other pane and a hover card, so lets a held card go; one on the pages is the click's to judge. */
@@ -1130,7 +1142,7 @@
 			/>
 		{/snippet}
 		{#if card && cardAt}
-			{@const style = placed(cardAt, cardWidth)}
+			{@const style = placed(cardAt, cardWidth, cardBase)}
 			{#if card.confirming !== undefined}
 				{@const id = card.confirming}
 				{@const confirmation = recs?.confirmations?.find((x) => x.result === id)}
