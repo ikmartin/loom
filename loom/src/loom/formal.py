@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from loom import lean, quiltfile, records, resolve, tex, texreport, texsource
+from loom import lean, markup, quiltfile, records, resolve, tex, texreport, texsource
 from loom.texsource import Mention, Result
 
 #: Who files the suggestion of the definitions.
@@ -30,11 +30,6 @@ _OWN = {"lean", "leanok", "uses", "proves", "notready", "mathlibok", "discussion
 #: What the paper may claim that loom computes, left out of the blueprint.
 _CLAIMS = re.compile(r"\\(?:leanok|mathlibok)(?![A-Za-z@])")
 _COMMENT = re.compile(r"\\.|%[^\n]*", re.S)
-#: A definition of the paper's own: `\\newcommand` and its kin, or `\\def`, and the command it defines.
-_DEFINES = re.compile(
-    r"\\(?P<how>(?:new|renew|provide)command|DeclareMathOperator|DeclareRobustCommand|def)(?![A-Za-z@])\*?\s*(?:\{\s*\\(?P<a>[A-Za-z@]+)\s*\}|\\(?P<b>[A-Za-z@]+))"
-)
-_OPTIONS = re.compile(r"\s*(?:\[[^\]]*\]\s*)*")
 _NOTE = re.compile(r"\s*\[(?:[^\[\]{}]|\{[^{}]*\})*\]")
 _TITLE = re.compile(r"\\title\s*(?:\[[^\]]*\]\s*)?(?=\{)")
 #: leanblueprint's files, as `leanblueprint new` writes them with its defaults, written where absent so that the person's changes stand: `web.tex` with the paper's environments as those its graph holds (`thms`), both pages with the packages the paper loads, but those they load already or that would clash there.
@@ -429,35 +424,18 @@ def _where(segments: list[tuple[str, int, int]], file: str, at: int) -> tuple[in
 
 
 def _macros(preamble: str) -> list[str]:
-    """The paper's own definitions at the top level of a text of its preamble, a file its compile read or its own package (comments already left out), each as it writes it but for `\\newcommand`, `\\renewcommand` and `\\DeclareMathOperator`, which define their name whether or not the blueprint's packages do; leanblueprint's own macros left out."""
-    out, depth, at = [], 0, 0
-    for m in _DEFINES.finditer(preamble):
-        if m.start() < at:
+    """The paper's own definitions at the top level of a text of its preamble, a file its compile read or its own package (comments already left out; `markup.defined`), each as it writes it but for `\\newcommand`, `\\renewcommand` and `\\DeclareMathOperator`, which define their name whether or not the blueprint's packages do; leanblueprint's own macros left out."""
+    out = []
+    for d in markup.defined(preamble):
+        if d.name in _OWN:
             continue
-        depth, at, name = _depth(preamble, at, m.start(), depth), m.start(), m["a"] or m["b"]
-        options = _OPTIONS.match(preamble, m.end())
-        begins = preamble.find("{", m.end()) if m["how"] == "def" or not options else options.end()
-        end = _group(preamble, begins)
-        if depth or end < 0 or name in _OWN:
-            continue
-        made = preamble[m.start() : end]
-        if m["how"] in ("newcommand", "renewcommand"):
-            made = f"\\providecommand{{\\{name}}}{{}}" + re.sub(r"^\\(?:new|renew)", r"\\renew", made)
-        elif m["how"] == "DeclareMathOperator":
-            star = "*" if "*" in m[0] else ""
-            made = f"\\providecommand{{\\{name}}}{{}}\\renewcommand{{\\{name}}}{{\\operatorname{star}{preamble[begins:end]}}}"
+        made = preamble[d.start : d.end]
+        if d.how in ("newcommand", "renewcommand"):
+            made = f"\\providecommand{{\\{d.name}}}{{}}" + re.sub(r"^\\(?:new|renew)", r"\\renew", made)
+        elif d.how == "DeclareMathOperator":
+            made = f"\\providecommand{{\\{d.name}}}{{}}\\renewcommand{{\\{d.name}}}{{\\operatorname{d.star}{preamble[d.begins : d.end]}}}"
         out.append(made + "\n")
-        at = end
     return out
-
-
-def _depth(text: str, a: int, b: int, depth: int) -> int:
-    """The brace depth at `b`, from `depth` at `a`; an escaped brace counts for none."""
-    k = a
-    while k < b:
-        depth += {"{": 1, "}": -1}.get(text[k], 0) if text[k] != "\\" else 0
-        k += 2 if text[k] == "\\" else 1
-    return depth
 
 
 def _group(text: str, at: int) -> int:
