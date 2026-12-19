@@ -80,9 +80,9 @@ export const review = {
 	},
 	/** A work an agent proposed: the row's kind, by its state or what was decided; before a use's why, and what else the use said; its PDF, by which can be had; and what its card says and asks. */
 	work: {
-		kind: (state: string, done: string | null, uses: number, client = '') =>
+		kind: (state: string, done: string | null, uses: number) =>
 			({ added: 'Proposed work · added', same: 'Proposed work · the library’s already', declined: 'Proposed work · declined' } as Record<string, string>)[done ?? state] ??
-			`Work proposed · ${signed('agent', '', '', client)}${uses > 1 ? ` · ${uses} uses` : ''}${state === 'later' ? ' · put off' : ''}`,
+			`Work proposed${uses > 1 ? ` · ${uses} uses` : ''}${state === 'later' ? ' · put off' : ''}`,
 		by: (by: string, client: string, time: string) => `${signed(by, '', '', client)}, ${day(time)}:`,
 		more: (u: { checked: string; where: string; at: string; file: string }) => [u.checked && `read its ${u.checked}`, u.where && `at ${u.where}`, u.at && `for ${u.at}`, u.file && `named ${u.file}`].filter(Boolean).join(' · '),
 		uses: (n: number) => (n === 1 ? 'Its use' : `Its ${n} uses`),
@@ -108,7 +108,7 @@ export const review = {
 		unkept: (message: string) => `Added, but its PDF was not kept. ${message}`,
 		retry: 'try again',
 		againHint: 'Try to keep its PDF again; the work stays added',
-		done: { added: 'Added to the library.', same: 'Linked to the library’s work.', declined: 'Declined.', later: 'Moved below the rest.', back: 'Taken back.' } as Record<string, string>
+		done: { added: 'Added to the library.', same: 'Linked to the library’s work.', declined: 'Declined.', later: 'Moved below the rest.', back: 'Taken back.', unadded: 'Taken back; the work Add made left the library.' } as Record<string, string>
 	},
 	/** Before the last reply in a row's gist, by who wrote it. */
 	replied: (by: string, called = '', client = '') => (by === 'person' ? 'You replied:' : `An ${signed('agent', '', called, client)} replied:`),

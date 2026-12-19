@@ -98,7 +98,7 @@
 	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(item.kind === 'work' ? words.work.kind(item.state, item.done ?? null, uses.length, uses.at(-1)?.client) : item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called, client: item.client }));
+	const said = $derived(item.kind === 'work' ? words.work.kind(item.state, item.done ?? null, uses.length) : item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called, client: item.client }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>

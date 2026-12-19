@@ -52,8 +52,9 @@ async function stand(page: Page, { answers = true } = {}) {
 		if (asked.outcome === 'same') settle('same', { work: OKA });
 		if (asked.outcome === 'declined') settle('declined', { reason: asked.reason });
 		if (asked.outcome === 'later') items.push({ ...items.splice(at, 1)[0], state: 'later' });
-		if (asked.outcome === 'reopened') items.push({ ...decided.splice(decided.findIndex((i) => i.id === asked.id), 1)[0], state: 'waiting', done: undefined });
-		return route.fulfill({ json: asked.outcome === 'reopened' ? { removed: false } : {} });
+		const back = asked.outcome === 'reopened' ? decided.splice(decided.findIndex((i) => i.id === asked.id), 1)[0] : null;
+		if (back) items.push({ ...back, state: 'waiting', done: undefined });
+		return route.fulfill({ json: back ? { removed: back.done === 'added' } : {} });
 	});
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/');
@@ -71,7 +72,7 @@ test('a proposed work is looked up as its card opens, shows what the add panel w
 	await expect(review.locator('.whole')).toHaveText('Waiting for you: 4 works to add.');
 	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Works to add/ }).click();
 	const paper = item(page, PAPER.id);
-	await expect(paper.locator('.kind')).toHaveText('Work proposed · agent (Codex) · 2 uses');
+	await expect(paper.locator('.kind')).toHaveText('Work proposed · 2 uses');
 	await expect(paper.locator('.head')).toHaveText('arXiv:2401.01234');
 	await expect(paper.locator('.gist')).toHaveText('agent (Codex), 2026-12-19: the same bound, for the notes');
 	expect(sent).toEqual([]); // nothing is looked up before the card opens
@@ -97,6 +98,14 @@ test('a proposed work is looked up as its card opens, shows what the add panel w
 	await expect(paper.getByRole('status').filter({ hasText: 'PDF' })).toHaveCount(0);
 	await expect(paper.locator('.acts .said')).toHaveText('Added to the library.');
 	expect(sent.at(-1)).toEqual({ path: 'pdf', id: PAPER.id });
+
+	// taken back under Decided, the work Add made leaves the library where nothing rests on it yet
+	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Decided/ }).click();
+	await expect(paper.locator('.kind')).toHaveText('Proposed work · added');
+	await expect(paper.locator('.head')).toHaveText('van der Berg and Kovač 2024');
+	await paper.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(paper.locator('.acts')).toHaveText('Taken back; the work Add made left the library.');
+	expect(sent.at(-1)).toEqual({ path: 'decide', id: PAPER.id, outcome: 'reopened' });
 });
 
 test('a look-up that fails says so on the card and is tried again; Add from a card never opened sends nothing and loom serve looks the work up', async ({ page }) => {
@@ -147,7 +156,7 @@ test('Same as offers the likely works first and filters the library, Decline ask
 	await page.mouse.move(5, 5);
 	await page.getByRole('region', { name: 'Review' }).hover({ position: { x: 5, y: 5 } });
 	await expect(page.locator('.item').last()).toHaveAttribute('data-id', SOMEDAY.id);
-	await expect(item(page, SOMEDAY.id).locator('.kind')).toHaveText('Work proposed · agent (Claude Code) · put off');
+	await expect(item(page, SOMEDAY.id).locator('.kind')).toHaveText('Work proposed · put off');
 	await expect(item(page, SOMEDAY.id).getByRole('button', { name: 'Later', exact: true })).toHaveCount(0);
 
 	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Decided/ }).click();
