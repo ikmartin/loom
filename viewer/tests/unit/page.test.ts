@@ -8,13 +8,13 @@ describe('the page', () => {
 		expect(render(Page).body).not.toContain('data-view');
 	});
 
-	it('renders the column with the four views, Docs’ reader and the foot, waiting for the server', () => {
+	it('renders the column with the four views, and Docs’ reader, waiting for the server, and says nothing of a server not answering before it has failed to', () => {
 		mine.loaded = true;
 		const body = render(Page).body;
 		for (const view of ['docs', 'library', 'web', 'review']) expect(body).toContain(`data-view="${view}"`);
 		expect(body).toMatch(/aria-current="page" data-view="docs"/);
 		expect(body).toContain('role="tablist');
 		expect(body).toContain('connecting');
-		expect(body).toContain('<footer');
+		expect(body).not.toContain('loom serve is not answering');
 	});
 });

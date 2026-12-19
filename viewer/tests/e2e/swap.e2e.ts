@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { OK, pdf, serve } from './stand-in';
 
@@ -57,8 +57,24 @@ test('a new PDF replaces the old at the same place, and a failed compile keeps i
 	expect(errors).toEqual([]);
 });
 
-test('the view says when loom serve does not answer', async ({ page }) => {
+test('a band atop the panes says when loom serve stops answering, and goes once it answers again', async ({ page }) => {
+	const server = await serve(page, { 1: pdf(['one 1']) });
+	await page.goto('/');
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+	const band = page.getByRole('alert').filter({ hasText: 'loom serve is not answering.' });
+	await expect(page.locator('header')).not.toContainText('connecting');
+	const down = (route: Route) => route.abort();
+	await page.route('**/api/state*', down);
+	server.next({});
+	await expect(band).toBeVisible();
+	await expect(page.locator('header')).toContainText('connecting');
+	await page.unroute('**/api/state*', down);
+	await expect(band).not.toBeAttached();
+	await expect(page.locator('header')).not.toContainText('connecting');
+});
+
+test('a server that never answers is said to be not answering from the start', async ({ page }) => {
 	await page.route('**/api/state*', (route) => route.abort());
 	await page.goto('/');
-	await expect(page.locator('footer')).toContainText('not connected to loom serve');
+	await expect(page.getByRole('alert')).toContainText('loom serve is not answering.');
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: Library, where the library holds a work, which opens its works over Docs, then the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the source, what waits for an agent and the comments for agents below a rule, where more than one document has something there, those documents, one of which narrows the list, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for); and one foot, the dot that is green while loom serve answers. While the Library shows, a file dropped anywhere on the column goes to the panel that adds works, as on its list. Folded, a strip of the four names with the fold and Settings above them and the dot at its foot.
+	// The left column, v0.1's frame: the quilt's name, Settings and the fold at its head, each with a hover card; the four views' names, each with a hover card, the only controls that change view; beneath them the view's own column (Docs: Library, where the library holds a work, which opens its works over Docs, then the quilt's files; the Library: which works it lists, or the work open and its results; Review: what waits for the person, Everything first and then each kind by name, the to-dos in the source, what waits for an agent and the comments for agents below a rule, where more than one document has something there, those documents, one of which narrows the list, and what was decided lately at the foot, each with how many items it holds and a hover card saying what it is for). While the Library shows, a file dropped anywhere on the column goes to the panel that adds works, as on its list. Folded, a strip of the four names with the fold and Settings above them.
 	import { adding } from './adding.svelte';
 	import type { Listing } from './api';
 	import FileTree from './FileTree.svelte';
@@ -15,9 +15,8 @@
 	import { frame as words, VIEWS } from './words/frame';
 	import { BELOW, QUEUES, review, type Queue } from './words/review';
 
-	let { listing, connected }: { listing: Listing | null; connected: boolean } = $props();
+	let { listing }: { listing: Listing | null } = $props();
 	const titles = $derived(named(ui.papers.map((p) => p.path)));
-	const foot = $derived(connected ? words.foot.connected : words.foot.offline);
 	function dropped(e: DragEvent): void {
 		if (ui.view !== 'library' || !carriesFiles(e)) return;
 		e.preventDefault();
@@ -96,10 +95,6 @@
 			{/if}
 		</div>
 	{/if}
-	<footer title={ui.folded ? foot : undefined}>
-		<span class="dot" class:live={connected}></span>
-		{#if !ui.folded}<span>{foot}</span>{/if}
-	</footer>
 </aside>
 
 <style>
@@ -269,32 +264,5 @@
 	}
 	.queues .foot {
 		margin: auto 0 8px;
-	}
-	footer {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		align-self: stretch;
-		margin: 0 -5px 0 -14px;
-		padding: 8px 14px;
-		font-size: 12px;
-		color: var(--ink-soft);
-		border-top: 1px solid var(--rule);
-	}
-	.folded footer {
-		margin: auto 0 0;
-		justify-content: center;
-		padding: 12px 0;
-	}
-	.dot {
-		flex: none;
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		box-shadow: inset 0 0 0 1.5px var(--ink-faint);
-	}
-	.dot.live {
-		background: var(--state-accepted);
-		box-shadow: none;
 	}
 </style>

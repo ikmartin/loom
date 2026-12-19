@@ -25,7 +25,7 @@
 	--float-shadow: 0 6px 24px light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 45%));
 	--neutral-wash: light-dark(rgb(111 109 102 / 10%), rgb(154 152 143 / 10%));
 
-	/* states: a live connection's green dot, what waits, what failed */
+	/* states: what is accepted, what waits, what failed */
 	--state-accepted: light-dark(#0f6e56, #5cc4a3);
 	--state-stale: light-dark(#854f0b, #d9a44f);
 	--state-incomplete: light-dark(#a32d2d, #e8827c);

@@ -124,8 +124,12 @@ test('a file dropped where nothing takes it never takes the page’s place, and 
 	const home = `http://127.0.0.1:${SERVED}/`;
 	await page.goto(home);
 	const view = (name: string) => page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name, exact: true });
-	const foot = page.getByText('connected to loom serve');
-	await foot.waitFor();
+	const column = page.locator('aside.column');
+	await column.waitFor();
+	const foot = async () => {
+		const box = (await column.boundingBox())!;
+		await drag(box.x + box.width / 2, box.y + box.height - 6);
+	};
 	const left: string[] = [];
 	page.on('framenavigated', (f) => f.url() !== home && left.push(f.url()));
 	page.context().on('page', (p) => left.push(p.url()));
@@ -134,7 +138,7 @@ test('a file dropped where nothing takes it never takes the page’s place, and 
 		await expect(view(name)).toHaveAttribute('aria-current', 'page');
 		await drag(900, 500); // the view itself
 		await on(view(name));
-		await on(foot);
+		await foot();
 	}
 	await view('Library').click();
 	await page.locator('.works').waitFor();
@@ -144,7 +148,7 @@ test('a file dropped where nothing takes it never takes the page’s place, and 
 	await expect(rows(page)).toHaveCount(2);
 	await on(page.getByRole('region', { name: 'Works' }).getByRole('button', { name: /With a PDF/ }));
 	await expect(rows(page)).toHaveCount(3);
-	await on(foot);
+	await foot();
 	await expect(rows(page)).toHaveCount(4);
 
 	// under Settings nothing takes one, and what is half written stands

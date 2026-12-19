@@ -163,7 +163,7 @@
 	let overlay: HTMLDivElement = $state()!;
 	let layer = $state<HTMLDivElement>();
 	let asked: number | null = null;
-	const status = $derived(statusOf(now !== null, doc, shown !== null, outlined?.provided));
+	const status = $derived(statusOf(now !== null && connected, doc, shown !== null, outlined?.provided));
 	/** What the head says under the file's name of how its compile stands. */
 	const said = $derived(status.words);
 	const broken = $derived(doc?.last && !doc.last.ok ? doc.last : null);

@@ -43,10 +43,10 @@ export const frame = {
 		show: 'Show the column',
 		showHint: (keys: string) => `Show the column again: the views, the quilt’s files and Review’s queues (${keys}).`
 	},
-	/** The column's foot: the dot and its words, whether loom serve answers. */
-	foot: {
-		connected: 'connected to loom serve',
-		offline: 'not connected to loom serve'
+	/** The band atop the panes while loom serve does not answer: what has stopped, and how to start it again. */
+	offline: {
+		head: 'loom serve is not answering.',
+		body: 'This page shows the quilt as it last was and keeps nothing you do here. Run loom serve in the quilt’s folder again, and the page picks up where it is.'
 	},
 	/** The list the leader shows (which-key), and each command's name in it. */
 	leader: {

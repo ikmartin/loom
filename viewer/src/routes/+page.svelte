@@ -22,9 +22,13 @@
 
 	/** Milliseconds after the leader before its list shows, so a command typed at once never flashes it. */
 	const WHICH_KEY_DELAY = 250;
+	/** Milliseconds loom serve goes unanswering before the page says so. */
+	const OFFLINE_AFTER = 1500;
 
 	let now = $state<State | null>(null);
 	let connected = $state(true);
+	/** Whether the band saying loom serve does not answer shows: once it has not answered for `OFFLINE_AFTER` ms, so a server started again in that time never flashes it. */
+	let offline = $state(false);
 	let listing = $state<Listing | null>(null);
 	let leading = $state(false);
 	let listShown = $state(false);
@@ -59,6 +63,15 @@
 	});
 
 	$effect(() => mine.apply());
+
+	$effect(() => {
+		if (connected) {
+			offline = false;
+			return;
+		}
+		const t = setTimeout(() => (offline = true), OFFLINE_AFTER);
+		return () => clearTimeout(t);
+	});
 
 	// the person's settings and the quilt's, read again when either file changes after the page read it
 	$effect(() => {
@@ -181,16 +194,19 @@
 
 {#if mine.loaded}
 <div class="frame" inert={ui.settings || ui.comparing}>
-	<Column {listing} {connected} />
+	<Column {listing} />
 	<main>
-		<div class="docs" class:away inert={!!away}>
-			<Docs {now} {connected} {listing} />
+		{#if offline}<p class="offline" role="alert"><strong>{words.offline.head}</strong> {words.offline.body}</p>{/if}
+		<div class="views">
+			<div class="docs" class:away inert={!!away}>
+				<Docs {now} {connected} {listing} />
+			</div>
+			{#if read}
+				<div class="docs" class:away={away !== 'library'} inert={away !== 'library'}><Library {now} {connected} {listing} /></div>
+			{/if}
+			{#if away === 'review'}<Review {now} {connected} />{:else if away === 'web'}<Empty view={away} />{/if}
+			{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}
 		</div>
-		{#if read}
-			<div class="docs" class:away={away !== 'library'} inert={away !== 'library'}><Library {now} {connected} {listing} /></div>
-		{/if}
-		{#if away === 'review'}<Review {now} {connected} />{:else if away === 'web'}<Empty view={away} />{/if}
-		{#if leading && listShown}<WhichKey leader={describe(ui.leader)} {entries} />{/if}
 	</main>
 </div>
 {#if ui.settings}<Window {listing} />{/if}
@@ -204,8 +220,23 @@
 	}
 	main {
 		flex: 1;
-		position: relative;
+		display: flex;
+		flex-direction: column;
 		min-width: 0;
+	}
+	.views {
+		flex: 1;
+		position: relative;
+		min-height: 0;
+	}
+	/* loom serve not answering: across the panes, above them, never over them */
+	.offline {
+		margin: 0;
+		padding: 8px 16px;
+		font-size: 13px;
+		color: var(--state-incomplete);
+		background: var(--state-incomplete-wash);
+		border-bottom: 1px solid var(--state-incomplete);
 	}
 	.docs {
 		position: absolute;

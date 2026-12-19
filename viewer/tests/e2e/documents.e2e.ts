@@ -342,7 +342,7 @@ test('Review lists every document’s items, each saying which it is from, and n
 	await expect(review.locator('.item')).toHaveCount(4);
 });
 
-test('Review’s column, holding many documents in a short window, scrolls them and keeps what was decided above its foot', async ({ page }) => {
+test('Review’s column, holding many documents in a short window, scrolls them and keeps what was decided at its foot, in view', async ({ page }) => {
 	const item = (document: string, id: string) => ({ document, kind: 'comment', id, state: 'placed', head: 'Lemma 1', text: 'Every cycle is even.', span: null, file: document, lines: [4, 6], by: 'agent', body: 'Is this so?', quote: '', at: { page: 2, y: 560 } });
 	const names = Array.from({ length: 30 }, (_, i) => `d${String(i).padStart(2, '0')}.tex`);
 	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdfs: {}, items: names.map((d, i) => item(d, `m-${String(i).padStart(8, 'a')}`)), decided: [], unplaced: {}, gone: {} } }));
@@ -351,8 +351,8 @@ test('Review’s column, holding many documents in a short window, scrolls them 
 	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
 	await expect(page.getByRole('group', { name: 'Documents' }).getByRole('button')).toHaveCount(31);
 	const decided = (await page.locator('.queues .foot').boundingBox())!;
-	const foot = (await page.locator('aside footer, .column footer').first().boundingBox())!;
-	expect(decided.y + decided.height).toBeLessThanOrEqual(foot.y);
+	const column = (await page.locator('aside.column').boundingBox())!;
+	expect(decided.y + decided.height).toBeLessThanOrEqual(column.y + column.height);
 });
 
 test('a quilt of one paper opens it, and says nothing of which document is meant', async ({ page }) => {
