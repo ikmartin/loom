@@ -166,21 +166,23 @@ def one(c: Comment | Suggestion, now: Compiled | None, spot: Spot | None, there:
         head, lines = f"{c.document}: it has lost its place, as what it stood on, {was}, {why}", quote
     lines += _block("to become", c.new or "(nothing)") if isinstance(c, Suggestion) else []
     called, empty = ("", "(no reason given)") if isinstance(c, Suggestion) else (c.called, "(no words, a highlight)")
-    lines += _block(f"{_who(c.by, c.name, called)}, {day(c.time)}", c.body or empty)
+    lines += _block(f"{_who(c.by, c.name, called, c.client)}, {day(c.time)}", c.body or empty)
     for r in c.thread:
         lines += _block(
-            f"{_who(r.by, r.name, r.called)} {'resolved it' if r.closed else 'replied'}, {day(r.time)}", r.body
+            f"{_who(r.by, r.name, r.called, r.client)} {'resolved it' if r.closed else 'replied'}, {day(r.time)}",
+            r.body,
         )
     if isinstance(c, Comment) and c.reopened is not None:
         lines += _block(f"reopened by {_who(c.reopened.by, c.reopened.name, '')}, {day(c.reopened.time)}", "")
     return "\n".join([f"{c.id}  {head}", *lines])
 
 
-def _who(by: str, name: str, called: str) -> str:
-    """Who wrote something: the person, by their name where they gave one; an agent, by what it calls itself."""
+def _who(by: str, name: str, called: str, client: str = "") -> str:
+    """Who wrote something: the person, by their name where they gave one; an agent, by its client where known and what it calls itself."""
     if by == PERSON:
         return name or "the person"
-    return f"an agent calling itself {called!r}" if called else "an agent"
+    agent = f"an agent ({client})" if client else "an agent"
+    return f"{agent} calling itself {called!r}" if called else agent
 
 
 def _block(head: str, text: str) -> list[str]:

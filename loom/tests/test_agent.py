@@ -15,7 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import serving
-from loom import cli, confirmations, records, resolve
+from loom import cli, confirmations, records, resolve, waiting
 from loom.cli import AGENT, AGENT_COMMANDS, main
 from loom.serve import listen
 from loom.tex import Build, Outcome
@@ -466,3 +466,23 @@ def test_an_agent_lists_what_is_suggested_with_its_state_and_whether_its_old_tex
     code, _, err = run(q, "suggestions", "Lemma", "9")
     assert code == 2 and "'Lemma 9' names nothing" in err
     assert not (q.root / ".loom" / "tasks.jsonl").exists()
+
+
+@pytest.mark.parametrize(("marker", "client"), [("CODEX_THREAD_ID", "Codex"), ("CLAUDECODE", "Claude Code")])
+def test_what_an_agent_files_records_its_client_from_the_marker_and_review_shows_it(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch, marker: str, client: str
+) -> None:
+    run(q, "comment", "Lemma", "1", "--says", "Unmarked.")
+    monkeypatch.setenv(marker, "1")
+    run(q, "comment", "Lemma", "1", "--says", "Why even?", "--for", "agents")
+    run(q, "suggest", "Lemma", "2", "--old", "at most five", "--new", "at most 5")
+    unmarked, mid = list(records.read(q.root).comments)
+    run(q, "comment", "--reply", mid, "--says", "Still open.")
+    logs = records.read(q.root)
+    [sid] = logs.suggestions
+    assert logs.comments[unmarked].client == "" and logs.comments[mid].client == client
+    assert logs.suggestions[sid].client == client and logs.comments[mid].thread[0].client == client
+    assert f"an agent ({client}), " in run(q, "comments")[1]
+    items, _ = waiting.listed(q.root, {"main.tex": q.out})
+    assert {i["id"]: i["client"] for i in items if i["kind"] == "suggestion"} == {sid: client}
+    assert set(cli.AGENT_MARKERS) == {"AI_AGENT", *records.CLIENTS}
