@@ -121,16 +121,18 @@ def test_the_orientation_lists_the_variants_with_their_lines_and_follows_a_chang
     tmp_path: Path,
 ) -> None:
     q = _quilt(tmp_path)
-    assert modes.orient(q) == ""  # placed nowhere, so nothing is written
+    assert modes.orient(q) == {}  # placed nowhere, so nothing is written
     said = modes.orientation(q)
     assert "- `--variant NAME`, optional on either" in said and "  - Revision, for comments: Words to rewrite" in said
     assert "{variants}" not in said
     modes.place(q)
     quiltfile.save(q, {"variants": [*_listed(q), {"name": "Typo", "kind": "suggestion", "colour": "red", "style": "strike", "thickness": 2, "when": "A slip of the pen."}]})  # fmt: skip
-    assert modes.orient(q) == "updated"
+    assert modes.orient(q)["claude"] == "updated"
     assert "  - Typo, for suggestions: A slip of the pen." in (q / modes.ORIENTATION).read_text(encoding="utf-8")
     quiltfile.save(q, {"variants": []})
-    assert modes.orient(q) == "updated" and "--variant" not in (q / modes.ORIENTATION).read_text(encoding="utf-8")
+    assert modes.orient(q)["claude"] == "updated" and "--variant" not in (q / modes.ORIENTATION).read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_server_gives_the_variants_as_a_list_and_a_post_of_them_writes_quilt_toml_and_the_orientation(

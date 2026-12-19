@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from loom import modes
+from loom import modes, quiltfile
 from loom.cli import AGENT_COMMANDS, main
 from loom.serve import Session, listen
 from test_serve import _post
@@ -58,8 +58,8 @@ def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_on
         "keep" in text.lower() and "no command does them" in text
     )  # a person's act appears only as one the agent cannot do
     placed = tmp_path / modes.ORIENTATION
-    assert modes.place(tmp_path)["orientation"] == "placed" and placed.read_text() == text
-    assert not (tmp_path / "CLAUDE.md").exists() and not (tmp_path / "AGENTS.md").exists()
+    assert modes.place(tmp_path)["claude"]["orientation"] == "placed" and placed.read_text() == text
+    assert not (tmp_path / "CLAUDE.md").exists()
     assert (
         "`[agents] deny`" in text and "`quilt.toml`" in text
     )  # where an agent may not write, pointed to rather than listed
@@ -67,7 +67,7 @@ def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_on
     assert "but your working files, in `.loom/agents/`" in modes.skill("review")
     assert "Edit(/quilt.toml)" in (tmp_path / ".claude/settings.json").read_text()  # Claude Code holds it to that too
     placed.write_text(text.replace("plain text", "plain text, mostly"))
-    assert modes.place(tmp_path)["orientation"] == "kept" and "mostly" in placed.read_text()
+    assert modes.place(tmp_path)["claude"]["orientation"] == "kept" and "mostly" in placed.read_text()
     assert placed.with_name("loom.md.new").read_text() == text
 
 
@@ -79,8 +79,8 @@ def test_every_block_a_mode_names_is_defined_and_every_block_is_some_mode_s() ->
 
 
 def test_placing_again_updates_what_loom_wrote_and_keeps_what_the_person_edited(tmp_path: Path) -> None:
-    assert set(modes.place(tmp_path).values()) == {"placed"}
-    assert set(modes.place(tmp_path).values()) == {"unchanged"}
+    assert {s for done in modes.place(tmp_path).values() for s in done.values()} == {"placed"}
+    assert {s for done in modes.place(tmp_path).values() for s in done.values()} == {"unchanged"}
     skills = tmp_path / modes.SKILLS
     edited, old, gone = skills / "loom-flow" / "SKILL.md", skills / "loom-quick" / "SKILL.md", skills / "loom-draft"
     edited.write_text(edited.read_text().replace("same mathematics", "same mathematics, in my words"))
@@ -92,7 +92,7 @@ def test_placing_again_updates_what_loom_wrote_and_keeps_what_the_person_edited(
     for f in gone.iterdir():
         f.unlink()
     gone.rmdir()
-    done = modes.place(tmp_path)
+    done = modes.place(tmp_path)["claude"]
     assert (done["flow"], done["quick"], done["draft"], done["referee"]) == ("kept", "updated", "placed", "unchanged")
     assert "in my words" in edited.read_text() and edited.with_name("SKILL.md.new").read_text() == modes.skill("flow")
     assert old.read_text() == modes.skill("quick")
@@ -103,6 +103,8 @@ def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> 
     assert done.exit_code == 0 and done.stdout == (
         "loom's 11 modes are skills in .claude/skills, its orientation .claude/rules/loom.md:\n"
         "  placed  referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest, tasks, orientation\n"
+        "For Codex, the modes are skills in .agents/skills, its orientation .agents/skills/loom/SKILL.md, and loom's lines in AGENTS.md send every session there:\n"
+        "  placed  referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest, tasks, orientation\n"
     )
     flow = tmp_path / modes.SKILLS / "loom-flow" / "SKILL.md"
     flow.write_text("Mine.\n")
@@ -111,6 +113,8 @@ def test_loom_add_modes_says_what_it_placed_and_what_it_kept(tmp_path: Path) -> 
         "loom's 11 modes are skills in .claude/skills, its orientation .claude/rules/loom.md; 1 you edited is kept, loom's text beside each with .new added:\n"
         "  up to date   referee, review, simplify, audit, question, quick, draft, formalize, ingest, tasks, orientation\n"
         "  yours, kept  flow\n"
+        "For Codex, the modes are skills in .agents/skills, its orientation .agents/skills/loom/SKILL.md, and loom's lines in AGENTS.md send every session there:\n"
+        "  up to date  referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest, tasks, orientation\n"
     )
 
 
@@ -124,8 +128,80 @@ def test_the_viewer_places_the_modes_through_the_server_and_a_command_cannot(tmp
         assert _post(port, "/api/modes", b"{}", f"http://127.0.0.1:{port}", site=None)[0] == 403
         assert not (tmp_path / ".claude").exists()
         status, body = _post(port, "/api/modes", b"{}", f"http://127.0.0.1:{port}")
-        assert status == 200 and json.loads(body) == {"modes": dict.fromkeys([*modes.NAMES, "orientation"], "placed")}
+        assert status == 200 and json.loads(body) == {
+            "modes": dict.fromkeys(["claude", "codex"], dict.fromkeys([*modes.NAMES, "orientation"], "placed"))
+        }
     finally:
         server.shutdown()
         server.server_close()
         session.stop()
+
+
+def test_codex_gets_the_modes_its_orientation_and_a_block_in_agents_md_and_unticking_it_takes_back_only_loom_s(
+    tmp_path: Path,
+) -> None:
+    mine = "# Ours\r\n\nNo tabs.\r\n"
+    (tmp_path / "AGENTS.md").write_bytes(mine.encode())
+    (tmp_path / modes.CODEX_SKILLS / "ours").mkdir(parents=True)
+    (tmp_path / modes.CODEX_SKILLS / "ours" / "SKILL.md").write_text("---\nname: ours\n---\n")
+    quiltfile.save(tmp_path, {"agents": {"deny": ["/drafting/"]}})
+    assert modes.place(tmp_path)["codex"]["orientation"] == "placed"
+    quick = (tmp_path / modes.CODEX_SKILLS / "loom-quick" / "SKILL.md").read_text()
+    assert quick == modes.skill("quick", client="codex") and "when_to_use" not in quick and "as $loom-quick;" in quick
+    oriented = (tmp_path / modes.CODEX_ORIENTATION).read_text()
+    assert (
+        "Codex refuses those writes by loom's profile in `.codex/config.toml`" in oriented
+        and "`CODEX_THREAD_ID`" in oriented
+    )
+    agents = (tmp_path / "AGENTS.md").read_bytes().decode()
+    assert (
+        agents.startswith(mine) and agents.count("loom's lines end") == 1
+    )  # the person's bytes, CRLF and all, then loom's block
+    assert "rules, not advice" in agents and "`/drafting/`" in agents and "`.agents/skills/loom/SKILL.md`" in agents
+    assert '"drafting" = "read"' in (tmp_path / quiltfile.CODEX).read_text()
+    quiltfile.save(tmp_path, {"agents": {"deny": ["/drafting/", "*.bib"]}})
+    assert modes.orient(tmp_path)["codex"] == "unchanged" and "`*.bib`" in (tmp_path / "AGENTS.md").read_text()
+    quiltfile.save(tmp_path, {"agents": {"clients": ["claude"]}})
+    assert modes.orient(tmp_path) == {"claude": "unchanged", "codex": "taken back"}
+    assert (tmp_path / "AGENTS.md").read_bytes() == mine.encode() and not (tmp_path / quiltfile.CODEX).exists()
+    assert sorted(p.name for p in (tmp_path / modes.CODEX_SKILLS).iterdir()) == ["ours"]  # the person's skill stays
+
+
+def test_an_edited_block_in_agents_md_is_kept_and_a_file_loom_made_goes_with_its_block(tmp_path: Path) -> None:
+    modes.place(tmp_path)
+    agents = tmp_path / "AGENTS.md"
+    assert agents.read_text() == modes.block(tmp_path)
+    quiltfile.save(tmp_path, {"agents": {"clients": ["claude"]}})
+    modes.orient(tmp_path)
+    assert not agents.exists() and not (tmp_path / ".agents").exists()
+    quiltfile.save(tmp_path, {"agents": {"clients": ["claude", "codex"]}})
+    assert modes.orient(tmp_path)["codex"] == "placed" and agents.exists()
+    agents.write_text(agents.read_text().replace("rules, not advice", "rules, mine"))
+    quiltfile.save(tmp_path, {"agents": {"deny": ["/x/"]}})
+    assert (
+        modes.orient(tmp_path)["codex"] == "kept"
+        and "rules, mine" in agents.read_text()
+        and "/x/" not in agents.read_text()
+    )
+
+
+def test_the_server_places_codex_s_files_as_it_starts_where_loom_placed_claude_code_s(tmp_path: Path) -> None:
+    quiltfile.save(tmp_path, {"agents": {"clients": ["claude"]}})
+    modes.place(tmp_path)
+    quiltfile.save(tmp_path, {"agents": {"clients": ["claude", "codex"]}})
+    session = Session(tmp_path, look=0.05)
+    session.start()
+    session.stop()
+    assert (
+        (tmp_path / modes.CODEX_ORIENTATION).exists()
+        and (tmp_path / "AGENTS.md").exists()
+        and (tmp_path / quiltfile.CODEX).exists()
+    )
+
+
+def test_loom_status_says_per_client_what_it_enforces_and_what_rests_on_the_agent(tmp_path: Path) -> None:
+    quiltfile.save(tmp_path, {"agents": {"deny": ["*.bib"], "clients": ["codex"]}})
+    said = CliRunner().invoke(main, ["status", str(tmp_path)]).stdout
+    assert said.startswith("Claude Code: not ticked, so loom writes nothing for it; every rule rests on the agent\nCodex: orientation and modes not placed yet (loom add-modes)\n")  # fmt: skip
+    assert "only once you trust this project" in said and "CODEX_THREAD_ID" in said and "--sandbox" in said
+    assert "that *.bib names" in said

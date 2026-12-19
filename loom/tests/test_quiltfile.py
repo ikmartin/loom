@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -273,3 +274,36 @@ def test_the_file_the_quilt_opens_on_is_none_until_the_person_names_one_and_no_a
     quiltfile.path(q).write_text("[viewer]\nopen_on = 3\n", encoding="utf-8")
     assert quiltfile.read(q).problems == [("viewer", "viewer.open_on is a string on one line; ignored")]
     assert quiltfile.keeps(q, quiltfile.path(q)) == "quilt.toml" and "Edit(/quilt.toml)" in _claude(q)
+
+
+def test_codex_s_profile_reads_everything_writes_the_project_and_keeps_agents_from_what_quilt_toml_does(
+    tmp_path: Path,
+) -> None:
+    q = _quilt(tmp_path, '# mine\n[agents]\ndeny = ["/drafting/", "*.bib", "notes/old.md"]\n')
+    (q / "refs").mkdir()
+    (q / "refs/a.bib").write_text("x", encoding="utf-8")
+    (q / ".codex").mkdir()
+    (q / quiltfile.CODEX).write_text('model = "mine"\n\n[mcp_servers.x]\ncommand = "x"\n', encoding="utf-8")
+    assert quiltfile.codex(q) == ""
+    text = (q / quiltfile.CODEX).read_text(encoding="utf-8")
+    held = tomllib.loads(text)
+    assert (
+        held["default_permissions"] == "loom" and held["model"] == "mine" and held["mcp_servers"]["x"]["command"] == "x"
+    )
+    assert held["permissions"]["loom"]["filesystem"][":root"] == "read"
+    assert held["permissions"]["loom"]["filesystem"][":workspace_roots"] == {".": "write", "quilt.toml": "read", ".loom": "read", ".loom/agents": "write", "drafting": "read", "notes/old.md": "read", "refs/a.bib": "read"}  # fmt: skip
+    assert json.loads((q / quiltfile.CODEX_RECORD).read_text()) == text.split("\n\n")[0].splitlines()
+    quiltfile.save(q, {"agents": {"clients": ["claude"]}})
+    assert (q / quiltfile.CODEX).read_text(encoding="utf-8") == 'model = "mine"\n\n[mcp_servers.x]\ncommand = "x"\n'
+
+
+def test_codex_s_config_is_left_where_it_fights_the_profile_or_loom_s_lines_were_edited(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    (q / ".codex").mkdir()
+    (q / quiltfile.CODEX).write_text('sandbox_mode = "read-only"\n', encoding="utf-8")
+    assert quiltfile.codex(q) == ".codex/config.toml sets sandbox_mode itself, so loom left it as it is"
+    (q / quiltfile.CODEX).unlink()
+    assert quiltfile.codex(q) == "" and quiltfile.CODEX_BEGIN in (q / quiltfile.CODEX).read_text()
+    (q / quiltfile.CODEX).write_text((q / quiltfile.CODEX).read_text().replace('"loom"', '"mine"', 1))
+    assert "edited" in quiltfile.held(q)
+    assert quiltfile.why_not("agents", "clients", ["cursor"]) == 'is a list of "claude", "codex"'

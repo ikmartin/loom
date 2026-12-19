@@ -1,8 +1,9 @@
 <script lang="ts">
-	// Settings › Agents: who starts with loom's orientation (`Orientation.svelte`); then where agents may not write, as `.gitignore` patterns from the quilt's top, each removed by its ×, another added by the field, a pattern loom cannot use said on a line kept for it under the field, what was typed kept, so nothing above or beside the field moves; what no agent ever writes; and how each agent is held to the list, with why Claude Code's permission file lags it where it does. The file tree's marks change the same list.
+	// Settings › Agents: the agents' apps loom writes for (`Clients.svelte`); who starts with loom's orientation (`Orientation.svelte`); then where agents may not write, as `.gitignore` patterns from the quilt's top, each removed by its ×, another added by the field, a pattern loom cannot use said on a line kept for it under the field, what was typed kept, so nothing above or beside the field moves; what no agent ever writes; and how each agent is held to the list, with why Claude Code's permission file lags it where it does. The file tree's marks change the same list.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { shared } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
+	import Clients from './Clients.svelte';
 	import Orientation from './Orientation.svelte';
 	import Row from './Row.svelte';
 
@@ -18,6 +19,7 @@
 	}
 </script>
 
+<Clients />
 <Orientation />
 <div class="card">
 	<Row name={words.deny} what={words.denyWhat} stack>

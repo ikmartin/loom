@@ -40,6 +40,7 @@
 		<div class="choices"><Seg label={words.name} options={words.choices} current={choice} pick={choose} /></div>
 	</Row>
 	<Row what={shared.placed ? words.does[choice] : words.absent} warn={!shared.placed} />
+	{#if shared.placed && shared.settings.agents.clients.includes('codex')}<Row what={settings.clients.codexDoes[choice]} />{/if}
 	{#each shared.placed ? notes : [] as said (said)}<Row what={said} />{/each}
 </div>
 {#if shared.placed && choice !== 'every'}

@@ -313,13 +313,17 @@ def test_the_orientation_is_a_rule_or_on_request_a_skill_the_modes_read_first_ne
     assert all(w in said for w in ("documents", "comments", "suggestions", "library", "what they have open"))
     assert all("First read the skill `/loom`" in modes.skill(n, True) for n in modes.NAMES)
     assert quick.read_text() == modes.skill("quick", True)
-    assert set(modes.place(q).values()) == {"unchanged"} and modes.unreached(q) == []
+    assert set(modes.place(q)["claude"].values()) == {"unchanged"} and modes.unreached(q) == []
     done = CliRunner().invoke(main, ["add-modes", str(q)])
     assert "its orientation .claude/skills/loom/SKILL.md:" in done.stdout and not rule.exists()
     quiltfile.save(q, {"variants": [{"name": "Typo", "kind": "comment", "colour": "red", "style": "highlight", "thickness": 2, "when": "A slip."}]})  # fmt: skip
-    assert modes.orient(q) == "updated" and "Typo, for comments: A slip." in skill.read_text() and not rule.exists()
+    assert (
+        modes.orient(q)["claude"] == "updated"
+        and "Typo, for comments: A slip." in skill.read_text()
+        and not rule.exists()
+    )
     quiltfile.path(q).unlink()
-    assert modes.orient(q) == "placed" and {p: p.read_bytes() for p in (rule, quick)} == was
+    assert modes.orient(q)["claude"] == "placed" and {p: p.read_bytes() for p in (rule, quick)} == was
     assert not skill.parent.exists()
 
 
