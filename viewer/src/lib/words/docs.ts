@@ -513,6 +513,14 @@ export const docs = {
 		copied: 'Copied, with a link back',
 		refused: 'The browser would not copy'
 	},
+	links: {
+		/** A link's address on a PDF's page, as its hover shows it and its accessible name: a place in the PDF, by its page; a file outside the quilt, or one it does not hold, which opens nowhere, as does a file a work of the library links to. Then the control that returns to the place a link was followed from, and its hover card. */
+		page: (n: number) => `p. ${n}`,
+		outside: (raw: string) => `${raw} · not a file of this quilt, so it opens nowhere`,
+		unopened: (raw: string) => `${raw} · a work's links to files open nowhere`,
+		back: (n: number) => `back to p. ${n}`,
+		backHint: 'Return to where you followed the link from'
+	},
 	jump: {
 		/** ⌘K's box: its accessible name, its field's, the field's placeholder, and beside it the document searched, where several are open (`of`); no match; and no document open to search. */
 		label: 'go to a result',

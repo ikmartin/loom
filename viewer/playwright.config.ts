@@ -7,9 +7,11 @@ const told = (...words: [string, ...string[]]) => spawnSync(words[0], words.slic
 const git = process.platform === 'darwin' && told('which', 'git') === '/usr/bin/git' && told('git', '--exec-path');
 if (git) process.env.PATH = `${git}:${process.env.PATH}`;
 
-const port = 4273;
+/** Ten ports apart for each `VIEWER_SLOT=N`, so suites run at once in two checkouts never meet; 0 where none is given. */
+const slot = 10 * (Number(process.env.VIEWER_SLOT) || 0);
+const port = 4273 + slot;
 /** The port `served.py` listens on. */
-export const SERVED = 8941;
+export const SERVED = 8941 + slot;
 
 export default defineConfig({
 	testDir: 'tests/e2e',
