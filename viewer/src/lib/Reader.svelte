@@ -1145,6 +1145,7 @@
 {#snippet standing()}
 	<div
 		class="cards"
+		class:comparing={!!comparing}
 		bind:this={overlay}
 		role="presentation"
 		onpointerdown={(e) => {
@@ -1670,6 +1671,10 @@
 		width: 100%;
 		height: 0;
 		z-index: 3;
+	}
+	/* the card stays laid out under the window comparing its suggestion, which holds its acts meanwhile */
+	.cards.comparing :global(.card) {
+		visibility: hidden;
 	}
 	.picked {
 		position: absolute;

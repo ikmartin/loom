@@ -148,20 +148,20 @@ test('Preview opens the suggestion compared over the frame: the paper’s passag
 	await expect(compared(page)).toHaveCount(0);
 	await expect(card).toBeVisible();
 
-	// the stale one says why it cannot be shown as it would print, shows its source, and cannot be kept
+	// the stale one opens on its source, says on the other view why it cannot be shown as it would print, and cannot be kept
 	await page.keyboard.press('Escape');
 	const tick = (await page.locator('.mark.stale').boundingBox())!;
 	await page.mouse.click(tick.x + tick.width / 2, tick.y + tick.height / 2);
 	const gone = page.locator('.card[data-record="s-bbbbbbbb"]');
 	await expect(gone).toContainText('it cannot be kept.');
 	await gone.getByRole('button', { name: 'Preview' }).click();
+	await expect(compared(page).getByRole('listitem', { name: 'added' })).toHaveText('+above');
+	await expect(gone).toBeHidden(); // under the window, which holds its acts
+	await compared(page).getByRole('radio', { name: 'Side by side' }).click();
 	await expect(compared(page)).toContainText('Its words have changed since it was filed, so it cannot be shown as it would print.');
 	await expect(compared(page).locator('canvas')).toHaveCount(0);
 	await expect(compared(page).getByRole('button', { name: 'Keep' })).toHaveCount(0);
 	await expect(compared(page).getByRole('button', { name: 'Discard' })).toBeVisible();
-	await compared(page).getByRole('radio', { name: 'Source' }).click();
-	await expect(compared(page).getByRole('listitem', { name: 'added' })).toHaveText('+above');
-	await compared(page).getByRole('radio', { name: 'Side by side' }).click();
 	expect(errors).toEqual([]);
 });
 
@@ -280,14 +280,13 @@ test('a long suggestion heavy in displays reads side by side, on every page each
 	// the whole first page's text block, at the scale the second page's crop shares
 	expect(a.height / a.width).toBeCloseTo((720 - 72 + 28) / (468 + 12), 2);
 	expect((await kept.nth(1).boundingBox())!.width).toBeCloseTo(b.width, 0);
-	// the old words inked red on the paper's side, the copy's red turned green on its own
+	// the old words inked red on the paper's side
 	const inked = await now.evaluate((c: HTMLCanvasElement) => {
 		const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
 		for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) return true;
 		return false;
 	});
 	expect(inked).toBe(true);
-	await expect(kept.first()).toHaveCSS('filter', 'hue-rotate(120deg)');
 	// one scroll moves both sides alike
 	const body = compared(page).locator('.body');
 	await body.evaluate((el) => (el.scrollTop = 300));

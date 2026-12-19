@@ -1,11 +1,11 @@
 <script module lang="ts">
-	/** The view last chosen, which the window opens on again during this visit. */
-	let last = $state<'pdf' | 'source'>('pdf');
+	/** The view last chosen, which the window opens on again during this visit; a stale suggestion, which cannot be shown as it would print, opens on its source. */
+	let last: 'pdf' | 'source' = 'pdf';
 </script>
 
 <script lang="ts">
-	// A suggestion compared, in a window over the frame as Settings opens its own, which takes nothing while it is open: side by side, the passage as the paper prints it now, edged red and its old words inked red, beside how the review copy prints it with the edit kept, edged green and its new words, red in the copy, turned green (`theme.css`), each cropped across the text block at one width and scale on every page its words print on, the two scrolling together; or its source as git shows a diff (`sourcediff.ts`). Its why, Keep and Discard (or, stale, Leave for an agent to redo and Discard) stand at its foot; Escape, the backdrop or × closes it. A side with nothing to show says why: the copy compiling or failed, the suggestion left out of it, its words gone (stale).
-	import { onMount } from 'svelte';
+	// A suggestion compared, in a window over the frame as Settings opens its own, which takes nothing while it is open: side by side, the passage as the paper prints it now, edged red and its old words inked red, beside how the review copy prints it with the edit kept, edged green and its new words, red in the copy, turned green, each cropped across the text block at one width and scale on every page its words print on, the two scrolling together; or its source as git shows a diff (`sourcediff.ts`). Its why, Keep and Discard (or, stale, Leave for an agent to redo and Discard) stand at its foot; Escape, the backdrop or × closes it. A side with nothing to show says why: the copy compiling or failed, the suggestion left out of it, its words gone (stale).
+	import { onMount, untrack } from 'svelte';
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import type { Block, Reviewed, Suggestion } from './api';
 	import { hovercard, hovercards, QUICK } from './hovercards.svelte';
@@ -27,8 +27,9 @@
 	/** The most pixels to a point a crop is drawn at, however wide the window; pixels between the two sides. */
 	const LARGEST = 2.2;
 	const GAP = 20;
-	/** The red the old words are inked in on the paper's side; the review copy inks the new words red, which its side shows green. */
+	/** The red the old words are inked in on the paper's side, and the green the new words are, red in the review copy, on its side. */
 	const INK = 'rgb(196 32 32)';
+	const GREEN = [0, 118, 52];
 	/** Pixels of a side's coloured edge, beside its crops. */
 	const EDGE = 3;
 
@@ -73,6 +74,7 @@
 	const look = $derived(v ?? PLAIN.suggestion);
 	const stale = $derived(suggestion.state === 'stale');
 	const rows = $derived(sourceDiff(suggestion.old, suggestion.new));
+	let view = $state(untrack(() => (suggestion.state === 'stale' ? 'source' : last)));
 	/** Each page the old words print on now, with their top and bottom there. */
 	const before = $derived.by((): Span[] => {
 		const by = new Map<number, Span>();
@@ -117,6 +119,7 @@
 						const fade = CONTEXT * scale;
 						canvas.style.maskImage = `linear-gradient(transparent, black ${fade}px, black calc(100% - ${fade}px), transparent)`;
 						if (side === 'now') redden(canvas, page, box, scale);
+						else greenen(canvas);
 						return canvas;
 					})
 				)
@@ -143,12 +146,27 @@
 		for (const [p, left, bottom, right, top] of suggestion.boxes) if (p === page) ctx.fillRect((left - box.left - 1) * k, (box.top - top - 1) * k, (right - left + 2) * k, (top - bottom + 2) * k);
 	}
 
+	/** Turn the review copy's red ink in `canvas` green, as much green as there was red, so its edges stay smooth; grey and black ink are left as they are. */
+	function greenen(canvas: HTMLCanvasElement): void {
+		const ctx = canvas.getContext('2d');
+		if (!ctx || !canvas.width || !canvas.height) return;
+		const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+		const d = image.data;
+		for (let i = 0; i < d.length; i += 4) {
+			const ink = (d[i] - Math.max(d[i + 1], d[i + 2])) / 255;
+			if (ink < 0.12) continue;
+			const white = d[i + 1] / 255 / (1 - ink || 1);
+			for (let c = 0; c < 3; c++) d[i + c] = Math.round(white * (255 * (1 - ink) + GREEN[c] * ink));
+		}
+		ctx.putImageData(image, 0, 0);
+	}
+
 	$effect(() => {
 		void version;
-		if (last === 'pdf' && !stale && !nowSays) return draw(nowBand, paper(), before, sideWidth, 'now');
+		if (view === 'pdf' && !stale && !nowSays) return draw(nowBand, paper(), before, sideWidth, 'now');
 	});
 	$effect(() => {
-		if (last === 'pdf' && !stale && !keptSays) return draw(keptBand, copy?.doc, after, sideWidth, 'kept');
+		if (view === 'pdf' && !stale && !keptSays) return draw(keptBand, copy?.doc, after, sideWidth, 'kept');
 	});
 
 	// the window takes the focus, and gives it back to what had it once the frame takes it again; the frame takes nothing while it is open
@@ -191,11 +209,11 @@
 	<div class="win" role="dialog" aria-modal="true" aria-label={words.label} tabindex="-1" data-record={id} bind:this={box}>
 		<header>
 			<span class="who"><span class="look-sample look-{look.style}" style={vars(look)}>{v ? v.name : acts.suggestion}</span> · {who(suggestion.by, suggestion.name, '', suggestion.client)} {words.on(printed)}</span>
-			<Seg label={words.viewsLabel} options={words.views} current={last} pick={(v) => (last = v === 'source' ? 'source' : 'pdf')} />
+			<Seg label={words.viewsLabel} options={words.views} current={view} pick={(v) => (view = last = v === 'source' ? 'source' : 'pdf')} />
 			<button class="icon-button" aria-label={acts.close} use:hovercard={{ text: acts.closeHint, delay: QUICK }} onclick={onclose}><Icon name="close" /></button>
 		</header>
 		<div class="body">
-			{#if last === 'source'}
+			{#if view === 'source'}
 				<div class="diff" role="list">
 					{#each rows as r, k (k)}
 						{#if r.sign === '…'}
