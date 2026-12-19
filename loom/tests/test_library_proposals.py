@@ -160,7 +160,7 @@ def test_each_act_in_review_records_its_outcome_and_loom_library_proposals_repor
     items = {i["id"]: i for i in _waiting(port)["items"] if i["kind"] == "work"}
     one = items[paper]
     assert (one["head"], one["lookup"], one["gets"], one["row"]["untitled"]) == ("arXiv:2401.01234", ["arxiv", "2401.01234"], "arxiv", True)  # fmt: skip
-    assert one["uses"][0] | {"time": ""} == {"time": "", "by": "agent", "client": "", "why": "Lemma 3 bounds the widgets", "checked": "abstract", "where": "p. 5", "at": "main.tex:3", "file": ""}  # fmt: skip
+    assert one["usage"][0] | {"time": ""} == {"time": "", "by": "agent", "client": "", "why": "Lemma 3 bounds the widgets", "checked": "abstract", "where": "p. 5", "at": "main.tex:3", "file": ""}  # fmt: skip
     assert items[same]["likely"][0]["id"] == oka["id"] and items[same]["row"]["title"] == "Gadget towers"
     assert services.asked == []  # nothing is asked before the card is opened
 

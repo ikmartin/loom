@@ -5,6 +5,7 @@
 	import Glance from './Glance.svelte';
 	import ReviewItem, { offered } from './ReviewItem.svelte';
 	import { isNote, named } from './documents';
+	import { proposing } from './proposing.svelte';
 	import { replies } from './replies.svelte';
 	import { scan } from './scan.svelte';
 	import { ui } from './ui.svelte';
@@ -21,6 +22,8 @@
 	let pins = $state.raw(new Map<string, Pin>());
 	let busy = $state<string | null>(null);
 	let refused = $state.raw<Record<string, string>>({});
+	/** Why the PDF of each proposed work just added was not kept, by its id. */
+	let unkept = $state.raw<Record<string, string>>({});
 	let seeing = $state<{ document: string; at: { page: number; y: number } | number } | null>(null);
 	let section: HTMLElement;
 
@@ -79,7 +82,7 @@
 	const gone = $derived(left(incoming?.gone));
 
 	/** Whether a pin shows a row waiting, its own acts live: one taken back, an edit left for an agent, a task to redo an edit dropped; a library's task dropped is done with. */
-	const live = (pin: Pin) => pin.done === null || pin.done === 'asked' || (pin.done === 'dropped' && !pin.item.asks);
+	const live = (pin: Pin) => pin.done === null || pin.done === 'asked' || pin.done === 'later' || (pin.done === 'dropped' && !pin.item.asks);
 
 	// the list read is shown once the pointer is off the rows; a pin showing a row waiting is let go, the list saying how it stands, and an undone Keep once the list places it
 	$effect(() => {
@@ -140,7 +143,7 @@
 	});
 
 	/** Do `what` to `item` as its POST asks (a `reply` saying `said`, or an `unreply` taking one back, the reply `key`), then pin its row where it stood, saying what was done; the POST's answer where done, null where refused. A comment's reply that leaves an agent to answer it pins its row as replied; any other reply, or one taken back, pins it waiting still, its thread as it now stands, until the list is read again. */
-	async function act(item: Item, what: string, key = '', said = ''): Promise<Answer['body'] | null> {
+	async function act(item: Item, what: string, key = '', said = '', more: object = {}): Promise<Answer['body'] | null> {
 		const { id, document } = item;
 		const record = item.record ?? id;
 		const done = doneOf(item);
@@ -162,18 +165,25 @@
 			confirm: ['/api/confirm', { document, v: list?.pdfs[document]?.v, result: item.result }],
 			copy: ['/api/library/copy', { work: item.work?.id, pdf: item.pdf }],
 			aside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf }],
-			unaside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf, back: true }]
+			unaside: ['/api/library/aside', { work: item.work?.id, pdf: item.pdf, back: true }],
+			add: ['/api/library/proposal/add', { id, ...proposing.sent(item) }],
+			same: ['/api/library/proposal/decide', { id, outcome: 'same', ...more }],
+			decline: ['/api/library/proposal/decide', { id, outcome: 'declined', ...more }],
+			later: ['/api/library/proposal/decide', { id, outcome: 'later' }],
+			undecide: ['/api/library/proposal/decide', { id, outcome: 'reopened' }],
+			refetch: ['/api/library/proposal/pdf', { id }]
 		}[what] as [string, object];
 		busy = id;
 		const answer = await send(path, body);
 		busy = null;
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
+		if (what === 'add' || what === 'refetch' || what === 'undecide') unkept = { ...unkept, [id]: answer.ok && answer.body.unkept ? words.refused((answer.body.unkept as Answer['body']).error, (answer.body.unkept as Answer['body']).message) : what === 'refetch' && !answer.ok ? unkept[id] : '' };
 		if (!answer.ok) return null;
 		const at = all.findIndex((i) => i.id === id);
-		const now = what === 'reopen' && (item.agents || item.closing) ? 'yours' : deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = what === 'reopen' && (item.agents || item.closing) ? 'yours' : deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, add: 'added', same: 'same', decline: 'declined', later: 'later', undecide: null, refetch: done, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
-		const shows: Item = what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []).filter((r) => r.id !== key), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.id !== key) } : item;
+		const shows: Item = what === 'later' ? { ...item, state: 'later' } : what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []).filter((r) => r.id !== key), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.id !== key) } : item;
 		const held = was?.done ? was : { pressed: what, trail: shown.includes(what) ? shown.slice(shown.indexOf(what) + 1) : [] };
 		const near = { before: was?.before ?? all[at - 1]?.id ?? null, after: was?.after ?? all[at + 1]?.id ?? null };
 		pins = new Map(pins).set(k, { item: shows, ...near, done: now, pressed: held.pressed, trail: held.trail, made: made ?? was?.made, queue: was?.queue ?? ui.queue });
@@ -223,10 +233,11 @@
 				moved={moved[item.id] ?? null}
 				busy={busy === item.id}
 				refused={refused[item.id] || null}
+				unkept={unkept[item.id] || null}
 				paper={item.document && (several || isNote(item.document)) ? titles[item.document] : ''}
 				names={isNote(item.document) ? { note: true } : list?.pdfs[item.document]?.printed}
 				ontoggle={() => void toggle(item)}
-				onact={(what) => void act(item, what)}
+				onact={(what, more) => void act(item, what, '', '', more)}
 				onreply={async (said, key) => ((await act(item, 'reply', key, said))?.reply as Reply | undefined) ?? null}
 				onfiled={() => (refused = { ...refused, [item.id]: '' })}
 				onunreply={async (key) => !!(await act(pinOf(item.id)?.item ?? item, 'unreply', key))}

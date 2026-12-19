@@ -6,13 +6,14 @@
 		if (item.kind === 'comment') return ['resolve', 'delete'];
 		if (item.kind === 'task') return ['drop'];
 		if (item.kind === 'pdf') return ['copy', 'aside'];
+		if (item.kind === 'work') return item.state === 'later' ? ['add', 'same', 'decline'] : ['add', 'same', 'decline', 'later'];
 		if (item.kind === 'confirmation') return open ? [] : ['open'];
 		if (item.kind !== 'suggestion') return [];
 		return item.state === 'placed' ? ['keep', 'discard'] : item.state === 'stale' && !item.made ? ['redo', 'discard'] : ['discard'];
 	}
 
 	/** What takes each act back, by what was done. */
-	const INVERSE: Record<string, string> = { kept: 'undo', discarded: 'undo', deleted: 'undo', resolved: 'reopen', closed: 'reopen', confirmed: 'withdraw', asked: 'drop', dropped: 'redo', aside: 'unaside' };
+	const INVERSE: Record<string, string> = { added: 'undecide', same: 'undecide', declined: 'undecide', kept: 'undo', discarded: 'undo', deleted: 'undo', resolved: 'reopen', closed: 'reopen', confirmed: 'withdraw', asked: 'drop', dropped: 'redo', aside: 'unaside' };
 </script>
 
 <script lang="ts">
@@ -27,6 +28,8 @@
 	import Tex from './Tex.svelte';
 	import Thread from './Thread.svelte';
 	import { giveNames } from './names';
+	import ProposedWork from './ProposedWork.svelte';
+	import { proposing } from './proposing.svelte';
 	import { review as words } from './words/review';
 
 	let {
@@ -38,6 +41,7 @@
 		moved = null,
 		busy = false,
 		refused = null,
+		unkept = null,
 		paper = '',
 		names = {},
 		ontoggle,
@@ -55,11 +59,13 @@
 		moved?: string | null;
 		busy?: boolean;
 		refused?: string | null;
+		/** Why the PDF of a proposed work just added was not kept, to try again. */
+		unkept?: string | null;
 		paper?: string;
 		/** What its document's PDF prints for each label and citation key, or that it is a Markdown or Org file. */
 		names?: Names;
 		ontoggle: () => void;
-		onact: (act: string) => void;
+		onact: (act: string, more?: object) => void;
 		/** Reply in the row's record's thread; the reply as filed, null where refused. */
 		onreply?: (text: string, key: string) => Promise<Reply | null>;
 		/** A reply whose answer was lost is seen to have been filed. */
@@ -82,6 +88,9 @@
 	const confirming = $derived(item.kind === 'confirmation' && item.state !== 'confirmed');
 	/** A library's task dropped is asked again from its work in the Library, not from here. */
 	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
+	/** What a row once acted on says; a proposed work's in words of its own. */
+	const doneSaid = $derived((item.kind === 'work' ? words.work.done : words.done)[done ?? ''] ?? '');
+	const uses = $derived(item.usage ?? []);
 	/** An edit's words, set as a formula where they were cut from one; a Markdown or Org file's are never half a formula. */
 	const alone = (tex: string) => fragment(tex, names.note ? false : item.span ? inMath(item.text, item.span[0]) : undefined);
 	const head = $derived(item.work ? short({ ...item.work, authors: item.work.author }) : item.head || (item.gone ? words.gone(item.gone.env, item.gone.label, item.state === 'ambiguous') : ''));
@@ -89,7 +98,7 @@
 	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called, client: item.client }));
+	const said = $derived(item.kind === 'work' ? words.work.kind(item.state, item.done ?? null, uses.length, uses.at(-1)?.client) : item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called, client: item.client }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
@@ -103,7 +112,7 @@
 	<button use:hovercard={{ text: hint(a), delay: QUICK }} disabled={busy} onclick={() => onact(a)}><span class="sizer" aria-hidden="true">{words.acts[pressed] ?? ''}</span><span>{words.acts[a]}</span></button>
 {/snippet}
 
-<article class="item" class:open class:done={!!done && done !== 'asked' && done !== 'dropped' && done !== 'closed'} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
+<article class="item" class:open class:done={!!done && done !== 'asked' && done !== 'dropped' && done !== 'closed' && done !== 'later'} data-kind={item.kind} data-id={item.id} aria-label={head || words.kind(item.kind, item.state, item.by ?? '')}>
 	<div class="row">
 		<button class="icon-button" aria-expanded={open} title={open ? words.fold : words.unfold} aria-label={open ? words.fold : words.unfold} onclick={ontoggle}>
 			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
@@ -117,12 +126,12 @@
 			{#if moved}
 				<span class="said" role="status">{moved}</span>
 			{:else if done}
-				{#if words.done[done]}<span class="said">{words.done[done]}</span>{/if}
+				{#if doneSaid}<span class="said">{doneSaid}</span>{/if}
 				{#if back && !(open && confirming)}{@render undo(back)}{/if}
 				{#each back && !(open && confirming) ? trail : [] as t (t)}<span class="slot" aria-hidden="true">{words.acts[t]}</span>{/each}
 			{:else}
 				{#each offered(item, open) as a (a)}
-					<button use:hovercard={{ text: hint(a), delay: QUICK }} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : onact(a))}>{words.acts[a]}</button>
+					<button use:hovercard={{ text: hint(a), delay: QUICK }} disabled={busy} onclick={() => (a === 'open' ? ontoggle() : a === 'same' || a === 'decline' ? ((proposing.form[item.id] = a), open || ontoggle()) : onact(a))}>{words.acts[a]}</button>
 				{/each}
 			{/if}
 		</span>
@@ -138,6 +147,8 @@
 				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client)}</span> <Tex tex={last.body} />
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />
+			{:else if item.kind === 'work'}
+				{#if item.done === 'declined'}{item.reason}{:else if item.work}{decode(item.work.title)}{:else if uses.length}<span class="label">{words.work.by(uses.at(-1)!.by, uses.at(-1)!.client, uses.at(-1)!.time)}</span> {uses.at(-1)!.why}{/if}
 			{:else if item.kind === 'pdf'}
 				{decode(item.work?.title ?? '')}{#if item.found}{' '}<span class="label">{words.pdf.found(item.found, file)}</span>{/if}
 			{:else if item.work}
@@ -154,6 +165,7 @@
 		</div>
 	{/if}
 	{#if refused}<p class="refused" role="status">{refused}</p>{/if}
+	{#if unkept}<p class="refused" role="status">{words.work.unkept(unkept)} <button class="see" disabled={busy} use:hovercard={{ text: words.work.againHint, delay: QUICK }} onclick={() => onact('refetch')}>{words.work.retry}</button></p>{/if}
 	{#if open}
 		<div class="body">
 			{#if item.asks === 'run'}
@@ -197,6 +209,7 @@
 				{#if item.rivals}<p>{words.pdf.rivals(item.rivals)}</p>{/if}
 				<p class="said">{words.pdf.what}</p>
 			{/if}
+			{#if item.kind === 'work'}<ProposedWork {item} {done} {busy} {onact} />{/if}
 			{#if item.kind === 'todo'}<p class="said">{words.fill}</p>{/if}
 			<p class="where">
 				{#if item.lines}{words.lines(item.file, item.lines)}{/if}
