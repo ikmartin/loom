@@ -194,6 +194,8 @@ for (const size of [
 		await expect.poll(async () => ((b) => b.y + b.height)((await card.boundingBox())!)).toBeLessThanOrEqual(size.height);
 		await card.getByRole('button', { name: 'Reply', exact: true }).click();
 		await expect(card.getByRole('textbox', { name: 'your reply' })).toBeVisible();
+		// placed again once it has measured the field it grew by, which a slow machine does a frame or two later
+		await expect.poll(async () => ((f, k) => f.y + f.height - (k.y + k.height))(await box(page, '.card[data-record="m-aaaaaaaa"] .answer'), (await card.boundingBox())!)).toBeLessThanOrEqual(1);
 		const c = (await card.boundingBox())!;
 		// inside the window, off its words where either side has room for it and over them where neither has, its head, acts and field in view, the thread scrolling
 		expect(c.y).toBeGreaterThanOrEqual(0);
