@@ -32,7 +32,7 @@
 	import Composer from './Composer.svelte';
 	import AtSelection, { type Act } from './AtSelection.svelte';
 	import { unhyphenated } from './quote';
-	import { float, rectOf, type Rect } from './float';
+	import { float, rectOf, type Rect, type Spot } from './float';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { tell, type Selected } from './here';
@@ -75,6 +75,8 @@
 	const CARD = $derived(CARDS[mine.settings.appearance.width]);
 	/** Characters of a suggestion past which its card takes the text block's width. */
 	const LONG = 400;
+	/** The share of the view's height a card may take before its text scrolls. */
+	const MOST = 0.85;
 	/** Milliseconds after which a request for the review copy still unanswered is taken for lost, and a press asks again. */
 	const STALLED = 45_000;
 	/** Milliseconds a scroll rests before the tab's place is kept for a reload. */
@@ -125,8 +127,8 @@
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
 	let confirmRefused = $state<string | null>(null);
-	/** Where the card on screen stands: placed when it shows, again once its height is first known, then fixed at its top left, growing down; `room` is how wide the view lets it grow, `tall` how tall, within the view and off its words, `up` whether it stands above its words. */
-	let cardAt = $state<{ id: string; left: number; top: number; room: number; tall: number; settled: boolean; up: boolean } | null>(null);
+	/** Where the card on screen stands, placed for its `height`: when it shows, when the pages are laid out anew, once its height is first known (`settled` after), and again whenever a new height no longer fits the view where it stands; `room` is how wide the view lets it grow, `tall` how tall (MOST of the view), `up` whether it stands above its words. */
+	let cardAt = $state<{ id: string; left: number; top: number; room: number; tall: number; height: number; settled: boolean; up: boolean } | null>(null);
 	let pages = $state.raw<PdfPages | null>(null);
 	let reader = $state.raw<typeof PdfPages | null>(null);
 	let file = $state.raw<PdfPages | null>(null);
@@ -602,7 +604,7 @@
 	});
 
 	/** Where a card's words stand on the pages, in their pixels: a record's marks, or a result's statement on its head's page. */
-	function rectFor(id: string): Rect | null {
+	function rectFor(id: string): Spot | null {
 		if (id.startsWith('lean:')) {
 			const r = results.find((x) => x.id === Number(id.slice(5)));
 			return r && outlined?.block ? rectOf(boxes(r, outlined.block), geometry) : null;
@@ -611,26 +613,31 @@
 	}
 
 	/** Place card `id`, `height` pixels tall, by its words within the view as it stands; null where its words are not on the pages. */
-	function place(id: string, height: number, settled: boolean): typeof cardAt {
+	function place(id: string, height: number): typeof cardAt {
 		const at = rectFor(id);
 		if (!at) return null;
 		// within the view, and never past the page's right edge
 		const edge = Math.max(...(geometry?.pages ?? []).map((p) => p.left + p.width));
 		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: Math.min(scroller.scrollLeft + scroller.clientWidth, edge), bottom: scroller.scrollTop + scroller.clientHeight };
+		const tall = Math.round(MOST * scroller.clientHeight);
 		const where = float(at, { width: Math.min(CARD, scroller.clientWidth - 24), height }, view);
-		return { id, left: where.left, top: where.top, room: view.right - 8 - where.left, tall: where.room, settled, up: where.top < at.top };
+		return { id, left: where.left, top: where.top, room: view.right - 8 - where.left, tall, height, settled: false, up: where.top < at.top };
 	}
 
-	// a card is placed when it shows and when the pages are laid out anew; it does not follow a scroll, and an act on it, a preview or its height changing never moves it
+	// a card is placed when it shows and when the pages are laid out anew, at the height the card on screen last had, which a card drawn anew measures again; it does not follow a scroll
 	$effect(() => {
 		const id = card?.id;
 		void geometry;
-		cardAt = id ? untrack(() => place(id, 120, false)) : null;
+		cardAt = id ? untrack(() => place(id, cardAt?.height ?? 120)) : null;
 	});
 
-	/** The card's height, once first known, places it where that height fits; after that it grows down from where it stands. */
+	/** The card's height, first known, places it; changed after that (an act, a preview, a reply box, a thread), the card keeps its top while it still fits the view there, so nothing moves under the pointer, a record's card above its words its foot, so it stays clear of them, and is placed again where neither fits. */
 	function measured(px: number): void {
-		if (px && cardAt && !cardAt.settled) cardAt = place(cardAt.id, px, true);
+		if (!px || !cardAt || px === cardAt.height) return;
+		const top = cardAt.up && !cardAt.id.startsWith('lean:') ? cardAt.top + cardAt.height - px : cardAt.top;
+		const fits = cardAt.settled && top >= scroller.scrollTop + 8 && top + px <= scroller.scrollTop + scroller.clientHeight - 8;
+		const again = fits ? null : place(cardAt.id, px);
+		cardAt = again ? { ...again, settled: true } : { ...cardAt, top, height: px, settled: true };
 	}
 
 	/** The card's width: its own, or, previewing or a result's Lean beside its statement, the text block at the page's scale, as far as the view lets it grow. */
@@ -1048,9 +1055,9 @@
 		ui.goal = { document, label };
 	}
 
-	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move. */
-	function placed(at: { left: number; top: number; room: number; tall: number; settled: boolean }, width: number, base: number): string {
-		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${base}px` + (at.settled ? `; --tall:${at.tall}px` : '');
+	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move, and its tallest (`--tall`). */
+	function placed(at: { left: number; top: number; tall: number }, width: number, base: number): string {
+		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${base}px; --tall:${at.tall}px`;
 	}
 
 	/** Whether a press at `t` is elsewhere than the pages, the reader's bar, the other pane and a hover card, so lets a held card go; one on the pages is the click's to judge. */

@@ -190,13 +190,16 @@ for (const size of [
 		await expect(list.locator('li').last()).toContainText('Reply 8');
 		await card.getByRole('button', { name: '6 earlier replies' }).click();
 		await expect(list.locator('li')).toHaveCount(8);
+		// placed again for its new height, inside the window
+		await expect.poll(async () => ((b) => b.y + b.height)((await card.boundingBox())!)).toBeLessThanOrEqual(size.height);
 		await card.getByRole('button', { name: 'Reply', exact: true }).click();
 		await expect(card.getByRole('textbox', { name: 'your reply' })).toBeVisible();
 		const c = (await card.boundingBox())!;
-		// inside the window, off its words, its head, acts and field in view, the thread scrolling
+		// inside the window, off its words where either side has room for it and over them where neither has, its head, acts and field in view, the thread scrolling
 		expect(c.y).toBeGreaterThanOrEqual(0);
 		expect(c.y + c.height).toBeLessThanOrEqual(size.height);
-		expect(c.y + c.height).toBeLessThanOrEqual(at.y + 1);
+		const room = Math.max(at.y - 72, size.height - (at.y + at.height)) - 14;
+		if (c.height <= room) expect(c.y + c.height <= at.y + 1 || c.y >= at.y + at.height - 1).toBe(true);
 		for (const part of ['header', '.actions', '.answer']) {
 			const b = await box(page, `.card[data-record="m-aaaaaaaa"] ${part}`);
 			expect(b.y).toBeGreaterThanOrEqual(c.y);

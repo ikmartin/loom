@@ -11,16 +11,16 @@ const placed = { id: 's-aaaaaaaa', by: 'agent', time: '2026-12-02T10:00:00+00:00
 const stale = { ...placed, id: 's-bbbbbbbb', state: 'stale', span: null, now: '', boxes: [], old: 'over', new: 'above' };
 
 /** The stand-in's records, and its answer to each POST for the review copy, which it counts; each answer waits for `hold` where a test sets it, and `drop` requests go unanswered, as when a laptop sleeps. */
-async function reviewing(page: Page) {
+async function reviewing(page: Page, suggestions: object[] = [placed, stale], at: Record<string, number[]> = { [placed.id]: [1, 640, 590, 72, 300] }) {
 	const asked: string[] = [];
 	const gate: { hold: Promise<void> | null; basis: number; drop: number } = { hold: null, basis: 1, drop: 0 };
-	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions: [placed, stale], problems: [] } }));
+	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions, problems: [] } }));
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/review', async (route: Route) => {
 		asked.push(route.request().method());
 		if (gate.drop > 0) return void (gate.drop--, route.abort('connectionreset'));
 		await gate.hold;
-		const said = { basis: gate.basis, red: [placed.id], unmarked: [], left: [{ id: stale.id, why: 'stale', message: 'its old text no longer stands once at its place' }], at: { [placed.id]: [1, 640, 590, 72, 300] } };
+		const said = { basis: gate.basis, red: [placed.id], unmarked: [], left: [{ id: stale.id, why: 'stale', message: 'its old text no longer stands once at its place' }], at };
 		return route.fulfill({ body: pdf(['Review copy here', 'its second page']), contentType: 'application/pdf', headers: { 'X-Loom-Review': JSON.stringify(said) } });
 	});
 	return { asked, gate };
@@ -148,6 +148,81 @@ test('a suggestion’s card previews how it prints, cropped from the review copy
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]')).toContainText('it cannot be kept or previewed');
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button', { name: 'Preview' })).toHaveCount(0);
 	expect(errors).toEqual([]);
+});
+
+/** A proof of 42 lines filling the first page, one box to a line, and a suggestion on it long enough, displays and all, to be taller than the view; and a short one on the second page's line. */
+const lines: [number, number, number, number, number][] = Array.from({ length: 42 }, (_, i) => [1, 72, 728 - 16 * i, 540, 740 - 16 * i]);
+const PARAGRAPH = String.raw`Fix a complex \(G_\bullet = [G_0 \to G_1]\) of quasicoherent sheaves and morphisms \(\phi : E_\bullet \to G_\bullet\) exhibiting the isomorphism, and a locally free sheaf \(A_1\) with a morphism \(\chi : A_1 \to G_1\) whose induced map is surjective. \[ A^\chi_\bullet = [A_0 \xrightarrow{d_A} A_1] \] `;
+const proof = { ...placed, id: 's-cccccccc', body: 'The pullback argument is shorter and names every map it uses.', span: [0, 2000] as [number, number], boxes: lines, old: PARAGRAPH.repeat(8), new: PARAGRAPH.repeat(8).replaceAll('quasicoherent', 'coherent').replaceAll('surjective', 'onto') };
+const short = { ...placed, id: 's-dddddddd', boxes: [[2, 72, 590, 300, 640] as [number, number, number, number, number]] };
+
+/** Whether box `a` stands wholly inside box `b`, to half a pixel. */
+const within = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.width <= b.x + b.width + 0.5 && a.y + a.height <= b.y + b.height + 0.5;
+
+test('a card is as tall as what it holds: on a long proof its text keeps several lines and its buttons stay in view at every place, a reply box or a preview stays inside it, and a short card stands clear of its words', async ({ page }) => {
+	await serve(page, { 1: pdf(['Proof', 'two', 'three']) }, { 1: { block, results: [lemma] } });
+	await reviewing(page, [proof, short], { [proof.id]: [1, 740, 300, 72, 540] });
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+	const marks = page.locator(`.mark[data-record="${proof.id}"]`);
+	await expect(marks).toHaveCount(42);
+	const scroller = page.locator('.reader.pages');
+	const view = (await scroller.boundingBox())!;
+	const card = page.locator(`.card[data-record="${proof.id}"]`);
+	/** Scroll so the proof's first line stands `y` pixels from the view's top, and hold the card from the mark nearest the view's middle. */
+	const open = async (y: number) => {
+		await page.keyboard.press('Escape');
+		await expect(card).toHaveCount(0);
+		const first = (await marks.first().boundingBox())!;
+		await scroller.evaluate((el, dy) => (el.scrollTop += dy), first.y - view.y - y);
+		const all = await marks.evaluateAll((ms) => ms.map((m) => m.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })));
+		const middle = view.y + view.height / 2;
+		const at = all.reduce((a, b) => (Math.abs(b.y - middle) < Math.abs(a.y - middle) ? b : a));
+		await page.mouse.click(at.x, at.y);
+		await expect(card.locator('.edit mjx-container').first()).toBeAttached();
+	};
+	/** Everything the card holds stands inside it, the card in the view, its text several lines tall, and its buttons in view. */
+	const whole = async () => {
+		const box = (await card.boundingBox())!;
+		expect(within(box, view)).toBe(true);
+		expect((await card.locator('.scroll').boundingBox())!.height).toBeGreaterThan(80);
+		for (const name of ['Close', 'Preview', 'Reply', 'Discard', 'Keep']) expect(within((await card.getByRole('button', { name, exact: true }).boundingBox())!, box)).toBe(true);
+		for (const el of await card.locator(':scope > *').all()) expect(within((await el.boundingBox())!, box)).toBe(true);
+		return box;
+	};
+
+	// the proof's first line near the view's top: the card covers the proof below that line, never shrunk to its head
+	await open(40);
+	const first = (await marks.first().boundingBox())!;
+	expect((await whole()).y).toBeGreaterThanOrEqual(first.y + first.height);
+	// deep in the proof, and at its end
+	await open(-400);
+	await whole();
+	await open(-900);
+	await whole();
+
+	// a reply box opened, and then a preview, stay inside the card
+	await card.getByRole('button', { name: 'Reply', exact: true }).click();
+	await expect(card.getByRole('textbox')).toBeVisible();
+	await whole();
+	await card.getByRole('button', { name: 'Preview', exact: true }).click();
+	await expect(card.getByRole('figure', { name: 'how it prints' }).locator('canvas')).toBeVisible();
+	await whole();
+
+	// a short card on a line of the next page stands clear of its words
+	await page.keyboard.press('Escape');
+	const one = page.locator(`.mark[data-record="${short.id}"]`);
+	await one.scrollIntoViewIfNeeded();
+	const word = (await one.boundingBox())!;
+	await page.mouse.click(word.x + word.width / 2, word.y + word.height / 2);
+	const small = page.locator(`.card[data-record="${short.id}"]`);
+	await expect(small).toBeVisible();
+	const clear = async () => ((s) => s.y >= word.y + word.height || s.y + s.height <= word.y)((await small.boundingBox())!);
+	expect(await clear()).toBe(true);
+	// and still does with its reply box open, on whichever side it stood
+	await small.getByRole('button', { name: 'Reply', exact: true }).click();
+	await expect(small.getByRole('textbox')).toBeVisible();
+	await expect.poll(clear).toBe(true);
 });
 
 test('a request for the review copy that got no answer is asked again at the next press, by the bar and by Preview', async ({ page }) => {
