@@ -256,6 +256,15 @@ def test_under_an_agent_marker_a_command_outside_the_table_refuses_before_readin
         assert "as an agent's client sets it" not in got.output and "/no/such" in got.output
 
 
+@pytest.mark.parametrize("marker", ["CODEX_SANDBOX", "CODEX_THREAD_ID"])
+def test_codex_is_known_by_the_thread_it_sets_in_every_shell_not_only_by_its_sandbox(
+    marker: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv(marker, "019d")
+    done = CliRunner().invoke(main, ["add-modes", str(tmp_path)])
+    assert done.exit_code == 2 and f"{marker} is set" in done.stderr and not list(tmp_path.iterdir())
+
+
 def test_no_string_in_loom_turned_a_tex_command_into_a_control_character() -> None:
     """A \\todo, \\begin or \\frac in a string that is not raw is a tab, a backspace or a form feed; Python 3.13 then prints a docstring's tab in --help as spaces."""
     found = [

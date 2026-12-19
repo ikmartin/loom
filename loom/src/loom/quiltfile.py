@@ -1,10 +1,11 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's records in `.loom/`, which agents never write (`ALWAYS`); their own working files go in `.loom/agents/` (`WORKING`). Each change through loom rewrites Claude Code's project permission file to match in the same act (`claude`), and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), which agents' clients loom writes files for (`CLIENTS`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's records in `.loom/`, which agents never write (`ALWAYS`); their own working files go in `.loom/agents/` (`WORKING`). Each change through loom rewrites, in the same act, Claude Code's project permission file (`claude`) and Codex's permission profile (`codex`) to match, for each client ticked, and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -21,14 +22,16 @@ from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
-#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`, every agent given loom's orientation.
+#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`, every agent given loom's orientation, and files written for both clients.
 DEFAULTS: dict[str, dict[str, Any]] = {
     "tex": {"engine": "pdflatex"},
     "notes": {"folder": "notes"},
     "viewer": {"open_on": ""},
     "library": {"prefix": ""},
-    "agents": {"deny": [], "orientation": "every"},
+    "agents": {"deny": [], "orientation": "every", "clients": ["claude", "codex"]},
 }
+#: The agents' clients loom writes its orientation, modes and denies for, by their key in `[agents] clients`, with their names.
+CLIENTS = {"claude": "Claude Code", "codex": "Codex"}
 #: Each engine, by its name in the file and in `% !TEX program`, with the flag latexmk runs it by.
 ENGINES = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
 #: Who gets loom's orientation: every agent, as a rule; every agent but the roles whose files opt out of it; or none until it asks, the orientation then a skill, which the roles naming it start with (`loom.modes`, `loom.roles`).
@@ -42,6 +45,11 @@ RECORDS = (".loom/*.*", *(f".loom/{folder}/**" for folder in ("library", "local"
 #: Claude Code's project permission file, quilt-relative, and loom's record of the rules it last wrote there, so a rule of the person's is never taken out.
 CLAUDE = Path(".claude") / "settings.json"
 RECORD = Path(".loom") / "claude-rules.json"
+#: Codex's project config, quilt-relative, which it reads only once the person trusts the project, and loom's record of the lines it last wrote there, between `CODEX_BEGIN` and `CODEX_END`.
+CODEX = Path(".codex") / "config.toml"
+CODEX_RECORD = Path(".loom") / "codex-rules.json"
+CODEX_BEGIN = "# loom wrote these lines from quilt.toml, and rewrites them with each change there"
+CODEX_END = "# loom's lines end"
 #: A document's own engine, as TeXShop and TeXworks read it from its first lines.
 _PROGRAM = re.compile(r"^%\s*!\s*TEX\s+(?:TS-)?program\s*=\s*([A-Za-z]+)", re.I | re.M)
 #: Held from reading the deny list to writing Claude Code's file, so two clicks at once lose neither.
@@ -140,6 +148,9 @@ def why_not(table: str, key: str, value: Any) -> str | None:
             (f"holds an entry loom cannot use: {got}" for v in value if isinstance(got := compile_pattern(v), str)),
             None,
         )
+    if (table, key) == ("agents", "clients"):
+        ok = isinstance(value, list) and all(v in CLIENTS for v in value)
+        return None if ok else f"is a list of {', '.join(json.dumps(c) for c in CLIENTS)}"
     if not isinstance(value, str) or re.search(r"[\x00-\x1f\x7f]", value):
         return "is a string on one line"
     if key == "prefix" and value and not re.fullmatch(r"[A-Za-z0-9]+", value):
@@ -156,7 +167,7 @@ def why_not(table: str, key: str, value: Any) -> str | None:
 
 
 def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, str]:
-    """Write `changes` into `quilt.toml`, every other line as it was, and Claude Code's permission file to match, in one act.
+    """Write `changes` into `quilt.toml`, every other line as it was, and the clients' permission files to match (`held`), in one act.
 
     Parameters
     ----------
@@ -168,7 +179,7 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
     Returns
     -------
     tuple of person.Read and str
-        The settings as the file now holds them, and why Claude Code's file was left behind them ('' where it holds them).
+        The settings as the file now holds them, and why a client's file was left behind them ('' where each holds them).
 
     Raises
     ------
@@ -187,7 +198,18 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
             variants.save(path(quilt), changes.pop("variants"), FILE)
         if changes:
             person.write(path(quilt), changes, why_not, FILE)
-        return read(quilt), claude(quilt, create=True)
+        return read(quilt), held(quilt, create=True)
+
+
+def held(quilt: Path, *, create: bool = False) -> str:
+    """Bring Claude Code's permission file and Codex's profile into line with `quilt.toml` (`claude`, `codex`); why either was left, '' where neither was."""
+    return "; ".join(why for why in (claude(quilt, create=create), codex(quilt, create=create)) if why)
+
+
+def clients(quilt: Path) -> list[str]:
+    """The clients the quilt's `[agents] clients` ticks, in `CLIENTS`' order."""
+    ticked = read(quilt).settings["agents"]["clients"]
+    return [c for c in CLIENTS if c in ticked]
 
 
 def engine(quilt: Path, document: str) -> str:
@@ -381,7 +403,7 @@ def claude(quilt: Path, *, create: bool = False) -> str:
         '' where the file holds those rules now, written or already so; else why loom left it, as for a file that does not read as Claude Code's settings.
     """
     file, record = quilt / CLAUDE, quilt / RECORD
-    if not create and not file.parent.is_dir():
+    if not create and not file.parent.is_dir() or not file.exists() and "claude" not in clients(quilt):
         return ""
     with _ACT:
         try:
@@ -395,14 +417,108 @@ def claude(quilt: Path, *, create: bool = False) -> str:
             return f"{CLAUDE} does not read as Claude Code's settings, so loom left it as it is"
         before = before if isinstance(before, list) else []
         theirs = [r for r in denied if r not in before]
-        mine = [r for r in claude_rules(patterns(read(quilt))) if r not in theirs]
+        mine = [r for r in claude_rules(patterns(read(quilt))) if r not in theirs] if "claude" in clients(quilt) else []
         if denied == theirs + mine and before == mine:
             return ""
         data["permissions"] = {**allowed, "deny": theirs + mine}
         for at, said in ((file, data), (record, mine)):
-            at.parent.mkdir(parents=True, exist_ok=True)
-            fd, temporary = tempfile.mkstemp(dir=at.parent, prefix=f".{at.stem}.")
-            with os.fdopen(fd, "w", encoding="utf-8") as out:
-                out.write(json.dumps(said, indent=2, ensure_ascii=False) + "\n")
-            os.replace(temporary, at)
+            _replace(at, json.dumps(said, indent=2, ensure_ascii=False) + "\n")
     return ""
+
+
+def codex_rules(quilt: Path, denying: list[Pattern]) -> list[str]:
+    """The lines loom writes in Codex's config: a permission profile `loom`, the default, that reads everything and writes the project, `/tmp` and the temporary folder, but for `FILE`, `.loom/` outside `WORKING` and each entry, which it may read and not write.
+
+    Codex takes a glob only to deny reading as well, so an unanchored entry or one with a glob names each file and folder of the quilt it hits now (`files.walk`), and the server writes the profile again when the quilt's files change.
+    """
+    from loom import files
+
+    held = {".": "write", FILE: "read", ".loom": "read", WORKING.rstrip("/"): "write"}
+    plain = [p for p in denying if exact(p)]
+    held |= dict.fromkeys((p.body for p in plain), "read")
+    if globbed := [p for p in denying if p not in plain]:
+        found = files.walk(quilt)
+        for rel in sorted(set(found.files) | set(found.folders)):
+            parts = rel.split("/")
+            prefixes = ("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+            if not any(at in held and held[at] == "read" for at in prefixes) and any(p.hits(rel, rel in found.folders) for p in globbed):  # fmt: skip
+                held[rel] = "read"
+    table = ", ".join(f"{json.dumps(at)} = {json.dumps(how)}" for at, how in held.items())
+    profile = "permissions.loom.filesystem"
+    return [CODEX_BEGIN, 'default_permissions = "loom"', f'{profile}.":root" = "read"', f'{profile}.":tmpdir" = "write"', f'{profile}.":slash_tmp" = "write"', f'{profile}.":workspace_roots" = {{ {table} }}', CODEX_END]  # fmt: skip
+
+
+def exact(p: Pattern) -> bool:
+    """Whether the entry names one path from the quilt's top, with no glob, which Codex's profile can name as it stands."""
+    return p.anchored and not re.search(r"[*?\[\\]", p.body)
+
+
+def codex(quilt: Path, *, create: bool = False) -> str:
+    """Make Codex's project config hold loom's permission profile for `quilt.toml` as it stands (`codex_rules`), or none where Codex is not ticked, as `claude` does for Claude Code.
+
+    Loom's lines stand first, as dotted keys, so no table of the person's swallows them; they are loom's while they read as its record says it wrote them (`CODEX_RECORD`). A file that does not read as TOML, lines of loom's the person edited, or a setting of the person's that would fight the profile (`default_permissions`, `sandbox_mode`, `[sandbox_workspace_write]`, `[permissions]`) leaves the file as it is, and the answer says why. A file that held only loom's lines goes with them.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    create : bool, default False
+        Write the file where the quilt has no `.codex/` folder.
+
+    Returns
+    -------
+    str
+        '' where the file is as it should be; else why loom left it.
+    """
+    file, record = quilt / CODEX, quilt / CODEX_RECORD
+    on = "codex" in clients(quilt)
+    if not file.exists() and (not on or not create and not file.parent.is_dir()):
+        return ""
+    with _ACT:
+        try:
+            text = file.read_text(encoding="utf-8") if file.exists() else ""
+            before = json.loads(record.read_text(encoding="utf-8")) if record.exists() else []
+        except (OSError, ValueError):
+            text, before = None, []
+        lines = text.splitlines() if text is not None else []
+        if CODEX_BEGIN in lines and CODEX_END in lines[lines.index(CODEX_BEGIN) :]:
+            start = lines.index(CODEX_BEGIN)
+            stop = lines.index(CODEX_END, start) + 1
+            if lines[start:stop] != before:
+                return f"{CODEX} holds lines of loom's that were edited, so loom left it as it is"
+            lines[start:stop] = []
+        elif not on:
+            return ""
+        theirs = "\n".join(lines).strip("\n")
+        mine = codex_rules(quilt, patterns(read(quilt))) if on else []
+        try:
+            data = tomllib.loads(theirs) if text is not None else None
+        except tomllib.TOMLDecodeError:
+            data = None
+        if data is None:
+            return f"{CODEX} does not read as Codex's config, so loom left it as it is"
+        fights = [
+            k for k in ("default_permissions", "sandbox_mode", "sandbox_workspace_write", "permissions") if k in data
+        ]
+        if mine and fights:
+            return f"{CODEX} sets {fights[0]} itself, so loom left it as it is"
+        after = "\n".join(mine) + ("\n\n" if mine and theirs else "") + theirs + ("\n" if mine or theirs else "")
+        if after == text and before == mine:
+            return ""
+        if after.strip():
+            _replace(file, after)
+        else:
+            file.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):  # a folder holding something else stays
+                file.parent.rmdir()
+        _replace(record, json.dumps(mine, indent=2, ensure_ascii=False) + "\n")
+    return ""
+
+
+def _replace(at: Path, text: str) -> None:
+    """Write `text` over `at` through a temporary file beside it and a rename."""
+    at.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=at.parent, prefix=f".{at.stem}.")
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
+    os.replace(temporary, at)

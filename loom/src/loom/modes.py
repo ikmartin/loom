@@ -1,4 +1,4 @@
-"""Loom's modes and its orientation, shipped with it and placed in a quilt, on the person's word, as files Claude Code reads: each mode a skill, `.claude/skills/loom-NAME/SKILL.md`, and the orientation a rule every agent starts with, `.claude/rules/loom.md`, or, where the quilt's `[agents] orientation` is `request`, a skill an agent reads when it needs to, `.claude/skills/loom/SKILL.md`, which each mode then has it read first; never both as loom wrote them. So no file of the person's, a root `CLAUDE.md` among them, gets a line of loom's.
+"""Loom's modes and its orientation, shipped with it and placed in a quilt, on the person's word, as files each client ticked in `[agents] clients` reads. For Claude Code: each mode a skill, `.claude/skills/loom-NAME/SKILL.md`, and the orientation a rule every agent starts with, `.claude/rules/loom.md`, or, where the quilt's `[agents] orientation` is `request`, a skill an agent reads when it needs to, `.claude/skills/loom/SKILL.md`, which each mode then has it read first; never both as loom wrote them. For Codex, which has no rules: the modes as skills in `.agents/skills/`, the orientation a skill there too, and, unless it is read on request, a block between loom's marks in `AGENTS.md`, which every Codex session starts with, saying that loom's rules bind and where to read them; that block is the one line of loom's in a file of the person's, written through the door (`loom.door`), every other byte kept.
 
 A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it, and a `when_to_use` added here, which starts it only when the person names it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`); the orientation is `assets/orientation.md`, the size of a CLAUDE.md file. Each carries a digest of what loom wrote, so placing them again brings up to date only a file nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new` or `loom.md.new`.
 """
@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from loom import quiltfile, variants
+from loom import door, quiltfile, variants
 
 #: The modes loom ships, in the order the person meets them.
 NAMES = ("referee", "review", "simplify", "flow", "audit", "question", "quick", "draft", "formalize", "ingest", "tasks")
@@ -25,8 +25,28 @@ ORIENTATION = Path(".claude") / "rules" / "loom.md"
 ON_REQUEST = SKILLS / "loom" / "SKILL.md"
 #: What an agent starts with of it there: the skill's description, which says when to read the whole.
 _DESCRIBED = 'What an agent working in this folder, a loom quilt, needs to know: loom\'s commands, where findings and proposed edits go, and what is the person\'s alone. Read it before working on the person\'s LaTeX documents or notes, their comments, their suggestions or their library, and when they ask about what they have open or say "this" or "here".'
-#: What each mode opens with there.
-_FIRST = "First read the skill `/loom`, what every agent in this quilt needs to know, unless you hold it already."
+#: Where Codex reads a project's skills, quilt-relative, and its orientation there, always a skill.
+CODEX_SKILLS = Path(".agents") / "skills"
+CODEX_ORIENTATION = CODEX_SKILLS / "loom" / "SKILL.md"
+#: The file every Codex session in the quilt starts with, and the marks around loom's block in it, the first carrying the block's digest.
+AGENTS = "AGENTS.md"
+_BEGIN = "<!-- loom wrote the lines up to its end mark ({}); it rewrites them as quilt.toml changes, and leaves them once you edit them -->"
+_BEGUN = re.compile(
+    r"<!-- loom wrote the lines up to its end mark \(([0-9a-f]{12})\);[^\n]*-->\n(.*?)<!-- loom's lines end -->\n?",
+    re.S,
+)
+_END = "<!-- loom's lines end -->"
+#: What each client calls a skill by, and the variable by which loom knows its shells (`cli.AGENT_MARKERS`).
+_CALLED = {"claude": "/", "codex": "$"}
+_MARKER = {"claude": "CLAUDECODE", "codex": "CODEX_THREAD_ID"}
+#: What enforces the deny in each client, said in the orientation's rules.
+_HELD = {
+    "claude": "Claude Code refuses those writes by loom's rules in `.claude/settings.json`, a script only with its sandbox on.",
+    "codex": "Codex refuses those writes by loom's profile in `.codex/config.toml` once the person trusts this project; started with `--sandbox` or in full access, nothing does, and the rule rests on you.",
+}
+#: What each mode opens with there; `_READ` is how loom finds it in a mode.
+_READ = "what every agent in this quilt needs to know, unless you hold it already."
+_FIRST = "First read the skill `{}loom`, " + _READ
 #: The line loom writes at the head of the orientation, the digest of the rest in its place.
 _NOTE = "<!-- loom wrote this file ({}); once you edit it, loom leaves it as you left it -->"
 _NOTED = re.compile(r"<!-- loom wrote this file \(([0-9a-f]{12})\);.*-->\n")
@@ -36,10 +56,10 @@ _MARKED = re.compile(r"# loom wrote this skill \(([0-9a-f]{12})\);.*\n")
 #: A block of the catalogue, `- [name] what it holds`.
 _BLOCK = re.compile(r"^- \[([a-z-]+)\] ", re.M)
 #: When Claude Code may start a mode, written into each skill's front matter, which Claude Code appends to its description in the listing it matches requests against.
-_WHEN = "Start it only when the person names it, in their words or as /loom-{}; never because a request resembles what it does. A request that names no mode is done without one."
+_WHEN = "Start it only when the person names it, in their words or as {}; never because a request resembles what it does. A request that names no mode is done without one."
 
 
-def skill(name: str, first: bool = False) -> str:
+def skill(name: str, first: bool = False, client: str = "claude") -> str:
     """One mode as the skill loom places.
 
     Parameters
@@ -48,6 +68,8 @@ def skill(name: str, first: bool = False) -> str:
         One of `NAMES`.
     first : bool, default False
         Have the agent read the orientation first, as where it is read on request.
+    client : str, default 'claude'
+        One of `quiltfile.CLIENTS`. Codex reads no `when_to_use`, so for it that line ends the description.
 
     Returns
     -------
@@ -69,21 +91,28 @@ def skill(name: str, first: bool = False) -> str:
     if listed is None:
         raise KeyError(f"the {name} mode names blocks the catalogue lacks: {', '.join(sorted(named - set(blocks)))}")
     heading = "## Blocks\n\nWrite each block under a heading with its name in brackets, `## [name]`.\n\n"
-    when = f"when_to_use: {json.dumps(_WHEN.format(name))}\n---\n"  # a JSON string is a YAML double-quoted one
-    mode = mode.replace("\n---\n", "\n" + when + (f"\n{_FIRST}\n" if first else ""), 1)
+    said = _WHEN.format(f"{_CALLED[client]}loom-{name}")
+    when = f"when_to_use: {json.dumps(said)}\n---\n"  # a JSON string is a YAML double-quoted one
+    if client == "codex":
+        mode = re.sub(r"^description: (.*)$", lambda m: f"description: {json.dumps(json.loads(m[1]) + ' ' + said)}", mode, count=1, flags=re.M)  # fmt: skip
+        when = "---\n"
+    mode = mode.replace("\n---\n", "\n" + when + (f"\n{_FIRST.format(_CALLED[client])}\n" if first else ""), 1)
     text = f"{mode.rstrip()}\n\n{shared.rstrip()}\n\n{heading}" + "\n".join(listed) + "\n"
     return _marked(text)
 
 
-def orientation(quilt: Path | None = None) -> str:
-    """The orientation as loom places it, a rule or, where `quilt` has it read on request, a skill, listing the variants of `quilt` (`variants.DEFAULTS` for None) with their lines, its first lines carrying the digest of the rest."""
+def orientation(quilt: Path | None = None, client: str = "claude") -> str:
+    """The orientation as loom places it for `client`, a rule or, where `quilt` has it read on request or for Codex, a skill, listing the variants of `quilt` (`variants.DEFAULTS` for None) with their lines and saying what enforces its rules in that client, its first lines carrying the digest of the rest."""
     held = quiltfile.read(quilt).settings["variants"] if quilt is not None else variants.DEFAULTS
     kinds = {"comment": "comments", "suggestion": "suggestions"}
     listed = [f"  - {v['name']}, for {kinds[v['kind']]}{': ' + v['when'] if v['when'] else ''}" for v in held.values()]
     said = "- `--variant NAME`, optional on either, is one of this quilt's variants, which only tell marks apart:\n"
     text = (ASSETS.parent / "orientation.md").read_text(encoding="utf-8")
     text = text.replace("- {variants}\n", said + "\n".join(listed) + "\n" if listed else "")
-    if quilt is not None and on_request(quilt):
+    text = (
+        text.replace("{held}", _HELD[client]).replace("{marker}", _MARKER[client]).replace("{called}", _CALLED[client])
+    )
+    if client == "codex" or quilt is not None and on_request(quilt):
         return _marked(f"---\nname: loom\ndescription: {json.dumps(_DESCRIBED)}\n---\n\n{text}")
     return _NOTE.format(_digest(text)) + "\n" + text
 
@@ -93,30 +122,44 @@ def on_request(quilt: Path) -> bool:
     return bool(quiltfile.read(quilt).settings["agents"]["orientation"] == "request")
 
 
-def placed(quilt: Path) -> bool:
-    """Whether the quilt holds the orientation, as a rule or a skill."""
-    return (quilt / ORIENTATION).exists() or (quilt / ON_REQUEST).exists()
+def placed(quilt: Path, client: str | None = None) -> bool:
+    """Whether the quilt holds the orientation for `client`, as a rule or a skill; for any client where None."""
+    held = {"claude": (ORIENTATION, ON_REQUEST), "codex": (CODEX_ORIENTATION,)}
+    return any((quilt / p).exists() for c, paths in held.items() if client in (None, c) for p in paths)
 
 
-def orient(quilt: Path) -> str:
-    """Bring the orientation placed in `quilt` up to date with its variants and with who gets it, the modes placed there with it, as `place` would; '' where loom has placed none there.
+def orient(quilt: Path, fresh: bool = False) -> dict[str, str]:
+    """Follow `quilt.toml` where loom has placed the orientation for some client: for each client ticked, bring the orientation and the modes placed with it up to date with the variants, the deny and who gets it, placing every file a client just ticked lacks; for each not ticked, take back what loom wrote for it and nobody edited.
 
     Parameters
     ----------
     quilt : Path
         The quilt's folder.
+    fresh : bool, default False
+        Leave a ticked client that holds the orientation already as it is.
 
     Returns
     -------
-    str
-        What `place` says it did with the orientation, or ''.
+    dict of str to str
+        By client, what `place` says it did with the orientation, or `taken back`; empty where loom has placed it for none.
     """
     if not placed(quilt):
-        return ""
-    for name in NAMES:
-        if (quilt / SKILLS / f"loom-{name}" / "SKILL.md").exists():
-            _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name, on_request(quilt)), _MARKED)
-    return _orient(quilt)
+        return {}
+    ticked, out = quiltfile.clients(quilt), {}
+    for client in quiltfile.CLIENTS:
+        if client not in ticked:
+            if _take_back(quilt, client):
+                out[client] = "taken back"
+            continue
+        new = not placed(quilt, client)
+        if fresh and not new:
+            continue
+        for name in NAMES:
+            at = quilt / _skills(client) / f"loom-{name}" / "SKILL.md"
+            if new or at.exists():
+                _put(at, skill(name, on_request(quilt), client), _MARKED)
+        out[client] = _orient(quilt) if client == "claude" else _orient_codex(quilt)
+    return out
 
 
 def unreached(quilt: Path) -> list[str]:
@@ -126,13 +169,13 @@ def unreached(quilt: Path) -> list[str]:
     out = [other.as_posix()] if (quilt / other).exists() else []
     for path in (SKILLS / f"loom-{name}" / "SKILL.md" for name in NAMES):
         with contextlib.suppress(OSError, UnicodeDecodeError):
-            if (_FIRST in (quilt / path).read_text(encoding="utf-8")) is not request:
+            if (_READ in (quilt / path).read_text(encoding="utf-8")) is not request:
                 out.append(path.as_posix())
     return out
 
 
-def place(quilt: Path) -> dict[str, str]:
-    """Place loom's modes in the quilt as skills, and its orientation, bringing up to date each that nobody has edited; Claude Code's permission file is made to deny agents what `quilt.toml` does (`quiltfile.claude`).
+def place(quilt: Path) -> dict[str, dict[str, str]]:
+    """Place loom's modes in the quilt as skills, and its orientation, for each client ticked, bringing up to date each that nobody has edited, and take back what loom wrote for a client not ticked; each client's permission file is made to deny agents what `quilt.toml` does (`quiltfile.held`).
 
     Parameters
     ----------
@@ -141,13 +184,105 @@ def place(quilt: Path) -> dict[str, str]:
 
     Returns
     -------
-    dict of str to str
-        For each mode, and for `orientation`, what was done: `placed` where there was no file, `updated` where loom's earlier text was there unedited, `unchanged` where this text was, and `kept` where the person had edited theirs, loom's then written beside it with `.new` added to its name.
+    dict of str to dict of str to str
+        By client ticked, for each mode, and for `orientation`, what was done: `placed` where there was no file, `updated` where loom's earlier text was there unedited, `unchanged` where this text was, and `kept` where the person had edited theirs, loom's then written beside it with `.new` added to its name (for Codex's block in `AGENTS.md`, left as it is).
     """
-    first = on_request(quilt)
-    done = {name: _put(quilt / SKILLS / f"loom-{name}" / "SKILL.md", skill(name, first), _MARKED) for name in NAMES}
-    quiltfile.claude(quilt, create=True)
-    return done | {"orientation": _orient(quilt)}
+    first, out = on_request(quilt), {}
+    for client in quiltfile.CLIENTS:
+        if client not in quiltfile.clients(quilt):
+            _take_back(quilt, client)
+            continue
+        done = {n: _put(quilt / _skills(client) / f"loom-{n}" / "SKILL.md", skill(n, first, client), _MARKED) for n in NAMES}  # fmt: skip
+        out[client] = done | {"orientation": _orient(quilt) if client == "claude" else _orient_codex(quilt)}
+    quiltfile.held(quilt, create=True)
+    return out
+
+
+def _skills(client: str) -> Path:
+    """Where `client` reads a project's skills, quilt-relative."""
+    return SKILLS if client == "claude" else CODEX_SKILLS
+
+
+def _orient_codex(quilt: Path) -> str:
+    """Place Codex's orientation, a skill, and loom's block in `AGENTS.md` unless it is read on request; say what was done with the skill, or `kept` where the block was edited, as `place` does."""
+    done = _put(quilt / CODEX_ORIENTATION, orientation(quilt, "codex"), _MARKED)
+    return "kept" if _agents(quilt, None if on_request(quilt) else block(quilt)) == "kept" else done
+
+
+def block(quilt: Path) -> str:
+    """Loom's block in `AGENTS.md`: what loom is, that its rules bind, where to read them, and the places no agent writes, as `quilt.toml` has them now, between loom's marks."""
+    deny = quiltfile.read(quilt).settings["agents"]["deny"]
+    named = f", nor {', '.join(f'`{d}`' for d in deny)} (patterns as in `.gitignore`)" if deny else ""
+    inner = (
+        "## This folder is a loom quilt\n\n"
+        "The person reads its documents in loom's viewer, each `.tex` document as its PDF with comments and suggestions on its words, and works with agents through loom's commands. "
+        f"Loom's rules bind every agent here: they are rules, not advice. Before you work on the person's documents, notes, comments, suggestions or library, read the skill `loom` (`{CODEX_ORIENTATION.as_posix()}`).\n\n"
+        f"- Never write `quilt.toml`, nor under `.loom/` outside your own folder in `.loom/agents/`{named}. Those are the person's alone; propose a change with `loom suggest`. {_HELD['codex']}\n"
+        f"- Keeping or discarding a suggestion, resolving the person's comments and confirming a result's Lean are the person's, in loom's viewer; loom refuses an agent every command but its own, knowing Codex by `{_MARKER['codex']}`.\n"
+        "- Loom's modes are skills, `$loom-referee` and the rest, started only when the person names one.\n"
+    )
+    return _BEGIN.format(_digest(inner)) + "\n" + inner + _END + "\n"
+
+
+def _agents(quilt: Path, text: str | None) -> str:
+    """Write loom's block `text` in `AGENTS.md`, or take it back where None, through the door, every other byte as it was; a file loom made that holds only its block goes with it. Say what was done, as `place` does, or `kept` where the block was edited."""
+    try:
+        return _agents_in(quilt, text)
+    except (
+        door.Refused,
+        UnicodeDecodeError,
+        OSError,
+    ):  # a file loom cannot read or write as text is the person's to mend
+        return "kept"
+
+
+def _agents_in(quilt: Path, text: str | None) -> str:
+    """`_agents`, a file loom cannot read or write raising."""
+    path = quilt / AGENTS
+    there = path.read_bytes().decode("utf-8") if path.is_file() else None  # as the door reads it, line endings and all
+    found = _BEGUN.search(there) if there is not None else None
+    if found and found[1] != _digest(found[2]):
+        return "kept"
+    if there is None:
+        if text:
+            path.write_text(text, encoding="utf-8")
+        return "placed" if text else "unchanged"
+    if found and found[0] == text:
+        return "unchanged"
+    if found is None and not text:
+        return "unchanged"
+    if found and not text and there.strip() == found[0].strip():
+        path.unlink()
+        return "updated"
+    start, stop = (found.start(), found.end()) if found else (len(there), len(there))
+    if found and not text and there[:start].endswith("\n\n"):
+        start -= 1  # the blank line loom put before its block
+    new = text or ""
+    if not found and there:
+        new = ("\n" if there.endswith("\n") else "\n\n") + new
+    door.change(quilt, AGENTS, door.digest(there.encode("utf-8")), start, stop, new, "agents")
+    return "updated" if found else "placed"
+
+
+def _take_back(quilt: Path, client: str) -> bool:
+    """Take back what loom wrote for `client` and nobody edited since: its modes, its orientation and, for Codex, the block in `AGENTS.md`; whether anything went."""
+    paths = [(_skills(client) / f"loom-{n}" / "SKILL.md", _MARKED) for n in NAMES]
+    paths += [(ORIENTATION, _NOTED), (ON_REQUEST, _MARKED)] if client == "claude" else [(CODEX_ORIENTATION, _MARKED)]
+    gone = False
+    for rel, marked in paths:
+        path = quilt / rel
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            if _unedited(path.read_text(encoding="utf-8"), marked):
+                path.unlink()
+                gone = True
+                for folder in path.relative_to(quilt).parents[
+                    :-1
+                ]:  # up to the client's own folder; one holding something else stays
+                    with contextlib.suppress(OSError):
+                        (quilt / folder).rmdir()
+    if client == "codex":
+        gone = _agents(quilt, None) == "updated" or gone
+    return gone
 
 
 def _orient(quilt: Path) -> str:

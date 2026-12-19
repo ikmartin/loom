@@ -34,7 +34,7 @@ AGENT_COMMANDS = ("resolve", "comment", "comments", "suggest", "tasks", "tasks d
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
-AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI")
+AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_THREAD_ID", "CURSOR_AGENT", "GEMINI_CLI")  # fmt: skip
 #: Who a record filed by a command is by: an agent, whoever runs it; the person files in the viewer.
 AGENT = "agent"
 #: What `--variant` says, on `loom comment` and `loom suggest`.
@@ -439,24 +439,62 @@ def suggest(
 @main.command("add-modes")
 @click.argument("quilt", required=False, callback=_quilt, type=click.Path(exists=True, file_okay=False, path_type=Path))
 def add_modes(quilt: Path) -> None:
-    """Place loom's modes in a quilt as skills its agents read, in .claude/skills, and its orientation, which Claude Code gives every agent there, .claude/rules/loom.md, or, where the quilt's settings have it read only on request, a skill, .claude/skills/loom; or bring them up to date.
+    """Place loom's modes in a quilt as skills its agents read, and its orientation, for each agent's client Settings › Agents ticks; or bring them up to date.
 
-    The modes are referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one only when you name it ("referee Section 2"), or as /loom-referee in Claude Code, and files what it finds as comments and suggestions on the page. The orientation tells an agent, in a few lines, which of loom's commands it may run and where its findings go; no file of yours, CLAUDE.md among them, is touched. A file of these you have edited is yours: it is kept as you left it, and loom's text is written beside it with .new added to its name.
+    For Claude Code the modes go in .claude/skills and the orientation is .claude/rules/loom.md, which it gives every agent, or, where the quilt's settings have it read only on request, a skill, .claude/skills/loom. For Codex the modes and the orientation are skills in .agents/skills, and a few lines of loom's at the end of AGENTS.md, between its marks, tell every Codex session that loom's rules bind and where to read them; the rest of that file is left byte for byte. A client unticked has what loom wrote for it taken back.
+
+    The modes are referee, review, simplify, flow, audit, question, quick, draft, formalize, ingest and tasks, the last doing what you left for an agent in Review. An agent works in one only when you name it ("referee Section 2"), or as /loom-referee in Claude Code and $loom-referee in Codex, and files what it finds as comments and suggestions on the page. The orientation tells an agent, in a few lines, which of loom's commands it may run, where its findings go and what it may not write. A file of these you have edited is yours: it is kept as you left it, and loom's text is written beside it with .new added to its name.
     """
     from loom import modes
 
-    done = modes.place(quilt.resolve())
     said = {"placed": "placed", "updated": "updated", "unchanged": "up to date", "kept": "yours, kept"}
-    groups = {word: [n for n, s in done.items() if s == state] for state, word in said.items()}
-    kept = len(groups["yours, kept"])
-    at = modes.ON_REQUEST if modes.on_request(quilt) else modes.ORIENTATION
-    where = f"loom's {len(done) - 1} modes are skills in {modes.SKILLS.as_posix()}, its orientation {at.as_posix()}"
-    mine = f"; {kept} you edited {'is' if kept == 1 else 'are'} kept, loom's text beside each with .new added"
-    click.echo(where + (mine if kept else "") + ":")
-    wide = max(len(word) for word, names in groups.items() if names)
-    for word, names in groups.items():
-        if names:
-            click.echo(f"  {word:<{wide}}  {', '.join(names)}")
+    for client, done in modes.place(quilt.resolve()).items():
+        groups = {word: [n for n, s in done.items() if s == state] for state, word in said.items()}
+        kept = len(groups["yours, kept"])
+        if client == "claude":
+            at = modes.ON_REQUEST if modes.on_request(quilt) else modes.ORIENTATION
+            where = (
+                f"loom's {len(done) - 1} modes are skills in {modes.SKILLS.as_posix()}, its orientation {at.as_posix()}"
+            )
+        else:
+            told = "" if modes.on_request(quilt) else f", and loom's lines in {modes.AGENTS} send every session there"
+            where = f"For Codex, the modes are skills in {modes.CODEX_SKILLS.as_posix()}, its orientation {modes.CODEX_ORIENTATION.as_posix()}{told}"  # fmt: skip
+        mine = f"; {kept} you edited {'is' if kept == 1 else 'are'} kept, loom's text beside each with .new added"
+        click.echo(f"{where}{mine if kept else ''}:")
+        wide = max(len(word) for word, names in groups.items() if names)
+        for word, names in groups.items():
+            if names:
+                click.echo(f"  {word:<{wide}}  {', '.join(names)}")
+
+
+@main.command()
+@click.argument("quilt", required=False, callback=_quilt, type=click.Path(exists=True, file_okay=False, path_type=Path))
+def status(quilt: Path) -> None:
+    """Say, for each agent's client, what loom wrote for it and which of loom's rules the client enforces and which rest on the agent.
+
+    The rules are two: no agent writes quilt.toml, .loom/ outside .loom/agents/, or a place Settings › Agents denies; and no agent runs a command of yours. Ticks in Settings › Agents › Clients choose the clients loom writes files for. The clients' permission files are brought into line with quilt.toml first, as loom serve does.
+    """
+    from loom import modes, quiltfile
+
+    quilt = quilt.resolve()
+    ticked, lags = quiltfile.clients(quilt), quiltfile.held(quilt)
+    globbed = [p.text for p in quiltfile.patterns(quiltfile.read(quilt)) if not quiltfile.exact(p)]
+    for client, name in quiltfile.CLIENTS.items():
+        if client not in ticked:
+            click.echo(f"{name}: not ticked, so loom writes nothing for it; every rule rests on the agent")
+            continue
+        placed = "placed" if modes.placed(quilt, client) else "not placed yet (loom add-modes)"
+        click.echo(f"{name}: orientation and modes {placed}")
+        if client == "claude":
+            file = quiltfile.CLAUDE.as_posix()
+            click.echo(f"  enforced: its file tools are refused the denied places by {file}" + (f" (lags: {lags})" if lags and file in lags else "") + "; loom refuses your commands where it sets CLAUDECODE")  # fmt: skip
+            click.echo("  on the agent: a script it runs, unless its sandbox is on")
+        else:
+            file = quiltfile.CODEX.as_posix()
+            click.echo(f"  enforced: its sandbox refuses every write to the denied places by the profile in {file}, which Codex reads only once you trust this project" + (f" (lags: {lags})" if lags and file in lags else "") + "; loom refuses your commands where it sets CODEX_THREAD_ID")  # fmt: skip
+            click.echo("  on the agent: every write where Codex runs with --sandbox (or --full-auto), sandbox_mode in your Codex config, or in full access, each of which takes the place of loom's profile; and a write you allow outside its sandbox")  # fmt: skip
+            if globbed:
+                click.echo(f"  on the agent: a file made since loom last wrote the profile that {', '.join(globbed)} names; loom serve writes it again as files change")  # fmt: skip
 
 
 @main.command()
