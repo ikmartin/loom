@@ -1,6 +1,6 @@
 """A quilt's Markdown and Org files as the viewer shows them Rendered: a page of HTML rebuilt from an allowlist (`loom.allow`), its mathematics left for MathJax; Verbatim is the file itself.
 
-Markdown renders with markdown-it-py, Org through Emacs's own exporter (`loom.org`). Each block carries `data-line`, the line of the file it begins on, by which the viewer keeps its place between the two. Words and formulas carry `data-at`, where in the file they stand (`loom.places`), by which the viewer files a comment on the source and draws its mark. A list item that begins with a checkbox is drawn with one, which a click checks in the file (`tick`). `macros` reads the quilt's `.sty` files for MathJax.
+Markdown renders with markdown-it-py, Org through Emacs's own exporter (`loom.org`). Each block carries `data-line`, the line of the file it begins on, by which the viewer keeps its place between the two. Words and formulas carry `data-at`, where in the file they stand (`loom.places`), by which the viewer files a comment on the source and draws its mark. A list item that begins with a checkbox is drawn with one, which a click checks in the file (`tick`). `macros` reads the quilt's `.sty` files, and a document's preamble, for MathJax.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import io
 import re
 import sys
 import traceback
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path, PurePosixPath
@@ -251,29 +251,115 @@ def markdown(text: str, key: str = "", at: Sequence[int] = ()) -> str:
     return str(md.renderer.render(tokens, md.options, {}))
 
 
-#: The definitions `macros` reads, one to a line, as the site generator's `macros.py` reads them.
-_COMMAND = re.compile(r"\\(?:new|renew|provide)command\*?\s*\{?\\(\w+)\}?\s*(?:\[(\d+)\])?\s*\{(.*)\}\s*$")
-_OPERATOR = re.compile(r"\\DeclareMathOperator(\*?)\s*\{\\(\w+)\}\s*\{(.*)\}\s*$")
-_DEF = re.compile(r"\\def\s*\\(\w+)\s*\{(.*)\}\s*$")
+#: A definition: `\\newcommand` and its kin, `\\DeclareMathOperator` or `\\def`, and the command it defines.
+_DEFINES = re.compile(
+    r"\\(?P<how>(?:new|renew|provide)command|DeclareMathOperator|DeclareRobustCommand|def)(?![A-Za-z@])(?P<star>\*?)\s*(?:\{\s*\\(?P<a>[A-Za-z@]+)\s*\}|\\(?P<b>[A-Za-z@]+))"
+)
+_OPTIONS = re.compile(r"\s*(?:\[[^\]]*\]\s*)*")
+#: What MathJax cannot take in a body: TeX's internals, conditionals and definitions made when it is used.
+_UNTAKEN = re.compile(
+    r"@|\\(?:if(?!f(?![A-Za-z]))[A-Za-z]*|fi|else|csname|expandafter|futurelet|let|[gex]?def|(?:re)?newcommand)(?![A-Za-z])"
+)
 
 
-def macros(quilt: Path, listed: Collection[str]) -> dict[str, str | list[str | int]]:
-    """The macros of the quilt's `.sty` files, in path order, a later definition replacing an earlier, as MathJax's `tex.macros` takes them: a body, or a body and its number of arguments.
+@dataclass(frozen=True)
+class Defined:
+    """A definition `defined` found: how it defines, its star, its name, where it starts, where its name ends and where its body's `{` opens and closes."""
 
-    `\\newcommand`, `\\renewcommand` and `\\providecommand` with their arguments, `\\DeclareMathOperator` and a `\\def` without arguments, each on a line of its own; anything else is left to TeX.
+    how: str
+    star: str
+    name: str
+    start: int
+    named: int
+    begins: int
+    end: int
+
+
+def defined(text: str) -> Iterator[Defined]:
+    """The definitions at the top level of a TeX text with its comments left out, in order; one inside a brace group, as in another's body or `\\AtBeginDocument`, is none.
+
+    `loom.formal` copies them into a blueprint and `macros` gives them to MathJax.
+    """
+    depth, at = 0, 0
+    for m in _DEFINES.finditer(text):
+        if m.start() < at:
+            continue
+        depth, at = _depth(text, at, m.start(), depth), m.start()
+        begins = text.find("{", m.end()) if m["how"] == "def" else _OPTIONS.match(text, m.end()).end()  # type: ignore[union-attr]
+        end = _group(text, begins)
+        if not depth and end > 0:
+            yield Defined(m["how"], m["star"], m["a"] or m["b"], m.start(), m.end(), begins, end)
+            at = end
+
+
+def _depth(text: str, a: int, b: int, depth: int) -> int:
+    """The brace depth at `b`, from `depth` at `a`; an escaped brace counts for none."""
+    k = a
+    while k < b:
+        depth += {"{": 1, "}": -1}.get(text[k], 0) if text[k] != "\\" else 0
+        k += 2 if text[k] == "\\" else 1
+    return depth
+
+
+def _group(text: str, at: int) -> int:
+    """Where the brace group opening at `at` closes, past its `}`; -1 where none opens there or it never closes."""
+    if at < 0 or at >= len(text) or text[at] != "{":
+        return -1
+    depth, k = 0, at
+    while k < len(text):
+        if text[k] == "\\":
+            k += 2
+            continue
+        depth += {"{": 1, "}": -1}.get(text[k], 0)
+        k += 1
+        if depth == 0:
+            return k
+    return -1
+
+
+def macros(
+    quilt: Path, listed: Collection[str], document: str | None = None, inputs: Collection[str] = ()
+) -> dict[str, str | list[str | int]]:
+    """The macros of the quilt's `.sty` files, and of a document's own, as MathJax's `tex.macros` takes them.
+
+    `\\newcommand` and its kin with their arguments and an optional one's default, `\\DeclareMathOperator` and a `\\def` whose parameters are `#1#2…`, each at the top level of its file (`defined`); a later definition replaces an earlier but a `\\providecommand`'s; one MathJax cannot take, or of a name with `@`, is left to TeX.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    listed : Collection[str]
+        The quilt's files, quilt-relative; its `.sty` files are read in path order.
+    document : str, optional
+        A document, quilt-relative, whose preamble is read last; default none.
+    inputs : Collection[str], default ()
+        The files its last compile read (`tex.Build.inputs`), whose `.tex` and `.sty` are read after the quilt's `.sty` files, in path order.
+
+    Returns
+    -------
+    dict
+        By name, a body, or a body, its number of arguments and, where it has one, its optional argument's default.
     """
     found: dict[str, str | list[str | int]] = {}
-    for rel in sorted(f for f in listed if f.endswith(".sty")):
+    read = sorted(f for f in listed if f.endswith(".sty"))
+    read += sorted(f for f in inputs if f.endswith((".tex", ".sty")) and f != document)
+    for rel in [*read, *([document] if document else [])]:
         try:
-            text = (quilt / rel).read_text(encoding="utf-8", errors="replace")
+            text = re.sub(r"\\.|%[^\n]*", lambda m: m[0] if m[0][0] == "\\" else "", (quilt / rel).read_text(encoding="utf-8", errors="replace"), flags=re.S)  # fmt: skip
         except OSError:
             continue
-        for raw in text.splitlines():
-            line = re.sub(r"(?<!\\)%.*", "", raw).strip()
-            if m := _COMMAND.match(line):
-                found[m[1]] = [m[3], int(m[2])] if m[2] and int(m[2]) else m[3]
-            elif m := _OPERATOR.match(line):
-                found[m[2]] = f"\\operatorname{'*' if m[1] else ''}{{{m[3]}}}"
-            elif m := _DEF.match(line):
-                found[m[1]] = m[2]
+        if rel == document and (opened := re.search(r"\\begin\s*\{document\}", text)):
+            text = text[: opened.start()]
+        for d in defined(text):
+            head, body = text[d.named : d.begins], re.sub(r"\\xspace(?![A-Za-z])", "", text[d.begins + 1 : d.end - 1])
+            if "@" in d.name or _UNTAKEN.search(body) or (d.how == "providecommand" and d.name in found):
+                continue
+            if d.how == "DeclareMathOperator":
+                found[d.name] = f"\\operatorname{d.star}{{{body}}}"
+                continue
+            options = re.findall(r"\[([^\]]*)\]", head)
+            if d.how == "def" and not re.fullmatch(r"\s*(?:#\d\s*)*", head):
+                continue
+            n = head.count("#") if d.how == "def" else int(options[0]) if options[:1] and options[0].isdigit() else 0
+            found[d.name] = [body, n, *options[1:2]] if n else body
     return found

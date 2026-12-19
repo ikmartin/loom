@@ -758,3 +758,28 @@ def test_what_a_reference_prints_and_where_each_label_stands(tmp_path: Path) -> 
     got = printed(tmp_path / "main.loom", report)
     assert got["refs"] == {"one": "2", "intro": "1"} and got["heads"] == {"intro": "Section 1", "one": "Lemma 2"}
     assert got["at"] == {"intro": {"page": 1, "y": 700.0}, "one": {"page": 3, "y": 600.46}}
+
+
+def test_the_macros_of_a_document_are_its_own_with_the_quilt_s(tmp_path: Path, started: Any) -> None:
+    """`/api/macros?document=D` adds D's preamble and the files its compile read to the quilt's `.sty` macros, `/api/macros` alone gives those, and a document the quilt does not hold is refused."""
+    session, build = started([GOOD])
+    q = build.quilt
+    (q / "macros.sty").write_text("\\newcommand{\\RR}{\\mathbb{R}}\n", encoding="utf-8")
+    (q / "defs.tex").write_text("\\newcommand{\\Ext}[1][1]{\\mathrm{Ext}^{#1}}\n", encoding="utf-8")
+    (q / "main.tex").write_text(
+        "\\documentclass{article}\n\\input{defs}\n\\newcommand{\\potE}{\\check{E}}\n\\begin{document}\n",
+        encoding="utf-8",
+    )
+    build.inputs = lambda: {"main.tex", "defs.tex"}  # type: ignore[method-assign]
+    server = listen(session, tmp_path, 0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        own = {"RR": "\\mathbb{R}", "Ext": ["\\mathrm{Ext}^{#1}", 1, "1"], "potE": "\\check{E}"}
+        assert json.loads(_get(port, "/api/macros?document=main.tex")[2]) == own
+        assert json.loads(_get(port, "/api/macros")[2]) == {"RR": "\\mathbb{R}"}
+        status, _, body = _get(port, "/api/macros?document=elsewhere.tex")
+        assert status == 404 and json.loads(body)["error"] == "not-a-document"
+    finally:
+        server.shutdown()
+        server.server_close()

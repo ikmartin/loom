@@ -1,4 +1,5 @@
 // A fragment of a paper's LaTeX as it reads: its formulas left for MathJax (`mathjax.ts`), the few text commands a sentence uses turned into what they mean, and anything else left as written, so nothing on screen silently misreads the source.
+import { expand, type Macro } from './library';
 
 const ESCAPE: Record<string, string> = {
 	'&': '&amp;',
@@ -71,8 +72,8 @@ function lists(html: string): string {
 	});
 }
 
-/** What stands round a fragment: whether it is a Markdown or Org file's text (`note`), whose formulas alone are LaTeX; else what the PDF prints for a label (`refs`, its number; `heads`, what a reference prints, a result's head) and a citation key (`cites`), and where a label stands (`at`), from the report (`/api/report`'s `printed`); each library node a record's words name, by its head (`nodes`); and what following a label named in them does (`go`). */
-export type Names = { note?: boolean; refs?: Record<string, string>; heads?: Record<string, string>; cites?: Record<string, string>; at?: Record<string, { page: number; y: number }>; nodes?: Record<string, string>; go?: (label: string) => void };
+/** What stands round a fragment: whether it is a Markdown or Org file's text (`note`), whose formulas alone are LaTeX; else its document's macros, written out in its formulas before anything else is read (`macros`, `expand`), what the PDF prints for a label (`refs`, its number; `heads`, what a reference prints, a result's head) and a citation key (`cites`), and where a label stands (`at`), from the report (`/api/report`'s `printed`); each library node a record's words name, by its head (`nodes`); and what following a label named in them does (`go`). */
+export type Names = { note?: boolean; macros?: Map<string, Macro>; refs?: Record<string, string>; heads?: Record<string, string>; cites?: Record<string, string>; at?: Record<string, { page: number; y: number }>; nodes?: Record<string, string>; go?: (label: string) => void };
 
 /** Characters standing for a change's marks and a `\todo`'s, until `prose` has escaped the rest. */
 const DEL = '';
@@ -174,7 +175,8 @@ export function fragment(tex: string, math?: boolean): string {
 export function prose(tex: string, names: Names = {}, said = false): string {
 	const one = (kind: string, key: string) => (kind === 'eq' ? `(${names.refs?.[key] ?? key})` : (kind && names.heads?.[key]) || names.refs?.[key] || key);
 	if (names.note) return formulas(tex.replace(/[&<>"]/g, (c) => ESCAPE[c]).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'));
-	let out = tex
+	const defs = names.macros;
+	let out = (defs ? tex.replace(FORMULA, (f) => expand(f, defs)) : tex)
 		.replace(/(?<!\\)%[^\n]*/g, '')
 		.replace(/\\(?:label|lean|uses)\{[^{}]*\}/g, '')
 		.replace(/\\(?:noindent|smallskip|medskip|bigskip)(?![A-Za-z])\s*/g, '')

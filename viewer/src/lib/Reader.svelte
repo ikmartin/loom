@@ -62,6 +62,7 @@
 	import { ui, type DocsTab, type Front } from './ui.svelte';
 	import { isImage, isNote, settled } from './documents';
 	import { giveNames } from './names';
+	import { macrosOf } from './macros.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import { docs as words } from './words/docs';
 	import { preload } from './mathjax';
@@ -189,7 +190,7 @@
 	const printed = $derived(ui.documents.map((d) => `${d} ${now?.docs[d]?.pdf ?? ''}`).join('\n'));
 	/** A note's link to a result that several documents hold and nothing settles: its label, and each of them with the head it prints there, to choose from. */
 	let choosing = $state.raw<{ label: string; holders: [string, string][] } | null>(null);
-	giveNames(() => (note ? { note } : { ...outlined?.printed, nodes: recs?.nodes, go: (label) => (ui.goal = { document: tab.path, label }) }));
+	giveNames(() => (note ? { note } : { ...outlined?.printed, macros: tab.document ? macrosOf(tab.path, shown) : undefined, nodes: recs?.nodes, go: (label) => (ui.goal = { document: tab.path, label }) }));
 	/** Whether the stepper takes the comments for agents too; how many of them are marked; and the records it steps through. */
 	let every = $state(false);
 	const agents = $derived(ordered(marks.filter((m) => m.quiet)).length);

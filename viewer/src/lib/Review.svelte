@@ -6,6 +6,7 @@
 	import ReviewItem, { offered } from './ReviewItem.svelte';
 	import { isNote, named } from './documents';
 	import type { Names } from './tex';
+	import { macrosOf } from './macros.svelte';
 	import { proposing } from './proposing.svelte';
 	import { replies } from './replies.svelte';
 	import { scan } from './scan.svelte';
@@ -55,11 +56,11 @@
 	}
 
 	/** Whether an item stands in the document the list is narrowed to, or the list is not. */
-	/** What a row's words read by: what its document's PDF prints, the library's ids by head, and a label named in them shown at its place over Review. */
+	/** What a row's words read by: its document's macros, what its PDF prints, the library's ids by head, and a label named in them shown at its place over Review. */
 	function namesOf(document: string): Names {
 		if (isNote(document)) return { note: true };
 		const printed = list?.pdfs[document]?.printed;
-		return { ...printed, nodes: list?.nodes, go: (label) => printed?.at?.[label] && (seeing = { document, at: printed.at[label] }) };
+		return { ...printed, macros: document ? macrosOf(document, list?.pdfs[document]?.v) : undefined, nodes: list?.nodes, go: (label) => printed?.at?.[label] && (seeing = { document, at: printed.at[label] }) };
 	}
 	const within = (i: Item) => !ui.narrowed || i.document === ui.narrowed;
 	const waits = $derived((incoming?.items ?? []).filter(within));

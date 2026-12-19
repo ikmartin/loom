@@ -115,8 +115,13 @@ export function markOf(r: Pick<Row, 'stub' | 'matches'>): Mark {
 	return r.matches === 'stale' ? 'changed' : r.matches === 'unconfirmed' ? 'compare' : 'matches';
 }
 
-/** A definition a work's macros node makes: its parameters, the default of an optional first one, and its body. */
-type Macro = { n: number; optional?: string; body: string };
+/** A definition a work's macros node or a document's preamble makes: its parameters, the default of an optional first one, and its body. */
+export type Macro = { n: number; optional?: string; body: string };
+
+/** The definitions `/api/macros` gives, by name a body, or a body, its number of parameters and an optional first one's default, as `expand` takes them. */
+export function definitionsOf(table: Record<string, string | [string, number, string?]>): Map<string, Macro> {
+	return new Map(Object.entries(table).map(([name, d]) => [name, typeof d === 'string' ? { n: 0, body: d } : { n: d[1], optional: d[2], body: d[0] }]));
+}
 
 /** Offset just past the group `{…}` or `[…]` opening at `i`; -1 where none opens there or it is not closed. */
 function group(s: string, i: number, open = '{', close = '}'): number {

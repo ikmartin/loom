@@ -152,3 +152,38 @@ def test_the_quilt_s_macros_come_from_its_style_files_for_mathjax(tmp_path: Path
         "Spec": "\\operatorname{Spec}",
         "eps": "\\varepsilon",
     }  # paper/macros.sty sorts after late.sty, so its \\RR stands
+
+
+def test_a_document_s_macros_are_its_preamble_s_and_its_inputs_and_another_s_are_not(tmp_path: Path) -> None:
+    (tmp_path / "paper").mkdir()
+    (tmp_path / "paper/main.tex").write_text(
+        "\\documentclass{article}\n\\usepackage{xspace}\n\\input{defs}\n"
+        "\\newcommand{\\potE}{\\check{E}}\n"
+        "\\newcommand\\pair[2][x]{\\langle #1,\n  #2\\rangle}\n"
+        "\\renewcommand{\\RR}{\\mathbf{R}}\n"
+        "\\providecommand{\\RR}{\\mathbb{Q}}\n"
+        "\\def\\hom#1#2{\\mathrm{Hom}(#1, #2)}\n"
+        "\\def\\delim#1.{#1}\n"
+        "\\newcommand{\\eg}{e.g.\\xspace}\n"
+        "\\newcommand{\\R}{\\ifmmode\\mathbb{R}\\else$\\mathbb{R}$\\fi}\n"
+        "\\newcommand{\\equi}{\\iff}\n"
+        "\\makeatletter\\newcommand{\\in@ner}{x}\\makeatother\n"
+        "\\AtBeginDocument{\\newcommand{\\late}{y}}\n"
+        "% \\newcommand{\\hidden}{z}\n"
+        "\\begin{document}\n\\newcommand{\\body}{w}\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "paper/defs.tex").write_text("\\DeclareMathOperator{\\Ext}{Ext}\n", encoding="utf-8")
+    (tmp_path / "paper/other.tex").write_text("\\documentclass{article}\n\\begin{document}\n\\end{document}\n")
+    (tmp_path / "macros.sty").write_text("\\newcommand{\\RR}{\\mathbb{R}}\n", encoding="utf-8")
+    listed = ["macros.sty", "paper/main.tex", "paper/defs.tex", "paper/other.tex"]
+    assert markup.macros(tmp_path, listed, "paper/main.tex", {"paper/main.tex", "paper/defs.tex", "macros.sty"}) == {
+        "RR": "\\mathbf{R}",
+        "Ext": "\\operatorname{Ext}",
+        "potE": "\\check{E}",
+        "pair": ["\\langle #1,\n  #2\\rangle", 2, "x"],
+        "hom": ["\\mathrm{Hom}(#1, #2)", 2],
+        "eg": "e.g.",
+        "equi": "\\iff",
+    }
+    assert markup.macros(tmp_path, listed, "paper/other.tex", {"paper/other.tex"}) == {"RR": "\\mathbb{R}"}
