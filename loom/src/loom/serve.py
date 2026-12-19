@@ -1134,7 +1134,7 @@ def unbuilt(viewer: Path) -> str | None:
 
 
 def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
-    """A document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, the variant it carries among them by its id ('' for none), its `thread` of replies and the task waiting for an agent to answer the person's last (`answering`, None for none), a comment whether it is for `agents` (`records.Comment.agents`) and what the agent that filed it calls itself (`called`), its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); each comment an agent resolved, by its id, with that resolution (`closed`), so that a card the person is writing on can say so; and each log line that did not read. On a Markdown or Org file nothing prints: each record has instead the characters of the file its block and its words stand at (`block`, `place`, None for a record on no block now), and `digest` says of which text."""
+    """A document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, the variant it carries among them by its id ('' for none), its `thread` of replies and the task waiting for an agent to answer the person's last (`answering`, None for none), a comment whether it is for `agents` (`records.Comment.agents`) and what the agent that filed it calls itself (`called`), an agent's record its `client`, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); each comment an agent resolved, by its id, with that resolution (`closed`), so that a card the person is writing on can say so; and each log line that did not read. On a Markdown or Org file nothing prints: each record has instead the characters of the file its block and its words stand at (`block`, `place`, None for a record on no block now), and `digest` says of which text."""
     build = doc.build
     now, spots = records.place(build.quilt, build.document, build.out)
     later = functools.cache(lambda: records.current(build.quilt, build.document, build.out, now))  # type: ignore[arg-type]
@@ -1174,6 +1174,7 @@ def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
             "by": n.by,
             "name": n.name,
             "called": n.called,
+            "client": n.client,
             "agents": n.agents,
             "variant": n.variant,
             "time": n.time,
@@ -1188,7 +1189,8 @@ def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
     suggestions = []
     for s in logs.suggestions.values():
         if s.document == build.document and not (s.discarded or s.redone):
-            said = {"id": s.id, "by": s.by, "name": s.name, "variant": s.variant, "time": s.time, "old": s.old}
+            said = {"id": s.id, "by": s.by, "name": s.name, "client": s.client, "variant": s.variant, "time": s.time}
+            said |= {"old": s.old}
             said |= {"new": s.new, "body": s.body}
             made = now is not None and s.id in spots and records.made(s, spots[s.id], now, later)
             task = t.id if (t := logs.asked(s.id)) else None

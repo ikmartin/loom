@@ -10,8 +10,11 @@ export function day(time: string): string {
 	return isNaN(d.getTime()) ? time.slice(0, 10) : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
-/** Who wrote something, as its card signs it: the person by their name, else “you”; an agent as that, with what it calls itself given as its own word, since loom can't tell one agent from another. */
-export const who = (by: string, name = '', called = '') => name || (by === 'person' ? 'you' : called ? `${by} calling itself “${called}”` : by);
+/** Who wrote something, as its card signs it: the person by their name, else “you”; an agent as that, with its client where loom knew it, and what it calls itself given as its own word, since loom can't tell one agent from another. */
+export const who = (by: string, name = '', called = '', client = '') => {
+	const agent = client ? `${by} (${client})` : by;
+	return name || (by === 'person' ? 'you' : called ? `${agent} calling itself “${called}”` : agent);
+};
 
 const size = (bytes: number) => (bytes < 1e6 ? `${Math.round(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`);
 

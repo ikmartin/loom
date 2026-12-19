@@ -63,7 +63,7 @@
 	/** The replies shown: those standing, the one just sent apart, as it stands in the field's place. */
 	const all = $derived(shown.filter((r) => r.id !== sent?.id && !gone.includes(r.id)));
 	const seen = $derived(unfolded || all.length <= 2 ? all : all.slice(-2));
-	const signed = (r: Reply) => words.by(`${who(r.by, r.name, r.called)}${r.closed ? ` ${words.closed}` : ''}`, r.time);
+	const signed = (r: Reply) => words.by(`${who(r.by, r.name, r.called, r.client)}${r.closed ? ` ${words.closed}` : ''}`, r.time);
 	const sends = $derived(closed ? words.sendAgain : words.send);
 
 	async function send(): Promise<void> {

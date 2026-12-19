@@ -140,6 +140,10 @@ class Outcome:
     by_another: bool = False
 
 
+class Unwritable(OSError):
+    """The build's folder, in loom's cache, cannot be written, so TeX was never run."""
+
+
 class Build:
     """One document's build: its stage, its last good output and its TeX cache, in loom's cache.
 
@@ -336,10 +340,19 @@ class Build:
         -------
         Outcome
             Failed where `stop` ended it, or another process held the document for `PATIENCE` seconds.
+
+        Raises
+        ------
+        Unwritable
+            Where its folder cannot be made or locked, which is no fault of the document's.
         """
         self._proc, self._stopped = None, False
-        self.folder.mkdir(parents=True, exist_ok=True)
-        with open(self.folder / LOCK, "a") as f:
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            locked = open(self.folder / LOCK, "a")  # noqa: SIM115
+        except OSError as exc:
+            raise Unwritable(f"loom's cache cannot be written at {self.folder} ({exc.strerror or exc}), so nothing was compiled: set XDG_CACHE_HOME to a folder it may write") from exc  # fmt: skip
+        with locked as f:
             end, waited = time.monotonic() + PATIENCE, False
             while True:
                 try:

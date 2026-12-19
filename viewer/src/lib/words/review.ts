@@ -16,7 +16,7 @@ const joined = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${part
 const counted = ([d, n, agents]: [string, number, number]) => `${d} (${n}${agents ? `, ${agents === n ? '' : `${agents} `}for agents` : ''})`;
 
 /** Who filed a record, as a row names them. */
-const who = (by: string, called = '') => (by === 'person' ? 'yours' : signed(by, '', called));
+const who = (by: string, called = '', client = '') => (by === 'person' ? 'yours' : signed(by, '', called, client));
 
 export const review = {
 	/** Review's column: its label, each queue's name, saying what waits and what is done to it, and each one's hover card. */
@@ -76,9 +76,9 @@ export const review = {
 		what: 'Copy keeps a copy of the file in this quilt’s library, by its hash, as a PDF dropped on the work is kept; the file in your folder stays as it is. Not this sets it aside: no scan proposes it for this work again until Decided takes that back.'
 	},
 	/** Before the last reply in a row's gist, by who wrote it. */
-	replied: (by: string, called = '') => (by === 'person' ? 'You replied:' : `An ${signed('agent', '', called)} replied:`),
+	replied: (by: string, called = '', client = '') => (by === 'person' ? 'You replied:' : `An ${signed('agent', '', called, client)} replied:`),
 	/** Before the reason an agent gave for resolving a comment, under Decided. */
-	closed: (called = '') => `Resolved by an ${signed('agent', '', called)}:`,
+	closed: (called = '', client = '') => `Resolved by an ${signed('agent', '', called, client)}:`,
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
 	/** Atop the decided queue. */
 	decided: (n: number, own = false) => (n ? `Decided${own ? ' by you' : ''} in the last seven days: ${count(n, 'item', 'items')}, newest first. ${own ? 'Any' : 'Any but a run'} can be taken back.` : own ? 'You decided nothing in the last seven days.' : 'Nothing decided in the last seven days.'),
@@ -108,11 +108,11 @@ export const review = {
 	name: 'Review',
 	loading: 'reading what waits',
 	/** Each row's kind, before what it stands on; a comment's or a suggestion's first word its variant's name where it carries one (`name`). */
-	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null; name?: string; called?: string } = {}) =>
+	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null; name?: string; called?: string; client?: string } = {}) =>
 		({
-			suggestion: `${more.name ?? 'Suggestion'} · ${who(by)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
+			suggestion: `${more.name ?? 'Suggestion'} · ${who(by, '', more.client)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
-			comment: `${more.name ?? 'Comment'} · ${who(by, more.called)}`,
+			comment: `${more.name ?? 'Comment'} · ${who(by, more.called, more.client)}`,
 			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Lean to confirm',
 			todo: 'To-do'
 		})[kind] ?? kind,

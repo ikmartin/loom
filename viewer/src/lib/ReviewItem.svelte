@@ -89,7 +89,7 @@
 	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called }));
+	const said = $derived(item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called, client: item.client }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
@@ -133,9 +133,9 @@
 				{#if closing}<span class="label">{words.ended[item.done ?? '']}</span> <Tex tex={closing.body} />{:else}{item.says}{/if}
 			{:else if closing}
 				<Tex tex={item.body || item.quote || ''} /><br />
-				<span class="label">{words.closed(closing.called)}</span> <Tex tex={closing.body} />
+				<span class="label">{words.closed(closing.called, closing.client)}</span> <Tex tex={closing.body} />
 			{:else if last}
-				<span class="label">{last.closed ? words.closed(last.called) : words.replied(last.by, last.called)}</span> <Tex tex={last.body} />
+				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client)}</span> <Tex tex={last.body} />
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />
 			{:else if item.kind === 'pdf'}
@@ -166,7 +166,7 @@
 				<div class="said-whole"><Tex tex={item.body || ''} /></div>
 				{#if item.quote && item.quote !== item.now}<p><span class="label">{words.filedOn}</span> <Tex tex={alone(item.quote)} /></p>{/if}
 				{@render talk()}
-				{#if closing}<p><span class="label">{words.closed(closing.called)}</span> <Tex tex={closing.body} /></p>{/if}
+				{#if closing}<p><span class="label">{words.closed(closing.called, closing.client)}</span> <Tex tex={closing.body} /></p>{/if}
 			{/if}
 			{#if confirming}
 				{#if item.state === 'stale'}

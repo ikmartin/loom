@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import re
 import shutil
 import time
@@ -79,6 +80,10 @@ AS, CALLED = "as", 40
 REPLY, REPLY_ID = "reply", re.compile(r"r-[a-z2-7]{8}")
 #: The field any event may add beside `by`: the person's name, where they have given one (`signed`).
 NAME = "name"
+#: The field an agent's event may add beside `by`: its client, by the first variable of `CLIENTS` set where the command ran; none where nothing names it, as where loom's MCP server alone marked it.
+CLIENT = "client"
+#: Each agent's client by a variable it sets in its shells, as `cli.AGENT_MARKERS` lists them with `AI_AGENT`, which names none.
+CLIENTS = {"CLAUDECODE": "Claude Code", "CLAUDE_CODE_ENTRYPOINT": "Claude Code", "CODEX_THREAD_ID": "Codex", "CODEX_SANDBOX": "Codex", "CURSOR_AGENT": "Cursor", "GEMINI_CLI": "Gemini CLI"}  # fmt: skip
 #: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
 UNIT = "unit"
 #: The kind of task an HTML file of the quilt asks for, and the fields its `asked` adds: its words, and its values by their names, all text.
@@ -151,6 +156,7 @@ class Reply:
     id: str = ""
     called: str = ""
     closed: bool = False
+    client: str = ""
 
 
 @dataclass(frozen=True)
@@ -175,6 +181,7 @@ class Comment:
     called: str = ""
     closing: Reply | None = None
     reopened: Reply | None = None
+    client: str = ""
 
     @property
     def agents(self) -> bool:
@@ -203,6 +210,7 @@ class Suggestion:
     name: str = ""
     variant: str = ""
     thread: tuple[Reply, ...] = ()
+    client: str = ""
 
     @property
     def pending(self) -> bool:
@@ -372,7 +380,7 @@ def read(quilt: Path) -> Records:
             try:
                 e = json.loads(line)
                 fields = EVENTS[log].get(str(e.get("event"))) if isinstance(e, dict) else None
-                if fields is None or not set(fields) <= set(e) <= {*fields, NAME, *ADDS.get((log, e["event"]), ())}:
+                if fields is None or not set(fields) <= set(e) <= {*fields, NAME, CLIENT, *ADDS.get((log, e["event"]), ())}:  # fmt: skip
                     raise ValueError("an unknown event or field")
                 if e.get(FOR, PERSON) != PERSON and (e[FOR] != AGENTS or e["event"] != "filed"):
                     raise ValueError(f"a comment for {e[FOR]!r}, where only its filing makes one for agents")
@@ -399,14 +407,14 @@ def read(quilt: Path) -> Records:
                     if log == COMMENTS:
                         span = tuple(e["span"]) if e["span"] is not None else None
                         comment = Comment(rid, e["time"], e["by"], e["document"], on, e["quote"], span, e["body"])
-                        name, variant, to, called = (str(e.get(k, "")) for k in (NAME, VARIANT, FOR, AS))
-                        out.comments[rid] = replace(comment, name=name, variant=variant, to=to or PERSON, called=called)
+                        name, variant, to, called, client = (str(e.get(k, "")) for k in (NAME, VARIANT, FOR, AS, CLIENT))  # fmt: skip
+                        out.comments[rid] = replace(comment, name=name, variant=variant, to=to or PERSON, called=called, client=client)  # fmt: skip
                     else:
                         out.suggestions[rid] = Suggestion(
                             rid, e["time"], e["by"], e["document"], on, e["old"], e["new"], e["at"], e["body"]
                         )
-                        redoes, name, variant = (str(e.get(k, "")) for k in (REDOES, NAME, VARIANT))
-                        out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name, variant=variant)
+                        redoes, name, variant, client = (str(e.get(k, "")) for k in (REDOES, NAME, VARIANT, CLIENT))
+                        out.suggestions[rid] = replace(out.suggestions[rid], redoes=redoes, name=name, variant=variant, client=client)  # fmt: skip
                 elif rid in held and event == "replied":
                     filed = out.replies.setdefault(rid, {})
                     if REPLY in e and not REPLY_ID.fullmatch(e[REPLY]):
@@ -488,7 +496,7 @@ def _opened(r: Comment, by: Reply | None = None) -> Comment:
 
 def _said(e: dict[str, Any], id: str = "") -> Reply:
     """A `replied` event, or a `resolved` one, as what it says; `id` a reply's own."""
-    return Reply(e["by"], e["time"], str(e.get("body", "")), str(e.get(NAME, "")), id, str(e.get(AS, "")))
+    return Reply(e["by"], e["time"], str(e.get("body", "")), str(e.get(NAME, "")), id, str(e.get(AS, "")), client=str(e.get(CLIENT, "")))  # fmt: skip
 
 
 def compiled(out: Path, document: str) -> Compiled | None:
@@ -1398,12 +1406,13 @@ def _event(rid: str, event: str, by: str, act: str | None = None) -> dict[str, A
 
 
 def signed(by: str) -> dict[str, str]:
-    """An event's `by`, and beside it the person's name where `by` is the person and they have given one.
+    """An event's `by`, and beside it the person's name where `by` is the person and they have given one, or an agent's client (`CLIENT`).
 
-    Every event the person files or acts by carries it, read from their own settings at that moment (`person.name`); an agent's and loom's carry `by` alone.
+    Every event the person files or acts by carries their name, read from their own settings at that moment (`person.name`); an agent's its client where a variable names it.
     """
     name = person.name() if by == PERSON else ""
-    return {"by": by, **({NAME: name} if name else {})}
+    client = "" if by == PERSON else next((c for m, c in CLIENTS.items() if os.environ.get(m)), "")
+    return {"by": by, **({NAME: name} if name else {}), **({CLIENT: client} if client else {})}
 
 
 def _variant(quilt: Path, kind: str, variant: str) -> None:

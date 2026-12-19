@@ -432,7 +432,7 @@ def test_the_person_replies_through_the_server_and_the_card_shows_the_thread_and
         assert back[0] == 200 and records.read(q.root).comments[ids["mine"]].thread == ()
         shown = {n["id"]: n for n in json.loads(_get(port, "/api/records?document=main.tex")[2])["comments"]}
         said = shown[ids["agent"]]["thread"]
-        assert [(r["by"], r["body"]) for r in said] == [("person", "Why three?")] and set(said[0]) == {"by", "time", "body", "name", "id", "called", "closed"}  # fmt: skip
+        assert [(r["by"], r["body"]) for r in said] == [("person", "Why three?")] and set(said[0]) == {"by", "time", "body", "name", "id", "called", "closed", "client"}  # fmt: skip
         assert shown[ids["agent"]]["answering"] == made["task"] and shown[ids["mine"]]["answering"] is None
     finally:
         server.shutdown()

@@ -15,7 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import serving
-from loom import cli, confirmations, records, resolve
+from loom import cli, confirmations, records, resolve, waiting
 from loom.cli import AGENT, AGENT_COMMANDS, main
 from loom.serve import listen
 from loom.tex import Build, Outcome
@@ -426,3 +426,63 @@ def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_
         "time": "",
         "by": "person",
     }
+
+
+def test_a_file_and_line_is_found_from_the_document_s_folder_and_by_a_name_one_file_of_the_quilt_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    q = tmp_path / "q"
+    for rel in ("drafting/draft6.tex", "drafting/sec/proofs.tex", "a/notes.md", "b/notes.md"):
+        (q / rel).parent.mkdir(parents=True, exist_ok=True)
+        (q / rel).write_text("x\n")
+    monkeypatch.chdir(tmp_path)
+    assert cli._query(q, ("draft6.tex:977",), "drafting/draft6.tex") == "drafting/draft6.tex:977"
+    assert cli._query(q, ("sec/proofs.tex:3",), "drafting/draft6.tex") == "drafting/sec/proofs.tex:3"
+    assert cli._query(q, ("proofs.tex:3",)) == "drafting/sec/proofs.tex:3"
+    assert cli._query(q, ("drafting/draft6.tex:9",), "drafting/draft6.tex") == "drafting/draft6.tex:9"
+    with pytest.raises(SystemExit):
+        cli._query(q, ("notes.md:2",))
+    assert "notes.md names 2 files of the quilt" in (err := capsys.readouterr().err) and "a/notes.md, b/notes.md" in err
+
+
+def test_an_agent_lists_what_is_suggested_with_its_state_and_whether_its_old_text_stands(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_THREAD_ID", "019d")
+    assert run(q, "suggestions") == (0, "0 suggestions filed.\n", "")
+    run(q, "suggest", "Lemma", "1", "--old", "even cycle", "--new", "cycle of even length")
+    run(q, "suggest", "Lemma", "2", "--old", "at most five", "--new", "at most 5", "--why", "Digits.")
+    first, second = records.read(q.root).suggestions
+    code, said, _ = run(q, "suggestions")
+    assert code == 0 and said.startswith("2 suggestions filed:\n\n" + first)
+    assert said.count("waiting for the person, its old text standing once, as Keep needs") == 2
+    q.edit("an even cycle", "a cycle")
+    records.act(q.root, second, "discarded", by=records.PERSON)
+    said = run(q, "suggestions", "--document", "main.tex")[1]
+    assert f"{first}  Lemma 1" in said and "stale: its old text no longer stands once" in said
+    assert f"{second}  Lemma 2" in said and "discarded by the person" in said and "Digits." in said
+    code, said, _ = run(q, "suggestions", "Lemma", "2")
+    assert code == 0 and said.startswith("1 suggestion filed on 'Lemma 2' of main.tex:") and first not in said
+    code, _, err = run(q, "suggestions", "Lemma", "9")
+    assert code == 2 and "'Lemma 9' names nothing" in err
+    assert not (q.root / ".loom" / "tasks.jsonl").exists()
+
+
+@pytest.mark.parametrize(("marker", "client"), [("CODEX_THREAD_ID", "Codex"), ("CLAUDECODE", "Claude Code")])
+def test_what_an_agent_files_records_its_client_from_the_marker_and_review_shows_it(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch, marker: str, client: str
+) -> None:
+    run(q, "comment", "Lemma", "1", "--says", "Unmarked.")
+    monkeypatch.setenv(marker, "1")
+    run(q, "comment", "Lemma", "1", "--says", "Why even?", "--for", "agents")
+    run(q, "suggest", "Lemma", "2", "--old", "at most five", "--new", "at most 5")
+    unmarked, mid = list(records.read(q.root).comments)
+    run(q, "comment", "--reply", mid, "--says", "Still open.")
+    logs = records.read(q.root)
+    [sid] = logs.suggestions
+    assert logs.comments[unmarked].client == "" and logs.comments[mid].client == client
+    assert logs.suggestions[sid].client == client and logs.comments[mid].thread[0].client == client
+    assert f"an agent ({client}), " in run(q, "comments")[1]
+    items, _ = waiting.listed(q.root, {"main.tex": q.out})
+    assert {i["id"]: i["client"] for i in items if i["kind"] == "suggestion"} == {sid: client}
+    assert set(cli.AGENT_MARKERS) == {"AI_AGENT", *records.CLIENTS}
