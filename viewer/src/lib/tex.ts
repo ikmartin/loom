@@ -52,10 +52,10 @@ export function inMath(tex: string, at: number): boolean {
 }
 
 /** HTML for `tex` with the words at `span` marked, or, given `insert`, struck through and followed by it; unmarked where a mark would cut a formula. */
-export function marked(tex: string, span: [number, number] | null, insert?: string, names: Names = {}): string {
-	if (!span || inMath(tex, span[0]) || inMath(tex, span[1])) return prose(tex, names);
+export function marked(tex: string, span: [number, number] | null, insert?: string, names: Names = {}, said = false): string {
+	if (!span || inMath(tex, span[0]) || inMath(tex, span[1])) return prose(tex, names, said);
 	const [a, b] = span;
-	const html = prose(tex.slice(0, a) + OPEN + tex.slice(a, b) + (insert === undefined ? '' : SWAP + insert) + CLOSE + tex.slice(b), names);
+	const html = prose(tex.slice(0, a) + OPEN + tex.slice(a, b) + (insert === undefined ? '' : SWAP + insert) + CLOSE + tex.slice(b), names, said);
 	return insert === undefined ? html.replace(OPEN, '<mark>').replace(CLOSE, '</mark>') : html.replace(OPEN, '<del>').replace(SWAP, '</del><ins>').replace(CLOSE, '</ins>');
 }
 
@@ -71,8 +71,8 @@ function lists(html: string): string {
 	});
 }
 
-/** What stands round a fragment: whether it is a Markdown or Org file's text (`note`), whose formulas alone are LaTeX; else what the PDF prints for a label (`refs`, its number; `heads`, a result's head, for cleveref) and a citation key (`cites`), from the report (`/api/report`'s `printed`). */
-export type Names = { note?: boolean; refs?: Record<string, string>; heads?: Record<string, string>; cites?: Record<string, string> };
+/** What stands round a fragment: whether it is a Markdown or Org file's text (`note`), whose formulas alone are LaTeX; else what the PDF prints for a label (`refs`, its number; `heads`, what a reference prints, a result's head) and a citation key (`cites`), and where a label stands (`at`), from the report (`/api/report`'s `printed`); each library node a record's words name, by its head (`nodes`); and what following a label named in them does (`go`). */
+export type Names = { note?: boolean; refs?: Record<string, string>; heads?: Record<string, string>; cites?: Record<string, string>; at?: Record<string, { page: number; y: number }>; nodes?: Record<string, string>; go?: (label: string) => void };
 
 /** Characters standing for a change's marks and a `\todo`'s, until `prose` has escaped the rest. */
 const DEL = '';
@@ -81,6 +81,9 @@ const INS = '';
 const INS_END = '';
 const TODO = '';
 const TODO_END = '';
+/** Characters round the index of a result named in someone's words (`named`), until `prose` has escaped the rest. */
+const NAME = '';
+const NAME_END = '';
 
 /** A formula, whole: delimited, or a mathematics environment. */
 const FORMULA = new RegExp(`\\$\\$[\\s\\S]*?\\$\\$|\\$[^$]*\\$|\\\\\\([\\s\\S]*?\\\\\\)|\\\\\\[[\\s\\S]*?\\\\\\]|\\\\begin\\{(${MATHS})(\\*?)\\}[\\s\\S]*?\\\\end\\{\\1\\2\\}`, 'g');
@@ -167,8 +170,8 @@ export function fragment(tex: string, math?: boolean): string {
 	return ROWS.test(tex) ? `\\[\\begin{aligned}${tex}\\end{aligned}\\]` : `\\(${tex}\\)`;
 }
 
-/** HTML for a fragment of LaTeX: escaped, comments, labels and what prints nothing (`\lean`, `\uses`) dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own; a note's text as it is written, but for its bold. */
-export function prose(tex: string, names: Names = {}): string {
+/** HTML for a fragment of LaTeX: escaped, comments, labels and what prints nothing (`\lean`, `\uses`) dropped, `$` delimiters as `\(` and `\[`, a citation and a reference as the PDF prints them (`names`), else the key, a `\todo` marked in place, a list's items on lines of their own; given words someone wrote (`said`), each label and library id in them as `named` puts it; a note's text as it is written, but for its bold. */
+export function prose(tex: string, names: Names = {}, said = false): string {
 	const one = (kind: string, key: string) => (kind === 'eq' ? `(${names.refs?.[key] ?? key})` : (kind && names.heads?.[key]) || names.refs?.[key] || key);
 	if (names.note) return formulas(tex.replace(/[&<>"]/g, (c) => ESCAPE[c]).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'));
 	let out = tex
@@ -184,10 +187,54 @@ export function prose(tex: string, names: Names = {}): string {
 			return `[${shown.join(', ')}${note ? `, ${note}` : ''}]`;
 		})
 		.replace(/\\(eq|c|C|auto)?ref\{([^{}]*)\}/g, (_, kind: string | undefined, keys: string) => keys.split(',').map((k) => one(kind ?? '', k.trim())).join(', '))
-		.replace(/~/g, ' ')
-		.replace(/[&<>"]/g, (c) => ESCAPE[c]);
+		.replace(/~/g, ' ');
+	const found: [string, string][] = [];
+	if (said) out = outside(out, (text) => named(text, names, found));
+	out = out.replace(/[&<>"]/g, (c) => ESCAPE[c]);
 	for (const [re, open, close] of MARKUP) out = out.replace(re, (_, inner: string) => open + inner + close);
+	out = out.replace(new RegExp(`${NAME}(\\d+)${NAME_END}`, 'g'), (_, k: string) => {
+		const [key, name] = found[Number(k)];
+		const [label, head] = [key, name].map((x) => x.replace(/[&<>"]/g, (c) => ESCAPE[c]));
+		return names.go && !names.nodes?.[key] ? `<a class="named" href="#" data-label="${label}" title="${label}">${head}</a>` : `<span class="named" title="${label}">${head}</span>`;
+	});
 	return formulas(lists(out.replaceAll(TODO, '<mark class="todo">').replaceAll(TODO_END, '</mark>')));
+}
+
+/** `tex` with `f` applied to what stands outside its formulas. */
+function outside(tex: string, f: (text: string) => string): string {
+	let out = '';
+	let at = 0;
+	for (const m of tex.matchAll(FORMULA)) {
+		out += f(tex.slice(at, m.index)) + m[0];
+		at = m.index + m[0].length;
+	}
+	return out + f(tex.slice(at));
+}
+
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Words someone wrote, each whole word in them that is a label of the document (`names.heads`, `names.refs`) or a library node's id (`names.nodes`) put as what the PDF prints for it, the same head or kind written just before it taken in (`Proposition 4.5 (rl-001B)`, `Convention rl-0006`); each as its index in `found` between `NAME` and `NAME_END`. A label of letters alone is left as written, as it reads as a word. */
+function named(text: string, names: Names, found: [string, string][]): string {
+	const shown = (k: string) => names.heads?.[k] || names.refs?.[k] || names.nodes?.[k] || '';
+	const keys = [...new Set([...Object.keys(names.heads ?? {}), ...Object.keys(names.refs ?? {}), ...Object.keys(names.nodes ?? {})])].filter((k) => /[^\p{L}]/u.test(k) && shown(k));
+	if (!keys.length) return text;
+	const alts = keys.sort((a, b) => b.length - a.length).map(escaped);
+	const re = new RegExp(`(?<![\\p{L}\\p{N}_:./\\\\@-])(?:${alts.join('|')})(?![\\p{L}\\p{N}_:/@-]|\\.[\\p{L}\\p{N}])`, 'gu');
+	let out = '';
+	let last = 0;
+	for (const m of text.matchAll(re)) {
+		const name = shown(m[0]);
+		let [before, end] = [text.slice(last, m.index), m.index + m[0].length];
+		const close = /^\s*\)/.exec(text.slice(end));
+		const head = new RegExp(`${escaped(name).replace(/ /g, '\\s+')}\\s*\\(\\s*$`).exec(before);
+		const kind = name.split(' ').find((w) => /^\p{L}+$/u.test(w))?.toLowerCase();
+		const word = /(\p{L}+)\s+$/u.exec(before);
+		if (head && close) [before, end] = [before.slice(0, head.index), end + close[0].length];
+		else if (word && word[1].toLowerCase() === kind) before = before.slice(0, word.index);
+		out += before + NAME + (found.push([m[0], name]) - 1) + NAME_END;
+		last = end;
+	}
+	return out + text.slice(last);
 }
 
 /** HTML for words loom tells as they print (`Labelled`), their formulas in `\(…\)`. */

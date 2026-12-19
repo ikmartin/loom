@@ -1,15 +1,25 @@
 <script lang="ts">
-	// A fragment of the paper's LaTeX as it reads (`tex.ts`), its formulas typeset by MathJax from source with the quilt's macros (`mathjax.ts`), its references and citations as the PDF prints them; until MathJax has run, the source shows, and a formula MathJax cannot set shows as its source, wrapped. A display wider than the text scrolls sideways inside it. Given a span, its words are marked, or struck through and followed by `insert`, wherever no formula is cut, and brought into view; given `html`, as a change already marked (`changed`) is, that is shown. Where a formula cannot be set, or holds a macro MathJax does not know, whose name it draws in red, `instead`, if given, shows in place of the whole.
+	// A fragment of the paper's LaTeX as it reads (`tex.ts`), its formulas typeset by MathJax from source with the quilt's macros (`mathjax.ts`), its references and citations as the PDF prints them; until MathJax has run, the source shows, and a formula MathJax cannot set shows as its source, wrapped. Given words someone wrote (`said`), each label of the document in them reads as what the PDF prints for it, a link that goes to it (`Names.go`), and each library id as its node's head. A display wider than the text scrolls sideways inside it. Given a span, its words are marked, or struck through and followed by `insert`, wherever no formula is cut, and brought into view; given `html`, as a change already marked (`changed`) is, that is shown. Where a formula cannot be set, or holds a macro MathJax does not know, whose name it draws in red, `instead`, if given, shows in place of the whole.
 	import { typeset } from './mathjax';
 	import { marked } from './tex';
 	import { namesHere } from './names';
 
-	let { tex = '', span = null, insert, html, instead = '' }: { tex?: string; span?: [number, number] | null; insert?: string; html?: string; instead?: string } = $props();
+	let { tex = '', span = null, insert, html, instead = '', said = false }: { tex?: string; span?: [number, number] | null; insert?: string; html?: string; instead?: string; said?: boolean } = $props();
 	let el: HTMLElement;
 	const names = namesHere();
 
 	$effect(() => {
-		el.innerHTML = html ?? marked(tex, span, insert, names());
+		const follow = (e: MouseEvent) => {
+			const a = (e.target as Element).closest?.('a[data-label]');
+			if (!(a instanceof HTMLElement)) return;
+			e.preventDefault();
+			names().go?.(a.dataset.label ?? '');
+		};
+		el.addEventListener('click', follow);
+		return () => el.removeEventListener('click', follow);
+	});
+	$effect(() => {
+		el.innerHTML = html ?? marked(tex, span, insert, names(), said);
 		void typeset(el)
 			.then(() => {
 				if (instead && (el.querySelector('[data-mml-node="merror"], [data-mml-node="mtext"][fill="red"]') || el.textContent?.includes('\\('))) el.textContent = instead;
@@ -73,6 +83,13 @@
 	}
 	.tex :global(.loom-del > line) {
 		stroke: var(--state-incomplete);
+	}
+	.tex :global(a.named) {
+		color: var(--link);
+		text-decoration: none;
+	}
+	.tex :global(a.named:hover) {
+		text-decoration: underline;
 	}
 	.tex :global(code.unset) {
 		font-family: var(--mono);

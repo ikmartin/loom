@@ -139,12 +139,12 @@
 	{#if !open}
 		<div class="gist">
 			{#if item.asks === 'run'}
-				{#if closing}<span class="label">{words.ended[item.done ?? '']}</span> <Tex tex={closing.body} />{:else}{item.says}{/if}
+				{#if closing}<span class="label">{words.ended[item.done ?? '']}</span> <Tex said tex={closing.body} />{:else}{item.says}{/if}
 			{:else if closing}
-				<Tex tex={item.body || item.quote || ''} /><br />
-				<span class="label">{words.closed(closing.called, closing.client)}</span> <Tex tex={closing.body} />
+				<Tex said tex={item.body || item.quote || ''} /><br />
+				<span class="label">{words.closed(closing.called, closing.client)}</span> <Tex said tex={closing.body} />
 			{:else if last}
-				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client)}</span> <Tex tex={last.body} />
+				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client)}</span> <Tex said tex={last.body} />
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />
 			{:else if item.kind === 'work'}
@@ -154,7 +154,7 @@
 			{:else if item.work}
 				{decode(item.work.title)}
 			{:else if item.kind === 'comment'}
-				<Tex tex={item.body || item.quote || ''} />
+				<Tex said tex={item.body || item.quote || ''} />
 			{:else if item.kind === 'todo'}
 				<Tex tex={(item.todos ?? []).map(words.todo).join('; ')} />
 			{:else if item.state === 'confirmed'}
@@ -172,13 +172,13 @@
 				<p class="label">{words.asksOf}</p>
 				<p class="page">{item.says}</p>
 				{#each Object.entries(item.values ?? {}) as [name, value] (name)}<p class="page"><span class="label">{name}</span> <code dir="ltr">{value}</code></p>{/each}
-				{#if closing}<p><span class="label">{words.ended[item.done ?? '']}</span> <Tex tex={closing.body} /></p>{/if}
+				{#if closing}<p><span class="label">{words.ended[item.done ?? '']}</span> <Tex said tex={closing.body} /></p>{/if}
 			{/if}
 			{#if about === 'comment'}
-				<div class="said-whole"><Tex tex={item.body || ''} /></div>
+				<div class="said-whole"><Tex said tex={item.body || ''} /></div>
 				{#if item.quote && item.quote !== item.now}<p><span class="label">{words.filedOn}</span> <Tex tex={alone(item.quote)} /></p>{/if}
 				{@render talk()}
-				{#if closing}<p><span class="label">{words.closed(closing.called, closing.client)}</span> <Tex tex={closing.body} /></p>{/if}
+				{#if closing}<p><span class="label">{words.closed(closing.called, closing.client)}</span> <Tex said tex={closing.body} /></p>{/if}
 			{/if}
 			{#if confirming}
 				{#if item.state === 'stale'}
@@ -198,7 +198,7 @@
 					{#if p}<div class="source proof"><span class="label">{words.proof}.</span> <Tex tex={p} /></div>{/if}
 				{/each}
 			{/if}
-			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex tex={item.body} /></p>{/if}
+			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex said tex={item.body} /></p>{/if}
 			{#if about === 'suggestion'}{@render talk()}{/if}
 			{#if item.kind === 'suggestion' && item.state !== 'placed'}<p class="said">{item.made ? words.made : item.state === 'stale' ? words.stale : item.state === 'ambiguous' ? words.ambiguous : words.removed}</p>{/if}
 			{#if item.kind === 'task' && !closing}<p class="said">{item.asks ? words.asked : words.task}</p>{/if}
