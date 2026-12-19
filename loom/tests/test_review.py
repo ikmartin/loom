@@ -180,6 +180,23 @@ def test_each_pending_suggestion_is_red_on_a_copy_and_what_cannot_be_shown_is_sa
     page, top, bottom = made.at[unmarked]
     assert page == 1 and top - bottom < 40
     assert len(made.at[display]) == 5 and made.at[display][3] < made.at[display][4]
+    assert made.spans[display] == [made.at[display][:3]] and made.spans[unmarked] == [made.at[unmarked]]
+
+
+@needs_tex
+def test_a_new_text_running_onto_later_pages_is_found_on_each(tmp_path: Path) -> None:
+    """`spans` holds every page a long new text prints on, in order, its red words between each one's top and bottom; `at` its first."""
+    q, build = quilt_with(tmp_path)
+    long = suggest(
+        q, build, 2, "come here.", "come here. " + "Many more words follow in this place. " * 300 + "The last words."
+    )
+    made = review.build(build)
+    assert made.red == [long]
+    pages = [int(p) for p, _, _ in made.spans[long]]
+    assert len(pages) >= 2 and pages == list(range(pages[0], pages[0] + len(pages))) and pages[0] == made.at[long][0]
+    assert "Many" in red_between(made.pdf or b"", made.spans[long][1]) and "last" in red_between(
+        made.pdf or b"", made.spans[long][-1]
+    )
 
 
 @needs_tex
@@ -225,13 +242,14 @@ def test_the_review_copy_is_asked_for_from_the_viewer_s_page_alone_and_outdated_
         status, headers, body = _post_with_headers(port, own)
         said = json.loads(headers["X-Loom-Review"])
         assert status == 200 and body.startswith(b"%PDF") and "right" in red(body)
-        assert {k: v for k, v in said.items() if k != "at"} == {
+        assert {k: v for k, v in said.items() if k not in ("at", "spans")} == {
             "basis": state["review"],
             "red": [s],
             "unmarked": [],
             "left": [],
         }
         assert list(said["at"]) == [s] and "right" in red_between(body, tuple(said["at"][s]))
+        assert said["spans"] == {s: [said["at"][s][:3]]}
         assert not review.folder(build).exists()
         suggest(q, build, 1, "nothing more.", "nothing else.")
         state = _until(session, lambda x: x["review"] > said["basis"])

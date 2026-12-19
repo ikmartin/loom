@@ -256,6 +256,11 @@ export class PdfPages {
 		return { version: shown.version, scale: shown.scale, pages };
 	}
 
+	/** The PDF on screen, to crop with `crop`; null before one is shown. It is destroyed when another replaces it, so a crop of it may fail. */
+	pdf(): Promise<PDFDocumentProxy> | null {
+		return this.shown?.task.promise ?? null;
+	}
+
 	destroy(): void {
 		this.asked++;
 		this.resized.disconnect();

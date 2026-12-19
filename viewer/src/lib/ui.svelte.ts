@@ -217,6 +217,8 @@ class Ui {
 	picking = $state(false);
 	/** Whether Settings' panel is open, from its gear or the leader. */
 	settings = $state(false);
+	/** Whether a suggestion's comparison stands over the frame (`Compare`), which then takes nothing. */
+	comparing = $state(false);
 	/** The tab shown's zoom in pixels to a point; null fits the pages to the view's width. */
 	get zoom(): number | null {
 		return this.zoomOf(this.tab);

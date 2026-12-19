@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve } from './stand-in';
 
-// The review copy, against a stand-in for `loom serve` (`stand-in.ts`): the bar's toggle, or the leader's c, puts it in place of the paper at the same place, banded as not the paper and saying which suggestion was left out and why, and takes it away again; one copy, asked for by a POST once for the source and suggestions as they stand, serves the toggle and each suggestion's preview, which crops it at the suggestion's place and says so while it compiles; the copy closes itself once the source or the suggestions change, and where the pane is wide enough it can stand beside the paper.
+// The review copy, against a stand-in for `loom serve` (`stand-in.ts`): the bar's toggle, or the leader's c, puts it in place of the paper at the same place, banded as not the paper and saying which suggestion was left out and why, and takes it away again; one copy, asked for by a POST once for the source and suggestions as they stand, serves the toggle and each suggestion's comparison, which crops it beside the paper where the suggestion prints and says so while it compiles; the copy closes itself once the source or the suggestions change, and where the pane is wide enough it can stand beside the paper.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -11,7 +11,7 @@ const placed = { id: 's-aaaaaaaa', by: 'agent', time: '2026-12-02T10:00:00+00:00
 const stale = { ...placed, id: 's-bbbbbbbb', state: 'stale', span: null, now: '', boxes: [], old: 'over', new: 'above' };
 
 /** The stand-in's records, and its answer to each POST for the review copy, which it counts; each answer waits for `hold` where a test sets it, and `drop` requests go unanswered, as when a laptop sleeps. */
-async function reviewing(page: Page, suggestions: object[] = [placed, stale], at: Record<string, number[]> = { [placed.id]: [1, 640, 590, 72, 300] }) {
+async function reviewing(page: Page, suggestions: object[] = [placed, stale], at: Record<string, number[]> = { [placed.id]: [1, 640, 590, 72, 300] }, spans?: Record<string, number[][]>) {
 	const asked: string[] = [];
 	const gate: { hold: Promise<void> | null; basis: number; drop: number } = { hold: null, basis: 1, drop: 0 };
 	await page.route('**/api/records*', (route: Route) => route.fulfill({ json: { comments: [], suggestions, problems: [] } }));
@@ -20,7 +20,7 @@ async function reviewing(page: Page, suggestions: object[] = [placed, stale], at
 		asked.push(route.request().method());
 		if (gate.drop > 0) return void (gate.drop--, route.abort('connectionreset'));
 		await gate.hold;
-		const said = { basis: gate.basis, red: [placed.id], unmarked: [], left: [{ id: stale.id, why: 'stale', message: 'its old text no longer stands once at its place' }], at };
+		const said = { basis: gate.basis, red: [placed.id], unmarked: [], left: [{ id: stale.id, why: 'stale', message: 'its old text no longer stands once at its place' }], at, spans };
 		return route.fulfill({ body: pdf(['Review copy here', 'its second page']), contentType: 'application/pdf', headers: { 'X-Loom-Review': JSON.stringify(said) } });
 	});
 	return { asked, gate };
@@ -94,14 +94,18 @@ test('the review copy takes the paper’s place by the bar or the leader, banded
 	expect(errors).toEqual([]);
 });
 
-test('a suggestion’s card previews how it prints, cropped from the review copy its showing asked for, saying so while that compiles', async ({ page }) => {
+/** The window comparing a suggestion, its two sides, and what is drawn on each. */
+const compared = (page: Page) => page.getByRole('dialog', { name: 'the suggestion compared' });
+const sideOf = (page: Page, name: 'As the paper prints it now' | 'With this edit kept') => compared(page).getByRole('region', { name });
+
+test('Preview opens the suggestion compared over the frame: the paper’s passage beside the review copy’s at one width, or its source as a diff, saying so while the copy compiles', async ({ page }) => {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));
 	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
 	const { asked, gate } = await reviewing(page);
 	let open: () => void = () => {};
 	gate.hold = new Promise((done) => (open = done));
-	await page.setViewportSize({ width: 1000, height: 800 });
+	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/');
 	await expect(page.locator('.page[data-page="1"] .mark.suggestion')).toHaveCount(1);
 	expect(asked).toEqual([]);
@@ -111,43 +115,79 @@ test('a suggestion’s card previews how it prints, cropped from the review copy
 	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
 	await expect(card).toBeVisible();
 	await expect.poll(() => asked).toEqual(['POST']); // asked for as the card shows, before any press
-	const buttons = async () => Promise.all(['Preview', 'Discard', 'Keep'].map(async (name) => (await card.getByRole('button', { name }).boundingBox())!));
-	const [before, corner] = [await buttons(), (await card.boundingBox())!];
 	await card.getByRole('button', { name: 'Preview' }).click();
-	const preview = card.getByRole('figure', { name: 'how it prints' });
-	await expect(preview).toHaveText('Compiling the review copy…');
+	await expect(compared(page)).toBeVisible();
+	await expect(compared(page)).toBeFocused();
+	await expect(page.locator('.frame')).toHaveAttribute('inert', '');
+	// the paper's side at once, the copy's once it has compiled, the two at one width
+	await expect(sideOf(page, 'As the paper prints it now').locator('canvas')).toBeVisible();
+	await expect(sideOf(page, 'With this edit kept')).toContainText('Compiling the review copy…');
 	open();
-	await expect(preview.locator('canvas')).toBeVisible();
-	await expect(preview).not.toContainText('Compiling');
-	// at the page's own scale, the card growing down from where it stood, its buttons where they were
-	const scale = await page.evaluate(() => {
-		const p = document.querySelector('.page[data-page="1"]')!;
-		return p.getBoundingClientRect().width / 612;
-	});
-	const drawn = (await preview.locator('canvas').boundingBox())!;
-	expect(drawn.width / (468 + 12)).toBeCloseTo(scale, 1);
-	expect(drawn.height).toBeGreaterThan(40 * scale);
-	expect(await buttons()).toEqual(before);
-	expect([(await card.boundingBox())!.x, (await card.boundingBox())!.y]).toEqual([corner.x, corner.y]);
-	// pressed again, it hides; pressed a third time, it crops the same copy, compiling nothing
+	await expect(sideOf(page, 'With this edit kept').locator('canvas')).toBeVisible();
+	await expect(sideOf(page, 'With this edit kept')).not.toContainText('Compiling');
+	const [now, kept] = [(await sideOf(page, 'As the paper prints it now').locator('canvas').boundingBox())!, (await sideOf(page, 'With this edit kept').locator('canvas').boundingBox())!];
+	expect(now.width).toBeCloseTo(kept.width, 0);
+	expect(now.width).toBeGreaterThan(400);
+	expect(kept.x).toBeGreaterThan(now.x + now.width);
+	// the source as a diff, the added formula marked on its line
+	await compared(page).getByRole('radio', { name: 'Source' }).click();
+	await expect(compared(page).getByRole('listitem', { name: 'removed' })).toHaveText('-a stack');
+	await expect(compared(page).getByRole('listitem', { name: 'added' }).locator('mark')).toHaveText(' \\(X\\)');
+	// Escape closes it alone, the card staying held; it opens again on the view last chosen, compiling nothing
+	await page.keyboard.press('Escape');
+	await expect(compared(page)).toHaveCount(0);
+	await expect(card).toBeVisible();
+	await expect(page.locator('.frame')).not.toHaveAttribute('inert', '');
 	await card.getByRole('button', { name: 'Preview' }).click();
-	await expect(preview).not.toBeAttached();
-	await card.getByRole('button', { name: 'Preview' }).click();
-	await expect(preview.locator('canvas')).toBeVisible();
+	await expect(compared(page).getByRole('listitem', { name: 'added' })).toBeVisible();
+	await compared(page).getByRole('radio', { name: 'Side by side' }).click();
+	await expect(sideOf(page, 'With this edit kept').locator('canvas')).toBeVisible();
 	expect(asked).toEqual(['POST']);
+	// the backdrop closes it too
+	await page.mouse.click(8, 8);
+	await expect(compared(page)).toHaveCount(0);
+	await expect(card).toBeVisible();
 
-	// one card at the new width, its × at its right edge, never past the page's
-	const [wide, close, sheet] = [(await card.boundingBox())!, (await card.getByRole('button', { name: 'Close' }).boundingBox())!, (await page.locator('.page[data-page="1"]').boundingBox())!];
-	expect(wide.x + wide.width).toBeLessThanOrEqual(sheet.x + sheet.width);
-	expect(wide.x + wide.width - (close.x + close.width)).toBeLessThan(16);
-
-	// the stale one cannot be previewed, and says so
+	// the stale one opens on its source, says on the other view why it cannot be shown as it would print, and cannot be kept
 	await page.keyboard.press('Escape');
 	const tick = (await page.locator('.mark.stale').boundingBox())!;
 	await page.mouse.click(tick.x + tick.width / 2, tick.y + tick.height / 2);
-	await expect(page.locator('.card[data-record="s-bbbbbbbb"]')).toContainText('it cannot be kept or previewed');
-	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button', { name: 'Preview' })).toHaveCount(0);
+	const gone = page.locator('.card[data-record="s-bbbbbbbb"]');
+	await expect(gone).toContainText('it cannot be kept.');
+	await gone.getByRole('button', { name: 'Preview' }).click();
+	await expect(compared(page).getByRole('listitem', { name: 'added' })).toHaveText('+above');
+	await expect(gone).toBeHidden(); // under the window, which holds its acts
+	await compared(page).getByRole('radio', { name: 'Side by side' }).click();
+	await expect(compared(page)).toContainText('Its words have changed since it was filed, so it cannot be shown as it would print.');
+	await expect(compared(page).locator('canvas')).toHaveCount(0);
+	await expect(compared(page).getByRole('button', { name: 'Keep' })).toHaveCount(0);
+	await expect(compared(page).getByRole('button', { name: 'Discard' })).toBeVisible();
 	expect(errors).toEqual([]);
+});
+
+test('Keep from the window keeps the suggestion and closes it, the card saying so with Undo; a refusal is said in the window', async ({ page }) => {
+	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
+	await reviewing(page);
+	const sent: object[] = [];
+	let refuse = true;
+	await page.route('**/api/keep', (route: Route) => {
+		sent.push(route.request().postDataJSON() as object);
+		return refuse ? route.fulfill({ status: 409, json: { error: 'stale', message: 'Its old text no longer stands once at its place.' } }) : route.fulfill({ json: { act: 'k-aaaaaaaa' } });
+	});
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/');
+	const mark = (await page.locator('.page[data-page="1"] .mark.suggestion').boundingBox())!;
+	await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
+	await card.getByRole('button', { name: 'Preview' }).click();
+	await compared(page).getByRole('button', { name: 'Keep' }).click();
+	await expect(compared(page).getByRole('alert')).toHaveText('Its old text no longer stands once at its place.');
+	refuse = false;
+	await compared(page).getByRole('button', { name: 'Keep' }).click();
+	await expect(compared(page)).toHaveCount(0);
+	await expect(card).toContainText('Kept in the source.');
+	await expect(card.getByRole('button', { name: 'Undo' })).toBeVisible();
+	expect(sent).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa' }, { document: 'draft.tex', id: 's-aaaaaaaa' }]);
 });
 
 /** A proof of 42 lines filling the first page, one box to a line, and a suggestion on it long enough, displays and all, to be taller than the view; and a short one on the second page's line. */
@@ -159,7 +199,7 @@ const short = { ...placed, id: 's-dddddddd', boxes: [[2, 72, 590, 300, 640] as [
 /** Whether box `a` stands wholly inside box `b`, to half a pixel. */
 const within = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.width <= b.x + b.width + 0.5 && a.y + a.height <= b.y + b.height + 0.5;
 
-test('a card is as tall as what it holds: on a long proof its text keeps several lines and its buttons stay in view at every place, a reply box or a preview stays inside it, and a short card stands clear of its words', async ({ page }) => {
+test('a card is as tall as what it holds: on a long proof its text keeps several lines and its buttons stay in view at every place, a reply box stays inside it, and a short card stands clear of its words', async ({ page }) => {
 	await serve(page, { 1: pdf(['Proof', 'two', 'three']) }, { 1: { block, results: [lemma] } });
 	await reviewing(page, [proof, short], { [proof.id]: [1, 740, 300, 72, 540] });
 	await page.setViewportSize({ width: 1280, height: 800 });
@@ -201,12 +241,9 @@ test('a card is as tall as what it holds: on a long proof its text keeps several
 	await open(-900);
 	await whole();
 
-	// a reply box opened, and then a preview, stay inside the card
+	// a reply box opened stays inside the card
 	await card.getByRole('button', { name: 'Reply', exact: true }).click();
 	await expect(card.getByRole('textbox')).toBeVisible();
-	await whole();
-	await card.getByRole('button', { name: 'Preview', exact: true }).click();
-	await expect(card.getByRole('figure', { name: 'how it prints' }).locator('canvas')).toBeVisible();
 	await whole();
 
 	// a short card on a line of the next page stands clear of its words
@@ -223,6 +260,50 @@ test('a card is as tall as what it holds: on a long proof its text keeps several
 	await small.getByRole('button', { name: 'Reply', exact: true }).click();
 	await expect(small.getByRole('textbox')).toBeVisible();
 	await expect.poll(clear).toBe(true);
+});
+
+test('a long suggestion heavy in displays reads side by side, on every page each side prints it on, the two scrolling together, and as a diff of its source', async ({ page }) => {
+	await serve(page, { 1: pdf(['Proof', 'two', 'three']) }, { 1: { block, results: [lemma] } });
+	await reviewing(page, [proof, short], { [proof.id]: [1, 740, 72, 72, 540] }, { [proof.id]: [[1, 740, 72], [2, 720, 400]] });
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/');
+	const marks = page.locator(`.mark[data-record="${proof.id}"]`);
+	await expect(marks).toHaveCount(42);
+	const at = (await marks.nth(20).boundingBox())!;
+	await page.mouse.click(at.x + 4, at.y + at.height / 2);
+	await page.locator(`.card[data-record="${proof.id}"]`).getByRole('button', { name: 'Preview' }).click();
+	const [now, kept] = [sideOf(page, 'As the paper prints it now').locator('canvas'), sideOf(page, 'With this edit kept').locator('canvas')];
+	await expect(now).toHaveCount(1);
+	await expect(kept).toHaveCount(2);
+	const [a, b] = [(await now.boundingBox())!, (await kept.first().boundingBox())!];
+	expect(a.width).toBeCloseTo(b.width, 0);
+	// the whole first page's text block, at the scale the second page's crop shares
+	expect(a.height / a.width).toBeCloseTo((720 - 72 + 28) / (468 + 12), 2);
+	expect((await kept.nth(1).boundingBox())!.width).toBeCloseTo(b.width, 0);
+	// the old words inked red on the paper's side
+	const inked = await now.evaluate((c: HTMLCanvasElement) => {
+		const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+		for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) return true;
+		return false;
+	});
+	expect(inked).toBe(true);
+	// one scroll moves both sides alike
+	const body = compared(page).locator('.body');
+	await body.evaluate((el) => (el.scrollTop = 300));
+	const [a2, b2] = [(await now.boundingBox())!, (await kept.first().boundingBox())!];
+	expect(a.y - a2.y).toBeCloseTo(300, 0);
+	expect(b.y - b2.y).toBeCloseTo(300, 0);
+	// as a diff: one line removed and one added, each change marked on it
+	await compared(page).getByRole('radio', { name: 'Source' }).click();
+	const removed = compared(page).getByRole('listitem', { name: 'removed' });
+	const added = compared(page).getByRole('listitem', { name: 'added' });
+	await expect(removed).toHaveCount(1);
+	await expect(added).toHaveCount(1);
+	await expect(removed.locator('mark')).toHaveText(Array.from({ length: 8 }, () => ['quasicoherent', 'surjective']).flat());
+	await expect(added.locator('mark')).toHaveText(Array.from({ length: 8 }, () => ['coherent', 'onto']).flat());
+	await expect(added).toContainText('\\[ A^\\chi_\\bullet = [A_0 \\xrightarrow{d_A} A_1] \\]');
+	// its why at the foot, typeset
+	await expect(compared(page).locator('footer')).toContainText('The pullback argument is shorter');
 });
 
 test('a request for the review copy that got no answer is asked again at the next press, by the bar and by Preview', async ({ page }) => {
@@ -254,7 +335,7 @@ test('a request for the review copy that got no answer is asked again at the nex
 	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
 	await expect.poll(() => asked.length).toBe(3);
 	await card.getByRole('button', { name: 'Preview' }).click();
-	await expect(card.getByRole('figure', { name: 'how it prints' }).locator('canvas')).toBeVisible();
+	await expect(sideOf(page, 'With this edit kept').locator('canvas')).toBeVisible();
 	expect(asked).toEqual(['POST', 'POST', 'POST', 'POST']);
 });
 

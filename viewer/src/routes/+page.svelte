@@ -1,5 +1,5 @@
 <script lang="ts">
-	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the readers of what is open, kept at their places while another view shows, as the Library keeps its tabs once shown; Review lists what waits for the person; the Web says what it will hold. ⌘K goes to a result in Docs; what is open there is kept for the quilt and told to the server, which compiles those documents alone; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window stands over the frame, which takes nothing while it is open. A file dropped where nothing takes it is ignored, so the browser never leaves the page for it.
+	// loom's viewer: the column (the quilt's name, the four views, Docs' file tree, the dot) beside the view on screen. Docs holds the readers of what is open, kept at their places while another view shows, as the Library keeps its tabs once shown; Review lists what waits for the person; the Web says what it will hold. ⌘K goes to a result in Docs; what is open there is kept for the quilt and told to the server, which compiles those documents alone; the leader (Ctrl-l unless changed in Settings) then one key runs a command, and the list of those keys shows a moment after the leader, as Doom Emacs's which-key does. The person's own settings are read before the frame is drawn, so it draws once in their theme and at their zoom, and again whenever their file changes; Settings' window, and a suggestion's comparison, stand over the frame, which takes nothing while one is open. A file dropped where nothing takes it is ignored, so the browser never leaves the page for it.
 	import '$lib/theme.css';
 	import { onMount, untrack } from 'svelte';
 	import { follow, listing as listFiles, type Listing, type State } from '$lib/api';
@@ -180,7 +180,7 @@
 <svelte:window ondragover={refuse} ondrop={refuse} onkeydown={keydown} onpointerdown={() => leading && lead(false)} onresize={() => (ui.narrow = narrowAt(window.innerWidth))} />
 
 {#if mine.loaded}
-<div class="frame" inert={ui.settings}>
+<div class="frame" inert={ui.settings || ui.comparing}>
 	<Column {listing} {connected} />
 	<main>
 		<div class="docs" class:away inert={!!away}>

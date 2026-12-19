@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The reader of one of Docs' tabs (`tab`), under the strip that holds them (`Docs`): a document as its PDF, followed as `loom serve` compiles it, or another file of the quilt, a PDF in the same reader, as is a work of the library (`tab.work`), a Markdown or Org file as its page, an image as itself, and a `.tex` file that is no document's, or a file of any other kind, as its source. A document's reader, once shown, stays laid out while another tab is on screen (`on`), so it keeps its place and its marks without being drawn again. Of two on screen side by side, the one in the pane in use (`used`) answers the leader, Escape and a link's goal, and says where the person reads; a card held and a box being written in stay in the other. A new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and a document deleted, renamed or no longer beginning one says so over that PDF. It goes to a result ⌘K or a note's link names, its outline flashing (`ui.goal`). No result is outlined at rest: its outline shows only then and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. A Markdown or Org file takes them too, on its page and its source, kept as the file's own text: its page is marked as a PDF of one page whose points are pixels, each mark placed by what the page says of where its words come from (`passages.ts`), over the page and never in it, so nothing filed there draws it again. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed a faint ○, a confirmation waiting. A result naming no Lean has the mark of the person's own notes there instead, a small page, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening in a tab of its own, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words show one quiet button at their end (`AtSelection`), whose menu opens the box that files on them, a comment, a suggestion or a new note chosen, or quotes them; on a file's page or source it offers Quote alone, comments and suggestions being a document's. View ▾ hides or shows the marks and the glyphs. The PDF's links are followed by a click or Enter (`pdf.ts`), a link to a file of the quilt opening it as a note's link does. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's preview, cropped at its place. A note's page lists the notes that link to it, and its links to results show them in the paper, the one the person has open where several hold the label, else the one they choose there. The view menu, or the leader's v, switches a document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, or the words selected on a file's page or source with their lines, is told to the server for an agent to ask (`here.ts`).
+	// The reader of one of Docs' tabs (`tab`), under the strip that holds them (`Docs`): a document as its PDF, followed as `loom serve` compiles it, or another file of the quilt, a PDF in the same reader, as is a work of the library (`tab.work`), a Markdown or Org file as its page, an image as itself, and a `.tex` file that is no document's, or a file of any other kind, as its source. A document's reader, once shown, stays laid out while another tab is on screen (`on`), so it keeps its place and its marks without being drawn again. Of two on screen side by side, the one in the pane in use (`used`) answers the leader, Escape and a link's goal, and says where the person reads; a card held and a box being written in stay in the other. A new PDF replaces the old at the same place, a save that did not compile shows TeX's message under the last good PDF, and a document deleted, renamed or no longer beginning one says so over that PDF. It goes to a result ⌘K or a note's link names, its outline flashing (`ui.goal`). No result is outlined at rest: its outline shows only then and while its Lean's card is open. Selected words on the document, in a result, a proof or the prose between them, file a comment or a suggestion, kept as the LaTeX they came from. A Markdown or Org file takes them too, on its page and its source, kept as the file's own text: its page is marked as a PDF of one page whose points are pixels, each mark placed by what the page says of where its words come from (`passages.ts`), over the page and never in it, so nothing filed there draws it again. Nothing stands in a column beside the page: each comment and each pending suggestion marks its words, a stale suggestion a tab beside its statement, and hovering a mark shows its card over the page, by the words and never on them; a click holds it until ×, Escape or a click elsewhere, and the bar's arrows hold each in turn. A glyph by the first line of a result whose \lean names its Lean, in the right margin or else the left, wherever the paper leaves it clear of ink, says how the person's confirmation that the Lean states what it states stands, with Lean's verdict (◐ confirmed while Lean has not accepted its proof, ✓ confirmed and accepted, ↻ stale, ! blocked by a \todo in its statement), and opens the statement beside its Lean the same way, where Confirm is; one not yet confirmed a faint ○, a confirmation waiting. A result naming no Lean has the mark of the person's own notes there instead, a small page, shown where a note links to it and faint while the pointer is over it otherwise, which opens its card the same way: the notes that link to it, each opening in a tab of its own, New note, and, for a result with no label, Add a label, filed as the person's suggestion; a result naming its Lean shows the same at the foot of its Lean's card. Selected words show one quiet button at their end (`AtSelection`), whose menu opens the box that files on them, a comment, a suggestion or a new note chosen, or quotes them; on a file's page or source it offers Quote alone, comments and suggestions being a document's. View ▾ hides or shows the marks and the glyphs. The PDF's links are followed by a click or Enter (`pdf.ts`), a link to a file of the quilt opening it as a note's link does. The bar in the pane's head pages, zooms and fits the PDF on screen, and puts the review copy (the paper compiled once with each pending suggestion in red) in place of the paper at the same place, or beside it where the pane is wide enough; that one copy, asked for once a suggestion's card shows, also gives each suggestion's comparison, opened by its card's Preview over the frame (`Compare`): the passage cropped from the paper beside it cropped from the copy, or its source as a diff. A note's page lists the notes that link to it, and its links to results show them in the paper, the one the person has open where several hold the label, else the one they choose there. The view menu, or the leader's v, switches a document or a note between Rendered (the PDF, the page) and Verbatim (its source) at the same place: a note's by the line each block begins on, the PDF's through SyncTeX, which may show the source of a .tex file the document reads. Where the person reads, the view's edges and any selected words with them, or the words selected on a file's page or source with their lines, is told to the server for an agent to ask (`here.ts`).
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import { onMount, tick, untrack } from 'svelte';
 	import {
@@ -47,7 +47,7 @@
 	import Page from './Page.svelte';
 	import { fileOf } from './links';
 	import type { FileLink, Geometry, PdfPages, Reading } from './pdf';
-	import Preview from './Preview.svelte';
+	import Compare from './Compare.svelte';
 	import ReaderBar from './ReaderBar.svelte';
 	import RecordCard from './RecordCard.svelte';
 	import ReviewBand, { type Named } from './ReviewBand.svelte';
@@ -72,7 +72,7 @@
 	const DWELL = 80;
 	const NAMED = 300;
 	const GRACE = 300;
-	/** A card's widest, in pixels, as rendered text's width in Settings sets it; one showing its preview, or a result's Lean beside its statement, widens to the text block at the page's scale, as far as the view allows. */
+	/** A card's widest, in pixels, as rendered text's width in Settings sets it; a result's Lean beside its statement widens to the text block at the page's scale, as far as the view allows. */
 	const CARD = $derived(CARDS[mine.settings.appearance.width]);
 	/** Characters of a suggestion past which its card takes the text block's width. */
 	const LONG = 400;
@@ -124,7 +124,8 @@
 	let leaving: ReturnType<typeof setTimeout> | undefined;
 	/** A record acted on from its card while the card stays: what was done, the record as it was, its marks then, which place the card, and the PDF it was done on (`on`); none of these is drawn on the page, so an undone Keep shows nothing until the compile after it, or a note's page drawn after it, places it again. */
 	let decided = $state.raw(new Map<string, { done: Done; comment?: Comment; suggestion?: Suggestion; marks: Mark[]; on: number | null; closing?: Reply }>());
-	let previewing = $state<string | null>(null);
+	/** The suggestion compared in a window over the frame, opened by its card's Preview. */
+	let comparing = $state<string | null>(null);
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
 	let confirmRefused = $state<string | null>(null);
@@ -632,7 +633,7 @@
 		cardAt = id ? untrack(() => place(id, cardAt?.height ?? 120)) : null;
 	});
 
-	/** The card's height, first known, places it; changed after that (an act, a preview, a reply box, a thread), the card keeps its top while it still fits the view there, so nothing moves under the pointer, a record's card above its words its foot, so it stays clear of them, and is placed again where neither fits. */
+	/** The card's height, first known, places it; changed after that (an act, a reply box, a thread), the card keeps its top while it still fits the view there, so nothing moves under the pointer, a record's card above its words its foot, so it stays clear of them, and is placed again where neither fits. */
 	function measured(px: number): void {
 		if (!px || !cardAt || px === cardAt.height) return;
 		const top = cardAt.up && !cardAt.id.startsWith('lean:') ? cardAt.top + cardAt.height - px : cardAt.top;
@@ -641,16 +642,16 @@
 		cardAt = again ? { ...again, settled: true } : { ...cardAt, top, height: px, settled: true };
 	}
 
-	/** The card's width: its own, or, previewing or a result's Lean beside its statement, the text block at the page's scale, as far as the view lets it grow. */
+	/** The card's width: its own, or, a result's Lean beside its statement, the text block at the page's scale, as far as the view lets it grow. */
 	const cardWidth = $derived.by(() => {
 		if (!cardAt) return CARD;
 		const base = cardBase;
 		const block = outlined?.block;
 		const lean = cardAt.id.startsWith('lean:') && !!recs?.confirmations?.some((x) => `lean:${x.result}` === cardAt?.id);
-		return (previewing === cardAt.id || lean) && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
+		return lean && block && geometry ? Math.max(base, Math.min(cardAt.room, (block.width + 12) * geometry.scale + 22)) : base;
 	});
 
-	/** The card's width before a preview widens it: its own, or, for a suggestion longer than LONG characters, the text block's at the page's scale (1.6 cards where unknown), as far as the view lets it grow. */
+	/** The card's width before a Lean beside its statement widens it: its own, or, for a suggestion longer than LONG characters, the text block's at the page's scale (1.6 cards where unknown), as far as the view lets it grow. */
 	const cardBase = $derived.by(() => {
 		if (!cardAt) return CARD;
 		const s = card?.suggestion;
@@ -660,7 +661,7 @@
 		return Math.min(Math.max(CARD, wide), cardAt.room);
 	});
 
-	// a suggestion's card asks for the review copy its preview crops, so a press of Preview compiles nothing
+	// a suggestion's card asks for the review copy its comparison crops, so a press of Preview compiles nothing
 	$effect(() => {
 		if (tab.document && card?.suggestion?.state === 'placed' && !card.done && connected) untrack(() => void ensureCopy());
 	});
@@ -942,8 +943,18 @@
 		if (!done) await refresh();
 		decided = next;
 		if (done) await refresh();
-		if (previewing === id) previewing = null;
 	}
+
+	/** Do an act from the window comparing suggestion `id`, which closes once it is done and says why where it is refused. */
+	async function fromCompare(path: string, done: Done | null): Promise<void> {
+		const id = comparing;
+		if (!id) return;
+		await act(id, path, done);
+		if (comparing === id && !refusals[id]) comparing = null;
+	}
+
+	/** The suggestion compared, while it is pending or stale. */
+	const compared = $derived(comparing ? (recs?.suggestions.find((s) => s.id === comparing && (s.state === 'placed' || s.state === 'stale')) ?? null) : null);
 
 	/** Reply in record `id`'s thread from its card, as the reply `key`, reopening the comment in the same act where an agent resolved it under the person; the reply as filed, null where refused. */
 	async function reply(id: string, body: string, key: string): Promise<Reply | null> {
@@ -1056,7 +1067,7 @@
 		ui.goal = { document, label };
 	}
 
-	/** A held card's place as its style, with the width it had before a preview widened it (`--base`), which all but the preview keep, so its buttons do not move, and its tallest (`--tall`). */
+	/** A held card's place as its style, with the width it had before a Lean beside its statement widened it (`--base`), which all but that keep, so its buttons do not move, and its tallest (`--tall`). */
 	function placed(at: { left: number; top: number; tall: number }, width: number, base: number): string {
 		return `left:${at.left}px; top:${at.top}px; width:${width}px; --base:${base}px; --tall:${at.tall}px`;
 	}
@@ -1064,7 +1075,7 @@
 	/** Whether a press at `t` is elsewhere than the pages, the reader's bar, the other pane and a hover card, so lets a held card go; one on the pages is the click's to judge. */
 	function away(t: Element): boolean {
 		const pane = t.closest?.('[data-tab]');
-		return !scroller.contains(t) && !(pane && pane !== root) && !t.closest?.('[role="toolbar"], .hovercard');
+		return !scroller.contains(t) && !(pane && pane !== root) && !t.closest?.('[role="toolbar"], .hovercard, .compare');
 	}
 
 	/** Close the card on screen, forgetting what was done on it. */
@@ -1075,7 +1086,7 @@
 			next.delete(id);
 			decided = next;
 		}
-		held = hovered = previewing = null;
+		held = hovered = comparing = null;
 	}
 
 	/** The reader on screen, the paper or the PDF over it, and where it is; `reading` changes only when another reader is on screen, or none. */
@@ -1124,7 +1135,7 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (e.key !== 'Escape' || !used) return;
+		if (e.key !== 'Escape' || !used || comparing) return;
 		composing = offered = quoting = choosing = null;
 		close();
 	}}
@@ -1135,6 +1146,7 @@
 {#snippet standing()}
 	<div
 		class="cards"
+		class:comparing={!!comparing}
 		bind:this={overlay}
 		role="presentation"
 		onpointerdown={(e) => {
@@ -1198,7 +1210,6 @@
 					closing={card.closing}
 					busy={busy === id}
 					refused={refusals[id] || null}
-					previewing={previewing === id}
 					{style}
 					place={cardAt.up ? 'above' : 'below'}
 					onheight={measured}
@@ -1214,17 +1225,13 @@
 					onunreply={(key) => unreply(id, key)}
 					{note}
 					onpreview={() => {
-						previewing = previewing === id ? null : id;
-						if (previewing) void ensureCopy();
+						comparing = id;
+						if (card.suggestion?.state === 'placed') void ensureCopy();
 					}}
 					onclose={close}
 					onpointerenter={stay}
 					onpointerleave={leave}
-				>
-					{#snippet preview()}
-						<Preview {id} copy={copy && copy.said.basis === doc?.review ? copy : null} busy={copying} failed={failed && failed.basis === doc?.review ? failed.message : null} block={outlined?.block ?? null} scale={geometry?.scale ?? 1} />
-					{/snippet}
-				</RecordCard>
+				/>
 			{/if}
 		{/if}
 		{#if composing}
@@ -1374,6 +1381,24 @@
 			{#if broken.file}<h2>{stoppedAt(broken.file, broken.line)}</h2>{/if}
 			<pre>{broken.message}</pre>
 		</section>
+	{/if}
+	{#if compared}
+		<Compare
+			suggestion={compared}
+			printed={results.find((r) => r.id === compared.result)?.printed ?? ''}
+			paper={() => pages?.pdf() ?? null}
+			version={shown}
+			copy={copy && copy.said.basis === doc?.review ? copy : null}
+			busy={copying}
+			failed={failed && failed.basis === doc?.review ? failed.message : null}
+			block={outlined?.block ?? null}
+			acting={busy === compared.id}
+			refused={refusals[compared.id] || null}
+			onkeep={() => fromCompare('/api/keep', 'kept')}
+			ondiscard={() => fromCompare('/api/discard', 'discarded')}
+			onredo={() => fromCompare('/api/redo', null)}
+			onclose={() => (comparing = null)}
+		/>
 	{/if}
 </div>
 
@@ -1647,6 +1672,10 @@
 		width: 100%;
 		height: 0;
 		z-index: 3;
+	}
+	/* the card stays laid out under the window comparing its suggestion, which holds its acts meanwhile */
+	.cards.comparing :global(.card) {
+		visibility: hidden;
 	}
 	.picked {
 		position: absolute;

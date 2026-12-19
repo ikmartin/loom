@@ -55,7 +55,7 @@ def shade(k: int) -> tuple[int, int]:
 
 @dataclass
 class Review:
-    """A review copy: its `pdf`, None where no compile made one, with why in `failed`; the suggestions applied in `red` and `unmarked`, in the order they stand, each one left out with a code (Keep's, `overlaps` or `breaks`) and its words, and where each applied one prints (`at`): its page, then the top and bottom of its words and, where its glyphs are found, their left and right edges, in PDF points from the page's lower left."""
+    """A review copy: its `pdf`, None where no compile made one, with why in `failed`; the suggestions applied in `red` and `unmarked`, in the order they stand, each one left out with a code (Keep's, `overlaps` or `breaks`) and its words, and where each applied one prints (`at`): its page, then the top and bottom of its words and, where its glyphs are found, their left and right edges, in PDF points from the page's lower left; and on every page it prints on (`spans`), each page with the top and bottom of its words there."""
 
     pdf: bytes | None
     red: list[str] = field(default_factory=list)
@@ -63,6 +63,7 @@ class Review:
     left: dict[str, tuple[str, str]] = field(default_factory=dict)
     failed: str = ""
     at: dict[str, tuple[float, ...]] = field(default_factory=dict)
+    spans: dict[str, list[tuple[float, float, float]]] = field(default_factory=dict)
 
 
 def folder(main: Build) -> Path:
@@ -161,7 +162,9 @@ def _build(main: Build, budget: int) -> Review:
     made.pdf = copy.pdf.read_bytes()
     made.red = [a.record for a in chosen if a.record not in plain]
     made.unmarked = [a.record for a in chosen if a.record in plain]
-    made.at = _where(copy, made.pdf, {a.record: lines[a.record] for a in chosen}, tints, Path(main.document).parent)
+    made.at, made.spans = _where(
+        copy, made.pdf, {a.record: lines[a.record] for a in chosen}, tints, Path(main.document).parent
+    )
     return made
 
 
@@ -171,11 +174,15 @@ def _where(
     lines: dict[str, tuple[str, int, int]],
     tints: dict[str, tuple[int, int]],
     folder: Path,
-) -> dict[str, tuple[float, ...]]:
-    """Where each new text prints on the copy, by suggestion: the first page holding its glyphs in its shade, and their top, bottom, left and right there; for one without them, the first page SyncTeX sets its lines on and their top and bottom; one found by neither is left out."""
+) -> tuple[dict[str, tuple[float, ...]], dict[str, list[tuple[float, float, float]]]]:
+    """Where each new text prints on the copy, by suggestion: the first page holding its glyphs in its shade, and their top, bottom, left and right there; for one without them, the first page SyncTeX sets its lines on and their top and bottom; one found by neither is left out. Then each page it prints on, with its top and bottom there: a page SyncTeX's lines run across is taken to the text block's edge."""
     shaded = _shaded(pdf)
     report = texreport.read(copy.report)
     out: dict[str, tuple[float, ...]] = {}
+    spans: dict[str, list[tuple[float, float, float]]] = {}
+    # the text block's top and foot, where a page the lines run across is cut
+    head = round(report.block[0] - report.block[3], 1) if report.block else 0.0
+    foot = round(head - report.block[4], 1) if report.block else 0.0
     for record, (rel, first, last) in lines.items():
         found = shaded.get(tints[record])
         if found:
@@ -191,11 +198,23 @@ def _where(
                     max(b[2] for b in on),
                 )
             )
+            spans[record] = [
+                (p, round(max(b[3] for b in bs), 1), round(min(b[1] for b in bs), 1)) for p, bs in sorted(found.items())
+            ]
         elif (got := report.extent(os.path.relpath(rel, folder), first, last)) is not None:
             top, bottom = got
             low = bottom.y if bottom.page == top.page else top.y
             out[record] = (top.page, round(top.y + ASCENT, 1), round(low - DESCENT, 1))
-    return out
+            end = bottom.page if report.block else top.page
+            spans[record] = [
+                (
+                    p,
+                    out[record][1] if p == top.page else head,
+                    round(bottom.y - DESCENT, 1) if p == bottom.page else foot,
+                )
+                for p in range(top.page, end + 1)
+            ]
+    return out, spans
 
 
 def _shaded(pdf: bytes) -> dict[tuple[int, int], dict[int, list[tuple[float, float, float, float]]]]:

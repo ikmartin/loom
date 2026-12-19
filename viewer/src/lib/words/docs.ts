@@ -1,4 +1,4 @@
-// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF and on notes, the review copy and a suggestion's preview from it, a result's Lean and its confirmation, the person's notes on a result, and ⌘K's box.
+// Docs' words: the file tree, the pane's head, its reader's bar and its view menu, a note's page, the reader's waiting and failed states, comments and suggestions on the PDF and on notes, the review copy and a suggestion compared side by side and as a diff, a result's Lean and its confirmation, the person's notes on a result, and ⌘K's box.
 
 import { MOST, NAME, VALUE, WORDS } from '../run';
 import { settings } from './settings';
@@ -197,20 +197,33 @@ export const docs = {
 			close: 'close this tab'
 		}
 	},
-	/** A suggestion's preview on its card: how it prints, cropped from the review copy. */
+	/** A suggestion's Preview, on its card, and the window it opens over the frame: the passage as the paper prints it now beside how the review copy prints it with the edit kept, or the edit's source as a diff; what each side says where it has nothing to show. */
 	preview: {
 		show: 'Preview',
-		hint: 'Show how this edit prints, cropped from the review copy: the paper compiled once with every pending suggestion in red.',
-		label: 'how it prints',
+		hint: 'Compare this edit in a larger window: the passage as the paper prints it now beside how it prints with the edit kept, or its source as a diff.',
+		label: 'the suggestion compared',
+		views: {
+			pdf: ['Side by side', 'The passage as the paper prints it now, beside how it prints with this edit kept, cropped from the review copy.'],
+			source: ['Source', 'The LaTeX this edit takes out and puts in, line by line as git shows a diff, the changed words marked.']
+		} as Record<string, readonly [string, string]>,
+		viewsLabel: 'how to compare',
+		now: 'As the paper prints it now',
+		kept: 'With this edit kept',
+		on: (printed: string) => (printed ? `on ${printed}` : ''),
+		removed: 'removed',
+		added: 'added',
+		skipped: (n: number) => `${n} unchanged ${n === 1 ? 'line' : 'lines'}`,
 		compiling: 'Compiling the review copy…',
-		failed: (message: string) => `No preview: ${message}`,
+		failed: (message: string) => `The review copy did not compile, so this side cannot be shown: ${message}`,
 		nowhere: 'loom could not find where it prints in the review copy.',
 		unmarked: 'Applied without red: marking it would change how it reads.',
+		gone: 'Its words are not on this PDF.',
+		stale: 'Its words have changed since it was filed, so it cannot be shown as it would print. Source shows the edit as it was filed.',
 		left: (why: string, message: string) =>
 			({
-				overlaps: 'No preview: its words overlap another suggestion’s, which the review copy shows instead.',
-				breaks: `No preview: its new text breaks the compile (${message.split('\n')[0]}).`
-			})[why] ?? `No preview: ${message}`
+				overlaps: 'Its words overlap another suggestion’s, which the review copy shows instead.',
+				breaks: `Its new text breaks the compile (${message.split('\n')[0]}).`
+			})[why] ?? message
 	},
 	/** A file shown as its source: how much of one too long to show whole, in bytes, and the line a link named where it is past that (`past`); and why one is not shown, by the status loom serve answered with. */
 	source: {
@@ -330,8 +343,7 @@ export const docs = {
 		undone: 'Undone. It stands here again once the source compiles.',
 		undoneNote: 'Undone. It stands here again once the page is drawn.',
 		kept: 'Kept in the source.',
-		stale: 'Its words have changed since; it cannot be kept or previewed.',
-		staleNote: 'Its words have changed since; it cannot be kept.',
+		stale: 'Its words have changed since; it cannot be kept.',
 		/** A stale suggestion's card: the button that leaves an agent the task of filing it again, what the card says once it has, one whose new text already stands, and Discard. */
 		redo: 'Leave for an agent to redo',
 		redoHint: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”; its new edit then takes this one’s place.',
