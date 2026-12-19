@@ -280,6 +280,14 @@ test('a long suggestion heavy in displays reads side by side, on every page each
 	// the whole first page's text block, at the scale the second page's crop shares
 	expect(a.height / a.width).toBeCloseTo((720 - 72 + 28) / (468 + 12), 2);
 	expect((await kept.nth(1).boundingBox())!.width).toBeCloseTo(b.width, 0);
+	// the old words inked red on the paper's side, the copy's red turned green on its own
+	const inked = await now.evaluate((c: HTMLCanvasElement) => {
+		const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+		for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) return true;
+		return false;
+	});
+	expect(inked).toBe(true);
+	await expect(kept.first()).toHaveCSS('filter', 'hue-rotate(120deg)');
 	// one scroll moves both sides alike
 	const body = compared(page).locator('.body');
 	await body.evaluate((el) => (el.scrollTop = 300));

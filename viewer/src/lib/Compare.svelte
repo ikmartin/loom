@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	// A suggestion compared, in a window over the frame as Settings opens its own, which takes nothing while it is open: side by side, the passage as the paper prints it now, edged red, beside how the review copy prints it with the edit kept, edged green, each cropped across the text block at one width and scale on every page its words print on, the two scrolling together; or its source as git shows a diff (`sourcediff.ts`). Its why, Keep and Discard (or, stale, Leave for an agent to redo and Discard) stand at its foot; Escape, the backdrop or × closes it. A side with nothing to show says why: the copy compiling or failed, the suggestion left out of it, its words gone (stale).
+	// A suggestion compared, in a window over the frame as Settings opens its own, which takes nothing while it is open: side by side, the passage as the paper prints it now, edged red and its old words inked red, beside how the review copy prints it with the edit kept, edged green and its new words, red in the copy, turned green (`theme.css`), each cropped across the text block at one width and scale on every page its words print on, the two scrolling together; or its source as git shows a diff (`sourcediff.ts`). Its why, Keep and Discard (or, stale, Leave for an agent to redo and Discard) stand at its foot; Escape, the backdrop or × closes it. A side with nothing to show says why: the copy compiling or failed, the suggestion left out of it, its words gone (stale).
 	import { onMount } from 'svelte';
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import type { Block, Reviewed, Suggestion } from './api';
@@ -27,6 +27,8 @@
 	/** The most pixels to a point a crop is drawn at, however wide the window; pixels between the two sides. */
 	const LARGEST = 2.2;
 	const GAP = 20;
+	/** The red the old words are inked in on the paper's side; the review copy inks the new words red, which its side shows green. */
+	const INK = 'rgb(196 32 32)';
 	/** Pixels of a side's coloured edge, beside its crops. */
 	const EDGE = 3;
 
@@ -97,7 +99,7 @@
 	let keptBand = $state<HTMLDivElement>();
 	let drawn = $state({ now: false, kept: false });
 
-	/** Draw `spans` of `doc` into `el`, one crop to a page across the text block, `px` wide; what stops it. */
+	/** Draw `spans` of `doc` into `el`, one crop to a page across the text block, `px` wide, its context above and below fading out; on the paper's side, the old words' ink turned red; what stops it. */
 	function draw(el: HTMLElement | undefined, doc: Promise<PDFDocumentProxy> | null | undefined, spans: Span[], px: number, side: 'now' | 'kept'): (() => void) | void {
 		if (!el || !doc || !block || !spans.length || px <= 0) return;
 		const b = block;
@@ -107,7 +109,18 @@
 		const scale = Math.min(LARGEST, (px - EDGE) / across);
 		let gone = false;
 		void doc
-			.then((pdf) => Promise.all(spans.map(([page, top, bottom]) => crop(pdf, page, { left: b.left - SIDE, right: b.left + b.width + SIDE, top: Math.min(top, head) + CONTEXT, bottom: Math.max(bottom, foot) - CONTEXT }, across * scale))))
+			.then((pdf) =>
+				Promise.all(
+					spans.map(async ([page, top, bottom]) => {
+						const box = { left: b.left - SIDE, right: b.left + b.width + SIDE, top: Math.min(top, head) + CONTEXT, bottom: Math.max(bottom, foot) - CONTEXT };
+						const canvas = await crop(pdf, page, box, across * scale);
+						const fade = CONTEXT * scale;
+						canvas.style.maskImage = `linear-gradient(transparent, black ${fade}px, black calc(100% - ${fade}px), transparent)`;
+						if (side === 'now') redden(canvas, page, box, scale);
+						return canvas;
+					})
+				)
+			)
 			.then((canvases) => {
 				if (gone) return;
 				el.replaceChildren(...canvases);
@@ -117,6 +130,17 @@
 		return () => {
 			gone = true;
 		};
+	}
+
+	/** Turn the ink of the old words on `page` red where `canvas` holds `box` at `scale`: a red laid over them that only darkens what is lighter than it, so the page stays white. */
+	function redden(canvas: HTMLCanvasElement, page: number, box: { left: number; top: number }, scale: number): void {
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return;
+		const k = scale * (window.devicePixelRatio || 1);
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.globalCompositeOperation = 'lighten';
+		ctx.fillStyle = INK;
+		for (const [p, left, bottom, right, top] of suggestion.boxes) if (p === page) ctx.fillRect((left - box.left - 1) * k, (box.top - top - 1) * k, (right - left + 2) * k, (top - bottom + 2) * k);
 	}
 
 	$effect(() => {
@@ -215,16 +239,18 @@
 		z-index: 84;
 		background: rgb(0 0 0 / 18%);
 	}
+	/* as tall as what it shows, its top kept where it stands as the view changes, so switching views moves only its foot */
 	.win {
+		--top: max(var(--gap), 5dvh);
 		position: fixed;
-		top: 50%;
+		top: var(--top);
 		left: 50%;
 		z-index: 85;
-		transform: translate(-50%, -50%);
+		transform: translateX(-50%);
 		display: flex;
 		flex-direction: column;
 		width: min(1280px, calc(100vw - 2 * var(--gap)));
-		height: min(900px, calc(100dvh - 2 * var(--gap)));
+		max-height: calc(100dvh - 2 * var(--top));
 		color: var(--ink);
 		background: var(--sheet);
 		border: 1px solid var(--rule);
@@ -288,7 +314,7 @@
 	}
 	/* one scroll for both sides, so they move together */
 	.body {
-		flex: 1;
+		flex: 1 1 auto;
 		min-height: 0;
 		overflow: auto;
 		padding: 0 18px 18px;

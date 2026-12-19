@@ -407,6 +407,16 @@ button.tab:focus-visible {
 :root[data-pages='dark'] .compare canvas {
 	filter: invert(0.87) hue-rotate(180deg);
 }
+/* a suggestion compared (`Compare`): the review copy's red turned green on the side that shows it kept, the paper's ground under the crops' faded edges */
+.compare .kept canvas {
+	filter: hue-rotate(120deg);
+}
+:root[data-pages='dark'] .compare .kept canvas {
+	filter: invert(0.87) hue-rotate(300deg);
+}
+:root[data-pages='dark'] .compare .band {
+	background: rgb(33 33 33);
+}
 /* the marks over a dark page: lightened onto it rather than multiplied into it, which on a dark page would sink them, in the same hues made to read there; a comment's words keep their light ink on a yellow wash */
 :root[data-pages='dark'] .reader,
 :root[data-dark] .reader.text {
