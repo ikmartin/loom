@@ -24,6 +24,8 @@ NODES = ROOT / "nodes"
 DOCUMENTS = ROOT / "documents"
 #: The library's log, quilt-relative: `wrote` (nodes written, by hash), `removed` (a work taken out, by its id), `digested` and `fetched` (a work's), `set-aside` and `set-aside-taken-back` (a found PDF Not this set aside for a work, and Decided taking that back), one JSON line each.
 LOG = ROOT / "log.jsonl"
+#: The works agents propose and the person's decisions on them (`proposals`).
+PROPOSALS = ROOT / "proposals.jsonl"
 #: The prefix of the library's ids where the quilt names none: `[library] prefix` in `quilt.toml`.
 PREFIX = "q"
 _DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -89,11 +91,11 @@ def prefix(quilt: Path) -> str:
     return str(quiltfile.read(quilt).settings["library"]["prefix"]) or PREFIX
 
 
-def events(quilt: Path) -> list[dict[str, Any]]:
-    """The library's log, each line that reads as a JSON object, in order."""
+def events(quilt: Path, log: Path = LOG) -> list[dict[str, Any]]:
+    """The library's log, or another of its folder, each line that reads as a JSON object, in order."""
     out = []
     with contextlib.suppress(FileNotFoundError):
-        for line in door.lines(quilt / LOG):
+        for line in door.lines(quilt / log):
             with contextlib.suppress(ValueError):
                 if isinstance(e := json.loads(line), dict):
                     out.append(e)
