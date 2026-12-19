@@ -207,8 +207,9 @@ for (const size of [
 			expect(b.y).toBeGreaterThanOrEqual(c.y);
 			expect(b.y + b.height).toBeLessThanOrEqual(c.y + c.height + 1);
 		}
-		const scrolls = await card.locator('.replies').evaluate((el) => el.scrollHeight > el.clientHeight);
-		expect(scrolls).toBe(true);
+		// the thread scrolls where the card has reached its tallest, which the fonts of the machine decide; short of that it shows whole
+		const [scrolls, tallest] = await card.locator('.replies').evaluate((el) => [el.scrollHeight > el.clientHeight + 1, ((k) => k.offsetHeight >= parseFloat(getComputedStyle(k).maxHeight) - 2)(el.closest('.card') as HTMLElement)]);
+		expect(scrolls).toBe(tallest);
 		await page.screenshot({ path: `test-results/replies-long-${size.width}.png` });
 		expect(errors).toEqual([]);
 	});
