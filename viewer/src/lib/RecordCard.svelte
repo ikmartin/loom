@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. On a Markdown or Org file (`note`) there is no Preview. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`), the thread alone scrolling where the card meets its height (`--tall`), so its head and acts stay in view. The preview opens under the acts, so they stay where they are; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
+	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept or previewed and offering to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. On a Markdown or Org file (`note`) there is no Preview. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`). Past its tallest (`--tall`) its text, preview and thread scroll, so its head, acts and reply field stay in view and nothing shows outside it. The preview opens under the acts; a preview wider than the card scrolls inside it, the card's head spanning it and its acts staying where they stood. Each button's hover card says what it does; × closes the card.
 	import type { Snippet } from 'svelte';
 	import type { Comment, Reply, Suggestion } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
@@ -121,12 +121,14 @@
 {#if comment}
 	<div class="card comment" role="dialog" tabindex="-1" aria-label={words.opened} data-record={comment.id} {style} bind:clientHeight={height} onpointerenter={enter} onpointerleave={leave}>
 		{@render head('comment', comment.variant, words.by(who(comment.by, comment.name, comment.called, comment.client), comment.time))}
-		{#if comment.body}<p><Tex tex={comment.body} /></p>{/if}
-		{#if comment.agents && !done}<p class="agents">{words.forAgents}</p>{/if}
-		{#if comment.quote && comment.quote !== comment.now}
-			<p class="was"><span class="label">{words.originally}</span> <Tex tex={comment.quote} /></p>
-		{/if}
-		{#if refused}<p class="refused">{refused}</p>{/if}
+		<div class="scroll">
+			{#if comment.body}<p><Tex tex={comment.body} /></p>{/if}
+			{#if comment.agents && !done}<p class="agents">{words.forAgents}</p>{/if}
+			{#if comment.quote && comment.quote !== comment.now}
+				<p class="was"><span class="label">{words.originally}</span> <Tex tex={comment.quote} /></p>
+			{/if}
+			{#if refused}<p class="refused">{refused}</p>{/if}
+		</div>
 		<div class="actions">
 			{#if done && done !== 'closed'}<span class="said">{done === 'deleted' ? words.deleted : words.resolved}</span>{:else}<span class="lead">{@render reply(comment.id)}</span>{/if}
 			{@render slot([words.resolve, words.reopen], done === 'resolved' || done === 'closed' ? [words.reopen, comment.agents ? words.reopenMineHint : words.reopenHint, onreopen] : done ? null : [words.resolve, words.resolveHint, onresolve])}
@@ -199,16 +201,18 @@
 		display: flex;
 		gap: var(--gap-hair, 2px);
 	}
-	/* capped by the room the page gives it, where only the thread gives way and scrolls */
+	/* as tall as what it holds up to its tallest, past which its text, preview and thread give way, each in proportion, and scroll; its head, acts and reply field never do, and nothing shows outside it */
 	.card {
 		display: flex;
 		flex-direction: column;
 		max-height: var(--tall, none);
+		overflow: clip;
 	}
 	.card > :global(*) {
 		flex: none;
 	}
 	.card > .scroll,
+	.card > :global(.preview),
 	.card > :global(.replies) {
 		flex: 0 1 auto;
 		min-height: 0;
