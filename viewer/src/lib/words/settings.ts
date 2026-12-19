@@ -34,7 +34,7 @@ export const settings = {
 		library: { name: 'Library', hint: 'Whether loom may ask arXiv and doi.org about a work, whether the quilt’s HTML files may use the internet, and the folder where it looks for your PDFs.' },
 		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
 		documents: { name: 'Documents', hint: 'The file this quilt opens on, and the TeX engine its documents compile with.' },
-		agents: { name: 'Agents', hint: 'Which agents start with loom’s orientation, where agents may not write in this quilt, and how each agent is held to it.' },
+		agents: { name: 'Agents', hint: 'Which agents’ apps loom writes for, which agents start with loom’s orientation, where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
 	/** Library's switches for arXiv and for doi.org. */
@@ -161,6 +161,21 @@ export const settings = {
 		toggle: (role: string) => `${role} starts with loom’s orientation`,
 		toggleHint: (on: boolean, was: string, now: string) => `This role starts ${on ? 'with the page' : 'without the page'}. Click to change that: loom ${!was ? `adds the line ${now}` : !now ? `takes out the line ${was}` : `changes the line ${was} to ${now}`}.`
 	},
+	/** Which agents' apps loom writes its files for, each with what it writes, and what of the orientation's choice Codex cannot follow. */
+	clients: {
+		name: 'Clients',
+		what: 'The agents’ apps loom writes its orientation, its modes and where agents may not write for. Switching one off takes back what loom wrote for it, but for a file of it you edited.',
+		claude: ['Claude Code', 'Loom writes `.claude/rules/loom.md`, the skills in `.claude/skills/` and its denies in `.claude/settings.json`.'],
+		codex: ['Codex', 'Loom writes the skills in `.agents/skills/`, a few lines between its marks in `AGENTS.md`, and a permission profile in `.codex/config.toml`, which Codex reads only once you trust this quilt’s folder.'],
+		toggle: (name: string) => `Loom writes files for ${name}`,
+		toggleHint: (name: string, on: boolean) => (on ? `Loom writes ${name}’s files. Click to take back what it wrote.` : `Loom writes nothing for ${name}. Click to have it write them.`),
+		/** What the orientation's choice does in Codex, which has no rules and no roles. */
+		codexDoes: {
+			every: 'Codex: loom’s lines in `AGENTS.md`, which every Codex session reads, send it to the page, the skill `loom`.',
+			except: 'Codex has no roles to switch off: loom’s lines in `AGENTS.md` reach every Codex session, as with Every agent.',
+			request: 'Codex: no lines in `AGENTS.md`; an agent reads the skill `loom` when its work needs it, or when you type `$loom`.'
+		}
+	},
 	deny: 'Where agents may not write',
 	denyWhat: 'Patterns as in `.gitignore`, from the quilt’s top. Docs’ file tree marks each such file and folder with a slashed AI, and a click on a file’s or folder’s own mark adds or removes it here. An agent may still suggest an edit there.',
 	denyNone: 'Nothing beyond what is always kept from them.',
@@ -174,9 +189,9 @@ export const settings = {
 	alwaysWhat: 'This quilt’s settings and loom’s own records, which no agent writes.',
 	alwaysHint: (path: string) => (path === 'quilt.toml' ? 'The quilt’s settings: only you change them, here.' : 'loom’s own records of comments, suggestions and confirmations: agents add to them only through loom’s commands. Their own working files go in .loom/agents/, which they may write.'),
 	told: 'How agents are held to it',
-	toldWhat: 'Claude Code: loom rewrites its permission file, `.claude/settings.json`, with each change, beside your own rules there. Other agents: loom’s orientation tells them to read this list.',
-	/** Where Claude Code's file could not be written to match. */
-	lags: (why: string) => `Claude Code is not held to this list: ${why}.`,
+	toldWhat: 'Claude Code: loom rewrites its permission file, `.claude/settings.json`, with each change, beside your own rules there; a script it runs is held only with its sandbox on. Codex: loom rewrites its permission profile in `.codex/config.toml`, which its sandbox enforces once you trust this quilt’s folder, and not when Codex is started with `--sandbox` or in full access. Other agents: loom’s orientation tells them to read this list. `loom status` says what holds each.',
+	/** Where a client's file could not be written to match. */
+	lags: (why: string) => `An agent is not held to this list: ${why}.`,
 	/** Variants' page: a card for each kind, each variant's fields, and their hover cards. */
 	variants: {
 		kinds: { comment: 'Comments', suggestion: 'Suggestions' },

@@ -63,6 +63,7 @@ for (const width of [1440, 720]) {
 		const field = window(page).getByRole('textbox', { name: 'A pattern agents may not write' });
 		const add = window(page).getByRole('button', { name: 'Add' });
 		await field.fill('../outside');
+		await add.scrollIntoViewIfNeeded(); // below the Clients and orientation cards, so a click would scroll it first
 		const at = await add.boundingBox();
 		await add.click();
 		await expect(window(page).locator('.why')).toHaveText('../outside names no place in this quilt');

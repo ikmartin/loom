@@ -1,4 +1,4 @@
-// The quilt's own settings, which `loom serve` keeps in `quilt.toml` at its top, shared and committed with it (`/api/quilt`): read when the page opens and again whenever that file changes, from anywhere; each changed here at once and sent to be written, Claude Code's permission file with it. A click on a file's mark in the tree keeps agents out of it or lets them back (`/api/deny`), and the answer's marks stand until the next list of files.
+// The quilt's own settings, which `loom serve` keeps in `quilt.toml` at its top, shared and committed with it (`/api/quilt`): read when the page opens and again whenever that file changes, from anywhere; each changed here at once and sent to be written, the ticked clients' permission files with it. A click on a file's mark in the tree keeps agents out of it or lets them back (`/api/deny`), and the answer's marks stand until the next list of files.
 
 import { send, type Mark } from './api';
 import type { Variant } from './looks';
@@ -6,9 +6,12 @@ import { settings as words } from './words/settings';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 /** Each table of `quilt.toml`, as `loom.quiltfile.DEFAULTS` holds it, and its variants, in their order there (`loom.quiltfile.VARIANTS` where it names none). */
-export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; agents: { deny: string[]; orientation: Oriented }; variants: Variant[] };
+export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; agents: { deny: string[]; orientation: Oriented; clients: Client[] }; variants: Variant[] };
 /** Who starts with loom's orientation, as `loom.quiltfile.ORIENTED` names each choice. */
 export type Oriented = 'every' | 'except' | 'request';
+/** An agent's app loom writes files for, as `loom.quiltfile.CLIENTS` names each. */
+export type Client = 'claude' | 'codex';
+export const CLIENTS: Client[] = ['claude', 'codex'];
 /** A role of the quilt, a file of `.claude/agents/` (`loom.roles.listed`): whether it starts with the orientation, the line of its file that says so, '' for none, what a click makes that line, one loom wrote for another choice that still stands (`stale`), and whether its tools leave out `Skill` (`mute`); or `why` loom leaves the file alone, with the line of loom's it holds and whether it may opt out (`out`). */
 export type Role = { path: string; name: string; why: string; digest?: string; on?: boolean; line?: string; click?: string; stale?: string; mute?: boolean; out?: boolean };
 type Table = Exclude<keyof QuiltSettings, 'variants'>;
@@ -29,7 +32,7 @@ type Said = {
 	denied?: Record<string, Mark>;
 };
 
-export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, agents: { deny: [], orientation: 'every' }, variants: [] };
+export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, agents: { deny: [], orientation: 'every', clients: ['claude', 'codex'] }, variants: [] };
 
 class Shared {
 	settings = $state<QuiltSettings>(structuredClone(DEFAULTS));
@@ -39,7 +42,7 @@ class Shared {
 	programs = $state<Record<string, Engine>>({});
 	/** What no agent writes, whatever the list says. */
 	always = $state<string[]>(['quilt.toml', '.loom/']);
-	/** Why Claude Code's permission file lags the list; '' where it does not. */
+	/** Why a client's permission file lags the list; '' where none does. */
 	lags = $state('');
 	/** Whether the quilt holds loom's orientation, the files of loom's the person edited that the choice of who gets it does not reach, and the quilt's roles. */
 	placed = $state(true);

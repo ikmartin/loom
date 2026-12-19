@@ -36,7 +36,7 @@ async function stand(page: Page, held: Partial<typeof QUILT>, tick: () => { stat
 test('each of three choices says what it does to an agent, and under two of them each role has a switch that changes one line of its file, shown before and after', async ({ page }) => {
 	const { window, chosen, ticked, pick } = await stand(page, { roles: [odd, { ...reader, mute: true }] }, () => ({ json: { roles: [odd, left] } }));
 	await expect(window.getByRole('radio', { name: 'Every agent', exact: true })).toHaveAttribute('aria-checked', 'true');
-	await expect(window.getByRole('switch')).toHaveCount(0);
+	await expect(window.getByRole('switch', { name: /starts with loom’s orientation$/ })).toHaveCount(0);
 	await pick('Only on request');
 	await expect(window).toContainText('An agent starts with one line about the page, and reads it when its work needs it or you type /loom.');
 	await expect(window).toContainText('run as the main session, not as a helper of another, it starts with the line too');
@@ -45,10 +45,10 @@ test('each of three choices says what it does to an agent, and under two of them
 	await expect(window).toContainText('A role switched off also starts without your CLAUDE.md instructions');
 	await expect(window).toContainText('Run as the main session, not as a helper of another, it gets them all the same.');
 	await expect(window).toContainText('Loom leaves odd.md alone: it sets model twice.');
-	const toggle = window.getByRole('switch');
+	const toggle = window.getByRole('switch', { name: /starts with loom’s orientation$/ });
 	await expect(toggle).toHaveCount(1); // none for the file loom cannot read
 	await expect(toggle).toBeChecked();
-	await expect(window.locator('.set', { has: page.getByRole('switch') })).toHaveText('reader'); // no line, so nothing under its name
+	await expect(window.locator('.set', { has: page.getByRole('switch', { name: /starts with loom’s orientation$/ }) })).toHaveText('reader'); // no line, so nothing under its name
 	await toggle.hover();
 	await expect(page.getByRole('tooltip')).toContainText('loom adds the line omitClaudeMd: true.');
 	await toggle.click();
@@ -60,7 +60,7 @@ test('each of three choices says what it does to an agent, and under two of them
 test('a switch loom refuses says why on its own row and stands as the file does', async ({ page }) => {
 	const { window, pick } = await stand(page, { roles: [reader] }, () => ({ status: 409, json: { error: 'refused', message: 'reader.md changed since it was listed here' } }));
 	await pick('Every agent except those I choose');
-	const toggle = window.getByRole('switch');
+	const toggle = window.getByRole('switch', { name: /starts with loom’s orientation$/ });
 	for (const _ of [1, 2]) {
 		await toggle.click();
 		await expect(window.locator('.what.warn')).toHaveText('reader.md changed since it was listed here');
@@ -76,7 +76,7 @@ test('a quilt without roles says where they come from, and one without the orien
 	const none = await stand(page, { placed: false, roles: [reader] });
 	await none.pick('Only on request');
 	await expect(none.window).toContainText('This quilt does not hold the page yet, so no agent gets it.');
-	await expect(none.window.getByRole('switch')).toHaveCount(0);
+	await expect(none.window.getByRole('switch', { name: /starts with loom’s orientation$/ })).toHaveCount(0);
 });
 
 test('what the choice does not reach is said under it: the files the person edited, a role that opts out or may, a line of loom’s from another choice', async ({ page }) => {
@@ -106,4 +106,29 @@ test('on request, a role whose tools leave out Skill says on its own row that it
 	await window.getByRole('switch', { name: /^reader/ }).click();
 	await expect(window).toContainText('reader.md: had no line about it, now skills: [loom].');
 	await expect(said).toHaveCount(0);
+});
+
+test('Clients has a switch for each agent’s app, both on, and switching Codex off sends the list without it and says how Codex follows the choice', async ({ page }) => {
+	await serve(page, { 1: pdf(['one']) });
+	const sent: object[] = [];
+	let clients = ['claude', 'codex'];
+	await page.route('**/api/quilt', async (route: Route) => {
+		if (route.request().method() === 'POST') {
+			sent.push(route.request().postDataJSON() as object);
+			clients = (sent.at(-1) as { agents: { clients: string[] } }).agents.clients;
+		}
+		await route.fulfill({ json: { ...QUILT, settings: { ...QUILT.settings, agents: { deny: [], orientation: 'except', clients } } } });
+	});
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Settings' }).first().click();
+	const window = page.getByRole('dialog', { name: 'Settings' });
+	await window.getByRole('navigation').getByRole('button', { name: 'Agents' }).click();
+	const codex = window.getByRole('switch', { name: 'Loom writes files for Codex' });
+	await expect(window.getByRole('switch', { name: 'Loom writes files for Claude Code' })).toBeChecked();
+	await expect(codex).toBeChecked();
+	await expect(window).toContainText('Codex has no roles to switch off');
+	await codex.click();
+	expect(sent).toEqual([{ agents: { clients: ['claude'] } }]);
+	await expect(codex).not.toBeChecked();
+	await expect(window).not.toContainText('Codex has no roles to switch off');
 });
