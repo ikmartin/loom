@@ -54,7 +54,7 @@ from loom import (
 from loom import resolve as resolving
 from loom.library import api as library
 from loom.library import confirm as library_confirm
-from loom.library import gather, store
+from loom.library import find, gather, store
 from loom.tex import TEXS, Build, Outcome
 
 #: The port `loom serve` listens on unless told otherwise; apart from v0.1's.
@@ -1135,7 +1135,7 @@ def unbuilt(viewer: Path) -> str | None:
 
 
 def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
-    """A document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, the variant it carries among them by its id ('' for none), its `thread` of replies and the task waiting for an agent to answer the person's last (`answering`, None for none), a comment whether it is for `agents` (`records.Comment.agents`) and what the agent that filed it calls itself (`called`), an agent's record its `client`, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); each comment an agent resolved, by its id, with that resolution (`closed`), so that a card the person is writing on can say so; and each log line that did not read. On a Markdown or Org file nothing prints: each record has instead the characters of the file its block and its words stand at (`block`, `place`, None for a record on no block now), and `digest` says of which text."""
+    """A document's comments neither resolved nor deleted, and its suggestions neither discarded nor replaced, as `/api/records` gives them: each with its fields, the variant it carries among them by its id ('' for none), its `thread` of replies and the task waiting for an agent to answer the person's last (`answering`, None for none), a comment whether it is for `agents` (`records.Comment.agents`) and what the agent that filed it calls itself (`called`), an agent's record its `client`, its state, a suggestion with the open task asking an agent to redo it (`task`, None for none) and, stale, whether its new text already stands (`made`), the result it stands on, or whose proof it stands on, by its id in `/api/report` (None for prose), its span in its unit's text and the words standing there now (`now`), where its unit begins on the PDF (`at`, its page and height), and where its words print there (`boxes`, each [page, left, bottom, right, top] in PDF points; none for a record on its unit whole, or one whose words were not found on the page); each result whose `\\lean` names its Lean, by its id, with that Lean and the person's confirmation as they stand (`confirmations.shown`); each comment an agent resolved, by its id, with that resolution (`closed`), so that a card the person is writing on can say so; each library node an id in their words names, by its head (`nodes`, `find.named_in`); and each log line that did not read. On a Markdown or Org file nothing prints: each record has instead the characters of the file its block and its words stand at (`block`, `place`, None for a record on no block now), and `digest` says of which text."""
     build = doc.build
     now, spots = records.place(build.quilt, build.document, build.out)
     later = functools.cache(lambda: records.current(build.quilt, build.document, build.out, now))  # type: ignore[arg-type]
@@ -1210,6 +1210,7 @@ def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
         "confirmations": confirmed,
         "problems": logs.problems,
     }
+    all_["nodes"] = find.named_in(build.quilt, json.dumps(all_))
     return {**all_, "digest": doc.digest()} if isinstance(doc, Note) else all_
 
 
@@ -1645,7 +1646,7 @@ def passage(session: Session, words: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def waits(session: Session) -> dict[str, Any]:
-    """`/api/waiting`: what waits on every document and in the library, what was decided lately (`waiting.listed`), and, for each document an item is on, its PDF's version and what that PDF prints (`printed`); and how many records stand on each document no compile here has placed (`unplaced`), and on each that is no document of the quilt now (`gone`), and, of either, how many open comments are for agents and how many an agent resolved lately (`unlisted`)."""
+    """`/api/waiting`: what waits on every document and in the library, what was decided lately (`waiting.listed`), and, for each document an item is on, its PDF's version and what that PDF prints (`printed`); and how many records stand on each document no compile here has placed (`unplaced`), and on each that is no document of the quilt now (`gone`), and, of either, how many open comments are for agents and how many an agent resolved lately (`unlisted`); and each library node an id in the items names, by its head (`nodes`)."""
     outs = {d: session.named(d).build.out for d in documents.listed(session.quilt)}
     outs |= records.filed_on_notes(session.quilt)
     items, decided = waiting.listed(session.quilt, outs)
@@ -1654,7 +1655,8 @@ def waits(session: Session) -> dict[str, Any]:
         if (got := session.named(name).report()) is not None:
             pdfs[name] = {"v": got[1], "printed": got[0].get("printed", {})}
     fresh, gone, unlisted = waiting.unplaced(session.quilt, outs)
-    return {"pdfs": pdfs, "items": items, "decided": decided, "unplaced": fresh, "gone": gone, "unlisted": unlisted}
+    nodes = find.named_in(session.quilt, json.dumps([items, decided]))
+    return {"pdfs": pdfs, "items": items, "decided": decided, "nodes": nodes, "unplaced": fresh, "gone": gone, "unlisted": unlisted}  # fmt: skip
 
 
 def page(session: Session, rel: str, listed: dict[str, str], opened: Sequence[str]) -> dict[str, Any] | None:
@@ -1760,8 +1762,8 @@ def outlines(path: Path | None) -> dict[str, Any]:
     }
 
 
-def printed(path: Path, report: texreport.Report) -> dict[str, dict[str, str]]:
-    """What the PDF prints for a reference and a citation, so a statement shown from source reads as it prints: each label's number (`refs`, the `.aux` beside the report at `path`), each result's label by the head it prints (`heads`, for cleveref), and each citation key's label (`cites`, from the `.aux`'s `\\bibcite` or biblatex's `.bbl`, its alphabetic label or number)."""
+def printed(path: Path, report: texreport.Report) -> dict[str, dict[str, Any]]:
+    """What the PDF prints for a reference and a citation, so a statement shown from source reads as it prints: each label's number (`refs`, the `.aux` beside the report at `path`), each label by what a reference to it prints, a result's by its head (`heads`, for cleveref and a record's words), each citation key's label (`cites`, from the `.aux`'s `\\bibcite` or biblatex's `.bbl`, its alphabetic label or number), and where each label stands on the PDF (`at`, its page and height)."""
     read = {
         s: path.with_suffix(s).read_text("utf-8", "replace") if path.with_suffix(s).is_file() else ""
         for s in (".aux", ".bbl")
@@ -1773,8 +1775,12 @@ def printed(path: Path, report: texreport.Report) -> dict[str, dict[str, str]]:
         extra = re.search(r"\\field\{extraalpha\}\{(\d+)\}", m[2])
         if alpha or number:
             cites[m[1]] = alpha[1] + (chr(96 + int(extra[1])) if extra else "") if alpha else number[1]  # type: ignore[index]
-    heads = {key: r.printed for r in report.results for key in r.labels if r.printed}
-    return {"refs": refs, "heads": heads, "cites": cites}
+    heads = {key: s.printed for key, s in report.spots.items() if s.printed}
+    heads |= {key: r.printed for r in report.results for key in r.labels if r.printed}
+    at = {key: s.place for key, s in report.spots.items() if s.place}
+    at |= {key: r.start for r in report.results for key in r.labels if r.start}
+    places = {k: {"page": p.page, "y": round(p.y, 2)} for k, p in at.items()}
+    return {"refs": refs, "heads": heads, "cites": cites, "at": places}
 
 
 def say(document: str, outcome: Outcome) -> None:
