@@ -23,26 +23,32 @@ describe('what a link of a PDF leads to', () => {
 
 describe('the height a destination names on its page', () => {
 	const page = 792;
+	const at = (dest: unknown[]) => heightOf(dest, 0, page);
 	const ref = { num: 4, gen: 0 };
 
 	it('is XYZ’s top, FitH’s and FitBH’s, and FitR’s upper edge', () => {
-		expect(heightOf([ref, { name: 'XYZ' }, 133.8, 646.9, null], page)).toBe(646.9);
-		expect(heightOf([ref, { name: 'FitH' }, 500], page)).toBe(500);
-		expect(heightOf([ref, { name: 'FitBH' }, 420], page)).toBe(420);
-		expect(heightOf([ref, { name: 'FitR' }, 72, 100, 540, 300], page)).toBe(300);
+		expect(at([ref, { name: 'XYZ' }, 133.8, 646.9, null])).toBe(646.9);
+		expect(at([ref, { name: 'FitH' }, 500])).toBe(500);
+		expect(at([ref, { name: 'FitBH' }, 420])).toBe(420);
+		expect(at([ref, { name: 'FitR' }, 72, 100, 540, 300])).toBe(300);
 	});
 
 	it('is the page’s top for a whole page, and for a height left null', () => {
-		expect(heightOf([ref, { name: 'Fit' }], page)).toBe(page);
-		expect(heightOf([ref, { name: 'FitB' }], page)).toBe(page);
-		expect(heightOf([ref, { name: 'FitV' }, 72], page)).toBe(page);
-		expect(heightOf([ref, { name: 'XYZ' }, 72, null, 0], page)).toBe(page);
-		expect(heightOf([ref, { name: 'FitH' }, null], page)).toBe(page);
+		expect(at([ref, { name: 'Fit' }])).toBe(page);
+		expect(at([ref, { name: 'FitB' }])).toBe(page);
+		expect(at([ref, { name: 'FitV' }, 72])).toBe(page);
+		expect(at([ref, { name: 'XYZ' }, 72, null, 0])).toBe(page);
+		expect(at([ref, { name: 'FitH' }, null])).toBe(page);
+	});
+
+	it('is within a view box that does not start at 0', () => {
+		expect(heightOf([ref, { name: 'Fit' }], 36, 756)).toBe(756);
+		expect(heightOf([ref, { name: 'XYZ' }, 0, 10, null], 36, 756)).toBe(36);
 	});
 
 	it('stays on the page', () => {
-		expect(heightOf([ref, { name: 'XYZ' }, 0, 9000, null], page)).toBe(page);
-		expect(heightOf([ref, { name: 'XYZ' }, 0, -20, null], page)).toBe(0);
+		expect(at([ref, { name: 'XYZ' }, 0, 9000, null])).toBe(page);
+		expect(at([ref, { name: 'XYZ' }, 0, -20, null])).toBe(0);
 	});
 });
 

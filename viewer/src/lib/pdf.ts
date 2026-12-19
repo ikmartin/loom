@@ -375,14 +375,17 @@ export class PdfPages {
 		const layer = document.createElement('div');
 		layer.className = 'pdf-links';
 		const v = shown.sizes[i];
-		for (const a of await shown.pages[i].getAnnotations().catch(() => [])) {
+		const annotations = await shown.pages[i].getAnnotations().catch(() => []);
+		// every destination asked of the worker at once, so a page of many links is not one round trip after another
+		const places = await Promise.all(annotations.map((a) => targetOf(a)).map((t) => (t?.to === 'place' ? this.placeOf(shown, t.dest) : null)));
+		for (const [n, a] of annotations.entries()) {
 			const target = targetOf(a);
 			const rect = a.rect as number[] | undefined;
 			if (!target || rect?.length !== 4) continue;
 			const el = document.createElement('a');
 			el.className = 'pdf-link';
 			if (target.to === 'place') {
-				const at = await this.placeOf(shown, target.dest);
+				const at = places[n];
 				if (!at) continue;
 				Object.assign(el.dataset, { page: String(at.page), y: String(at.y) });
 			} else if (target.to === 'web') el.dataset.url = target.url;
@@ -420,7 +423,8 @@ export class PdfPages {
 			const ref = explicit?.[0];
 			const index = Number.isInteger(ref) ? (ref as number) : ref && typeof ref === 'object' ? await doc.getPageIndex(ref as { num: number; gen: number }) : -1;
 			const size = shown.sizes[index];
-			return explicit && size ? { page: index + 1, y: heightOf(explicit, size.height) } : null;
+			const [, bottom, , top] = size?.viewBox ?? [];
+			return explicit && size ? { page: index + 1, y: heightOf(explicit, Math.min(bottom, top), Math.max(bottom, top)) } : null;
 		} catch {
 			return null;
 		}
@@ -443,13 +447,14 @@ export class PdfPages {
 		return page ? docs.links.page(Number(page)) : (url ?? (file && this.options.links?.(file).says) ?? '');
 	}
 
-	/** Show the address of link `el` above it, where a mark's card on the same words does not stand, the pointer shown as a hand over it; none with null. */
+	/** Show the address of link `el` above it (a mark's card on the same words stands below them where there is room), the pointer shown as a hand over it; none with null. Its accessible name is said again, as a file's may have changed with the quilt's files. */
 	private hover(el: HTMLElement | null): void {
 		this.scroller.classList.toggle('on-link', !!el);
 		if (!el) return void this.tip.remove();
 		const page = el.closest<HTMLElement>('.page');
 		if (!page) return;
 		this.tip.textContent = this.says(el);
+		el.setAttribute('aria-label', this.tip.textContent);
 		this.tip.style.left = `${page.offsetLeft + el.offsetLeft}px`;
 		this.tip.style.top = `${page.offsetTop + el.offsetTop - 4}px`;
 		if (this.tip.parentElement !== this.scroller) this.scroller.append(this.tip);

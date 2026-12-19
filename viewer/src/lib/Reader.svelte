@@ -310,9 +310,10 @@
 		if (f?.opens === 'app') void openInApp(path);
 		else if (f?.opens) ui.choose(f, anchor, tab);
 	}
-	/** A link on the PDF to a file: a path from the PDF's folder, else the quilt's top, opened as a note's link opens it; one the quilt does not hold says so and opens nothing. */
+	/** A link on the PDF to a file: a path from the PDF's folder, else the quilt's top, opened as a note's link opens it; one the quilt does not hold says so and opens nothing, as does any on a work of the library, whose paths are its authors'. */
 	const toFile: FileLink = (raw) => {
-		const got = fileOf(raw, tab.path.includes('/') && !tab.work ? tab.path.replace(/\/[^/]*$/, '') : '', (p) => !!listing?.files.some((f) => f.path === p));
+		if (tab.work) return { says: words.links.unopened(raw), open: null };
+		const got = fileOf(raw, tab.path.includes('/') ? tab.path.replace(/\/[^/]*$/, '') : '', (p) => !!listing?.files.some((f) => f.path === p));
 		return 'path' in got ? { says: got.path, open: () => follow(got.path, got.anchor) } : { says: words.links.outside(got.outside), open: null };
 	};
 	const saved = $derived(now?.pages ?? 0);
@@ -856,7 +857,12 @@
 
 	/** A click on a mark, or on a Lean glyph in the margin, holds its card; a click elsewhere on the pages lets it go, as does one on a link, which `pdf.ts` follows even where a mark lies on its words. */
 	function clicked(e: MouseEvent): void {
-		if (e.defaultPrevented) return void (held = hovered = null); // a link followed
+		if (e.defaultPrevented) {
+			// a link followed: no card held, nor one the pointer's rest on it was about to show
+			clearTimeout(hovering);
+			held = hovered = null;
+			return;
+		}
 		if (overlay.contains(e.target as Node) || !window.getSelection()?.isCollapsed || (note && (e.target as Element).closest('a, input, button'))) return;
 		clearTimeout(hovering);
 		held = pointedAt(e as PointerEvent);

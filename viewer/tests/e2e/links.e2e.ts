@@ -247,6 +247,15 @@ test('a link’s address shows on hover and focus, Enter follows it, a drag acro
 	await expect.poll(() => below(page, 2, /^(1\s*)?Widgets/)).toBeLessThan(60);
 	expect(await below(page, 2, /^(1\s*)?Widgets/)).toBeGreaterThan(-5);
 	await expect(reader(page).getByRole('button', { name: 'back to p. 1' })).toBeVisible();
+	// a click sooner than a mark's card would show leaves no card to show after the jump
+	await page.mouse.move(5, 5);
+	await toPage(page, 3);
+	const quick = await middle(page, ref);
+	await page.mouse.move(quick.x, quick.y);
+	await page.mouse.click(quick.x, quick.y);
+	await expect.poll(() => below(page, 2, /^Definition/)).toBeGreaterThan(20);
+	await page.waitForTimeout(400);
+	await expect(page.locator('.card')).toHaveCount(0);
 });
 
 test('a PDF of the quilt follows its links as a document does', async ({ page }) => {

@@ -12,11 +12,11 @@ export function targetOf(a: { subtype?: string; dest?: unknown; url?: unknown; u
 	return null;
 }
 
-/** The height in PDF points from the page's foot that the explicit destination `dest` names on a page `height` points tall: XYZ's top, FitH's and FitBH's, FitR's upper edge; the page's top for Fit, FitB, FitV and a height left null. */
-export function heightOf(dest: unknown[], height: number): number {
+/** The height in PDF points that the explicit destination `dest` names on a page whose view box runs from `bottom` to `top`: XYZ's top, FitH's and FitBH's, FitR's upper edge, kept within the box; the box's top for Fit, FitB, FitV and a height left null. */
+export function heightOf(dest: unknown[], bottom: number, top: number): number {
 	const kind = (dest[1] as { name?: string } | null)?.name;
 	const named = kind === 'XYZ' ? dest[3] : kind === 'FitH' || kind === 'FitBH' ? dest[2] : kind === 'FitR' ? dest[5] : null;
-	return typeof named === 'number' && Number.isFinite(named) ? Math.max(0, Math.min(height, named)) : height;
+	return typeof named === 'number' && Number.isFinite(named) ? Math.max(bottom, Math.min(top, named)) : top;
 }
 
 /** The file of the quilt a link to `raw` names: a path from `folder` (the PDF's own folder, '' the quilt's top), else from the quilt's top, `run:` and `file:` set aside, and what follows `#` its anchor; `outside`, the address as written, where neither is a file `has` knows, or the path leaves the quilt. */
