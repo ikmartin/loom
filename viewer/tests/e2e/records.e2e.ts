@@ -271,7 +271,7 @@ for (const [name, old, now, displays] of FAULTS) {
 			const b = (await f.boundingBox())!;
 			expect(b.x >= box.x && b.x + b.width <= box.x + box.width).toBe(true);
 		}
-		// a display wider than the card scrolls sideways inside it
-		for (const f of await edit.locator('mjx-container[display="true"]').all()) expect(await f.evaluate((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto')).toBe(true);
+		// a display scrolls sideways inside the card should it be wider than the card, which at the text block's width it need not be
+		for (const f of await edit.locator('mjx-container[display="true"]').all()) expect(await f.evaluate((e) => getComputedStyle(e).overflowX)).toBe('auto');
 	});
 }
