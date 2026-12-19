@@ -1,6 +1,6 @@
 """Works an agent proposes for the library, for the person to decide: events in `store.PROPOSALS`, one JSON line each, appended under the door's lock and replayed in order.
 
-`proposed` opens a proposal with the work as the agent gave it and its first use, `used` adds another use, and `decided` records the person's act, the last one standing. A proposal is matched as `add.Shelf.same` matches works, by the entry any of its uses gave: arXiv number or DOI, then whole title with first author, or a PDF's hash. Nothing here asks a service.
+`proposed` opens a proposal with the work as the agent gave it and its first use, `used` adds another use, and `decided` records the person's act, the last one standing. A proposal is matched as `add.Shelf.same` matches works, by the entry any of its uses gave: arXiv number or DOI, then whole title with first author, or a PDF's hash. Nothing here asks a service but the person's acts from Review: `accept` looks the work up where the viewer has not, and `keep_pdf` fetches its PDF from arXiv where no use named one of the quilt, each under the person's switches.
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from loom import door, records
-from loom.library import add, bib, lookup, node, pdfs, store
+from loom import door, person, records
+from loom.library import add, alike, bib, fetch, lookup, node, pdfs, store
 from loom.library.node import Node
 
 LOG = store.PROPOSALS
@@ -184,6 +184,121 @@ def decide(quilt: Path, pid: str, outcome: str, *, by: str, work: str = "", reas
             raise records.Refused("not-decided", f"{pid} waits, so there is no decision to take back")
         stamp = datetime.now(UTC).isoformat(timespec="seconds")
         door.append(quilt / LOG, {"id": pid, "event": "decided", "time": stamp, **records.signed(by), "outcome": outcome, **fields})  # fmt: skip
+
+
+def start(p: Proposal) -> tuple[str, str, tuple[str, str] | None]:
+    """The entry a proposal's card starts from, as the agents gave it: the latest use's naming a title, else the latest's, with an arXiv number or DOI another use gave set in it; where it came from as `add` says it (`pdf`, `bibtex`, or `hand` for one to fill in); and what to look its details up by, an arXiv number before a DOI."""
+    entries = [(u, e) for u in p.uses for e in bib.read(u.entry)[:1]]
+    if not entries:
+        return "", "hand", None
+    titled = [x for x in entries if x[1].fields.get("title", "").strip()]
+    use, e = (titled or entries)[-1]
+    number = next((n for _, x in entries if (n := bib.arxiv(x))), "")
+    doi = next((d for _, x in entries if (d := bib.ids(x).get("doi", ""))), "")
+    more = {**({"eprint": number, "archiveprefix": "arXiv"} if number and not bib.arxiv(e) else {}), **({"doi": doi} if doi and not bib.ids(e).get("doi") else {})}  # fmt: skip
+    named = ("arxiv", number) if number else ("doi", doi) if doi else None
+    return bib.having(e.text, more) if more else e.text, "pdf" if use.file else "bibtex" if titled else "hand", named
+
+
+def pdf_of(p: Proposal) -> tuple[str, str]:
+    """The hash and quilt path of the PDF the latest use naming one named; '' and '' for none."""
+    return next(((u.pdf, u.file) for u in reversed(p.uses) if u.pdf and u.file), ("", ""))
+
+
+def gets(p: Proposal) -> str:
+    """Which PDF `keep_pdf` would keep: the quilt's `file` a use named, arXiv's (`arxiv`, or `off` while the person's `[library] fetch` is), or `none`."""
+    if pdf_of(p)[0]:
+        return "file"
+    if not (named := start(p)[2]) or named[0] != "arxiv":
+        return "none"
+    return "arxiv" if person.read().settings["library"]["fetch"] else "off"
+
+
+def likely(shelf: add.Shelf, p: Proposal, most: int = 5) -> list[Node]:
+    """The works the Library lists that the proposal's may be, likeliest first: the one `held` finds, then those sharing most of the words of its title, a shared first author's surname counting as one more."""
+    entries = [e for u in p.uses for e in bib.read(u.entry)[:1]]
+    found = held(shelf, [u.entry for u in p.uses], pdf_of(p)[0])
+
+    def words(e: bib.Entry) -> set[str]:
+        return {w for w in alike.title(e.fields.get("title", "")).split() if len(w) > 2 and w not in add.FUNCTION_WORDS}
+
+    mine, names = set().union(*map(words, entries)), {pdfs.surname_of(e.fields.get("author", "")) for e in entries} - {""}  # fmt: skip
+    scored = []
+    for w in shelf.lib.works():
+        e = (bib.read(w.body) or [bib.Entry("misc", "")])[0]
+        score = len(mine & words(e)) + (pdfs.surname_of(e.fields.get("author", "")) in names) + 100 * (found is not None and found[0].id == w.id)  # fmt: skip
+        if score and w.id not in shelf.copies:
+            scored.append((-score, w.id, w))
+    return [w for *_, w in sorted(scored)[:most]]
+
+
+def accept(quilt: Path, pid: str, *, by: str, entry: str = "", origin: str = "") -> dict[str, Any]:
+    """Add the work of waiting proposal `pid` by `add.add`, as the entry `entry` from `origin` (the one the viewer showed) or, with none, the one `start` gives, looked up as `add.look_up` would; and record it `added`.
+
+    Returns
+    -------
+    dict
+        The work's `id` and `key`.
+
+    Raises
+    ------
+    records.Refused
+        `no-such-proposal`; `decided` for one decided; `lookup-failed` where the service gave no answer; `held`, `no-title` or `entry` as `add.add` refuses the entry.
+    """
+    p = read(quilt).get(pid)
+    if p is None:
+        raise records.Refused("no-such-proposal", f"no proposal {pid}")
+    if p.status == "decided":
+        raise records.Refused("decided", f"{pid} is decided already")
+    if not entry:
+        entry, origin, named = start(p)
+        got = add.look_up(quilt, named[0], [named[1]])[0] if named else {"state": "none"}
+        if got["state"] == "unanswered":
+            raise records.Refused("lookup-failed", f"{'arXiv' if named and named[0] == 'arxiv' else 'doi.org'} gave no answer loom could read; try again")  # fmt: skip
+        entry, origin = (got["entry"], got["from"]) if got["state"] == "found" else (entry, origin)
+    (made,) = add.add(quilt, [{"entry": entry, "from": origin or "bibtex"}], by=by)
+    if (no := made.get("error")) == "held":
+        raise records.Refused("held", f"the library holds it already, as {made['row']['held']['key']}: choose Same as")
+    if no:
+        raise records.Refused(no, "its entry names no title: fill it in" if no == "no-title" else "its entry is not one BibTeX entry loom reads")  # fmt: skip
+    decide(quilt, pid, "added", by=by, work=made["id"])
+    return made
+
+
+def keep_pdf(quilt: Path, pid: str, *, by: str) -> str:
+    """Give the work proposal `pid` was added as the PDF `gets` names, unless it has one: the quilt's file a use named, read again and checked by its hash, or arXiv's, fetched under the person's switch; its hash.
+
+    Raises
+    ------
+    records.Refused
+        `not-added` for a proposal whose outcome is not `added`; `changed` for a file gone or changed since it was named; as `fetch.pdf` refuses where none was named (`fetch-off`, `no-arxiv`, `fetch-failed`).
+    """
+    p = read(quilt).get(pid)
+    w = store.load(quilt).nodes.get(p.outcome.get("work", "")) if p and p.outcome.get("outcome") == "added" else None
+    if p is None or w is None:
+        raise records.Refused("not-added", f"{pid} was not added to the library")
+    if w.pdf:
+        return w.pdf
+    made, file = pdf_of(p)
+    if not made:
+        return fetch.pdf(quilt, w.id, by=by)
+    path = quilt / file
+    data = path.read_bytes() if path.is_file() and path.resolve().is_relative_to(quilt.resolve()) else b""
+    if node.digest(data) != made:
+        raise records.Refused("changed", f"{file} is gone or has changed since the agent named it")
+    return fetch.attach(quilt, w.id, data, ".pdf", by=by)
+
+
+def take_back(quilt: Path, pid: str, cited: list[str], *, by: str) -> bool:
+    """Take the person's decision on `pid` back (`reopened`), and with an `added` the work it made, where `add.removable` allows, for nothing rests on it yet; whether that work went."""
+    with door.lock(quilt):
+        p = read(quilt).get(pid)
+        work = p.outcome.get("work", "") if p and p.outcome.get("outcome") == "added" else ""
+        decide(quilt, pid, "reopened", by=by)
+        if work and work in add.removable(quilt, store.load(quilt), cited):
+            add.remove(quilt, work, cited, by=by)
+            return True
+    return False
 
 
 def held(shelf: add.Shelf, entries: list[str], pdf: str = "") -> tuple[Node, str] | None:

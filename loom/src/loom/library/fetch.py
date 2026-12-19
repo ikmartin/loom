@@ -1,4 +1,4 @@
-"""A work's documents: its TeX source fetched from arXiv where the person's settings allow it, or a file of theirs attached, and either kept by hash in `.loom/library/documents/`; and the source unpacked again in loom's cache to be compiled.
+"""A work's documents: its TeX source, or its PDF, fetched from arXiv where the person's settings allow it, or a file of theirs attached, and either kept by hash in `.loom/library/documents/`; and the source unpacked again in loom's cache to be compiled.
 
 A source is kept as one uncompressed tar of its files, names sorted and every owner, mode and time fixed, so the same source hashes alike however it came. Whatever comes in is unpacked by loom alone, never by a tool of the archive's choosing: regular files only, no link, no name outside its folder, and no more than `FILES` files or `TOTAL` bytes. Nothing fetched is run, but by a TeX compile inside the fence.
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from loom import __version__, fence, person, records
-from loom.library import bib, store
+from loom.library import bib, pdfs, store
 from loom.library.node import Node
 
 #: Where arXiv serves a paper's source, `<ARXIV>/e-print/<number>`; `STAND_IN` in the environment names a stand-in for a test or a check by hand, taken only on this machine's own address, so no one who sets the environment can send a fetch to another host.
@@ -63,6 +63,34 @@ def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
     records.Refused
         `fetch-off` where the person's `[library] fetch` is off; `no-arxiv` where the entry states no number; `fetch-failed` where arXiv did not answer with a source, which the log records.
     """
+    number = _number(quilt, work)
+    try:
+        files = unpack(_download(f"{base or stand_in() or ARXIV}/e-print/{number}", DOWNLOAD), number.replace("/", "-") + ".tex")  # fmt: skip
+    except (OSError, ValueError, urllib.error.URLError) as why:
+        store.log(quilt, "fetched", by, work=work, arxiv=number, outcome="failed", why=str(why))
+        raise records.Refused("fetch-failed", f"arXiv gave no TeX source for {number}: {why}") from None
+    made = attach(quilt, work, pack(files), ".tar", by=by)
+    store.log(quilt, "fetched", by, work=work, arxiv=number, outcome="fetched", tex=made)
+    return made
+
+
+def pdf(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
+    """Fetch work `work`'s PDF from arXiv (`<ARXIV>/pdf/<number>`) and keep it as its `pdf`, under the same switch and with the same refusals as `fetch`; its hash."""
+    number = _number(quilt, work)
+    try:
+        data = _download(f"{base or stand_in() or ARXIV}/pdf/{number}", pdfs.LARGEST)
+        if not data.startswith(b"%PDF-"):
+            raise ValueError("its answer is no PDF")
+    except (OSError, ValueError, urllib.error.URLError) as why:
+        store.log(quilt, "fetched", by, work=work, arxiv=number, outcome="failed", why=str(why), pdf=True)
+        raise records.Refused("fetch-failed", f"arXiv gave no PDF of {number}: {why}") from None
+    made = attach(quilt, work, data, ".pdf", by=by)
+    store.log(quilt, "fetched", by, work=work, arxiv=number, outcome="fetched", pdf=made)
+    return made
+
+
+def _number(quilt: Path, work: str) -> str:
+    """The arXiv number work `work`'s entry states, where the person's `[library] fetch` allows asking arXiv; refused (`fetch-off`, `no-arxiv`) otherwise."""
     if not person.read().settings["library"]["fetch"]:
         raise records.Refused(
             "fetch-off", "fetching from arXiv is off in your settings (Library), so loom fetches nothing"
@@ -71,20 +99,17 @@ def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
     number = bib.arxiv(bib.read(ref.body)[0]) if bib.read(ref.body) else ""
     if not number:
         raise records.Refused("no-arxiv", f"{store.entry_key(ref.body)}'s entry states no arXiv number to fetch")
-    base = base or stand_in() or ARXIV
-    request = urllib.request.Request(f"{base}/e-print/{number}", headers={"User-Agent": f"loom/{__version__}"})
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 (an https address, or a test's)
-            data = answer.read(DOWNLOAD + 1)
-        if len(data) > DOWNLOAD:
-            raise ValueError(f"arXiv's answer is over {DOWNLOAD >> 20} MB")
-        files = unpack(data, number.replace("/", "-") + ".tex")
-    except (OSError, ValueError, urllib.error.URLError) as why:
-        store.log(quilt, "fetched", by, work=work, arxiv=number, outcome="failed", why=str(why))
-        raise records.Refused("fetch-failed", f"arXiv gave no TeX source for {number}: {why}") from None
-    made = attach(quilt, work, pack(files), ".tar", by=by)
-    store.log(quilt, "fetched", by, work=work, arxiv=number, outcome="fetched", tex=made)
-    return made
+    return number
+
+
+def _download(url: str, most: int) -> bytes:
+    """What `url` answers, refused (`ValueError`) past `most` bytes."""
+    request = urllib.request.Request(url, headers={"User-Agent": f"loom/{__version__}"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 (an https address, or a test's)
+        data: bytes = answer.read(most + 1)
+    if len(data) > most:
+        raise ValueError(f"arXiv's answer is over {most >> 20} MB")
+    return data
 
 
 def attach(quilt: Path, work: str, data: bytes, suffix: str, *, by: str) -> str:

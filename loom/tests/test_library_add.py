@@ -30,13 +30,14 @@ CSL = {"type": "journal-article", "title": ["On <i>gadget</i> towers {"], "autho
 
 
 class Services:
-    """What the stand-ins for arXiv's API and doi.org know, and each request they got, its path and its headers."""
+    """What the stand-ins for arXiv's API, its PDFs and doi.org know, each request they got, its path and its headers, and the paths they answer with an error while they begin with one of `down`."""
 
     def __init__(self) -> None:
         self.papers, self.dois = {"2401.01234", "math/0601001"}, {"10.1007/s00222-022-01": CSL}
         self.asked: list[tuple[str, dict[str, str]]] = []
         self.raw: dict[str, str] = {}  # a DOI's answer, as it stands
         self.to: dict[str, str] = {}  # a DOI sent on to another address
+        self.down: set[str] = set()
 
 
 @pytest.fixture
@@ -50,7 +51,12 @@ def services(monkeypatch: pytest.MonkeyPatch) -> Iterator[Services]:
         def do_GET(self) -> None:
             known.asked.append((self.path, dict(self.headers)))
             url, data = urlsplit(self.path), None
-            if url.path == "/api/query":
+            if any(self.path.startswith(d) for d in known.down):
+                self.send_response(503)
+                return self.end_headers()
+            if url.path.startswith("/pdf/") and url.path[5:].split("v")[0] in known.papers:
+                data = f"%PDF-1.5 arXiv's {url.path[5:]}"
+            elif url.path == "/api/query":
                 ids = parse_qs(url.query)["id_list"][0].split(",")
                 data = FEED.format("".join(PAPER.format(n) for i in ids if (n := i.split("v")[0]) in known.papers))
             elif (doi := unquote(url.path.removeprefix("/registry")[1:])) in known.to and "/registry" not in url.path:
