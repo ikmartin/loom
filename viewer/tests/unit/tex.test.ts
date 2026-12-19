@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { changed, fragment, inMath, marked, pieces, prose } from '../../src/lib/tex';
+import { definitionsOf } from '../../src/lib/library';
 
 describe('a fragment of LaTeX as it reads', () => {
 	it('keeps its formulas for MathJax and turns a sentence’s commands into what they mean', () => {
@@ -99,5 +100,17 @@ describe('a result named in someone’s words, as the PDF prints it', () => {
 		for (const text of ['rl-0099 and xrl-001B and rl-001Bx', 'the main result', 'in $rl-001B$', 'rl-001B.tex'])
 			expect(prose(text, doc, true)).not.toContain('class="named"');
 		expect(prose('By rl-001B.', doc)).toBe('By rl-001B.');
+	});
+});
+
+describe('a document’s macros in its fragments', () => {
+	const draft = { macros: definitionsOf({ potE: '\\check{E}', pair: ['\\langle #1, #2\\rangle', 2, 'x'] }) };
+	it('are written out in its formulas, an optional argument’s default kept, before MathJax sees them', () => {
+		expect(prose('so $\\potE^f$ and \\[\\pair{a} \\pair[b]{c}\\] in \\potE', draft)).toBe('so \\({\\check{E}}^f\\) and \\[{\\langle x, a\\rangle} {\\langle b, c\\rangle}\\] in \\potE');
+		expect(changed('$\\potE$', '$\\potE^f$', draft)).toBe('<del>\\({\\check{E}}\\)</del><ins>\\({\\check{E}}^f\\)</ins>');
+	});
+	it('are unknown to another document’s', () => {
+		expect(prose('so $\\potE^f$', { macros: definitionsOf({}) })).toBe('so \\(\\potE^f\\)');
+		expect(prose('so $\\potE^f$')).toBe('so \\(\\potE^f\\)');
 	});
 });
