@@ -185,7 +185,7 @@ def here_(quilt: Path) -> None:
 def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     r"""Show the result of a document that WHAT names, what it uses, what uses it and the person's notes that link to it; or the section or paragraph of prose it names; or one of the person's notes; or the library's node.
 
-    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile: a document that has none here, or whose files changed since, is compiled first, and where it does not compile loom gives TeX's error and answers from the compile before. Only the person confirms a result's Lean, in loom's viewer. Where several documents hold what WHAT names, as drafts of one paper do, the answer is the one's the person has open in loom's viewer, else a list of them, each to be named with --document. Where WHAT names nothing in any document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
+    WHAT is the head the PDF prints (Lemma 3.2, Theorem A), a number alone (3.2), a label, a fingerprint, or FILE:LINE in the result or its proof, FILE named from the quilt's top or the document's folder, or by a name only one file of the quilt has. The answer gives the result's file and lines, its source as it stands, whether it has changed since the last good compile; where its \lean names its Lean, the person's confirmation that the Lean states what it states (none, current, stale with what changed, or blocked by a \todo in the statement) and, for each declaration, Lean's latest verdict from loom lean check and whether lean/ has changed since; the results and works it uses, in its statement or its proof, and the results that use it. Where WHAT names no result, it may name a section by its label, its number (Section 3.1) or its title, and the answer gives the lines of its prose; or a paragraph by FILE:LINE, and the answer gives its source. Numbers are those of the last good compile: a document that has none here, or whose files changed since, is compiled first, and where it does not compile loom gives TeX's error and answers from the compile before. Only the person confirms a result's Lean, in loom's viewer. Where several documents hold what WHAT names, as drafts of one paper do, the answer is the one's the person has open in loom's viewer, else a list of them, each to be named with --document. Where WHAT names nothing in any document, it may name one of the person's notes, a Markdown or Org file of the quilt, by its Org id, its title or its path, and the answer gives the results and notes it links to and the notes that link to it; or a node of the library (loom library --help says how), and the answer gives the node with what it uses and what uses it.
 
     With --document naming a Markdown or Org file, WHAT is one of its headings by its title or its Org :ID:, or words of it copied exactly from its source, and the answer gives where they stand; FILE:LINE names a paragraph of such a file by itself.
     """
@@ -194,7 +194,7 @@ def resolve(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
     from loom.tex import Build
 
     quilt = quilt.resolve()
-    query = _query(quilt, what)
+    query = _query(quilt, what, document)
     if query in records.read(quilt).comments:
         _say(f"{query} is a comment, and loom resolve finds a result or a place", f"To close one filed for agents: loom comment --resolve {query} --says 'what was done'")  # fmt: skip
     if (note := _noted(quilt, document, query)) is not None:
@@ -707,15 +707,29 @@ def _in_library(quilt: Path, query: str) -> None:
         sys.exit(0 if got[1] else 2)
 
 
-def _query(quilt: Path, what: tuple[str, ...]) -> str:
-    """WHAT's words as one query, the file of a FILE:LINE, or a note's path, named from the quilt (`_from_quilt`)."""
+def _query(quilt: Path, what: tuple[str, ...], document: str | None = None) -> str:
+    """WHAT's words as one query, the file of a FILE:LINE (`_located`), or a note's path, named from the quilt (`_from_quilt`)."""
     from loom.markup import MARKUP
 
     query = " ".join(what)
     file, colon, line = query.rpartition(":")
     if colon and line.isdigit():
-        return f"{_from_quilt(quilt, file)}:{line}"
+        return f"{_located(quilt, file, document)}:{line}"
     return _from_quilt(quilt, query) if Path(query).suffix.lower() in MARKUP else query
+
+
+def _located(quilt: Path, file: str, document: str | None) -> str:
+    """The file of a FILE:LINE, named from the quilt: as `_from_quilt` names it; where no file is there, from the folder of `document`, else the one file of the quilt of that name; refused, exit 2, where several are."""
+    from loom import files
+
+    rel = _from_quilt(quilt, file)
+    near = os.path.normpath(Path(_from_quilt(quilt, document)).parent / file) if document else rel
+    if (quilt / rel).is_file() or (quilt / near).is_file():
+        return rel if (quilt / rel).is_file() else _spelt(quilt, near)
+    named = [f for f in files.shown(quilt) if f.rpartition("/")[2] == file]
+    if len(named) > 1:
+        _say(f"{file} names {len(named)} files of the quilt", f"Ask with its path from the quilt: {', '.join(named)}")
+    return named[0] if named else rel
 
 
 def _from_quilt(quilt: Path, file: str) -> str:
@@ -812,13 +826,13 @@ def _target(quilt: Path, document: str, what: tuple[str, ...], words: str, comma
     from loom.texsource import Heading
 
     if blocks.holds(document):
-        return _in_note(quilt, document, _query(quilt, what), words, command)
+        return _in_note(quilt, document, _query(quilt, what, document), words, command)
     if why := _compiled(quilt, document):
         raise click.ClickException(f"{why}\nNothing was filed; a compile that makes its PDF comes first")
     build = Build(quilt, document)
     at = _last(build)
     now = records.current(quilt, document, build.out, at)
-    query, folder = _query(quilt, what), Path(document).parent.as_posix().removeprefix(".")
+    query, folder = _query(quilt, what, document), Path(document).parent.as_posix().removeprefix(".")
     named = resolving.find(now.results, at.report, query, folder)
     found = resolving.find_prose(now.prose, query, folder) if not named else []
     if len(named) == 1:
@@ -1004,7 +1018,7 @@ def _aimed(quilt: Path, document: str | None, what: tuple[str, ...], command: st
     """The document a command files on (`_document`), a document never compiled here counted among those WHAT may name; refused, exit 2, where none fits, or WHAT is a file itself."""
     from loom import blocks, files
 
-    query = _query(quilt, what)
+    query = _query(quilt, what, document)
     if (note := _noted(quilt, document, query)) is not None:
         return note
     if document is None and Path(query).suffix and query in files.shown(quilt):

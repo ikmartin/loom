@@ -426,3 +426,20 @@ def test_an_agent_cannot_resolve_reopen_discard_drop_or_ask_a_redo_by_any_route_
         "time": "",
         "by": "person",
     }
+
+
+def test_a_file_and_line_is_found_from_the_document_s_folder_and_by_a_name_one_file_of_the_quilt_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    q = tmp_path / "q"
+    for rel in ("drafting/draft6.tex", "drafting/sec/proofs.tex", "a/notes.md", "b/notes.md"):
+        (q / rel).parent.mkdir(parents=True, exist_ok=True)
+        (q / rel).write_text("x\n")
+    monkeypatch.chdir(tmp_path)
+    assert cli._query(q, ("draft6.tex:977",), "drafting/draft6.tex") == "drafting/draft6.tex:977"
+    assert cli._query(q, ("sec/proofs.tex:3",), "drafting/draft6.tex") == "drafting/sec/proofs.tex:3"
+    assert cli._query(q, ("proofs.tex:3",)) == "drafting/sec/proofs.tex:3"
+    assert cli._query(q, ("drafting/draft6.tex:9",), "drafting/draft6.tex") == "drafting/draft6.tex:9"
+    with pytest.raises(SystemExit):
+        cli._query(q, ("notes.md:2",))
+    assert "notes.md names 2 files of the quilt" in (err := capsys.readouterr().err) and "a/notes.md, b/notes.md" in err
