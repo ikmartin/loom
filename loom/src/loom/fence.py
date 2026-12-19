@@ -42,10 +42,28 @@ _TREES = (
 
 
 def cache_dir() -> Path:
-    """Loom's folder of derived files on this machine, all of which may be deleted: `$XDG_CACHE_HOME/loom`, else `~/Library/Caches/loom` on a Mac and `~/.cache/loom` elsewhere."""
+    """Loom's folder of derived files on this machine, all of which may be deleted: `$XDG_CACHE_HOME/loom`, else `~/Library/Caches/loom` on a Mac and `~/.cache/loom` elsewhere; where that cannot be written, as in an agent's sandbox, `loom-UID` in the system's temporary folder, which such sandboxes allow. Tried once a process for each place."""
     if base := os.environ.get("XDG_CACHE_HOME"):
-        return Path(base) / "loom"
-    return Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache") / "loom"
+        wanted = Path(base) / "loom"
+    else:
+        wanted = Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache") / "loom"
+    if wanted not in _CHOSEN:
+        _CHOSEN[wanted] = wanted if _writable(wanted) else Path(tempfile.gettempdir()) / f"loom-{os.getuid()}"
+    return _CHOSEN[wanted]
+
+
+#: The folder `cache_dir` chose, by the one it wanted.
+_CHOSEN: dict[Path, Path] = {}
+
+
+def _writable(folder: Path) -> bool:
+    """Whether a file can be made in `folder`, made first where it is not there."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        tempfile.TemporaryFile(dir=folder).close()
+    except OSError:
+        return False
+    return True
 
 
 def state() -> str | None:

@@ -949,7 +949,7 @@ def _ended(leave: Callable[[int], NoReturn]) -> None:
 def _compiled(quilt: Path, document: str) -> str:
     """Compile a document whose last good compile is not of it as it stands (`Build.current`), as the server does and never beside it, but with the numbers the documents it names now give, none where one has no compile, saying so and how long it took on stderr; why it did not compile, TeX's error, or '' once it has."""
     from loom import records
-    from loom.tex import Build, Outcome
+    from loom.tex import Build, Outcome, Unwritable
 
     def say(said: str) -> None:
         click.echo(f"loom: {said}", err=True)
@@ -964,6 +964,8 @@ def _compiled(quilt: Path, document: str) -> str:
         _ended(lambda n: sys.exit(128 + n))
     try:
         done = build.compile(anew=False, waits=lambda: say("another loom is compiling it; waiting for that one"))
+    except Unwritable as no:
+        return str(no)
     except OSError as exc:
         done = Outcome(False, 0.0, f"loom could not compile it: {exc}")
     if done.ok:

@@ -467,3 +467,29 @@ def test_a_note_asked_for_and_where_the_person_reads_compile_nothing(unserved: P
     got = run(unserved, "resolve", "Things to do")
     assert got.exit_code == 0 and got.stderr == "" and not Build(unserved, "main.tex").out.exists()
     assert run(unserved, "here").exit_code == 1 and not Build(unserved, "main.tex").out.exists()
+
+
+def test_builds_go_under_the_temporary_folder_where_loom_s_cache_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locked, temporary = tmp_path / "locked", tmp_path / "tmp"
+    locked.mkdir(mode=0o500)
+    temporary.mkdir()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(locked))
+    monkeypatch.setattr("tempfile.tempdir", str(temporary))
+    (tmp_path / "q").mkdir()
+    assert Build(tmp_path / "q", "main.tex").folder.is_relative_to(temporary / f"loom-{os.getuid()}")
+
+
+def test_a_cache_that_cannot_be_written_is_said_so_and_never_that_the_document_did_not_compile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("locked", "tmp"):
+        (tmp_path / name).mkdir(mode=0o500)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "locked"))
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "tmp"))
+    (tmp_path / "q").mkdir()
+    (tmp_path / "q" / "main.tex").write_text(PAPER)
+    done = CliRunner().invoke(main, ["resolve", "--quilt", str(tmp_path / "q"), "one"])
+    assert done.exit_code == 1 and "loom's cache cannot be written at" in done.stderr
+    assert "did not compile" not in done.output
