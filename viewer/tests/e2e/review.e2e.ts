@@ -217,8 +217,12 @@ test('a card is as tall as what it holds: on a long proof its text keeps several
 	await page.mouse.click(word.x + word.width / 2, word.y + word.height / 2);
 	const small = page.locator(`.card[data-record="${short.id}"]`);
 	await expect(small).toBeVisible();
-	const s = (await small.boundingBox())!;
-	expect(s.y >= word.y + word.height || s.y + s.height <= word.y).toBe(true);
+	const clear = async () => ((s) => s.y >= word.y + word.height || s.y + s.height <= word.y)((await small.boundingBox())!);
+	expect(await clear()).toBe(true);
+	// and still does with its reply box open, on whichever side it stood
+	await small.getByRole('button', { name: 'Reply', exact: true }).click();
+	await expect(small.getByRole('textbox')).toBeVisible();
+	await expect.poll(clear).toBe(true);
 });
 
 test('a request for the review copy that got no answer is asked again at the next press, by the bar and by Preview', async ({ page }) => {

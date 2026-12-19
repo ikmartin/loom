@@ -631,12 +631,13 @@
 		cardAt = id ? untrack(() => place(id, cardAt?.height ?? 120)) : null;
 	});
 
-	/** The card's height, first known, places it; changed after that (an act, a preview, a reply box, a thread), the card keeps its place while it still fits the view there, so nothing moves under the pointer, and is placed again where it does not. */
+	/** The card's height, first known, places it; changed after that (an act, a preview, a reply box, a thread), the card keeps its top while it still fits the view there, so nothing moves under the pointer, a record's card above its words its foot, so it stays clear of them, and is placed again where neither fits. */
 	function measured(px: number): void {
 		if (!px || !cardAt || px === cardAt.height) return;
-		const fits = cardAt.settled && cardAt.top >= scroller.scrollTop + 8 && cardAt.top + px <= scroller.scrollTop + scroller.clientHeight - 8;
+		const top = cardAt.up && !cardAt.id.startsWith('lean:') ? cardAt.top + cardAt.height - px : cardAt.top;
+		const fits = cardAt.settled && top >= scroller.scrollTop + 8 && top + px <= scroller.scrollTop + scroller.clientHeight - 8;
 		const again = fits ? null : place(cardAt.id, px);
-		cardAt = again ? { ...again, settled: true } : { ...cardAt, height: px, settled: true };
+		cardAt = again ? { ...again, settled: true } : { ...cardAt, top, height: px, settled: true };
 	}
 
 	/** The card's width: its own, or, previewing or a result's Lean beside its statement, the text block at the page's scale, as far as the view lets it grow. */

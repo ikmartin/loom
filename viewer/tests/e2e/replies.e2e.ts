@@ -195,9 +195,11 @@ for (const size of [
 		await card.getByRole('button', { name: 'Reply', exact: true }).click();
 		await expect(card.getByRole('textbox', { name: 'your reply' })).toBeVisible();
 		const c = (await card.boundingBox())!;
-		// inside the window, over its words where neither side has room for it, its head, acts and field in view, the thread scrolling
+		// inside the window, off its words where either side has room for it and over them where neither has, its head, acts and field in view, the thread scrolling
 		expect(c.y).toBeGreaterThanOrEqual(0);
 		expect(c.y + c.height).toBeLessThanOrEqual(size.height);
+		const room = Math.max(at.y - 72, size.height - (at.y + at.height)) - 14;
+		if (c.height <= room) expect(c.y + c.height <= at.y + 1 || c.y >= at.y + at.height - 1).toBe(true);
 		for (const part of ['header', '.actions', '.answer']) {
 			const b = await box(page, `.card[data-record="m-aaaaaaaa"] ${part}`);
 			expect(b.y).toBeGreaterThanOrEqual(c.y);
