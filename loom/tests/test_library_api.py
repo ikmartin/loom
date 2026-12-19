@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from loom import records
-from loom.library import api, store
+from loom.library import api, find, store
 from loom.library.node import Node
 from loom.serve import Session, listen
 
@@ -219,3 +219,15 @@ def test_a_work_with_editors_names_them_and_says_once_it_was_digested_whole(serv
     got = {w["id"]: w for w in _ask(port, "GET", "/api/library")[1]["works"]}
     assert got["q-0007-ref"]["authors"] == "Demazure, M. and Grothendieck, A." and not got["q-0007-ref"]["whole"]
     assert got[REF.id]["whole"]
+
+
+def test_an_id_in_a_record_s_words_is_named_by_its_work_and_result(tmp_path: Path) -> None:
+    store.write(tmp_path, [REF, DEF, LEMMA, Node("q-0003-proof00", "proof", "Clear.\n", source=REF.id)], how="extracted", by="loom")  # fmt: skip
+    said = "By q-0003 and q-0002 (q-0003-proof00), of q-0001-ref; not q-0009, x-0002 or q-00021."
+    assert find.named_in(tmp_path, said) == {
+        "q-0003": "Smi24 Lemma 1.2",
+        "q-0002": "Smi24 Definition 1.1",
+        "q-0003-proof00": "a proof of Lemma 1.2 of Smi24",
+        "q-0001-ref": "Smi24",
+    }
+    assert find.named_in(tmp_path / "none", said) == {}

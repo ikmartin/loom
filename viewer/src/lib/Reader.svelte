@@ -187,7 +187,7 @@
 	const printed = $derived(ui.documents.map((d) => `${d} ${now?.docs[d]?.pdf ?? ''}`).join('\n'));
 	/** A note's link to a result that several documents hold and nothing settles: its label, and each of them with the head it prints there, to choose from. */
 	let choosing = $state.raw<{ label: string; holders: [string, string][] } | null>(null);
-	giveNames(() => (note ? { note } : (outlined?.printed ?? {})));
+	giveNames(() => (note ? { note } : { ...outlined?.printed, nodes: recs?.nodes, go: (label) => (ui.goal = { document: tab.path, label }) }));
 	/** Whether the stepper takes the comments for agents too; how many of them are marked; and the records it steps through. */
 	let every = $state(false);
 	const agents = $derived(ordered(marks.filter((m) => m.quiet)).length);

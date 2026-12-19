@@ -111,14 +111,14 @@
 		{/if}
 		<ol class="thread" aria-label={words.thread}>
 			{#each seen as r (r.id)}
-				<li><span class="who">{signed(r)}</span><Tex tex={r.body} /></li>
+				<li><span class="who">{signed(r)}</span><Tex said tex={r.body} /></li>
 			{/each}
 		</ol>
 	</div>
 {/if}
 {#if sent}
 	<div class="answer">
-		<div class="said"><span class="who">{signed(sent)}</span><Tex tex={sent.body} /></div>
+		<div class="said"><span class="who">{signed(sent)}</span><Tex said tex={sent.body} /></div>
 		<button use:hovercard={{ text: words.unreplyHint, place, delay: QUICK }} disabled={busy} onclick={() => void undo()}>{@render label(words.undo)}</button>
 	</div>
 {:else if takes && replies.open[id]}

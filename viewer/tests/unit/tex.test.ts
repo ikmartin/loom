@@ -81,3 +81,23 @@ describe('a Markdown or Org file’s words', () => {
 		expect(fragment('snake_case & more', false)).toBe('snake_case & more');
 	});
 });
+
+describe('a result named in someone’s words, as the PDF prints it', () => {
+	const doc = { refs: { 'rl-001B': '4.5', 'rl-001D': '4.7', 'rl-001F': '4.8', 'rl-0006': '2.1', main: '1', 'eq:20': '20' }, heads: { 'rl-001B': 'Proposition 4.5', 'rl-001D': 'Proposition 4.7', 'rl-001F': 'Theorem 4.8', 'rl-0006': 'Convention 2.1' } };
+	const plain = (html: string) => html.replace(/<[^>]+>/g, '');
+	it('reads a label of the document as its head, taking in the head or kind written beside it', () => {
+		expect(plain(prose('Composing Proposition 4.5 (rl-001B) and Proposition~4.7 (rl-001D) gives (20)', doc, true))).toBe('Composing Proposition 4.5 and Proposition 4.7 gives (20)');
+		expect(plain(prose('Theorem 4.8 (Theorem 4.8 (rl-001F), display (20))', doc, true))).toBe('Theorem 4.8 (Theorem 4.8, display (20))');
+		expect(plain(prose('Convention rl-0006(3) sets $q$ by rl-001B.', doc, true))).toBe('Convention 2.1(3) sets \\(q\\) by Proposition 4.5.');
+	});
+	it('makes each a link to its label where it can be followed, the label on hover', () => {
+		expect(prose('By rl-001B.', { ...doc, go: () => {} }, true)).toBe('By <a class="named" href="#" data-label="rl-001B" title="rl-001B">Proposition 4.5</a>.');
+		expect(prose('By rl-001B.', doc, true)).toBe('By <span class="named" title="rl-001B">Proposition 4.5</span>.');
+	});
+	it('names a library node by its work and result, and leaves what no label names as written', () => {
+		expect(plain(prose('As in Lemma q-0042, see q-0001-ref.', { ...doc, nodes: { 'q-0042': 'Man12 Lemma 2.1', 'q-0001-ref': 'Man12' } }, true))).toBe('As in Man12 Lemma 2.1, see Man12.');
+		for (const text of ['rl-0099 and xrl-001B and rl-001Bx', 'the main result', 'in $rl-001B$', 'rl-001B.tex'])
+			expect(prose(text, doc, true)).not.toContain('class="named"');
+		expect(prose('By rl-001B.', doc)).toBe('By rl-001B.');
+	});
+});

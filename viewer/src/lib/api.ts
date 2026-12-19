@@ -180,8 +180,8 @@ export type Confirmation = { result: number; state: 'unconfirmed' | 'confirmed' 
 /** A result a statement uses: its head and its source. */
 export type Used = { head: string; text: string };
 
-/** `/api/records`: the document's comments and suggestions on one PDF, each comment an agent resolved by its id with that resolution (`closed`), and each result whose `\lean` names its Lean. */
-export type Records = { comments: Comment[]; closed?: Record<string, Reply>; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[]; digest?: string };
+/** `/api/records`: the document's comments and suggestions on one PDF, each comment an agent resolved by its id with that resolution (`closed`), each result whose `\lean` names its Lean, and each library node an id in their words names, by its head (`nodes`). */
+export type Records = { comments: Comment[]; closed?: Record<string, Reply>; suggestions: Suggestion[]; confirmations?: Confirmation[]; problems: string[]; digest?: string; nodes?: Record<string, string> };
 
 /** The records of PDF `version` of `document`, throwing once a newer compile has replaced it; or, with no version, those of a Markdown or Org file as it stands, its `digest` saying of which text. */
 export async function records(document: string, version: number | null = null, get: typeof fetch = fetch): Promise<Records> {
@@ -270,8 +270,8 @@ export type ProposedRow = { entry: string; from: string; key: string; title: str
 /** One agent's use of a proposed work: when, who and its client, why, what it read of the work, where in it, where in the quilt, and the PDF of the quilt it named. */
 export type Use = { time: string; by: string; client: string; why: string; checked: string; where: string; at: string; file: string };
 
-/** Everything that waits for the person on every document, what they decided in the last seven days, the version of each document's PDF they were read against with what it prints for each label and citation key (`pdfs`), and how many records stand on each document no compile here has placed (`unplaced`) and on each the quilt no longer has (`gone`), with how many of those are for agents and how many comments agents resolved there lately (`unlisted`). */
-export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; unplaced?: Record<string, number>; gone?: Record<string, number>; unlisted?: Record<string, { agents: number; resolved: number }> };
+/** Everything that waits for the person on every document, what they decided in the last seven days, the version of each document's PDF they were read against with what it prints for each label and citation key (`pdfs`), and how many records stand on each document no compile here has placed (`unplaced`) and on each the quilt no longer has (`gone`), with how many of those are for agents and how many comments agents resolved there lately (`unlisted`); and each library node an id in the items names, by its head (`nodes`). */
+export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; nodes?: Record<string, string>; unplaced?: Record<string, number>; gone?: Record<string, number>; unlisted?: Record<string, { agents: number; resolved: number }> };
 
 /** What waits, as `loom serve` lists it now. */
 export async function waiting(get: typeof fetch = fetch): Promise<Waiting> {

@@ -5,6 +5,7 @@ A query names a node by its id; a work by its citekey; a result of a work by the
 
 from __future__ import annotations
 
+import contextlib
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -32,6 +33,32 @@ def head(n: Node, lib: store.Library) -> str:
     work = lib.nodes.get(n.source)
     named = " ".join(x for x in (n.taxon.replace("-", " ").capitalize(), n.number) if x)
     return f"{named} of {head(work, lib)}" if work else named
+
+
+def named_in(quilt: Path, text: str) -> dict[str, str]:
+    """Each library node an id in `text` names, as a lookup takes it: `Man12 Lemma 2.1`, a work by its key, a proof or macros by `head`.
+
+    Reads only those nodes' files and their works', so a record's words cost no load of the library; an id no file holds is left out.
+    """
+    lib = store.Library({}, {}, [])
+
+    def read(i: str) -> Node | None:
+        path = quilt / store.NODES / f"{i}{node.SUFFIX}"
+        if i and i not in lib.nodes and node.kind(i) and path.is_file():
+            with contextlib.suppress(OSError, node.Unreadable):
+                lib.nodes[i] = node.parse(path.read_bytes(), path.name)
+        return lib.nodes.get(i)
+
+    out = {}
+    found = re.findall(rf"(?<![A-Za-z0-9]){re.escape(store.prefix(quilt))}-[0-9A-Z]{{4}}(?:-[0-9A-Za-z]+)?", text)
+    for i in set(found):
+        if (n := read(i)) is None:
+            continue
+        whose = read(node.parent(i) or "")
+        work = read(n.source or (whose.source if whose else ""))
+        key, named = store.entry_key(work.body) if work else "", head(n, lib)
+        out[i] = f"{key} {named.removesuffix(f' of {key}')}" if n.kind == node.STATEMENT and key else named
+    return out
 
 
 def resolve(lib: store.Library, query: str) -> list[Node]:

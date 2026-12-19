@@ -121,7 +121,7 @@
 {#if comment}
 	<div class="card comment" role="dialog" tabindex="-1" aria-label={words.opened} data-record={comment.id} {style} bind:clientHeight={height} onpointerenter={enter} onpointerleave={leave}>
 		{@render head('comment', comment.variant, words.by(who(comment.by, comment.name, comment.called, comment.client), comment.time))}
-		{#if comment.body}<p><Tex tex={comment.body} /></p>{/if}
+		{#if comment.body}<p><Tex said tex={comment.body} /></p>{/if}
 		{#if comment.agents && !done}<p class="agents">{words.forAgents}</p>{/if}
 		{#if comment.quote && comment.quote !== comment.now}
 			<p class="was"><span class="label">{words.originally}</span> <Tex tex={comment.quote} /></p>
@@ -133,7 +133,7 @@
 			{@render slot([words.delete, words.undo], done === 'deleted' ? [words.undo, words.undeleteHint, onreopen] : done ? null : [words.delete, words.deleteHint, ondelete])}
 		</div>
 		{@render talk(comment)}
-		{#if done === 'closed' && closing}<p class="agents" role="status">{words.closedBy(who(closing.by, closing.name, closing.called, closing.client))} <Tex tex={closing.body} /></p>{/if}
+		{#if done === 'closed' && closing}<p class="agents" role="status">{words.closedBy(who(closing.by, closing.name, closing.called, closing.client))} <Tex said tex={closing.body} /></p>{/if}
 	</div>
 {:else if suggestion}
 	{@const stale = !done && suggestion.state === 'stale'}
@@ -141,7 +141,7 @@
 		{@render head('suggestion', suggestion.variant, who(suggestion.by, suggestion.name, '', suggestion.client))}
 		<div class="scroll">
 			<p class="edit"><Tex html={changed(cut(suggestion.old), cut(suggestion.new), names(), 6)} /></p>
-			{#if suggestion.body}<p class="why"><Tex tex={suggestion.body} /></p>{/if}
+			{#if suggestion.body}<p class="why"><Tex said tex={suggestion.body} /></p>{/if}
 			{#if refused}<p class="refused">{refused}</p>{/if}
 			{#if stale}<p class="said">{suggestion.made ? words.made : suggestion.task ? words.asked : note ? words.staleNote : words.stale}</p>{/if}
 		</div>

@@ -16,9 +16,9 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import needs_tex, serving, unplaced
-from loom import person
+from loom import person, texreport
 from loom.cli import main
-from loom.serve import Session, listen, outlines, placed, unbuilt
+from loom.serve import Session, listen, outlines, placed, printed, unbuilt
 from loom.tex import Build, Outcome
 
 #: One PDF point in TeX's scaled points, as the hooks write positions.
@@ -747,3 +747,14 @@ def test_a_mark_in_the_tree_denies_a_folder_in_claude_code_s_file_and_compiles_n
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_what_a_reference_prints_and_where_each_label_stands(tmp_path: Path) -> None:
+    """A record's words read a label as a reference to it prints: a result's by its head, a section's or an equation's as its spot says; each label with its place, which Review shows over itself."""
+    lemma = texreport.Result(1, 0, "lemma", "main.tex", 4, 6, "Lemma", "2", labels=["one"], start=texreport.Place(3, 72.0, 600.456))  # fmt: skip
+    section = texreport.Spot("Section 1", "1", "", False, texreport.Place(1, 72.0, 700.0))
+    report = texreport.Report([], [lemma], [], {}, spots={"intro": section, "loose": texreport.Spot("", "", "", False, None)})  # fmt: skip
+    (tmp_path / "main.aux").write_text("\\newlabel{one}{{2}{3}}\n\\newlabel{intro}{{1}{1}}\n")
+    got = printed(tmp_path / "main.loom", report)
+    assert got["refs"] == {"one": "2", "intro": "1"} and got["heads"] == {"intro": "Section 1", "one": "Lemma 2"}
+    assert got["at"] == {"intro": {"page": 1, "y": 700.0}, "one": {"page": 3, "y": 600.46}}
