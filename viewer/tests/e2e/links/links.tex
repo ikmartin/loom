@@ -1,0 +1,40 @@
+% The document of `links.e2e.ts`: a contents entry to a later page, a back-reference to an earlier page, a reference lower down the same page, a link to an explicit destination, a web link and `run:` links to files, then a page more. `links.pdf` is it as written; `shifted.pdf` is it with a paragraph more at the head of each section, as a save that moves every link would make it. Both are made by `make.sh` beside it, in an isolated environment.
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsthm}
+% Times as the PDF's standard fonts, not embedded, so the file stays small
+\pdfmapline{=ptmr8r Times-Roman "TeXBase1Encoding ReEncodeFont" <8r.enc}
+\pdfmapline{=ptmb8r Times-Bold "TeXBase1Encoding ReEncodeFont" <8r.enc}
+\pdfmapline{=ptmri8r Times-Italic "TeXBase1Encoding ReEncodeFont" <8r.enc}
+\usepackage{hyperref}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{lemma}[definition]{Lemma}
+\urlstyle{same}
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=-1
+\newcommand{\more}{\ifdefined\shifted\par A paragraph more, which moves everything after it down the page by a few lines of text, as an edit made between two compiles would.\par\fi}
+\begin{document}
+\tableofcontents
+\newpage
+\section{Widgets}
+\more
+\begin{definition}\label{def:widget}
+A widget is a small thing that turns.
+\end{definition}
+Widgets are studied in Section~\ref{sec:turning}.
+\newpage
+\section{Turning}\label{sec:turning}
+\more
+Recall Definition~\ref{def:widget}, and see Lemma~\ref{lem:turns} below.
+More is said at \url{https://example.org/widgets}, in \href{run:notes/a.md}{the note on widgets}, in \href{run:refs.md}{the references beside this document}, and in \href{run:../outside.txt}{a file outside the quilt}.
+The \pdfstartlink attr{/Border[0 0 0]} goto page 1 {/XYZ 72 700 null}head of the contents\pdfendlink{} has no name.
+\vspace{9cm}
+\begin{lemma}\label{lem:turns}
+Every widget turns.
+\end{lemma}
+\newpage
+\section{Afterwards}
+A page after the lemma, so the lemma can be scrolled to the top of the view.
+\end{document}

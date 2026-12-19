@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A work's tab in the Library: its kept PDF in the reader Docs uses (`pdf.ts`), at the person's zoom, with the reader's bar, its digest menu and a View ▾ whose one item turns the digest marks on or off, off until the person turns them on; where loom holds no PDF of it, what would bring one. With the marks on, each result loom placed on the page has a mark in the margin by its head's line, its status in the one vocabulary (`library.markOf`) and its number, and a hairline down the margin beside the rest of it, as the result whose page is open has with them off; a mark's hover card says how its result stands, and a click opens the result's page (`NodeCard.svelte`) as a card over the page beside its place, below the statement or above it where only that fits, never on it, held until ×, Escape or a click elsewhere on the pages, and never moved by what is done in it. A result the column chooses is brought into view with its page open, at the top of the view where loom does not know its place.
+	// A work's tab in the Library: its kept PDF in the reader Docs uses (`pdf.ts`), at the person's zoom, with the reader's bar, its digest menu and a View ▾ whose one item turns the digest marks on or off, off until the person turns them on; where loom holds no PDF of it, what would bring one. With the marks on, each result loom placed on the page has a mark in the margin by its head's line, its status in the one vocabulary (`library.markOf`) and its number, and a hairline down the margin beside the rest of it, as the result whose page is open has with them off; a mark's hover card says how its result stands, and a click opens the result's page (`NodeCard.svelte`) as a card over the page beside its place, below the statement or above it where only that fits, never on it, held until ×, Escape or a click elsewhere on the pages, and never moved by what is done in it. The PDF's links are followed as in Docs, but for a link to a file, whose address shows and which opens nowhere, so nothing here leaves the Library. A result the column chooses is brought into view with its page open, at the top of the view where loom does not know its place.
 	import { onMount, untrack } from 'svelte';
 	import Acts from './Acts.svelte';
 	import type { Result } from './api';
@@ -16,6 +16,7 @@
 	import { shelf } from './shelf.svelte';
 	import { ui } from './ui.svelte';
 	import ViewMenu from './ViewMenu.svelte';
+	import { docs } from './words/docs';
 	import { library as words } from './words/library';
 
 	let { id }: { id: string } = $props();
@@ -46,7 +47,7 @@
 		let gone = false;
 		void import('./pdf').then(({ PdfPages }) => {
 			if (gone) return;
-			pages = new PdfPages(scroller, () => (geometry = pages?.geometry() ?? null), { overlay, onreading: (v) => ((reading = v), kept()) });
+			pages = new PdfPages(scroller, () => (geometry = pages?.geometry() ?? null), { overlay, onreading: (v) => ((reading = v), kept()), links: (raw) => ({ says: docs.links.unopened(raw), open: null }) });
 			pages.setZoom(untrack(() => ui.zoom));
 		});
 		return () => {

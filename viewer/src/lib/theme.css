@@ -334,6 +334,57 @@ button.tab:focus-visible {
 	width: 100%;
 	height: 100%;
 }
+/* a page's links (`pdf.ts`): unseen areas over their words that take no pointer, so a drag across one still selects, the pointer a hand while over one; ringed when the keyboard reaches one; its address above it on hover, where a mark's card does not stand; and, after a jump, the control back at the view's place */
+.reader .pdf-links {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+}
+.reader .pdf-link {
+	position: absolute;
+	border-radius: 2px;
+}
+.reader .pdf-link:focus-visible {
+	outline: 2px solid var(--outline-found);
+	outline-offset: 1px;
+}
+.reader.on-link .page,
+.reader.on-link .page * {
+	cursor: pointer;
+}
+.reader .pdf-link-tip {
+	position: absolute;
+	z-index: 4;
+	transform: translateY(-100%);
+	max-width: 420px;
+	padding: 2px 6px;
+	font-size: 11.5px;
+	color: var(--ink-soft);
+	background: var(--paper);
+	border: 1px solid var(--rule);
+	border-radius: var(--rad-pill);
+	box-shadow: var(--float-shadow);
+	overflow-wrap: anywhere;
+	pointer-events: none;
+}
+.reader .pdf-link-back {
+	position: absolute;
+	z-index: 4;
+	transform: translateY(-100%);
+	padding: 2px 8px;
+	font: inherit;
+	font-size: 12px;
+	color: var(--link);
+	background: var(--paper);
+	border: 1px solid var(--rule-strong);
+	border-radius: var(--rad-pill);
+	box-shadow: var(--float-shadow);
+	cursor: pointer;
+}
+.reader .pdf-link-back:hover {
+	background: var(--link-wash);
+}
 /* on a Markdown or Org file's page, that page's */
 .reader.text {
 	--page: var(--paper);

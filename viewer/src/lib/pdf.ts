@@ -1,4 +1,4 @@
-// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and its glyph in the margin: where its `\lean` names its Lean, its confirmation's, else the small page of the person's notes on it) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
+// A column of a PDF's pages drawn by PDF.js into a scrolling element, each page drawn only while it is near the view, each result TeX reported placed on it (its outline, seen only when the reader shows it, and its glyph in the margin: where its `\lean` names its Lean, its confirmation's, else the small page of the person's notes on it) and each record marked; a new PDF replaces the old at the same place, once the pages it will show are drawn, so the reader never sees a blank page between the two. A selectable column lays each drawn page's text over it. A column given `links` lays each drawn page's links over it too, each followed by a click or Enter: a place in the PDF is scrolled to the view's place, with a control there that returns to the place left until the next scroll away; a web address opens in a new tab; a file is the caller's to open. Pages are as wide as the view allows unless a zoom is given; one wider than the view scrolls sideways, never past its left edge.
 
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from 'pdfjs-dist';
 import type { Records, Report } from './api';
@@ -10,6 +10,7 @@ import { ABOVE, boxes, CELL, cellFor, EDGE, glyphAt, inkColumns, NEAR } from './
 import { MARGIN as PLACE } from './lines';
 import { layout, placeAt, scrollFor, shownPage, visible } from './place';
 import { clampZoom } from './zoom';
+import { heightOf, targetOf } from './links';
 
 type PdfJs = typeof import('pdfjs-dist');
 
@@ -19,6 +20,10 @@ const SIDE = 16;
 const MARGIN = 24;
 /** The mark of the person's notes on a result, drawn as the controls are. */
 const NOTED = markup(NOTES);
+/** Pixels a scroll moves the view from where a link went before the control back goes. */
+const AWAY = 48;
+/** Pixels the pointer moves between press and release past which a click on a link is a drag, which selects. */
+const DRAG = 4;
 
 let library: Promise<{ lib: PdfJs; worker: PDFWorker }> | null = null;
 
@@ -58,6 +63,9 @@ export async function crop(pdf: PDFDocumentProxy, page: number, box: { left: num
 /** Where the reader is in a PDF: the page at the view's place, counted from 1, how many there are, the scale drawn in pixels to a point, and whether it is fitted to the view's width. */
 export type Reading = { page: number; count: number; scale: number; fit: boolean };
 
+/** What a link to a file says on hover, as the address it names, and how it opens; null opens nothing. */
+export type FileLink = (raw: string) => { says: string; open: (() => void) | null };
+
 /** Where each page of the PDF on screen stands in the scrolling element, in pixels, with its size in PDF points; `scale` pixels to a point. */
 export type Geometry = { version: number; scale: number; pages: { top: number; left: number; width: number; height: number; points: [number, number] }[] };
 
@@ -87,19 +95,38 @@ export class PdfPages {
 	private variants: Variant[] = [];
 	private noted = new Map<number, number>();
 	private lib: PdfJs | null = null;
+	/** The link's address shown while the pointer is on it or it has the focus; the control that returns to the place a link was followed from, and the scroll it stands at. */
+	private tip = document.createElement('div');
+	private back: { el: HTMLButtonElement; left: { page: number; y: number }; at: number; from: HTMLElement | null } | null = null;
 
-	/** `onShown` is told each PDF's version and report once they are on screen, and again when they are laid out anew; a `selectable` column lays each page's text over it, and keeps `overlay` after its pages, scrolling with them; `onreading` is told where the reader is and at what scale, after each layout and each scroll. */
+	/** `onShown` is told each PDF's version and report once they are on screen, and again when they are laid out anew; a `selectable` column lays each page's text over it, and keeps `overlay` after its pages, scrolling with them; `onreading` is told where the reader is and at what scale, after each layout and each scroll; `links` lays each page's links over it, a link to a file opening as it says. */
 	constructor(
 		private scroller: HTMLElement,
 		private onShown: (version: number, report: Report | null) => void = () => {},
-		private options: { selectable?: boolean; overlay?: HTMLElement; onreading?: (reading: Reading) => void } = {}
+		private options: { selectable?: boolean; overlay?: HTMLElement; onreading?: (reading: Reading) => void; links?: FileLink } = {}
 	) {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let frame = 0;
 		scroller.addEventListener('scroll', () => {
+			if (this.back && Math.abs(scroller.scrollTop - this.back.at) > AWAY) this.unback();
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => this.told());
 		}, { passive: true });
+		this.tip.className = 'pdf-link-tip';
+		this.tip.setAttribute('role', 'tooltip');
+		if (options.links) {
+			scroller.addEventListener('pointermove', (e) => this.hover(e.buttons ? null : this.linkAt(e)), { passive: true });
+			scroller.addEventListener('pointerleave', () => this.hover(null));
+			// a click follows a link, but not one that ends a drag, which selects, nor one that extends a selection or selects a word
+			let down = { x: 0, y: 0 };
+			scroller.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }), { passive: true });
+			scroller.addEventListener('click', (e) => {
+				const link = this.linkAt(e);
+				if (!link || e.defaultPrevented || e.shiftKey || e.detail > 1 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > DRAG) return;
+				e.preventDefault();
+				this.follow(link);
+			});
+		}
 		this.width = scroller.clientWidth;
 		this.resized = new ResizeObserver(() => {
 			if (scroller.clientWidth === this.width) return;
@@ -232,6 +259,7 @@ export class PdfPages {
 	destroy(): void {
 		this.asked++;
 		this.resized.disconnect();
+		this.unback();
 		if (this.shown) {
 			this.release(this.shown);
 			void this.shown.task.destroy();
@@ -281,7 +309,7 @@ export class PdfPages {
 			return false;
 		}
 		// the overlay is never moved, or a box being written in there would lose the keyboard
-		for (const el of [...s.children]) if (el !== this.options.overlay) el.remove();
+		for (const el of [...s.children]) if (el !== this.options.overlay && el !== this.back?.el) el.remove();
 		s.prepend(sheet);
 		s.scrollTop = top;
 		s.scrollLeft = (across - s.clientWidth) / 2;
@@ -290,6 +318,7 @@ export class PdfPages {
 			if (old.task !== task) void old.task.destroy();
 		}
 		this.shown = next;
+		if (this.back) this.standBack(this.back.el);
 		next.observer = new IntersectionObserver(
 			(entries) => {
 				for (const e of entries) {
@@ -333,6 +362,143 @@ export class PdfPages {
 			shown.els[i].querySelector('.textLayer')?.remove();
 			shown.els[i].append(layer);
 		}
+		if (this.options.links) {
+			const links = await this.linksOf(shown, i);
+			if (shown.drawing.get(i) !== task) return;
+			shown.els[i].querySelector('.pdf-links')?.remove();
+			shown.els[i].append(links);
+		}
+	}
+
+	/** Page `i`'s links, each an element placed in fractions of the page as `outline` places its boxes, holding where it leads: the page and height of a place in the PDF, a web address, or a file's path as the PDF writes it. */
+	private async linksOf(shown: Shown, i: number): Promise<HTMLElement> {
+		const layer = document.createElement('div');
+		layer.className = 'pdf-links';
+		const v = shown.sizes[i];
+		for (const a of await shown.pages[i].getAnnotations().catch(() => [])) {
+			const target = targetOf(a);
+			const rect = a.rect as number[] | undefined;
+			if (!target || rect?.length !== 4) continue;
+			const el = document.createElement('a');
+			el.className = 'pdf-link';
+			if (target.to === 'place') {
+				const at = await this.placeOf(shown, target.dest);
+				if (!at) continue;
+				Object.assign(el.dataset, { page: String(at.page), y: String(at.y) });
+			} else if (target.to === 'web') el.dataset.url = target.url;
+			else el.dataset.file = target.raw;
+			const [x1, y1] = v.convertToViewportPoint(rect[0], rect[1]);
+			const [x2, y2] = v.convertToViewportPoint(rect[2], rect[3]);
+			Object.assign(el.style, {
+				left: `${(100 * Math.min(x1, x2)) / v.width}%`,
+				top: `${(100 * Math.min(y1, y2)) / v.height}%`,
+				width: `${(100 * Math.abs(x2 - x1)) / v.width}%`,
+				height: `${(100 * Math.abs(y2 - y1)) / v.height}%`
+			});
+			el.tabIndex = 0;
+			el.setAttribute('role', 'link');
+			el.setAttribute('aria-label', this.says(el));
+			el.addEventListener('keydown', (e) => {
+				if (e.key !== 'Enter') return;
+				e.preventDefault();
+				this.follow(el);
+				// from the keyboard, back takes the focus, and gives it to the link again
+				if (this.back?.from === el) this.back.el.focus({ preventScroll: true });
+			});
+			el.addEventListener('focus', () => this.hover(el));
+			el.addEventListener('blur', () => this.hover(null));
+			layer.append(el);
+		}
+		return layer;
+	}
+
+	/** The page, counted from 1, and the height a named or explicit destination of the PDF on screen leads to; null where it names no page of it. */
+	private async placeOf(shown: Shown, dest: string | unknown[]): Promise<{ page: number; y: number } | null> {
+		try {
+			const doc = await shown.task.promise;
+			const explicit = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+			const ref = explicit?.[0];
+			const index = Number.isInteger(ref) ? (ref as number) : ref && typeof ref === 'object' ? await doc.getPageIndex(ref as { num: number; gen: number }) : -1;
+			const size = shown.sizes[index];
+			return explicit && size ? { page: index + 1, y: heightOf(explicit, size.height) } : null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** The link under the pointer, on the page it is over; null for none. Links take no pointer events, so a drag across one selects the words under it. */
+	private linkAt(e: MouseEvent): HTMLElement | null {
+		const target = e.target as HTMLElement;
+		if (this.options.overlay?.contains(target) || target.closest('button, input, textarea')) return null;
+		for (const el of target.closest('.page')?.querySelectorAll<HTMLElement>('.pdf-link') ?? []) {
+			const r = el.getBoundingClientRect();
+			if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return el;
+		}
+		return null;
+	}
+
+	/** What link `el` leads to, as its hover says it. */
+	private says(el: HTMLElement): string {
+		const { page, url, file } = el.dataset;
+		return page ? docs.links.page(Number(page)) : (url ?? (file && this.options.links?.(file).says) ?? '');
+	}
+
+	/** Show the address of link `el` above it, where a mark's card on the same words does not stand, the pointer shown as a hand over it; none with null. */
+	private hover(el: HTMLElement | null): void {
+		this.scroller.classList.toggle('on-link', !!el);
+		if (!el) return void this.tip.remove();
+		const page = el.closest<HTMLElement>('.page');
+		if (!page) return;
+		this.tip.textContent = this.says(el);
+		this.tip.style.left = `${page.offsetLeft + el.offsetLeft}px`;
+		this.tip.style.top = `${page.offsetTop + el.offsetTop - 4}px`;
+		if (this.tip.parentElement !== this.scroller) this.scroller.append(this.tip);
+	}
+
+	/** Follow link `el`: to its place in the PDF, its web address in a new tab, or its file as the caller opens it, which may be none. */
+	private follow(el: HTMLElement): void {
+		const { page, y, url, file } = el.dataset;
+		if (page) this.jump(Number(page), Number(y), el);
+		else if (url) window.open(url, '_blank', 'noopener');
+		else if (file) this.options.links?.(file).open?.();
+	}
+
+	/** Scroll to the point at height `y` of `page`, followed from link `from`, with a control at the view's place back to where the view was. */
+	private jump(page: number, y: number, from: HTMLElement): void {
+		const left = this.here();
+		if (!left || !this.goTo(page, y)) return;
+		this.hover(null);
+		const el = this.back?.el ?? document.createElement('button');
+		el.dataset.page = String(page);
+		el.type = 'button';
+		el.className = 'pdf-link-back';
+		el.textContent = docs.links.back(left.page);
+		el.title = docs.links.backHint;
+		el.onclick = () => {
+			const was = this.back;
+			const keyed = el.matches(':focus-visible');
+			this.unback();
+			if (!was) return;
+			this.goTo(was.left.page, was.left.y);
+			if (keyed && was.from?.isConnected) was.from.focus({ preventScroll: true });
+		};
+		this.back = { el, left, at: this.scroller.scrollTop, from };
+		this.standBack(el);
+	}
+
+	/** Stand the control back at the view's place as the view now stands, inside the left edge of the page gone to. */
+	private standBack(el: HTMLElement): void {
+		if (!this.back) return;
+		const s = this.scroller;
+		this.back.at = s.scrollTop;
+		el.style.top = `${s.scrollTop + PLACE}px`;
+		el.style.left = `${Math.max(s.scrollLeft, this.shown?.lefts[Number(el.dataset.page) - 1] ?? 0) + 8}px`;
+		if (el.parentElement !== this.scroller) this.scroller.append(el);
+	}
+
+	private unback(): void {
+		this.back?.el.remove();
+		this.back = null;
 	}
 
 	/** Free page `i`'s drawing, which a page far from the view does not keep. */
@@ -341,6 +507,7 @@ export class PdfPages {
 		shown.drawing.delete(i);
 		shown.els[i].firstElementChild?.replaceChildren();
 		shown.els[i].querySelector('.textLayer')?.remove();
+		shown.els[i].querySelector('.pdf-links')?.remove();
 	}
 
 	private release(shown: Shown): void {
