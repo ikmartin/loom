@@ -1065,7 +1065,7 @@ def listen(
                 body = json.dumps({"error": "no-review", "message": made.failed}).encode()
                 return self._send(HTTPStatus.CONFLICT, body, "application/json")
             left = [{"id": k, "why": why, "message": said} for k, (why, said) in made.left.items()]
-            said = json.dumps({"basis": basis, "red": made.red, "unmarked": made.unmarked, "left": left, "at": made.at})
+            said = json.dumps({"basis": basis, "red": made.red, "unmarked": made.unmarked, "left": left, "at": made.at, "spans": made.spans})
             self._send(HTTPStatus.OK, made.pdf, "application/pdf", {"X-Loom-Review": said})
 
         def _refuse(self, status: HTTPStatus, code: str) -> None:
