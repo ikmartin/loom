@@ -182,7 +182,7 @@ test('a suggestion’s card, its new text typeset, keeps it, undoes it and disca
 	// the stale one's card, held from that line, cannot be kept, and typesets its words
 	await page.mouse.click((await middleOf(page, 'stale')).x, (await middleOf(page, 'stale')).y);
 	const gone = page.locator('.card[data-record="s-bbbbbbbb"]');
-	await expect(gone).toContainText('it cannot be kept or previewed');
+	await expect(gone).toContainText('it cannot be kept.');
 	await expect(gone.locator('.edit mjx-container')).toBeAttached();
 	await expect(gone.locator('.edit')).not.toContainText('\\(');
 	await expect(gone.getByRole('button', { name: 'Keep' })).toHaveCount(0);
