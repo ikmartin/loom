@@ -469,6 +469,11 @@ def test_a_note_asked_for_and_where_the_person_reads_compile_nothing(unserved: P
     assert run(unserved, "here").exit_code == 1 and not Build(unserved, "main.tex").out.exists()
 
 
+#: A folder's mode keeps no one out who runs as root, as the TeX Live container of CI does.
+unwritable = pytest.mark.skipif(os.geteuid() == 0, reason="root writes a folder whatever its mode")
+
+
+@unwritable
 def test_builds_go_under_the_temporary_folder_where_loom_s_cache_cannot_be_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -481,6 +486,7 @@ def test_builds_go_under_the_temporary_folder_where_loom_s_cache_cannot_be_writt
     assert Build(tmp_path / "q", "main.tex").folder.is_relative_to(temporary / f"loom-{os.getuid()}")
 
 
+@unwritable
 def test_a_cache_that_cannot_be_written_is_said_so_and_never_that_the_document_did_not_compile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
