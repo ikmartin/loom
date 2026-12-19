@@ -190,6 +190,14 @@
 		color: var(--ink-soft);
 		font-size: 12px;
 	}
+	/* a row of acts too long for the card wraps between its buttons, never inside one */
+	.actions {
+		flex-wrap: wrap;
+		row-gap: var(--gap-hair, 4px);
+	}
+	.actions button {
+		white-space: nowrap;
+	}
 	.actions .said,
 	.actions .lead {
 		margin-right: auto;
