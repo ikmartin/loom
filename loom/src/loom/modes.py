@@ -1,6 +1,6 @@
 """Loom's modes and its orientation, shipped with it and placed in a quilt, on the person's word, as files each client ticked in `[agents] clients` reads. For Claude Code: each mode a skill, `.claude/skills/loom-NAME/SKILL.md`, and the orientation a rule every agent starts with, `.claude/rules/loom.md`, or, where the quilt's `[agents] orientation` is `request`, a skill an agent reads when it needs to, `.claude/skills/loom/SKILL.md`, which each mode then has it read first; never both as loom wrote them. For Codex, which has no rules: the modes as skills in `.agents/skills/`, the orientation a skill there too, and, unless it is read on request, a block between loom's marks in `AGENTS.md`, which every Codex session starts with, saying that loom's rules bind and where to read them; that block is the one line of loom's in a file of the person's, written through the door (`loom.door`), every other byte kept.
 
-A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it, and a `when_to_use` added here, which starts it only when the person names it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`); the orientation is `assets/orientation.md`, the size of a CLAUDE.md file. Each carries a digest of what loom wrote, so placing them again brings up to date only a file nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new` or `loom.md.new`.
+A skill is its mode's text (`assets/modes/NAME.md`, its front matter naming and describing it, and a `when_to_use` added here, which starts it only when the person names it), then what every mode shares (`assets/modes/shared.md`), then the definitions of the report's blocks it names, from one catalogue (`assets/modes/blocks.md`); the orientation is `assets/orientation.md`, the size of a CLAUDE.md file. Each carries a digest of what loom wrote, so placing them again, as `loom add-modes` and each start of the server do, brings up to date only a file nobody has edited since; an edited one is the person's, kept as it is, with loom's text written beside it as `SKILL.md.new` or `loom.md.new`.
 """
 
 from __future__ import annotations
@@ -128,15 +128,13 @@ def placed(quilt: Path, client: str | None = None) -> bool:
     return any((quilt / p).exists() for c, paths in held.items() if client in (None, c) for p in paths)
 
 
-def orient(quilt: Path, fresh: bool = False) -> dict[str, str]:
-    """Follow `quilt.toml` where loom has placed the orientation for some client: for each client ticked, bring the orientation and the modes placed with it up to date with the variants, the deny and who gets it, placing every file a client just ticked lacks; for each not ticked, take back what loom wrote for it and nobody edited.
+def orient(quilt: Path) -> dict[str, str]:
+    """Follow this loom and `quilt.toml` where loom has placed the orientation for some client: for each client ticked, bring the orientation and the modes placed with it up to date with loom's templates, the variants, the deny and who gets it, placing every file a client just ticked lacks; for each not ticked, take back what loom wrote for it and nobody edited.
 
     Parameters
     ----------
     quilt : Path
         The quilt's folder.
-    fresh : bool, default False
-        Leave a ticked client that holds the orientation already as it is.
 
     Returns
     -------
@@ -152,8 +150,6 @@ def orient(quilt: Path, fresh: bool = False) -> dict[str, str]:
                 out[client] = "taken back"
             continue
         new = not placed(quilt, client)
-        if fresh and not new:
-            continue
         for name in NAMES:
             at = quilt / _skills(client) / f"loom-{name}" / "SKILL.md"
             if new or at.exists():

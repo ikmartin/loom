@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
+import shutil
 import threading
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -205,3 +208,75 @@ def test_loom_status_says_per_client_what_it_enforces_and_what_rests_on_the_agen
     assert said.startswith("Claude Code: not ticked, so loom writes nothing for it; every rule rests on the agent\nCodex: orientation and modes not placed yet (loom add-modes)\n")  # fmt: skip
     assert "only once you trust this project" in said and "CODEX_THREAD_ID" in said and "--sandbox" in said
     assert "that *.bib names" in said
+
+
+def test_the_server_brings_what_an_older_loom_placed_up_to_date_and_keeps_what_the_person_edited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quilt, old = tmp_path / "q", tmp_path / "old" / "assets"
+    quilt.mkdir()
+    shutil.copytree(modes.ASSETS.parent, old)
+    for name in ("orientation.md", "modes/quick.md", "modes/flow.md"):
+        (old / name).write_text((old / name).read_text() + "\nAn older line.\n")
+    current = quiltfile.codex_rules
+    with monkeypatch.context() as older:  # what an older loom wrote: its templates, its block, its profile
+        older.setattr(modes, "ASSETS", old / "modes")
+        older.setattr(modes, "_HELD", {k: v + " An older line." for k, v in modes._HELD.items()})
+        older.setattr(
+            quiltfile, "codex_rules", lambda q, d: [*current(q, d)[:-1], "# an older line", quiltfile.CODEX_END]
+        )
+        modes.place(quilt)
+    placed = [modes.ORIENTATION, modes.CODEX_ORIENTATION, Path(modes.AGENTS), quiltfile.CODEX]
+    placed += [modes._skills(c) / f"loom-{n}" / "SKILL.md" for c in ("claude", "codex") for n in ("quick", "flow")]
+    assert all("n older line" in (quilt / p).read_text() for p in placed)
+    edited = quilt / modes.SKILLS / "loom-flow" / "SKILL.md"
+    edited.write_text(edited.read_text().replace("An older line.", "My line."))
+    session = Session(quilt, look=0.05)
+    session.start()
+    session.stop()
+    assert [p for p in placed if "n older line" in (quilt / p).read_text()] == []
+    assert (quilt / modes.ORIENTATION).read_text() == modes.orientation(quilt)
+    assert (quilt / modes.CODEX_SKILLS / "loom-quick" / "SKILL.md").read_text() == modes.skill("quick", client="codex")
+    assert modes.block(quilt) in (quilt / modes.AGENTS).read_text()
+    assert "My line." in edited.read_text() and edited.with_name("SKILL.md.new").read_text() == modes.skill("flow")
+
+
+def _faults(text: str) -> list[str]:
+    """Each `loom …` example in `text`, as code, that names a command or an option loom's command tree lacks, or a choice an option refuses."""
+    out = []
+    for example in re.findall(r"`(loom [^`]*)`", text):
+        command: click.Command = main
+        words = shlex.split(example)[1:]
+        while words:
+            word = words.pop(0)
+            if isinstance(command, click.Group) and not word.startswith("-"):
+                if word not in command.commands:
+                    out.append(f"{example}: no command {word}")
+                    break
+                command = command.commands[word]
+                continue
+            if not word.startswith("-"):
+                continue  # an argument, or a placeholder for one
+            flag, _, given = word.partition("=")
+            option = next((p for p in command.params if isinstance(p, click.Option) and flag in p.opts + p.secondary_opts), None)  # fmt: skip
+            if option is None:
+                out.append(f"{example}: no option {flag}")
+                break
+            value = given or (words.pop(0) if not option.is_flag and words and not words[0].startswith("-") else "")
+            if isinstance(option.type, click.Choice) and value.islower() and value not in option.type.choices:
+                out.append(f"{example}: {flag} takes no {value}")
+    return out
+
+
+def test_every_loom_example_in_the_orientation_the_modes_and_agents_md_is_a_command_loom_has(tmp_path: Path) -> None:
+    quiltfile.save(tmp_path, {"agents": {"deny": ["/drafting/"]}})
+    texts = [modes.ASSETS.parent / "orientation.md", *sorted(modes.ASSETS.glob("*.md"))]
+    said = {p.name: p.read_text(encoding="utf-8") for p in texts} | {"AGENTS.md": modes.block(tmp_path)}
+    assert sum(len(re.findall(r"`loom ", t)) for t in said.values()) > 30
+    assert {n: f for n, t in said.items() if (f := _faults(t))} == {}
+    stale = "`loom comment WHAT --with 'x'` `loom ai` `loom comments --for persons` `loom tasks done ID --says='x'`"
+    assert _faults(stale) == [
+        "loom comment WHAT --with 'x': no option --with",
+        "loom ai: no command ai",
+        "loom comments --for persons: --for takes no persons",
+    ]

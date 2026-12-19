@@ -408,10 +408,10 @@ class Session:
             return last, list(dict.fromkeys(d for v in there for d in v.open))
 
     def start(self) -> None:
-        """Place what loom writes for a client just ticked where it has placed the orientation for another, take back what it wrote for one unticked, bring the clients' permission files into line, then watch the quilt and compile what a viewer opens."""
+        """Where loom has placed the orientation, bring every file it placed and nobody edited up to date with this loom and `quilt.toml` (an edited one gets its `.new`), placing a just-ticked client's and taking back an unticked one's; bring the clients' permission files into line, then watch the quilt and compile what a viewer opens."""
         if modes.placed(self.quilt):  # a quilt loom placed nothing in gets nothing, its lock among it
             with door.lock(self.quilt):
-                modes.orient(self.quilt, fresh=True)
+                modes.orient(self.quilt)
         self.lags = quiltfile.held(self.quilt)
         for work in (self._watch, self._work):
             t = threading.Thread(target=work, name=f"loom-{work.__name__.strip('_')}", daemon=True)
