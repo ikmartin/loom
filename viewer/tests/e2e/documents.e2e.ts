@@ -342,6 +342,19 @@ test('Review lists every document’s items, each saying which it is from, and n
 	await expect(review.locator('.item')).toHaveCount(4);
 });
 
+test('Review’s column, holding many documents in a short window, scrolls them and keeps what was decided above its foot', async ({ page }) => {
+	const item = (document: string, id: string) => ({ document, kind: 'comment', id, state: 'placed', head: 'Lemma 1', text: 'Every cycle is even.', span: null, file: document, lines: [4, 6], by: 'agent', body: 'Is this so?', quote: '', at: { page: 2, y: 560 } });
+	const names = Array.from({ length: 30 }, (_, i) => `d${String(i).padStart(2, '0')}.tex`);
+	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdfs: {}, items: names.map((d, i) => item(d, `m-${String(i).padStart(8, 'a')}`)), decided: [], unplaced: {}, gone: {} } }));
+	await page.setViewportSize({ width: 1100, height: 560 });
+	await stand(page);
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
+	await expect(page.getByRole('group', { name: 'Documents' }).getByRole('button')).toHaveCount(31);
+	const decided = (await page.locator('.queues .foot').boundingBox())!;
+	const foot = (await page.locator('aside footer, .column footer').first().boundingBox())!;
+	expect(decided.y + decided.height).toBeLessThanOrEqual(foot.y);
+});
+
 test('a quilt of one paper opens it, and says nothing of which document is meant', async ({ page }) => {
 	const server = await serve(page, { 1: sheets('paper') }, {}, new Set(), { quilt: 'one', files: [{ path: 'notes/a.md', opens: 'markup' }, { path: 'paper.tex', opens: 'document' }] });
 	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: { pdfs: { 'paper.tex': { v: 1, printed: {} } }, items: [{ document: 'paper.tex', kind: 'todo', id: 'paper.tex#paper.tex:4', state: '', head: 'Lemma 1', text: 'x', span: null, file: 'paper.tex', lines: [4, 6], todos: [] }], decided: [] } }));
