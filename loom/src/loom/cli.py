@@ -30,7 +30,7 @@ DOCUMENT = "The document meant, a .tex file of the quilt that begins one. Defaul
 #: The same where the command takes a Markdown or Org file too.
 ON_NOTES = DOCUMENT + " A Markdown or Org file of the quilt is named here too, or by WHAT as FILE:LINE."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "comment", "comments", "suggest", "tasks", "tasks done", "tasks decline", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
+AGENT_COMMANDS = ("resolve", "comment", "comments", "suggest", "suggestions", "tasks", "tasks done", "tasks decline", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
@@ -381,6 +381,35 @@ def comments(to: str, quilt: Path, document: str | None) -> None:
         if document not in {c.document for c in records.read(quilt).comments.values()}:
             document = _noted(quilt, document, "") or _document(quilt, document, None, "loom comments")
     click.echo(listing.listed(quilt, to == "agents", document))
+
+
+@main.command()
+@click.argument("what", nargs=-1)
+@click.option(
+    "--quilt",
+    callback=_quilt,
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help=QUILT,
+)
+@click.option("--document", metavar="FILE", help="One document, a .tex file of the quilt that begins one or a Markdown or Org file. Default: every one, or the one WHAT names.")  # fmt: skip
+def suggestions(what: tuple[str, ...], quilt: Path, document: str | None) -> None:
+    """List the suggestions filed in the quilt, on one document, or on what WHAT names in one, so that none is filed twice: each with its id and state, waiting for the person, kept, discarded or redone, and while it waits whether its old text still stands once, as Keep needs, or it is stale; then where it stands, its old and new text, why, and its thread.
+
+    WHAT is what loom resolve takes: a result, for those on it and its proofs, a section, for those on its prose, or FILE:LINE. The document is read as it stands against its last good compile, compiling nothing. It changes nothing: the person keeps or discards each in loom's viewer.
+    """
+    from loom import comments as listing
+    from loom import records
+
+    quilt = quilt.resolve()
+    query = _query(quilt, what, document) if what else ""
+    named = _from_quilt(quilt, document) if document is not None else None
+    if query or (named is not None and named not in {s.document for s in records.read(quilt).suggestions.values()}):
+        named = _noted(quilt, document, query) or _document(quilt, document, query or None, "loom suggestions")
+        named = named or _nowhere(quilt, query, "loom suggestions")
+    try:
+        click.echo(listing.suggested(quilt, named, query))
+    except LookupError as no:
+        _say(str(no), "Ask with a result's head, a label, a section or FILE:LINE")
 
 
 @main.command()

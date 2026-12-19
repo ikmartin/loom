@@ -443,3 +443,26 @@ def test_a_file_and_line_is_found_from_the_document_s_folder_and_by_a_name_one_f
     with pytest.raises(SystemExit):
         cli._query(q, ("notes.md:2",))
     assert "notes.md names 2 files of the quilt" in (err := capsys.readouterr().err) and "a/notes.md, b/notes.md" in err
+
+
+def test_an_agent_lists_what_is_suggested_with_its_state_and_whether_its_old_text_stands(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_THREAD_ID", "019d")
+    assert run(q, "suggestions") == (0, "0 suggestions filed.\n", "")
+    run(q, "suggest", "Lemma", "1", "--old", "even cycle", "--new", "cycle of even length")
+    run(q, "suggest", "Lemma", "2", "--old", "at most five", "--new", "at most 5", "--why", "Digits.")
+    first, second = records.read(q.root).suggestions
+    code, said, _ = run(q, "suggestions")
+    assert code == 0 and said.startswith("2 suggestions filed:\n\n" + first)
+    assert said.count("waiting for the person, its old text standing once, as Keep needs") == 2
+    q.edit("an even cycle", "a cycle")
+    records.act(q.root, second, "discarded", by=records.PERSON)
+    said = run(q, "suggestions", "--document", "main.tex")[1]
+    assert f"{first}  Lemma 1" in said and "stale: its old text no longer stands once" in said
+    assert f"{second}  Lemma 2" in said and "discarded by the person" in said and "Digits." in said
+    code, said, _ = run(q, "suggestions", "Lemma", "2")
+    assert code == 0 and said.startswith("1 suggestion filed on 'Lemma 2' of main.tex:") and first not in said
+    code, _, err = run(q, "suggestions", "Lemma", "9")
+    assert code == 2 and "'Lemma 9' names nothing" in err
+    assert not (q.root / ".loom" / "tasks.jsonl").exists()

@@ -1,4 +1,4 @@
-"""The open comments of a quilt as text, for `loom comments`: those filed for agents, or the person's, each with its id, where it stands in the source as it is now, the words it stands on, what it says and its replies.
+"""The open comments of a quilt as text, for `loom comments`: those filed for agents, or the person's, each with its id, where it stands in the source as it is now, the words it stands on, what it says and its replies; and its suggestions, for `loom suggestions`.
 
 A comment whose place is not known is listed like any other and says so: its document no document of the quilt now, or not compiled here, or what it stood on gone. An empty list so means that none is open, names the quilt and the document it was asked of, and is never given where a line of the log did not read.
 """
@@ -11,6 +11,7 @@ from loom import documents, records, resolve
 from loom.confirmations import day
 from loom.records import PERSON, Comment, Compiled, Spot, Suggestion
 from loom.tex import Build
+from loom.texsource import Heading
 
 
 def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
@@ -56,6 +57,74 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
         else "Only the person resolves these; loom comment --reply ID --says '…' answers one in its thread."
     )
     return "\n\n".join([head, *said, foot, *([unread] if lost else [])])
+
+
+def suggested(quilt: Path, document: str | None = None, query: str = "") -> str:
+    """What `loom suggestions` prints.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    document : str, optional
+        One document, quilt-relative. Default: every one.
+    query : str, default ''
+        What in `document` they stand on, as `resolve.find` and `resolve.find_prose` take it; '' for the whole document.
+
+    Returns
+    -------
+    str
+        How many, then each, by document and down it, with its state, then as `one` gives it; and each line of the log that did not read.
+
+    Raises
+    ------
+    LookupError
+        Where `query` names nothing in `document` as it stands.
+    """
+    logs = records.read(quilt)
+    mine = [s for s in logs.suggestions.values() if document in (None, s.document)]
+    outs = {d: Build(quilt, d).out for d in documents.listed(quilt)} | records.filed_on_notes(quilt)
+    said = []
+    for d in sorted({s.document for s in mine} | ({d for d in [document] if d and query})):
+        now, spots = records.found(quilt, d, outs[d]) if d in outs else (None, {})
+        here = [s for s in mine if s.document == d]
+        if query:
+            if not (keys := _named(now, query, d)):
+                raise LookupError(f"{query!r} names nothing in {d} as it stands")
+            here = [s for s in here if (t := spots.get(s.id)) is not None and t.statement in keys]
+        for _, s in sorted(((_order(now, spots.get(s.id)), s) for s in here), key=lambda x: x[0]):
+            first, *rest = one(s, now, spots.get(s.id), d in outs).split("\n")
+            said.append("\n".join([first, f"  {_state(s, spots.get(s.id))}", *rest]))
+    on = f" on {query!r} of {document}" if query else f" on {document}" if document else ""
+    lost = [f"  {p}" for p in logs.problems if p.startswith(records.SUGGESTIONS.as_posix())]
+    head = f"{len(said)} suggestion{'' if len(said) == 1 else 's'} filed{on}" + (":" if said else ".")
+    return "\n\n".join([head, *said, *(["Lines of the log that did not read:\n" + "\n".join(lost)] if lost else [])])
+
+
+def _named(now: Compiled | None, query: str, document: str) -> set[str]:
+    """The keys of the units `query` names in `now` (`Compiled.unit`): a result and its proofs, a section's paragraphs, or one paragraph."""
+    if now is None:
+        return set()
+    folder = Path(document).parent.as_posix().removeprefix(".")
+    keys = set()
+    for r in resolve.find(now.results, now.report, query, folder):
+        i = now.results.index(r)
+        keys |= {str(i), *(f"{i}/{k}" for k in range(len(r.proofs)))}
+    for f in [] if keys else resolve.find_prose(now.prose, query, folder):
+        held = resolve.within(now.prose, now.prose.headings.index(f)) if isinstance(f, Heading) else [now.prose.paragraphs.index(f)]  # fmt: skip
+        keys |= {f"p{j}" for j in held}
+    return keys
+
+
+def _state(s: Suggestion, spot: Spot | None) -> str:
+    """A suggestion's state as `loom suggestions` says it: decided, else whether its old text stands as Keep needs it."""
+    if s.kept or s.discarded or s.redone:
+        return "kept by the person" if s.kept else "discarded by the person" if s.discarded else f"redone as {s.redone}"
+    stands = {
+        "placed": "its old text standing once, as Keep needs",
+        "stale": "stale: its old text no longer stands once",
+    }
+    return f"waiting for the person, {stands.get(spot.state if spot else '', 'its place lost')}"
 
 
 def _order(now: Compiled | None, spot: Spot | None) -> tuple[bool, int, int, int]:
