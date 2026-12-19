@@ -100,9 +100,10 @@ LOGS = (
     lean.LOG,
     store.LOG,
     library_confirm.LOG,
+    store.PROPOSALS,
 )
-#: Those among them that the library's answers are read from: its own, its confirmations, the Lean checks these rest on, and the tasks.
-LIBRARY = {store.LOG, library_confirm.LOG, lean.LOG, records.TASKS}
+#: Those among them that the library's answers are read from: its own, its confirmations, the Lean checks these rest on, the tasks, and the works agents propose.
+LIBRARY = {store.LOG, library_confirm.LOG, lean.LOG, records.TASKS, store.PROPOSALS}
 #: The POST that maps a selection on the PDF to its source, writing nothing.
 SELECTION = "/api/selection"
 #: The most characters of a file's lines `loom here` gives for words selected on its page or source.

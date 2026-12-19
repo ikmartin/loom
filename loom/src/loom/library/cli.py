@@ -1,4 +1,4 @@
-"""`loom library`: the library's works, a search of its results, what the documents rest on, digesting a work, and the person's adding a work by hand and scan of their folder of PDFs; and how `loom resolve` describes a node."""
+"""`loom library`: the library's works, a search of its results, what the documents rest on, digesting a work, an agent's proposing a work and the list of those proposed, and the person's adding a work by hand and scan of their folder of PDFs; and how `loom resolve` describes a node."""
 
 from __future__ import annotations
 
@@ -306,3 +306,66 @@ def scan(quilt: Path) -> None:
     lib = store.load(quilt)
     for p in pdfs.proposals(quilt):
         click.echo(f"  {store.entry_key(lib.nodes[p['work']].body)}: {p['inside']}, by its {p['how']} {p['what']}")  # fmt: skip
+
+
+@library.command("propose")
+@click.argument("what")
+@click.option("--why", required=True, metavar="TEXT", help="Why the work is wanted, in a sentence or two.")
+@click.option("--checked", type=click.Choice(("abstract", "full-text", "metadata")), help="What of the work you read. Default: not said.")  # fmt: skip
+@click.option("--where", default="", metavar="TEXT", help="Where in the work, as 'p. 5' or 'Theorem 2.1'. Default: not said.")  # fmt: skip
+@click.option("--at", default="", metavar="WHAT", help="Where in the quilt it would be used: a result, a label, FILE:LINE or a note, kept as given, so nothing is compiled. Default: nowhere yet.")  # fmt: skip
+@click.option("--again", is_flag=True, help="Propose a work the person declined, for a reason they have not seen. Default: refused, with their reason.")  # fmt: skip
+@_QUILT
+def propose(what: str, why: str, checked: str | None, where: str, at: str, again: bool, quilt: Path) -> None:
+    """Propose a work for the library, which the person adds or declines: WHAT an arXiv number, a DOI, a link to either, a BibTeX entry, or a PDF in the quilt; a text given as - is read from stdin. Nothing is looked up or fetched.
+
+    The answer is one of three: the library holds the work already, with its key to cite; a proposal of it waits, and this use joins it; or a new proposal, with its id. A work is known by its arXiv number or DOI, then by its whole title and first author, and a PDF by its bytes. loom library proposals lists them.
+    """
+    from loom.cli import _from_quilt, _query, _stdin
+    from loom.library import proposals
+
+    quilt = quilt.resolve()
+    [what] = _stdin(what=what)
+    if what.lower().endswith(".pdf"):
+        what = _from_quilt(quilt, what)
+    try:
+        got = proposals.propose(quilt, what, why, by=AGENT, checked=checked or "", where=where, at=_query(quilt, (at,)) if at else "", again=again)  # fmt: skip
+    except records.Refused as no:
+        _say(str(no), "If you have a reason they have not seen, propose it again with --again" if no.code == "declined" else "")  # fmt: skip
+    if got["answer"] == "held":
+        return click.echo(f"In the library already, as {got['key']} ({got['id']}), by its {_BY.get(got['by'], 'earlier proposal')}: cite it as {got['key']}.")  # fmt: skip
+    if got["answer"] == "joined":
+        return click.echo(f"A proposal of it waits for the person, {got['id']}; this use joins it, which has {got['uses']} uses now.")  # fmt: skip
+    click.echo(f"Proposed as {got['id']}; it waits for the person, who adds it or not.")
+
+
+@library.command("proposals")
+@click.option("--status", type=click.Choice(("waiting", "decided")), help="Those waiting for the person, or those they decided. Default: both.")  # fmt: skip
+@click.option("--json", "as_json", is_flag=True, help="As JSON, a list of objects.")
+@_QUILT
+def proposals_(status: str | None, as_json: bool, quilt: Path) -> None:
+    """List the works agents proposed, waiting ones first: each with its id, every use with who, why, what was read and where, and, once the person decided, the key the work was given or why it was declined. It changes nothing."""
+    import json
+    from dataclasses import asdict
+
+    from loom.library import add, proposals
+
+    quilt = quilt.resolve()
+    known = proposals.read(quilt).values()
+    shown = sorted((p for p in known if status in (None, p.status)), key=lambda p: p.status != "waiting")
+    shelf = add.Shelf(quilt)
+    now = {p.id: w[0] for p in shown if p.status == "waiting" and (w := proposals.held(shelf, [u.entry for u in p.uses], p.uses[0].pdf))}  # fmt: skip
+    if as_json:
+        out = [{"id": p.id, "status": p.status, "work": proposals.head(p), **asdict(p), "held": {"id": now[p.id].id, "key": store.entry_key(now[p.id].body)} if p.id in now else None} for p in shown]  # fmt: skip
+        return click.echo(json.dumps(out, ensure_ascii=False, indent=1))
+    if not shown:
+        return click.echo("No work is proposed." if status is None else f"No proposal is {status}.")
+    for p in shown:
+        o = p.outcome
+        said = {"added": f"added as {o.get('key')} ({o.get('work')})", "same": f"the library's {o.get('key')} ({o.get('work')})", "declined": f"declined: {o.get('reason')}"}.get(o.get("outcome", ""), "waiting" + (", set below by the person" if o.get("outcome") == "later" else ""))  # fmt: skip
+        if p.id in now:
+            said += f"; the library holds it now, as {store.entry_key(now[p.id].body)}"
+        click.echo(f"{p.id} {proposals.head(p)}: {said}{f', again after {p.again}' if p.again else ''}")
+        for u in p.uses:
+            more = "".join(f"; {x}" for x in (u.checked and f"read its {u.checked}", u.where, u.at and f"for {u.at}") if x)  # fmt: skip
+            click.echo(f"  {u.time[:10]} {u.client or u.by}: {u.why}{more}")

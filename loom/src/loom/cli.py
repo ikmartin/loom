@@ -30,7 +30,7 @@ DOCUMENT = "The document meant, a .tex file of the quilt that begins one. Defaul
 #: The same where the command takes a Markdown or Org file too.
 ON_NOTES = DOCUMENT + " A Markdown or Org file of the quilt is named here too, or by WHAT as FILE:LINE."
 #: The commands an agent may run, by their path after `loom`: under an agent marker every other command refuses, `loom mcp`, which the agent's client starts, offers the others as its tools, and the modes and the orientation name no other. Keep, undo and a confirmation are the person's, in the viewer, and no command performs any of them.
-AGENT_COMMANDS = ("resolve", "comment", "comments", "suggest", "suggestions", "tasks", "tasks done", "tasks decline", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest")  # fmt: skip
+AGENT_COMMANDS = ("resolve", "comment", "comments", "suggest", "suggestions", "tasks", "tasks done", "tasks decline", "here", "lean", "lean check", "blueprint", "mcp", "library", "library search", "library rests", "library digest", "library propose", "library proposals")  # fmt: skip
 #: Why a command of the person's refuses an agent, where there is more to say than that it is theirs.
 _PERSONS = {"lean fetch": "fetching uses the network, which is the person's to allow"}
 #: What an agent's client sets in the shells it runs; under any of them a command that is the person's alone refuses.
