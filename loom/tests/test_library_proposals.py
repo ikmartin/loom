@@ -1,17 +1,22 @@
-"""Works an agent proposes for the library: one proposal per work however it is named and wherever it is used, the library's key where it holds the work, a declined work refused without `--again`, nothing asked of a service, and the log replayed as it stands."""
+"""Works an agent proposes for the library: one proposal per work however it is named and wherever it is used, the library's key where it holds the work, a declined work refused without `--again`, nothing asked of a service, and the log replayed as it stands; and the person's four acts on one from Review, against stand-ins for arXiv and doi.org."""
+
+# ruff: noqa: F811 -- served and services, fixtures of test_library_add, are imported and then named by the tests that take them
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 from pathlib import Path
+from typing import Any
 
 import pytest
 from click.testing import CliRunner
 
-from loom import serve
+from loom import person, serve
 from loom.cli import main
-from loom.library import add, lookup, proposals, store
+from loom.library import add, lookup, node, proposals, store
+from test_library_add import Services, _post, served, services  # noqa: F401
 from written_pdf import pdf
 
 PAPER = "@article{x, title={Widgets}, author={Smith, Jane}, eprint={2401.01234}, archiveprefix={arXiv}}"
@@ -130,3 +135,126 @@ def test_what_names_no_work_or_several_is_refused_and_nothing_is_written(quilt: 
         assert code == 2 and said in out
     assert _run(quilt, "propose", "2401.01234", "--why", " ")[0] == 2
     assert not (quilt / proposals.LOG).exists() and _run(quilt, "proposals")[1] == "No work is proposed.\n"
+
+
+def _waiting(port: int) -> dict[str, Any]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("GET", "/api/waiting")
+    got: dict[str, Any] = json.loads(conn.getresponse().read())
+    conn.close()
+    return got
+
+
+def _propose(quilt: Path, what: str, why: str, **more: str) -> str:
+    return str(proposals.propose(quilt, what, why, by="agent", **more)["id"])
+
+
+def test_each_act_in_review_records_its_outcome_and_loom_library_proposals_reports_it(served: tuple[int, Path], services: Services, tmp_path_factory: pytest.TempPathFactory) -> None:  # fmt: skip
+    port, quilt = served
+    (oka,) = add.add(quilt, add.read(quilt, "@article{Oka21, title={Towers of gadgets}, author={Okafor, Ngozi}}"), by="person")  # fmt: skip
+    paper = _propose(quilt, "2401.01234", "Lemma 3 bounds the widgets", checked="abstract", where="p. 5", at="main.tex:3")  # fmt: skip
+    gadget = _propose(quilt, "doi:10.1007/s00222-022-01", "the gadget bound")
+    same = _propose(quilt, "@misc{t, title={Gadget towers}, author={N. Okafor}}", "towers again")
+    no = _propose(quilt, "@misc{r, title={Retracted results}, author={Doe, J.}}", "x")
+    later = _propose(quilt, "@misc{s, title={Someday}, author={Roe, R.}}", "y")
+    items = {i["id"]: i for i in _waiting(port)["items"] if i["kind"] == "work"}
+    one = items[paper]
+    assert (one["head"], one["lookup"], one["gets"], one["row"]["untitled"]) == ("arXiv:2401.01234", ["arxiv", "2401.01234"], "arxiv", True)  # fmt: skip
+    assert one["usage"][0] | {"time": ""} == {"time": "", "by": "agent", "client": "", "why": "Lemma 3 bounds the widgets", "checked": "abstract", "where": "p. 5", "at": "main.tex:3", "file": ""}  # fmt: skip
+    assert items[same]["likely"][0]["id"] == oka["id"] and items[same]["row"]["title"] == "Gadget towers"
+    assert services.asked == []  # nothing is asked before the card is opened
+
+    # Add, as the card does once it has looked the work up: the work V059's panel gives, and arXiv's PDF with it
+    (found,) = _post(port, "/api/library/lookup", {"kind": "arxiv", "values": ["2401.01234"]})[1]["rows"]
+    status, made = _post(
+        port, "/api/library/proposal/add", {"id": paper, "entry": found["entry"], "from": found["from"]}
+    )
+    elsewhere = tmp_path_factory.mktemp("v059")
+    (own,) = add.add(elsewhere, [{"entry": add.look_up(elsewhere, "arxiv", ["2401.01234"])[0]["entry"], "from": "arxiv"}], by="person")  # fmt: skip
+    work = store.load(quilt).nodes[made["id"]]
+    assert status == 200 and (made["key"], work.body) == (own["key"], store.load(elsewhere).nodes[own["id"]].body)
+    assert made["pdf"] == work.pdf and store.document(quilt, work.pdf, ".pdf").read_bytes() == b"%PDF-1.5 arXiv's 2401.01234"  # fmt: skip
+    # Add with no entry looks the work up itself; a DOI's gets no PDF
+    status, doi = _post(port, "/api/library/proposal/add", {"id": gadget})
+    assert status == 200 and doi["pdf"] is None and "unkept" not in doi and doi["key"] == "okaforGadgetTowers2022"
+    assert _post(port, "/api/library/proposal/add", {"id": gadget})[1]["error"] == "decided"
+    assert _post(port, "/api/library/proposal/decide", {"id": same, "outcome": "same", "work": oka["id"]})[0] == 200
+    assert _post(port, "/api/library/proposal/decide", {"id": no, "outcome": "declined", "reason": " "})[1]["error"] == "no-reason"  # fmt: skip
+    assert _post(port, "/api/library/proposal/decide", {"id": no, "outcome": "declined", "reason": "retracted"})[0] == 200  # fmt: skip
+    assert _post(port, "/api/library/proposal/decide", {"id": later, "outcome": "later"})[0] == 200
+    assert _post(port, "/api/library/proposal/decide", {"id": later, "outcome": "added", "work": oka["id"]})[1]["error"] == "bad-outcome"  # fmt: skip
+    # a decision stands until it is taken back: a stale page cannot overwrite it
+    assert _post(port, "/api/library/proposal/decide", {"id": gadget, "outcome": "declined", "reason": "x"})[1]["error"] == "decided"  # fmt: skip
+
+    listed = _waiting(port)
+    assert [(i["id"], i["state"]) for i in listed["items"]] == [(later, "later")]
+    assert {i["id"]: (i["done"], i.get("work", {}).get("key"), i["reason"]) for i in listed["decided"]} == {paper: ("added", own["key"], ""), gadget: ("added", doi["key"], ""), same: ("same", "Oka21", ""), no: ("declined", None, "retracted")}  # fmt: skip
+    code, said = _run(quilt, "proposals")
+    assert code == 0 and f"{later} Someday: waiting, set below by the person\n" in said and f"{no} Retracted results: declined: retracted\n" in said  # fmt: skip
+    assert f"{paper} arXiv:2401.01234: added as {own['key']} ({made['id']})" in said and f"{same} Gadget towers: the library's Oka21 ({oka['id']})" in said  # fmt: skip
+
+    # taken back, an Add takes its work out with it while nothing rests on it, and waits again
+    again = _propose(quilt, "@misc{w, title={Widgets}, author={Smith, A.}}", "z")
+    assert _post(port, "/api/library/proposal/decide", {"id": again, "outcome": "same", "work": made["id"]})[0] == 200
+    assert _post(port, "/api/library/proposal/decide", {"id": paper, "outcome": "reopened"})[1] == {
+        "removed": False
+    }  # another names it
+    assert _post(port, "/api/library/proposal/decide", {"id": again, "outcome": "reopened"})[0] == 200
+    assert _post(port, "/api/library/proposal/add", {"id": paper})[1]["error"] == "held"
+    assert _post(port, "/api/library/proposal/decide", {"id": paper, "outcome": "same", "work": made["id"]})[0] == 200
+    assert _post(port, "/api/library/proposal/decide", {"id": paper, "outcome": "reopened"})[1] == {
+        "removed": False
+    }  # Same as made no work
+    proposals.decide(quilt, paper, "added", by="person", work=made["id"])
+    assert _post(port, "/api/library/proposal/decide", {"id": paper, "outcome": "reopened"})[1] == {"removed": True}
+    assert made["id"] not in store.load(quilt).nodes and proposals.read(quilt)[paper].status == "waiting"
+    assert _post(port, "/api/library/proposal/decide", {"id": same, "outcome": "reopened"})[1] == {"removed": False}
+    assert _post(port, "/api/library/proposal/decide", {"id": same, "outcome": "reopened"})[1]["error"] == "not-decided"
+    assert oka["id"] in store.load(quilt).nodes
+
+
+def test_with_the_switches_off_the_card_works_from_what_the_agent_gave(served: tuple[int, Path], services: Services) -> None:  # fmt: skip
+    port, quilt = served
+    person.save({"library": {"fetch": False, "doi": False}})
+    given = _propose(quilt, "@article{Smi24, title={Widgets}, author={Smith, Jane}, eprint={2401.01234}, archiveprefix={arXiv}}", "x")  # fmt: skip
+    bare = _propose(quilt, "2401.09999", "y")
+    items = {i["id"]: i for i in _waiting(port)["items"]}
+    # the key an agent gave is no one's choice, so loom makes one as for a number
+    assert (items[given]["row"]["title"], items[given]["row"]["key"], items[given]["row"]["from"], items[given]["gets"]) == ("Widgets", "smithWidgets", "agent", "off")  # fmt: skip
+    status, made = _post(port, "/api/library/proposal/add", {"id": given})
+    assert status == 200 and made == {"id": made["id"], "key": "smithWidgets", "pdf": None}
+    assert _post(port, "/api/library/proposal/add", {"id": bare})[1]["error"] == "no-title"
+    filled = "@misc{untitled, title={Filled in}, author={Roe, R.}, eprint={2401.09999}, archiveprefix={arXiv}}"
+    assert (
+        _post(port, "/api/library/proposal/add", {"id": bare, "entry": filled, "from": "you"})[1]["key"] == "roeFilled"
+    )
+    assert services.asked == []
+
+
+def test_a_failed_lookup_or_fetch_says_so_and_is_tried_again_without_losing_the_decision(served: tuple[int, Path], services: Services) -> None:  # fmt: skip
+    port, quilt = served
+    paper = _propose(quilt, "2401.01234", "x")
+    services.down = {"/api/query"}
+    assert _post(port, "/api/library/proposal/add", {"id": paper})[1]["error"] == "lookup-failed"
+    assert proposals.read(quilt)[paper].status == "waiting"
+    services.down = {"/pdf/"}
+    _, made = _post(port, "/api/library/proposal/add", {"id": paper})
+    assert made["pdf"] is None and made["unkept"]["error"] == "fetch-failed" and proposals.read(quilt)[paper].outcome["outcome"] == "added"  # fmt: skip
+    assert [i["unkept"] for i in _waiting(port)["decided"]] == [
+        True
+    ]  # Decided offers it again, whenever Review is opened
+    services.down = set()
+    _, kept = _post(port, "/api/library/proposal/pdf", {"id": paper})
+    assert kept["pdf"] == store.load(quilt).nodes[made["id"]].pdf != ""
+    assert [i["unkept"] for i in _waiting(port)["decided"]] == [False]
+    # a PDF of the quilt the agent named is kept, unless it changed since
+    (quilt / "w.pdf").write_bytes(pdf(["Towers of gadgets"], Title="Towers of gadgets", Author="Ana Kovac"))
+    named = _propose(quilt, "w.pdf", "its PDF")
+    assert {i["id"]: (i["gets"], i["pdf_file"]) for i in _waiting(port)["items"]}[named] == ("file", "w.pdf")
+    (quilt / "w.pdf").write_bytes(pdf(["Towers of gadgets, revised"], Title="Towers of gadgets", Author="Ana Kovac"))
+    _, got = _post(port, "/api/library/proposal/add", {"id": named})
+    assert got["unkept"]["error"] == "changed" and _post(port, "/api/library/proposal/pdf", {"id": named})[1]["error"] == "changed"  # fmt: skip
+    (quilt / "v.pdf").write_bytes(pdf(["Widgets revisited"], Title="Widgets revisited", Author="Ana Kovac"))
+    _, got = _post(port, "/api/library/proposal/add", {"id": _propose(quilt, "v.pdf", "its PDF")})
+    assert got["pdf"] == store.load(quilt).nodes[got["id"]].pdf == node.digest((quilt / "v.pdf").read_bytes())
+    assert _post(port, "/api/library/proposal/pdf", {"id": paper + "x"})[1]["error"] == "not-added"

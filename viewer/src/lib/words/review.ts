@@ -2,7 +2,7 @@
 import { day, who as signed } from './docs';
 
 /** The person's queues in Review's column, under Waiting for you: Everything first, then the rest by name. Below a rule come the to-dos in the source, what waits for an agent and the comments for agents (`BELOW`), and, at the column's foot, what was decided lately (`decided`). */
-export const QUEUES = ['all', 'suggestions', 'comments', 'confirmations', 'pdfs'] as const;
+export const QUEUES = ['all', 'suggestions', 'comments', 'confirmations', 'pdfs', 'works'] as const;
 export const BELOW = ['todos', 'tasks', 'agents'] as const;
 export type Queue = (typeof QUEUES)[number] | (typeof BELOW)[number] | 'decided';
 
@@ -27,13 +27,15 @@ export const review = {
 		comments: 'Comments to answer or resolve',
 		confirmations: 'Lean to confirm',
 		pdfs: 'PDFs to copy',
+		works: 'Works to add',
 		todos: 'To-dos in the source',
 		tasks: 'Waiting for an agent',
 		agents: 'Comments for agents',
 		decided: 'Decided'
 	} as Record<Queue | 'head', string>,
 	hovers: {
-		all: 'All that waits for you, in one list: suggestions, comments an agent has spoken in, Lean to confirm, and PDFs found for your works.',
+		all: 'All that waits for you, in one list: suggestions, comments an agent has spoken in, Lean to confirm, PDFs found for your works, and works agents propose for the library.',
+		works: 'Works agents propose for the library, each with every use they gave: why, what they read and where. Add puts it in the library, its PDF with it where one can be had; Same as links it to a work the library holds; Decline asks why; Later moves it below the rest. Decided takes any back.',
 		pdfs: 'PDFs loom found in your folder for works that lack one, each with what matched. Copy keeps one in the library; Not this sets it aside, and Decided takes that back.',
 		confirmations: 'Results whose \\lean names their Lean, where you have not confirmed that the Lean states what the statement states, or where the statement, a result it uses or the Lean statement changed since you did. Read the two side by side, and confirm.',
 		suggestions: 'Edits proposed to your text, by an agent or by you. Keep or discard each.',
@@ -49,7 +51,8 @@ export const review = {
 			n.suggestions && count(n.suggestions, 'suggestion', 'suggestions'),
 			n.comments && count(n.comments, 'comment', 'comments'),
 			n.confirmations && `Lean to confirm on ${count(n.confirmations, 'result', 'results')}`,
-			n.pdfs && count(n.pdfs, 'PDF to copy', 'PDFs to copy')
+			n.pdfs && count(n.pdfs, 'PDF to copy', 'PDFs to copy'),
+			n.works && count(n.works, 'work to add', 'works to add')
 		].filter((x): x is string => !!x);
 		return mine.length ? `Waiting for you: ${joined(mine)}.` : 'Nothing waits for you.';
 	},
@@ -74,6 +77,38 @@ export const review = {
 		also: (works: string[]) => `The same file matches ${joined(works)} as well: copy it for the work it is, and set it aside for the other${works.length > 1 ? 's' : ''}.`,
 		rivals: (n: number) => `${count(n, 'other file matches', 'other files match')} this work as well, each on a row of its own: copy the one that is it.`,
 		what: 'Copy keeps a copy of the file in this quilt’s library, by its hash, as a PDF dropped on the work is kept; the file in your folder stays as it is. Not this sets it aside: no scan proposes it for this work again until Decided takes that back.'
+	},
+	/** A work an agent proposed: the row's kind, by its state or what was decided; before a use's why, and what else the use said; its PDF, by which can be had; and what its card says and asks. */
+	work: {
+		kind: (state: string, done: string | null, uses: number) =>
+			({ added: 'Proposed work · added', same: 'Proposed work · the library’s already', declined: 'Proposed work · declined' } as Record<string, string>)[done ?? state] ??
+			`Work proposed${uses > 1 ? ` · ${uses} uses` : ''}${state === 'later' ? ' · put off' : ''}`,
+		by: (by: string, client: string, time: string) => `${signed(by, '', '', client)}, ${day(time)}:`,
+		more: (u: { checked: string; where: string; at: string; file: string }) => [u.checked && `read its ${u.checked}`, u.where && `at ${u.where}`, u.at && `for ${u.at}`, u.file && `named ${u.file}`].filter(Boolean).join(' · '),
+		uses: (n: number) => (n === 1 ? 'Its use' : `Its ${n} uses`),
+		untitled: 'no title yet',
+		gets: (how: string, file: string) =>
+			({
+				file: `Its PDF: ${file}, in this quilt, kept with it on Add.`,
+				arxiv: 'Its PDF: arXiv’s, fetched on Add.',
+				off: 'Its PDF is not fetched on Add: asking arXiv is off in Settings › Library.',
+				none: 'No PDF comes with it: no use named one, and it has no arXiv number.'
+			})[how] ?? '',
+		held: (work: string) => `In the library already, as ${work}: Same as… links it.`,
+		again: (reason: string) => `Proposed again after you declined it${reason ? `: “${reason}”` : ''}.`,
+		decided: (done: string, key: string, reason: string) => ({ added: `Added as ${key}.`, same: `Linked to the library’s ${key}.`, declined: `Declined: ${reason}` } as Record<string, string>)[done] ?? '',
+		pick: 'Which work of the library it is',
+		filter: 'filter the works by title, author or key',
+		nothing: 'No work of the library looks like it. Filter them above.',
+		none: 'No work matches.',
+		reason: 'Why decline it?',
+		decline: 'Decline',
+		cancel: 'cancel',
+		cancelHint: 'Close this without deciding',
+		unkept: (message: string) => `Added, but its PDF was not kept.${message ? ` ${message}` : ''}`,
+		retry: 'try again',
+		againHint: 'Try to keep its PDF again; the work stays added',
+		done: { added: 'Added to the library.', same: 'Linked to the library’s work.', declined: 'Declined.', later: 'Moved below the rest.', back: 'Taken back.', unadded: 'Taken back; the work Add made left the library.' } as Record<string, string>
 	},
 	/** Before the last reply in a row's gist, by who wrote it. */
 	replied: (by: string, called = '', client = '') => (by === 'person' ? 'You replied:' : `An ${signed('agent', '', called, client)} replied:`),
@@ -160,7 +195,12 @@ export const review = {
 		withdraw: 'Withdraw',
 		copy: 'Copy',
 		aside: 'Not this',
-		unaside: 'Undo'
+		unaside: 'Undo',
+		add: 'Add',
+		same: 'Same as…',
+		decline: 'Decline…',
+		later: 'Later',
+		undecide: 'Undo'
 	} as Record<string, string>,
 	hints: {
 		keep: 'Write the new text into the source in place of the old',
@@ -178,7 +218,12 @@ export const review = {
 		withdraw: 'Take this confirmation back, as made by mistake; the one before it, if any, stands again',
 		copy: 'Keep a copy of this PDF as the work’s, in the quilt’s library',
 		aside: 'Not this work’s PDF: set it aside, so no scan proposes this file for it; Decided takes that back',
-		unaside: 'Take it back: loom proposes this file for this work again'
+		unaside: 'Take it back: loom proposes this file for this work again',
+		add: 'Add it to the library as its card shows it, with its PDF where one can be had',
+		same: 'It is a work the library holds: choose which',
+		decline: 'Decline it, saying why; an agent that proposes it again is told your reason',
+		later: 'Keep it, below the rest',
+		undecide: 'Take it back: it waits for you again, and a work Add made leaves the library while nothing rests on it'
 	} as Record<string, string>,
 	/** A row once acted on, kept where it stood until Review is left. */
 	done: {

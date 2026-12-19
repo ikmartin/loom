@@ -53,7 +53,7 @@ export const library = {
 		reading: 'Reading…',
 		/** A row's second line: its key, and where its details came from. */
 		key: (key: string) => `key ${key}`,
-		from: { arxiv: 'from arXiv', doi: 'from doi.org', bibtex: 'from BibTeX', pdf: 'read from the PDF', hand: '', you: 'as you corrected it' },
+		from: { arxiv: 'from arXiv', doi: 'from doi.org', bibtex: 'from BibTeX', pdf: 'read from the PDF', hand: '', you: 'as you corrected it', agent: 'as an agent gave it' },
 		looking: { arxiv: 'Looking it up at arXiv…', doi: 'Looking it up at doi.org…' },
 		/** What a row says of its details: why they were not looked up or found (`said`), and what is left for the person. */
 		note: (said: string, kind: 'arxiv' | 'doi' | undefined, untitled: boolean, pdf: boolean) => {

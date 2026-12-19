@@ -1,6 +1,6 @@
 """What waits for the person's decision, as Review lists it: one list, each document's items together in the order it prints what they stand on, those on nothing now last; and what the person decided lately, newest first, each to be taken back, with the runs agents closed.
 
-An item is a pending suggestion; an open comment an agent has spoken in, filing it or replying, unless an agent is left to answer the person's reply in it, since a comment only the person has written in never waits for them, or one filed for agents (`records.Comment.agents`), which waits for an agent and says so (`agents`); a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the comment whose thread waits for an agent's answer, and beside a suggestion that waits for one, a library's task (`library.tasks`) last, on its work; or a PDF the scan of the person's folder proposes for a work (`pdf`, `library.pdfs`), just before the library's tasks; or a run the person filed from an HTML file of the quilt (`records.run`), after them, which once an agent closed it is listed with what was decided, with the agent's answer. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
+An item is a pending suggestion; an open comment an agent has spoken in, filing it or replying, unless an agent is left to answer the person's reply in it, since a comment only the person has written in never waits for them, or one filed for agents (`records.Comment.agents`), which waits for an agent and says so (`agents`); a result whose `\\lean` names its Lean that the person has not confirmed, or whose confirmation went stale (a `confirmation`); a result with a `\\todo` in it (a `todo`); or a task the person asked of an agent, which stands in the list in place of the stale suggestion it names or the comment whose thread waits for an agent's answer, and beside a suggestion that waits for one, a library's task (`library.tasks`) last, on its work; or a PDF the scan of the person's folder proposes for a work (`pdf`, `library.pdfs`), just before the library's tasks; or a run the person filed from an HTML file of the quilt (`records.run`), after them, which once an agent closed it is listed with what was decided, with the agent's answer; or a work an agent proposed for the library (`work`, `library.proposals`), after the runs, one the person put off (`later`) after everything. Each carries what it stands on as the viewer shows it in place: its head (`resolve.named`), its source in the last good compile, the span of its words there, its file and lines, and where its head prints. A record on a removed statement keeps the environment and label it was filed on (`gone`). Digests to check would be a further kind.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from loom import blocks, confirmations, pdfmap, records, resolve, texsource
-from loom.library import bib, pdfs, store, tasks
+from loom.library import add, bib, pdfs, proposals, store, tasks
 
 #: How far back the person's decisions are listed to be taken back.
 RECENT = records.RECENT
@@ -36,7 +36,7 @@ def listed(quilt: Path, documents: dict[str, Path]) -> tuple[list[dict[str, Any]
     Returns
     -------
     tuple of list of dict
-        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`, `pdf`), the `document` it stands on ('' for the library's), a record's `variant` by its id ('' for none) and its `thread` of replies, a comment whether it is for `agents` and its filer's name for itself (`called`), an agent's record its `client`, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its document, file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a run that it `asks` a `run`, with its `says` and `values`, its file its head, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`, and a proposed PDF its `work` so named, its hash (`pdf`), the file it was `found` at inside the folder, the file's own `heading`, `pages` and arXiv `version`, how it matched (`how`, `what`), the other works its file matches (`also`) and how many other files match its work (`rivals`). Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`, a PDF set `aside`) and `decided`, when, a comment an agent resolved with its resolution (`closing`, as `records.Reply`), a run an agent closed (`done` or `declined`) with its answer (`closing` too), a confirmation named by its result's number now where it stands on one.
+        What waits: each item's `kind` (`suggestion`, `comment`, `confirmation`, `todo`, `task`, `pdf`), the `document` it stands on ('' for the library's), a record's `variant` by its id ('' for none) and its `thread` of replies, a comment whether it is for `agents` and its filer's name for itself (`called`), an agent's record its `client`, its `id` (a task's, else the record's or confirmation's; a todo's, or an unmade confirmation's after `lean:`, is its document, file and line), `state` (a record's spot, or `unconfirmed`, `stale`, `blocked`), where it stands (`head`, `text`, `span`, `file`, `lines`, `at`, the page and height of its head, and `place`, its offset there, a stale edit's where it stood) and what its kind says: a stale edit whether its new text is `made` already, an edit the one it `redoes` ('' for none), a confirmation what `confirmations.shown` gives the card (its `lean`, the results it `uses`, why Confirm waits, `unready`, and a stale one's `parts` that changed), one never made left out where only an agent's act moves it (`AGENTS`), a reply's task that it `asks` a `reply`, a run that it `asks` a `run`, with its `says` and `values`, its file its head, a library's task what it `asks` (`digest`, `stubs`) and of which `work`, by its entry's `key`, `title`, `author` and `year`, and a proposed PDF its `work` so named, its hash (`pdf`), the file it was `found` at inside the folder, the file's own `heading`, `pages` and arXiv `version`, how it matched (`how`, `what`), the other works its file matches (`also`) and how many other files match its work (`rivals`), and a proposed work its `head` (`proposals.head`), the `row` V059's panel would show of the entry the agents gave (`proposals.start`) and what to `lookup` it by, its uses (`usage`), which PDF it `gets` and from which file (`pdf_file`), the works it is `likely` to be, the one the library `held` it as by now, and the reason the person declined it before where it was proposed `again`. Then what was decided, newest first, each with `done` (`resolved`, `deleted`, `kept`, `discarded`, `confirmed`, a PDF set `aside`) and `decided`, when, a comment an agent resolved with its resolution (`closing`, as `records.Reply`), a run an agent closed (`done` or `declined`) with its answer (`closing` too), a confirmation named by its result's number now where it stands on one, a proposed work its `outcome` (`added`, `same`, `declined`) with its `work` or `reason`, and an added one whose work lacks the PDF it `gets` that it is `unkept`.
     """
     since = (datetime.now(UTC) - RECENT).isoformat(timespec="seconds")
     items: list[dict[str, Any]] = []
@@ -46,10 +46,13 @@ def listed(quilt: Path, documents: dict[str, Path]) -> tuple[list[dict[str, Any]
             whole += ({**i, "document": document} for i in part)
     library = [{**i, "document": ""} for i in _asked(quilt)]
     aside = [{**i, "document": ""} for i in _aside(quilt, since)]
+    proposed, later, settled = _proposed(quilt, since)
     runs = [t for t in records.read(quilt).tasks.values() if t.kind == records.RUN]
     library += [_run(t) for t in runs if t.running]
     decided += [{**_run(t), "done": t.ended, "decided": t.answer.time, "closing": asdict(t.answer)} for t in runs if t.answer and t.answer.time >= since]  # fmt: skip
-    return items + library, sorted(decided + aside, key=lambda d: d["decided"], reverse=True)
+    return items + library + proposed + later, sorted(
+        decided + aside + settled, key=lambda d: d["decided"], reverse=True
+    )
 
 
 def unplaced(
@@ -175,6 +178,28 @@ def _asked(quilt: Path) -> list[dict[str, Any]]:
     for t, state in tasks.standing(quilt):
         if state == "open":
             out.append({"kind": "task", "id": t.id, "state": "open", "asks": t.kind, "work": _work(lib, t.record), "by": t.by, "time": t.time, **_NOWHERE, "place": -1})  # fmt: skip
+    return out
+
+
+def _proposed(quilt: Path, since: str) -> tuple[list[dict[str, Any]], ...]:
+    """The works agents proposed that wait, those put off `later` apart, and those decided since `since`, as Review's rows show them."""
+    known, lib = proposals.read(quilt), store.load(quilt)
+    shelf = add.Shelf(quilt)
+    known_works = proposals.index(shelf)
+    out: tuple[list[dict[str, Any]], ...] = ([], [], [])
+    for p in known.values():
+        said, base = p.outcome, {"kind": "work", "id": p.id, "document": "", **_NOWHERE, "head": proposals.head(p), "place": -1}  # fmt: skip
+        if p.status == "decided" and said.get("time", "") >= since:
+            out[2].append({**base, "state": said["outcome"], "done": said["outcome"], "decided": said["time"], "reason": said.get("reason", ""), "unkept": said["outcome"] == "added" and proposals.gets(p) in ("file", "arxiv") and (w := lib.nodes.get(said.get("work", ""))) is not None and not w.pdf, **({"work": _work(lib, said["work"])} if said.get("work") else {})})  # fmt: skip
+        if p.status == "decided":
+            continue
+        entry, origin, named = proposals.start(p)
+        row = next(iter(add.read(quilt, entry, origin=origin, shelf=shelf) if entry else []), {})
+        uses = [{k: getattr(u, k) for k in ("time", "by", "client", "why", "checked", "where", "at", "file")} for u in p.uses]  # fmt: skip
+        found = proposals.held(shelf, [u.entry for u in p.uses], proposals.pdf_of(p)[0])
+        before = known.get(p.again)
+        item = {**base, "state": "later" if said.get("outcome") == "later" else "waiting", "row": {k: row.get(k) for k in ("entry", "from", "key", "title", "authors", "year", "untitled")}, "usage": uses, "gets": proposals.gets(p), "pdf_file": proposals.pdf_of(p)[1], "likely": [_work(lib, w.id) for w in proposals.likely(shelf, p, known=known_works)], "held": found[0].id if found else "", "again": before.outcome.get("reason", "") if before else "", **({"lookup": list(named)} if named else {})}  # fmt: skip
+        out[1 if item["state"] == "later" else 0].append(item)
     return out
 
 

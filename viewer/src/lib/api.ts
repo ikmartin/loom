@@ -195,7 +195,7 @@ export type Todo = { file: string; line: number; text: string };
 
 /** One thing waiting for the person, as `/api/waiting` lists it: the document it stands in ('' for the library's), its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, either its thread of replies (and so a task to answer the person's reply, `asks` a `reply`), a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
 export type Item = {
-	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo' | 'pdf';
+	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo' | 'pdf' | 'work';
 	document: string;
 	id: string;
 	state: string;
@@ -244,6 +244,18 @@ export type Item = {
 	what?: string;
 	also?: { id: string; key: string; title: string; author: string; year: string }[];
 	rivals?: number;
+	/** A work an agent proposed: the row the add panel would show of the entry the agents gave, what to look its details up by, each use (`usage`), which PDF it gets (the quilt's `file`, `pdf_file`, arXiv's, `off` while fetching from arXiv is, or `none`), the works it is likely to be, the one the library holds it as by now ('' for none), why the person declined it before where it was proposed again; decided, why it was declined (`reason`), its `work` where it was added or is the library's. */
+	row?: ProposedRow;
+	lookup?: ['arxiv' | 'doi', string];
+	usage?: Use[];
+	gets?: 'file' | 'arxiv' | 'off' | 'none';
+	pdf_file?: string;
+	likely?: { id: string; key: string; title: string; author: string; year: string }[];
+	held?: string;
+	again?: string;
+	reason?: string;
+	/** An added work that lacks the PDF it gets, which Decided offers to keep again. */
+	unkept?: boolean;
 	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;
@@ -252,6 +264,11 @@ export type Item = {
 	done?: string;
 	decided?: string;
 };
+
+/** The entry a proposed work's card shows, as the add panel would keep it: its text, where it came from, its key, title, authors and year, and whether it names no title yet. */
+export type ProposedRow = { entry: string; from: string; key: string; title: string; authors: string; year: string; untitled: boolean };
+/** One agent's use of a proposed work: when, who and its client, why, what it read of the work, where in it, where in the quilt, and the PDF of the quilt it named. */
+export type Use = { time: string; by: string; client: string; why: string; checked: string; where: string; at: string; file: string };
 
 /** Everything that waits for the person on every document, what they decided in the last seven days, the version of each document's PDF they were read against with what it prints for each label and citation key (`pdfs`), and how many records stand on each document no compile here has placed (`unplaced`) and on each the quilt no longer has (`gone`), with how many of those are for agents and how many comments agents resolved there lately (`unlisted`). */
 export type Waiting = { pdfs: Record<string, { v: number; printed: Names }>; items: Item[]; decided: Item[]; unplaced?: Record<string, number>; gone?: Record<string, number>; unlisted?: Record<string, { agents: number; resolved: number }> };
