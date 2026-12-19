@@ -22,8 +22,8 @@
 	let pins = $state.raw(new Map<string, Pin>());
 	let busy = $state<string | null>(null);
 	let refused = $state.raw<Record<string, string>>({});
-	/** Why the PDF of each proposed work just added was not kept, by its id. */
-	let unkept = $state.raw<Record<string, string>>({});
+	/** Why the PDF of each proposed work acted on was not kept, by its id: '' where no reason is known, null once it was kept or the Add taken back; the list says it of one not acted on here (`unkept`). */
+	let unkept = $state.raw<Record<string, string | null>>({});
 	let seeing = $state<{ document: string; at: { page: number; y: number } | number } | null>(null);
 	let section: HTMLElement;
 
@@ -177,10 +177,10 @@
 		const answer = await send(path, body);
 		busy = null;
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
-		if (what === 'add' || what === 'refetch' || what === 'undecide') unkept = { ...unkept, [id]: answer.ok && answer.body.unkept ? words.refused((answer.body.unkept as Answer['body']).error, (answer.body.unkept as Answer['body']).message) : what === 'refetch' && !answer.ok ? unkept[id] : '' };
+		if (what === 'add' || what === 'refetch' || what === 'undecide') unkept = { ...unkept, [id]: answer.ok && answer.body.unkept ? words.refused((answer.body.unkept as Answer['body']).error, (answer.body.unkept as Answer['body']).message) : what === 'refetch' && !answer.ok ? (unkept[id] ?? '') : null };
 		if (!answer.ok) return null;
 		const at = all.findIndex((i) => i.id === id);
-		const now = what === 'reopen' && (item.agents || item.closing) ? 'yours' : what === 'undecide' && answer.body.removed ? 'unadded' : deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, add: 'added', same: 'same', decline: 'declined', later: 'later', undecide: null, refetch: done, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
+		const now = what === 'reopen' && (item.agents || item.closing) ? 'yours' : what === 'undecide' && answer.body.removed ? 'unadded' : what === 'refetch' ? done : deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, add: 'added', same: 'same', decline: 'declined', later: 'later', undecide: null, refetch: done, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
 		// the edit and its task stand in one place under two ids: the row shows the one now, where the other was
 		const shows: Item = what === 'later' ? { ...item, state: 'later' } : what === 'redo' && made ? { ...item, kind: 'task', id: made, record } : what === 'drop' && !item.asks ? { ...item, kind: 'suggestion', id: record } : what === 'reply' ? { ...item, thread: [...(item.thread ?? []).filter((r) => r.id !== key), answer.body.reply as Reply] } : what === 'unreply' ? { ...item, thread: (item.thread ?? []).filter((r) => r.id !== key) } : item;
@@ -233,7 +233,7 @@
 				moved={moved[item.id] ?? null}
 				busy={busy === item.id}
 				refused={refused[item.id] || null}
-				unkept={unkept[item.id] || null}
+				unkept={item.id in unkept ? unkept[item.id] : item.unkept ? '' : null}
 				paper={item.document && (several || isNote(item.document)) ? titles[item.document] : ''}
 				names={isNote(item.document) ? { note: true } : list?.pdfs[item.document]?.printed}
 				ontoggle={() => void toggle(item)}

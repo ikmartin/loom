@@ -75,7 +75,29 @@ def fetch(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
 
 
 def pdf(quilt: Path, work: str, *, by: str, base: str | None = None) -> str:
-    """Fetch work `work`'s PDF from arXiv (`<ARXIV>/pdf/<number>`) and keep it as its `pdf`, under the same switch and with the same refusals as `fetch`; its hash."""
+    """Fetch work `work`'s PDF from arXiv (`<ARXIV>/pdf/<number>`) and keep it as its `pdf`.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    work : str
+        The reference's id; its entry must state an arXiv number.
+    by : str
+        Who asked.
+    base : str, optional
+        arXiv's address; default as `fetch`'s.
+
+    Returns
+    -------
+    str
+        The PDF's hash.
+
+    Raises
+    ------
+    records.Refused
+        As `fetch` refuses: `fetch-off`, `no-arxiv`, or `fetch-failed` where arXiv gave no PDF, which the log records.
+    """
     number = _number(quilt, work)
     try:
         data = _download(f"{base or stand_in() or ARXIV}/pdf/{number}", pdfs.LARGEST)

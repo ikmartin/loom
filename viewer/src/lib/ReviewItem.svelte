@@ -6,7 +6,7 @@
 		if (item.kind === 'comment') return ['resolve', 'delete'];
 		if (item.kind === 'task') return ['drop'];
 		if (item.kind === 'pdf') return ['copy', 'aside'];
-		if (item.kind === 'work') return item.state === 'later' ? ['add', 'same', 'decline'] : ['add', 'same', 'decline', 'later'];
+		if (item.kind === 'work') return [...(item.held ? [] : ['add']), 'same', 'decline', ...(item.state === 'later' ? [] : ['later'])];
 		if (item.kind === 'confirmation') return open ? [] : ['open'];
 		if (item.kind !== 'suggestion') return [];
 		return item.state === 'placed' ? ['keep', 'discard'] : item.state === 'stale' && !item.made ? ['redo', 'discard'] : ['discard'];
@@ -165,7 +165,7 @@
 		</div>
 	{/if}
 	{#if refused}<p class="refused" role="status">{refused}</p>{/if}
-	{#if unkept}<p class="refused" role="status">{words.work.unkept(unkept)} <button class="see" disabled={busy} use:hovercard={{ text: words.work.againHint, delay: QUICK }} onclick={() => onact('refetch')}>{words.work.retry}</button></p>{/if}
+	{#if unkept !== null}<p class="refused" role="status">{words.work.unkept(unkept)} <button class="see" disabled={busy} use:hovercard={{ text: words.work.againHint, delay: QUICK }} onclick={() => onact('refetch')}>{words.work.retry}</button></p>{/if}
 	{#if open}
 		<div class="body">
 			{#if item.asks === 'run'}

@@ -47,7 +47,7 @@
 			{#if bibtex || row?.untitled}<textarea class="entry" rows={Math.min(12, proposing.draft(item).trimEnd().split('\n').length + 1)} value={proposing.draft(item)} aria-label={add.entryOf(decode(row?.title ?? '') || item.head)} spellcheck="false" oninput={(e) => (proposing.drafts[item.id] = e.currentTarget.value)}></textarea>{/if}
 		{/if}
 	</div>
-	<p class="said">{words.gets(item.gets ?? 'none', item.pdf_file ?? '')}</p>
+	{#if !done}<p class="said">{words.gets(item.gets ?? 'none', item.pdf_file ?? '')}</p>{/if}
 	{#if item.again}<p class="said">{words.again(item.again)}</p>{/if}
 	<h3>{words.uses(item.usage?.length ?? 0)}</h3>
 	<ul class="uses">

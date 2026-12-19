@@ -162,7 +162,7 @@ def decide(quilt: Path, pid: str, outcome: str, *, by: str, work: str = "", reas
     Raises
     ------
     records.Refused
-        `no-such-proposal`; `bad-outcome`; `no-such-work`; `no-reason`; `not-decided` for `reopened` on a proposal that waits.
+        `no-such-proposal`; `bad-outcome`; `no-such-work`; `no-reason`; `decided` for any but `reopened` on a proposal decided; `not-decided` for `reopened` on one that waits.
     """
     with door.lock(quilt):
         p = read(quilt).get(pid)
@@ -170,6 +170,8 @@ def decide(quilt: Path, pid: str, outcome: str, *, by: str, work: str = "", reas
             raise records.Refused("no-such-proposal", f"no proposal {pid}")
         if outcome not in OUTCOMES:
             raise records.Refused("bad-outcome", f"an outcome is {', '.join(OUTCOMES)}, not {outcome}")
+        if outcome != "reopened" and p.status == "decided":
+            raise records.Refused("decided", f"{pid} is decided already; take that back first")
         fields = {}
         if outcome in ("added", "same"):
             w = store.load(quilt).nodes.get(work)
@@ -187,7 +189,17 @@ def decide(quilt: Path, pid: str, outcome: str, *, by: str, work: str = "", reas
 
 
 def start(p: Proposal) -> tuple[str, str, tuple[str, str] | None]:
-    """The entry a proposal's card starts from, as the agents gave it: the latest use's naming a title, else the latest's, with an arXiv number or DOI another use gave set in it; where it came from as `add` says it (`pdf`, `bibtex`, or `hand` for one to fill in); and what to look its details up by, an arXiv number before a DOI."""
+    """The entry a proposal's card starts from, as the agents gave it: the latest use's naming a title, else the latest's, with an arXiv number or DOI another use gave set in it.
+
+    Parameters
+    ----------
+    p : Proposal
+
+    Returns
+    -------
+    tuple
+        The entry's text ('' for none); where it came from as `add` says it (`pdf`, `agent`, or `hand` for one to fill in); and what to look its details up by, `arxiv` or `doi` with the identifier, an arXiv number first, or None.
+    """
     entries = [(u, e) for u in p.uses for e in bib.read(u.entry)[:1]]
     if not entries:
         return "", "hand", None
@@ -197,16 +209,36 @@ def start(p: Proposal) -> tuple[str, str, tuple[str, str] | None]:
     doi = next((d for _, x in entries if (d := bib.ids(x).get("doi", ""))), "")
     more = {**({"eprint": number, "archiveprefix": "arXiv"} if number and not bib.arxiv(e) else {}), **({"doi": doi} if doi and not bib.ids(e).get("doi") else {})}  # fmt: skip
     named = ("arxiv", number) if number else ("doi", doi) if doi else None
-    return bib.having(e.text, more) if more else e.text, "pdf" if use.file else "bibtex" if titled else "hand", named
+    return bib.having(e.text, more) if more else e.text, "pdf" if use.file else "agent" if titled else "hand", named
 
 
 def pdf_of(p: Proposal) -> tuple[str, str]:
-    """The hash and quilt path of the PDF the latest use naming one named; '' and '' for none."""
+    """The PDF the latest use naming one named.
+
+    Parameters
+    ----------
+    p : Proposal
+
+    Returns
+    -------
+    tuple of str
+        Its hash and its path from the quilt's top; '' and '' for none.
+    """
     return next(((u.pdf, u.file) for u in reversed(p.uses) if u.pdf and u.file), ("", ""))
 
 
 def gets(p: Proposal) -> str:
-    """Which PDF `keep_pdf` would keep: the quilt's `file` a use named, arXiv's (`arxiv`, or `off` while the person's `[library] fetch` is), or `none`."""
+    """Which PDF `keep_pdf` would keep.
+
+    Parameters
+    ----------
+    p : Proposal
+
+    Returns
+    -------
+    str
+        `file`, the quilt's a use named; `arxiv`, arXiv's, or `off` while the person's `[library] fetch` is; or `none`.
+    """
     if pdf_of(p)[0]:
         return "file"
     if not (named := start(p)[2]) or named[0] != "arxiv":
@@ -214,26 +246,63 @@ def gets(p: Proposal) -> str:
     return "arxiv" if person.read().settings["library"]["fetch"] else "off"
 
 
-def likely(shelf: add.Shelf, p: Proposal, most: int = 5) -> list[Node]:
-    """The works the Library lists that the proposal's may be, likeliest first: the one `held` finds, then those sharing most of the words of its title, a shared first author's surname counting as one more."""
+def likely(shelf: add.Shelf, p: Proposal, most: int = 5, known: list[tuple[Node, set[str], str]] | None = None) -> list[Node]:  # fmt: skip
+    """The works the Library lists that the proposal's may be, likeliest first: the one `held` finds, then those sharing most of the words of its title, a shared first author's surname counting as one more.
+
+    Parameters
+    ----------
+    shelf : add.Shelf
+        The library's works.
+    p : Proposal
+    most : int, default 5
+        How many to give.
+    known : list, optional
+        `index(shelf)`, made once for many proposals; default made here.
+
+    Returns
+    -------
+    list of Node
+    """
     entries = [e for u in p.uses for e in bib.read(u.entry)[:1]]
     found = held(shelf, [u.entry for u in p.uses], pdf_of(p)[0])
-
-    def words(e: bib.Entry) -> set[str]:
-        return {w for w in alike.title(e.fields.get("title", "")).split() if len(w) > 2 and w not in add.FUNCTION_WORDS}
-
-    mine, names = set().union(*map(words, entries)), {pdfs.surname_of(e.fields.get("author", "")) for e in entries} - {""}  # fmt: skip
+    mine, names = set().union(*map(_words, entries)), {pdfs.surname_of(e.fields.get("author", "")) for e in entries} - {""}  # fmt: skip
     scored = []
-    for w in shelf.lib.works():
-        e = (bib.read(w.body) or [bib.Entry("misc", "")])[0]
-        score = len(mine & words(e)) + (pdfs.surname_of(e.fields.get("author", "")) in names) + 100 * (found is not None and found[0].id == w.id)  # fmt: skip
-        if score and w.id not in shelf.copies:
+    for w, words, surname in index(shelf) if known is None else known:
+        score = len(mine & words) + (surname in names) + 100 * (found is not None and found[0].id == w.id)
+        if score:
             scored.append((-score, w.id, w))
     return [w for *_, w in sorted(scored)[:most]]
 
 
+def index(shelf: add.Shelf) -> list[tuple[Node, set[str], str]]:
+    """Each work the Library lists with the words of its title `likely` compares and its first author's surname."""
+    out = []
+    for w in shelf.lib.works():
+        e = (bib.read(w.body) or [bib.Entry("misc", "")])[0]
+        if w.id not in shelf.copies:
+            out.append((w, _words(e), pdfs.surname_of(e.fields.get("author", ""))))
+    return out
+
+
+def _words(e: bib.Entry) -> set[str]:
+    return {w for w in alike.title(e.fields.get("title", "")).split() if len(w) > 2 and w not in add.FUNCTION_WORDS}
+
+
 def accept(quilt: Path, pid: str, *, by: str, entry: str = "", origin: str = "") -> dict[str, Any]:
-    """Add the work of waiting proposal `pid` by `add.add`, as the entry `entry` from `origin` (the one the viewer showed) or, with none, the one `start` gives, looked up as `add.look_up` would; and record it `added`.
+    """Add the work of waiting proposal `pid` by `add.add` and record it `added`.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    pid : str
+        The proposal's id.
+    by : str
+        Who adds it.
+    entry : str, default ''
+        The entry the viewer showed; '' for the one `start` gives, looked up as `add.look_up` would.
+    origin : str, default ''
+        Where `entry` came from, as `add` says it.
 
     Returns
     -------
@@ -266,7 +335,21 @@ def accept(quilt: Path, pid: str, *, by: str, entry: str = "", origin: str = "")
 
 
 def keep_pdf(quilt: Path, pid: str, *, by: str) -> str:
-    """Give the work proposal `pid` was added as the PDF `gets` names, unless it has one: the quilt's file a use named, read again and checked by its hash, or arXiv's, fetched under the person's switch; its hash.
+    """Give the work proposal `pid` was added as the PDF `gets` names, unless it has one: the quilt's file a use named, read again and checked by its hash, or arXiv's, fetched under the person's switch.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    pid : str
+        The proposal's id.
+    by : str
+        Who keeps it.
+
+    Returns
+    -------
+    str
+        The PDF's hash.
 
     Raises
     ------
@@ -290,11 +373,36 @@ def keep_pdf(quilt: Path, pid: str, *, by: str) -> str:
 
 
 def take_back(quilt: Path, pid: str, cited: list[str], *, by: str) -> bool:
-    """Take the person's decision on `pid` back (`reopened`), and with an `added` the work it made, where `add.removable` allows, for nothing rests on it yet; whether that work went."""
+    """Take the person's decision on `pid` back (`reopened`), and with an `added` the work it made, where `add.removable` allows and no other proposal's decision names it, since nothing rests on it yet.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    pid : str
+        The proposal's id.
+    cited : list of str
+        The works the documents cite, as `add.removable` takes them.
+    by : str
+        Who takes it back.
+
+    Returns
+    -------
+    bool
+        Whether the work went.
+
+    Raises
+    ------
+    records.Refused
+        As `decide` refuses `reopened`.
+    """
     with door.lock(quilt):
-        p = read(quilt).get(pid)
+        known = read(quilt)
+        p = known.get(pid)
         work = p.outcome.get("work", "") if p and p.outcome.get("outcome") == "added" else ""
         decide(quilt, pid, "reopened", by=by)
+        if any(q.id != pid and q.status == "decided" and q.outcome.get("work") == work for q in known.values()):
+            return False
         if work and work in add.removable(quilt, store.load(quilt), cited):
             add.remove(quilt, work, cited, by=by)
             return True

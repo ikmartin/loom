@@ -39,8 +39,8 @@ export const settings = {
 	} as Record<Section, { name: string; hint: string }>,
 	/** Library's switches for arXiv and for doi.org. */
 	fetch: 'Fetch from arXiv',
-	fetchWhat: 'Where a work’s entry names an arXiv number, loom fetches its TeX source from arXiv to digest it exactly, when you or an agent digests that work; and it asks arXiv for the details of a number you add to the library. It fetches nothing else.',
-	fetchHint: (on: boolean) => (on ? 'Loom fetches a work’s TeX source when it is digested, and the details of a number you add. Click to stop it.' : 'Loom asks arXiv for nothing; a work is digested only from a source it already holds. Click to let it fetch from arXiv.'),
+	fetchWhat: 'Where a work’s entry names an arXiv number, loom fetches its TeX source from arXiv to digest it exactly, when you or an agent digests that work; it asks arXiv for the details of a number you add to the library; and it fetches the PDF of a work an agent proposed when you add it from Review. It fetches nothing else.',
+	fetchHint: (on: boolean) => (on ? 'Loom fetches a work’s TeX source when it is digested, the details of a number you add, and the PDF of a proposed work you add. Click to stop it.' : 'Loom asks arXiv for nothing; a work is digested only from a source it already holds. Click to let it fetch from arXiv.'),
 	doi: 'Look up DOIs at doi.org',
 	doiWhat: 'When you add a work by its DOI, or a PDF that states one, loom asks doi.org for its title, authors and the rest. It sends the DOI and nothing else.',
 	doiHint: (on: boolean) => (on ? 'Loom asks doi.org about a DOI you add. Click to stop it.' : 'Loom asks doi.org for nothing; you fill in the details yourself. Click to let it ask.'),

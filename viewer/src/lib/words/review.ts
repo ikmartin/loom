@@ -94,7 +94,7 @@ export const review = {
 				off: 'Its PDF is not fetched on Add: asking arXiv is off in Settings › Library.',
 				none: 'No PDF comes with it: no use named one, and it has no arXiv number.'
 			})[how] ?? '',
-		held: (work: string) => `In the library already, as ${work}: Same as links it.`,
+		held: (work: string) => `In the library already, as ${work}: Same as… links it.`,
 		again: (reason: string) => `Proposed again after you declined it${reason ? `: “${reason}”` : ''}.`,
 		decided: (done: string, key: string, reason: string) => ({ added: `Added as ${key}.`, same: `Linked to the library’s ${key}.`, declined: `Declined: ${reason}` } as Record<string, string>)[done] ?? '',
 		pick: 'Which work of the library it is',
@@ -105,7 +105,7 @@ export const review = {
 		decline: 'Decline',
 		cancel: 'cancel',
 		cancelHint: 'Close this without deciding',
-		unkept: (message: string) => `Added, but its PDF was not kept. ${message}`,
+		unkept: (message: string) => `Added, but its PDF was not kept.${message ? ` ${message}` : ''}`,
 		retry: 'try again',
 		againHint: 'Try to keep its PDF again; the work stays added',
 		done: { added: 'Added to the library.', same: 'Linked to the library’s work.', declined: 'Declined.', later: 'Moved below the rest.', back: 'Taken back.', unadded: 'Taken back; the work Add made left the library.' } as Record<string, string>

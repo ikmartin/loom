@@ -16,7 +16,9 @@ const PAPER = work('p-aaaa1111', 'arXiv:2401.01234', {
 	gets: 'arxiv',
 	usage: [USE, { ...USE, client: 'Codex', time: '2026-12-19T11:00:00+00:00', why: 'the same bound, for the notes', checked: '', where: '', at: 'notes/w.md:4' }]
 });
-const TOWERS = work('p-bbbb2222', 'Gadget towers', { row: row('Gadget towers', 'N. Okafor', 't'), likely: [OKA] });
+const TOWERS = work('p-bbbb2222', 'Gadget towers', { row: row('Gadget towers', 'N. Okafor', 't'), likely: [OKA], held: OKA.id });
+/** Added before this Review was opened, its PDF not kept. */
+const OLD = work('p-eeee5555', 'Old widgets', { state: 'added', done: 'added', decided: '2026-12-18T09:00:00+00:00', reason: '', work: { ...OKA, id: 'q-0009-ref', key: 'Old18', title: 'Old widgets' }, unkept: true });
 const RETRACTED = work('p-cccc3333', 'Retracted results', { row: row('Retracted results', 'Doe, J.', 'r') });
 const SOMEDAY = work('p-dddd4444', 'Someday', { row: row('Someday', 'Roe, R.', 's') });
 const FOUND = { state: 'found', entry: '@misc{vanderbergWidgetsTheirBounds2024,\n  author = {van der Berg, Jane and Kovač, Ana},\n  title = {Widgets and their bounds},\n  year = {2024},\n  eprint = {2401.01234},\n  archiveprefix = {arXiv},\n}\n', from: 'arxiv', key: 'vanderbergWidgetsTheirBounds2024', title: 'Widgets and their bounds', authors: 'van der Berg, Jane and Kovač, Ana', year: '2024', untitled: false };
@@ -29,7 +31,7 @@ async function stand(page: Page, { answers = true } = {}) {
 	await serve(page, { 1: pdf(['one']) });
 	const sent: Record<string, unknown>[] = [];
 	const items: Record<string, unknown>[] = [PAPER, TOWERS, RETRACTED, SOMEDAY];
-	const decided: Record<string, unknown>[] = [];
+	const decided: Record<string, unknown>[] = [OLD];
 	const lookup = { answers };
 	await page.route('**/api/macros', (route: Route) => route.fulfill({ json: {} }));
 	await page.route('**/api/waiting', (route: Route) => route.fulfill({ json: waits(items, decided) }));
@@ -48,7 +50,11 @@ async function stand(page: Page, { answers = true } = {}) {
 			settle('added', { work: { id: 'q-0003-ref', key: FOUND.key, title: FOUND.title, author: FOUND.authors, year: '2024' } });
 			return route.fulfill({ json: { id: 'q-0003-ref', key: FOUND.key, pdf: null, unkept: { error: 'fetch-failed', message: 'arXiv gave no PDF of 2401.01234: HTTP Error 503' } } });
 		}
-		if (path === 'pdf') return route.fulfill({ json: { pdf: `sha256:${'a'.repeat(64)}` } });
+		if (path === 'pdf') {
+			const old = decided.find((i) => i.id === asked.id);
+			if (old) old.unkept = false;
+			return route.fulfill({ json: { pdf: `sha256:${'a'.repeat(64)}` } });
+		}
 		if (asked.outcome === 'same') settle('same', { work: OKA });
 		if (asked.outcome === 'declined') settle('declined', { reason: asked.reason });
 		if (asked.outcome === 'later') items.push({ ...items.splice(at, 1)[0], state: 'later' });
@@ -130,6 +136,7 @@ test('a look-up that fails says so on the card and is tried again; Add from a ca
 test('Same as offers the likely works first and filters the library, Decline asks a reason, Later moves one below, and Decided lists each outcome and takes one back', async ({ page }) => {
 	const { sent } = await stand(page);
 	const towers = item(page, TOWERS.id);
+	await expect(towers.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0); // the library holds it: Same as links it
 	await towers.getByRole('button', { name: 'Same as…' }).click();
 	const pick = towers.getByRole('group', { name: 'Which work of the library it is' });
 	await expect(pick.locator('.choices li')).toHaveText(['Okafor 2021 Towers of gadgets']);
@@ -165,6 +172,13 @@ test('Same as offers the likely works first and filters the library, Decline ask
 	await expect(item(page, RETRACTED.id).locator('.kind')).toHaveText('Proposed work · declined');
 	await expect(item(page, RETRACTED.id).locator('.body')).toHaveText('Declined: retracted in 2025');
 	await shot(page, 'decided');
+	// an Add whose PDF was not kept, before this Review was opened, is offered again
+	const old = item(page, OLD.id);
+	await expect(old.getByRole('status')).toHaveText('Added, but its PDF was not kept. try again');
+	await old.getByRole('button', { name: 'try again' }).click();
+	await expect(old.getByRole('status')).toHaveCount(0);
+	await expect(old.locator('.acts .said')).toHaveText('Added to the library.');
+	expect(sent.at(-1)).toEqual({ path: 'pdf', id: OLD.id });
 	await item(page, RETRACTED.id).getByRole('button', { name: 'Undo', exact: true }).click();
 	await expect(item(page, RETRACTED.id).locator('.acts')).toContainText('Taken back.');
 	expect(sent.at(-1)).toEqual({ path: 'decide', id: RETRACTED.id, outcome: 'reopened' });

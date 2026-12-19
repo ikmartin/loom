@@ -19,7 +19,7 @@ ENTRY, TEXT = 512 * 1024, 4 * 1024 * 1024
 #: The key of an entry nothing names yet: one is made for it from its author, title and year whenever it is read.
 UNNAMED = "untitled"
 #: The rows whose key loom made, which it makes again so that no work holds it; any other's is the person's.
-MADE = ("arxiv", "doi", "pdf", "hand")
+MADE = ("arxiv", "doi", "pdf", "hand", "agent")
 #: The words a key's title part passes over, as Better BibTeX's does: articles, prepositions and conjunctions of the languages a mathematical library holds.
 FUNCTION_WORDS = frozenset(
     "a about above across after against along amid among an and around as at before behind below beneath beside between beyond but by d das de dei del della der des die down du during ein eine einem einen einer eines el et except for from gli i il in inside into is l la las le les like lo los near nor of off on onto or over past per plus round since so some sur than the through to toward towards un una under une unlike until up upon versus via von while with within without yet zu zum zur".split()
@@ -64,7 +64,9 @@ class Shelf:
         return (w_, "key") if w_ and w_.id not in self.copies else None
 
 
-def read(quilt: Path, text: str, *, file: bool = False, origin: str = "bibtex") -> list[dict[str, Any]]:
+def read(
+    quilt: Path, text: str, *, file: bool = False, origin: str = "bibtex", shelf: Shelf | None = None
+) -> list[dict[str, Any]]:
     """The rows a text makes: one for each BibTeX entry in it, and, unless it is a `.bib` file's, whose other text is a comment, one for each arXiv number, DOI or link to either, its details still to look up.
 
     Parameters
@@ -76,7 +78,9 @@ def read(quilt: Path, text: str, *, file: bool = False, origin: str = "bibtex") 
     file : bool, default False
         Whether it is a `.bib` file's.
     origin : str, default 'bibtex'
-        Where its entries came from, as their rows say (`from`); `you` for one the person corrected.
+        Where its entries came from, as their rows say (`from`); `you` for one the person corrected, `agent` for one an agent gave, whose key loom makes again.
+    shelf : Shelf, optional
+        The library's works, read once for many texts; default read afresh.
 
     Returns
     -------
@@ -85,7 +89,7 @@ def read(quilt: Path, text: str, *, file: bool = False, origin: str = "bibtex") 
     """
     if len(text) > TEXT:
         raise records.Refused("too-large", f"a text is read up to {TEXT >> 20} MB")
-    held, rows = Shelf(quilt), list[dict[str, Any]]()
+    held, rows = shelf or Shelf(quilt), list[dict[str, Any]]()
     for raw, e in bib.pieces(clean(text)):
         if e is not None and len(raw) <= ENTRY:
             rows.append(_row(held, e, origin))

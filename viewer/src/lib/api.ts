@@ -254,6 +254,8 @@ export type Item = {
 	held?: string;
 	again?: string;
 	reason?: string;
+	/** An added work that lacks the PDF it gets, which Decided offers to keep again. */
+	unkept?: boolean;
 	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;
