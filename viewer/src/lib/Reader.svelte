@@ -127,8 +127,8 @@
 	let busy = $state<string | null>(null);
 	let refusals = $state.raw<Record<string, string>>({});
 	let confirmRefused = $state<string | null>(null);
-	/** Where the card on screen stands, placed for its `height`: when it shows, when the pages are laid out anew, and whenever that height changes; `room` is how wide the view lets it grow, `tall` how tall (MOST of the view), `up` whether it stands above its words. */
-	let cardAt = $state<{ id: string; left: number; top: number; room: number; tall: number; height: number; up: boolean } | null>(null);
+	/** Where the card on screen stands, placed for its `height`: when it shows, when the pages are laid out anew, once its height is first known (`settled` after), and again whenever a new height no longer fits the view where it stands; `room` is how wide the view lets it grow, `tall` how tall (MOST of the view), `up` whether it stands above its words. */
+	let cardAt = $state<{ id: string; left: number; top: number; room: number; tall: number; height: number; settled: boolean; up: boolean } | null>(null);
 	let pages = $state.raw<PdfPages | null>(null);
 	let reader = $state.raw<typeof PdfPages | null>(null);
 	let file = $state.raw<PdfPages | null>(null);
@@ -621,7 +621,7 @@
 		const view = { left: scroller.scrollLeft, top: scroller.scrollTop, right: Math.min(scroller.scrollLeft + scroller.clientWidth, edge), bottom: scroller.scrollTop + scroller.clientHeight };
 		const tall = Math.round(MOST * scroller.clientHeight);
 		const where = float(at, { width: Math.min(CARD, scroller.clientWidth - 24), height }, view);
-		return { id, left: where.left, top: where.top, room: view.right - 8 - where.left, tall, height, up: where.top < at.top };
+		return { id, left: where.left, top: where.top, room: view.right - 8 - where.left, tall, height, settled: false, up: where.top < at.top };
 	}
 
 	// a card is placed when it shows and when the pages are laid out anew, at the height the card on screen last had, which a card drawn anew measures again; it does not follow a scroll
@@ -631,9 +631,12 @@
 		cardAt = id ? untrack(() => place(id, cardAt?.height ?? 120)) : null;
 	});
 
-	/** The card's height, whenever it changes (an act, a preview, a reply box, a thread), places it again where that height fits. */
+	/** The card's height, first known, places it; changed after that (an act, a preview, a reply box, a thread), the card keeps its place while it still fits the view there, so nothing moves under the pointer, and is placed again where it does not. */
 	function measured(px: number): void {
-		if (px && cardAt && px !== cardAt.height) cardAt = place(cardAt.id, px);
+		if (!px || !cardAt || px === cardAt.height) return;
+		const fits = cardAt.settled && cardAt.top >= scroller.scrollTop + 8 && cardAt.top + px <= scroller.scrollTop + scroller.clientHeight - 8;
+		const again = fits ? null : place(cardAt.id, px);
+		cardAt = again ? { ...again, settled: true } : { ...cardAt, height: px, settled: true };
 	}
 
 	/** The card's width: its own, or, previewing or a result's Lean beside its statement, the text block at the page's scale, as far as the view lets it grow. */
