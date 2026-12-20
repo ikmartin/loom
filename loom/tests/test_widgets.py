@@ -96,12 +96,12 @@ def git(folder: Path, *args: str) -> None:
 
 
 def test_a_widget_and_what_lies_beside_it_are_served_each_as_its_kind(served: Served) -> None:
-    """A page in a frame carries the line that loads it again, and nothing else does; a folder's path is its `index.html`; HEAD answers as GET without the body."""
+    """A page in a frame carries `window.loom` at its head and the line that loads it again at its end, and nothing else does; a folder's path is its `index.html`; HEAD answers as GET without the body."""
     status, headers, body = served.get("charts/a.html", FRAME)
     assert status == 200 and headers["Content-Type"] == "text/html; charset=utf-8"
-    assert body.startswith(b"<!doctype html><p>a chart</p><script>") and body.count(b"<script>") == 1 and body.isascii()
+    assert body.startswith(b"<!doctype html>" + widgets._LOOM + b"<p>a chart</p>" + widgets._BRIDGE) and body.isascii()
     assert served.get("charts/a.html")[2] == b"<!doctype html><p>a chart</p>"
-    assert served.get("charts/", FRAME)[2].startswith(b"<p>index</p>")
+    assert served.get("charts/", FRAME)[2] == widgets.bridged(b"<p>index</p>")
     assert served.get("charts/lib/m.mjs")[1]["Content-Type"].startswith("text/javascript")
     assert served.get("charts/w.wasm")[1]["Content-Type"] == "application/wasm"
     assert served.get("data/%C3%BC%201.json")[2] == b"[1]"
@@ -214,6 +214,33 @@ def test_a_large_file_under_read_is_sent_in_pieces_never_held_whole(served: Serv
     finally:
         tracemalloc.stop()
     assert got == 300 << 20 and peak < 32 << 20, peak
+
+
+def test_window_loom_is_set_before_a_page_s_own_script_and_after_its_doctype() -> None:
+    """A page keeps its mode, whatever stands before its doctype; one with none takes it first."""
+    loom, end = widgets._LOOM, widgets._BRIDGE
+    assert (
+        widgets.bridged(b"<!DOCTYPE html>\n<script>x</script>")
+        == b"<!DOCTYPE html>" + loom + b"\n<script>x</script>" + end
+    )
+    assert (
+        widgets.bridged(b"\xef\xbb\xbf <!-- a -->\n<!doctype html><p>")
+        == b"\xef\xbb\xbf <!-- a -->\n<!doctype html>" + loom + b"<p>" + end
+    )
+    assert widgets.bridged(b"<p>no doctype</p>") == loom + b"<p>no doctype</p>" + end
+    assert (
+        b'location.pathname.split("/")[2]!=="tab"' in loom
+    )  # in a browser tab of its own, outside the viewer, there is no window.loom
+
+
+def test_the_documents_that_hold_a_label_are_said_for_a_widget_s_link_to_it(served: Served) -> None:
+    (served.quilt / "paper.tex").write_text("\\documentclass{article}\\begin{document}\\section{A}\\label{sec:a}\\end{document}\n", encoding="utf-8")  # fmt: skip
+    for _ in range(100):
+        if json.loads(served.ask(served.port, "/api/holders?label=sec:a")[2]) == [["paper.tex", ""]]:
+            break
+        time.sleep(0.05)
+    assert json.loads(served.ask(served.port, "/api/holders?label=sec:a")[2]) == [["paper.tex", ""]]
+    assert json.loads(served.ask(served.port, "/api/holders?label=sec:b")[2]) == []
 
 
 def test_the_listener_refuses_a_wrong_name_secret_method_or_asker(served: Served) -> None:

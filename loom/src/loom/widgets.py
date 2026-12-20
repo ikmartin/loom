@@ -1,6 +1,6 @@
 """A quilt's HTML files, run in tabs of the viewer: each is a page of its own origin, served by a second listener at a port of its own (`listen`), so it stands nowhere in the viewer's and can neither read nor call loom's API.
 
-The listener answers GET and HEAD for the files the tree lists, and for those under the patterns of the quilt's `[widgets] read` wherever git or `[files] ignore` leaves them out of the tree, each folder of those answering its listing in JSON (`contents`), all under `/SECRET/LOAD/`, the secret drawn as it starts and the load a name the viewer gives each page it opens, by which `Loads` knows what that page has loaded and what it was kept from. Every answer carries the policy that keeps the page to this one origin (`policy`), or to the https sites the quilt lists in `[widgets] sites`, to fetch from and nothing else, or to every `https:` site where the person's `library.widget_internet` is on. A policy does not govern WebRTC, nor every browser's early connections, so a page written to can still send something out with the setting off.
+The listener answers GET and HEAD for the files the tree lists, and for those under the patterns of the quilt's `[widgets] read` wherever git or `[files] ignore` leaves them out of the tree, each folder of those answering its listing in JSON (`contents`), all under `/SECRET/LOAD/`, the secret drawn as it starts and the load a name the viewer gives each page it opens, by which `Loads` knows what that page has loaded and what it was kept from. Every answer carries the policy that keeps the page to this one origin (`policy`), or to the https sites the quilt lists in `[widgets] sites`, to fetch from and nothing else, or to every `https:` site where the person's `library.widget_internet` is on. A policy does not govern WebRTC, nor every browser's early connections, so a page written to can still send something out with the setting off. A page shown in a viewer's frame is given `window.loom` before its own script runs and the bridge to the viewer after it (`bridged`).
 """
 
 from __future__ import annotations
@@ -43,6 +43,15 @@ let to;try{to=new URL(a.getAttribute("href"),a.baseURI)}catch{return}const t=a.g
 if(/^(javascript|blob|data|about):$/.test(to.protocol)||[...document.querySelectorAll("iframe,frame")].some(f=>t&&f.name===t))return;
 if(to.origin+to.pathname===location.origin+location.pathname){if(t){e.preventDefault();location.href=to}return}
 e.preventDefault();parent.postMessage({loom:"open",href:to.href},"*")})}</script>"""
+#: Set first in a page shown in a viewer's frame, before the page's own script runs, so that `window.loom` is there for it from the start and nowhere else: its `open(href)` hands an address to the viewer as a click on a link to it does, one within the page aside; and `theme`, 'light' or 'dark', null until the viewer says, as it does when asked and on each change, setting `data-loom-theme` and a `--loom-*` custom property for each of the viewer's colours and faces on the page's root, then firing `loom:theme` on the window.
+_LOOM = b"""<script>{document.currentScript.remove();if(parent===top&&location.pathname.split("/")[2]!=="tab"){let theme=null;const root=document.documentElement;
+addEventListener("message",e=>{const d=e.data;if(e.source!==parent||d?.loom!=="theme"||!/^(light|dark)$/.test(d.theme))return;theme=d.theme;root.dataset.loomTheme=theme;
+for(const[k,v]of Object.entries(d.vars??{}))if(/^[a-z-]{1,32}$/.test(k)&&typeof v==="string")root.style.setProperty("--loom-"+k,v);dispatchEvent(new CustomEvent("loom:theme",{detail:{theme}}))});
+window.loom=Object.freeze({open(href){let to;try{to=new URL(href,document.baseURI)}catch{return}if(/^(javascript|blob|data|about):$/.test(to.protocol))return;
+if(to.origin+to.pathname===location.origin+location.pathname)location.href=to;else parent.postMessage({loom:"open",href:to.href},"*")},get theme(){return theme}});
+parent.postMessage("loom:theme","*")}}</script>"""
+#: Where `_LOOM` goes: after a page's doctype, with what may stand before it, so the page keeps its mode; else at its start.
+_HEAD = re.compile(rb"(?:\xef\xbb\xbf)?(?:\s|<!--.*?-->)*<!doctype[^>]*>", re.I | re.S)
 _LOAD = re.compile(r"/([a-z0-9]{1,16})(?:/(.*))?", re.S)
 #: A site as the viewer names it.
 _SITE = re.compile(r"(?:https?|wss?)://[A-Za-z0-9.:\[\]-]{1,100}")
@@ -58,6 +67,12 @@ def policy(viewers: Collection[str], report: str, own: str, sites: Collection[st
     anywhere = internet()
     connect = f"connect-src {own} data: blob: {' '.join(sites)}; " if sites and not anywhere else ""
     return f"default-src {own} 'unsafe-inline' 'unsafe-eval' data: blob:{' https:' if anywhere else ''}; {connect}form-action {own}; base-uri {own}; frame-ancestors 'self' {' '.join(viewers)}; sandbox {SANDBOX}; report-uri {report}"
+
+
+def bridged(page: bytes) -> bytes:
+    """`page` as a frame shows it: `_LOOM` at its head (`_HEAD`), `_BRIDGE` at its end."""
+    head = found.end() if (found := _HEAD.match(page)) else 0
+    return page[:head] + _LOOM + page[head:] + _BRIDGE
 
 
 def contents(folder: Path, follows: Callable[[str, bool], bool]) -> list[dict[str, Any]]:
@@ -256,7 +271,7 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
             if file:
                 with contextlib.suppress(OSError), file.open("rb") as f:
                     if dest == "iframe" and kind == "text/html":
-                        return self._send(HTTPStatus.OK, f.read() + _BRIDGE, f"{kind}; charset=utf-8", held)
+                        return self._send(HTTPStatus.OK, bridged(f.read()), f"{kind}; charset=utf-8", held)
                     return self._send(HTTPStatus.OK, f, f"{kind}; charset=utf-8" if kind.startswith("text/") else kind, held)  # fmt: skip
             self._send(HTTPStatus.NOT_FOUND, b"the quilt's file tree lists no such file", "text/plain", held)
 
