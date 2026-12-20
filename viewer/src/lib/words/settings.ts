@@ -1,7 +1,7 @@
 // Settings' words: its window, its sections and every setting's name, what it does and each choice's hover card. The leader's own words, and the reader's marks, zoom and review copy, are the frame's (`frame.settings`).
 
 /** Settings' sections, in the order the window lists them: the person's own, then the quilt's. */
-export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library', 'notes'] as const;
+export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library', 'widgets', 'notes'] as const;
 export const QUILT_SECTIONS = ['documents', 'agents', 'variants'] as const;
 export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number];
 
@@ -29,9 +29,10 @@ export const settings = {
 	sections: {
 		profile: { name: 'Profile', hint: 'Your name, which loom writes beside what you file and decide.' },
 		appearance: { name: 'Appearance', hint: 'The theme, how rendered text reads in Markdown and Org pages and on the cards over the page, and whether the PDF’s pages turn dark.' },
-		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists.' },
+		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists, and the editor Open in starts for a text file.' },
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
-		library: { name: 'Library', hint: 'Whether loom may ask arXiv and doi.org about a work, whether the quilt’s HTML files may use the internet, and the folder where it looks for your PDFs.' },
+		library: { name: 'Library', hint: 'Whether loom may ask arXiv and doi.org about a work, and the folder where it looks for your PDFs.' },
+		widgets: { name: 'Web connections', hint: 'Which websites the quilt’s HTML files may fetch from or send to while they run: any https site, or only the sites this quilt lists.' },
 		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
 		documents: { name: 'Documents', hint: 'The file this quilt opens on, and the TeX engine its documents compile with.' },
 		agents: { name: 'Agents', hint: 'Which agents’ apps loom writes for, which agents start with loom’s orientation, where agents may not write in this quilt, and how each agent is held to it.' },
@@ -44,10 +45,25 @@ export const settings = {
 	doi: 'Look up DOIs at doi.org',
 	doiWhat: 'When you add a work by its DOI, or a PDF that states one, loom asks doi.org for its title, authors and the rest. It sends the DOI and nothing else.',
 	doiHint: (on: boolean) => (on ? 'Loom asks doi.org about a DOI you add. Click to stop it.' : 'Loom asks doi.org for nothing; you fill in the details yourself. Click to let it ask.'),
-	/** Its switch for the quilt's HTML files as they run, which a widget's bar names. */
-	widgets: 'Let widgets use the internet',
-	widgetsWhat: 'A widget is an HTML file of a quilt, running in its tab. It can read every file that quilt’s file tree lists. With this off, the browser keeps it from loading anything from a website or sending anything to one; a page written to get round that could still send things out. With it on, a widget can load from and send to any https site. The switch holds for every quilt: with it on, an HTML file of any quilt you open can send what it reads anywhere.',
-	widgetsHint: (on: boolean) => (on ? 'Widgets may load from and send to any https site. Click to stop them; a page already open may go on reaching websites until its tab is closed or loaded again.' : 'Widgets reach nothing but their own quilt’s files. Click to let them use the internet; one open in loom loads again with it.'),
+	/** Web connections' reason for its limits, atop the page, and its switch for every https site, which a widget's bar names. */
+	webWhy: 'A quilt’s HTML files can read every file the quilt lists and run as code, so a page from a quilt you did not write could send your papers and notes to any website. Until you allow it, loom lets them reach no site outside the quilt.',
+	widgets: 'Allow any https site',
+	widgetsWhat: 'With this off, the browser keeps a page from loading anything from a website or sending anything to one, but for the sites this quilt lists below; a page written to get round that could still send things out. With it on, every page can load from and send to any https site, in every quilt you open. To let one quilt reach one site, list the site below and leave this off.',
+	widgetsHint: (on: boolean) => (on ? 'Pages may load from and send to any https site. Click to stop them; a page already open may go on reaching websites until its tab is closed or loaded again.' : 'Pages reach nothing but their own quilt’s files and the sites it lists. Click to let them use any https site; one open in loom loads again with it.'),
+	/** The list for this quilt alone: the line above its card, its row, field, buttons and what each says. */
+	widgetsQuilt: 'For this quilt alone, in its quilt.toml:',
+	sites: 'Sites this quilt’s pages may fetch from',
+	sitesWhat: 'Each is a site as `https://host`, with `:port` where it has one: no path, no wildcard and no http. A page may fetch and send data to exactly these sites, by `fetch`, XHR and WebSocket, and load nothing else from them: no script, image, frame or style. No other quilt gets them. A site that does not answer with the right CORS headers still refuses the page, whatever is listed here.',
+	sitesNone: 'No site is listed: this quilt’s pages fetch from nothing outside it.',
+	sitesMoot: 'Every https site is let through above, so this list changes nothing for now.',
+	sitesPlaceholder: 'https://status.example.ts.net',
+	sitesLabel: 'A site to allow',
+	siteAdd: 'Allow',
+	siteAddHint: 'Let this quilt’s pages fetch from this site. A host typed without https:// gets it, and a trailing / is dropped.',
+	siteRemove: (site: string) => `Stop allowing ${site}`,
+	siteRemoveHint: 'Keep this quilt’s pages from fetching from this site again.',
+	sitesClear: 'Remove all',
+	sitesClearHint: 'Stop allowing every site listed here; this quilt’s pages fetch from nothing outside it, unless every https site is let through above.',
 	/** Library's folder of PDFs: its field, and Find PDFs beside it, whose hover card is the Library's own (`library.scan.buttonHint`). */
 	pdfFolder: 'Your folder of PDFs',
 	pdfFolderWhat: 'A folder on this computer holding your papers’ PDFs, such as Zotero’s storage folder. Loom only reads it, when you ask: each PDF whose arXiv number or DOI is a work’s, or whose first page heads with a work’s whole title and first author, waits in Review for you to copy into the library or set aside. Its files’ names are never read as evidence.',
@@ -102,6 +118,12 @@ export const settings = {
 	hideAux: 'Hide aux LaTeX files',
 	hideAuxWhat: 'Leave out what a compile writes beside a document for its next run: `.aux`, `.log`, `.synctex.gz`, `.bbl` and the rest. The PDF stays.',
 	hideAuxHint: (on: boolean) => (on ? 'LaTeX’s own files are left out of Docs’ list. Click to list them.' : 'LaTeX’s own files are listed. Click to leave them out.'),
+	/** Files' editor: the field, Set…, Clear, and under them what is kept, that loom's dialog waits, or why the command was not set. */
+	editor: 'Editor',
+	editorWhat: 'Run when you choose Open in on a text file, with no shell. Write `{path}` where the file’s path goes; without it the path is added last. Anything else opens in its own application. With none, a Mac opens the file in its text editor.',
+	editorPlaceholder: 'emacsclient -n {path}',
+	editorClearHint: 'Remove the command: a Mac then opens a text file in its text editor.',
+	editorKept: (command: string) => (command ? `Set: loom runs ${command}` : 'None set: a Mac opens text in its text editor.'),
 	hideAgents: 'Hide agent config files',
 	hideAgentsWhat: 'Leave out the files an agent’s app reads its instructions from: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and the like, wherever they stand.',
 	hideAgentsHint: (on: boolean) => (on ? 'Agents’ config files are left out of Docs’ list. Click to list them.' : 'Agents’ config files are listed. Click to leave them out.'),

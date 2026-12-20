@@ -12,6 +12,7 @@
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { asked as read, type Run } from './run';
+	import { shared } from './quilt.svelte';
 	import RunCard from './RunCard.svelte';
 	import { forget, keep, kept, ui, type DocsTab } from './ui.svelte';
 	import { docs } from './words/docs';
@@ -102,7 +103,7 @@
 	}
 
 	$effect(() => {
-		void [internet, tab.path];
+		void [internet, shared.settings.widgets.sites.join(' '), tab.path];
 		if (!at) return;
 		untrack(() => {
 			if (!src && kept(starting)) stopped = words.unfinished;

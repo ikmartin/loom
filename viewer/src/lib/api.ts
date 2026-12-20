@@ -148,8 +148,8 @@ export function fileUrl(path: string): string {
 	return `/api/file?path=${encodeURIComponent(path)}`;
 }
 
-/** Ask `loom serve` to open the quilt's file `path` in its own application: null once it has, else the server's reason (`no-such-file`, `not-openable`, `unsupported`, or why it did not start). */
-export async function openInApp(path: string, get: typeof fetch = fetch): Promise<string | null> {
+/** Ask `loom serve` to open the quilt's file `path` outside loom, a text file in the person's editor and any other in its own application: null once it has, else the server's reason (`no-such-file`, `not-openable`, `no-editor`, `bad-command`, `unsupported`, or why it did not start). */
+export async function openOutside(path: string, get: typeof fetch = fetch): Promise<string | null> {
 	try {
 		const res = await get('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
 		if (res.ok) return null;

@@ -21,7 +21,7 @@ from typing import Any
 DEFAULTS: dict[str, dict[str, Any]] = {
     "author": {"name": ""},
     "appearance": {"theme": "auto", "typeface": "serif", "size": "medium", "width": "medium", "dark_pages": False},
-    "files": {"hide_aux": True, "hide_agent_config": False},
+    "files": {"hide_aux": True, "hide_agent_config": False, "editor": ""},
     "reader": {"leader": "Ctrl-l", "marks": True, "zoom": "fit", "review_copy": "in place"},
     "library": {"fetch": True, "doi": True, "folder": "", "widget_internet": False},
     "notes": {"command": ""},
@@ -166,6 +166,8 @@ def save(changes: dict[str, dict[str, Any]]) -> Read:
         raise Refused(
             "the new-note command is set only once you choose Set in the dialog loom opens (`notes.set_command`)"
         )
+    if isinstance(changes.get("files"), dict) and "editor" in changes["files"]:
+        raise Refused("the editor command is set only once you choose Set in the dialog loom opens (`editor.set_command`)")  # fmt: skip
     named = changes.get("author")
     if isinstance(named, dict) and isinstance(named.get("name"), str):
         changes = {**changes, "author": {**named, "name": named["name"].strip()}}

@@ -90,7 +90,7 @@ export const docs = {
 		blocked: (sites: string[], internet: boolean) => {
 			const https = internet ? [] : sites.filter((s) => s.startsWith('https:'));
 			const others = https.length < sites.length ? ' A widget reaches this quilt’s files and, where you let it, https sites, and nothing else.' : '';
-			return `Kept from reaching ${sites.join(', ')}.${https.length ? ` “${settings.widgets}”, in Settings › Library, would let it${others && ` reach ${https.join(', ')}`}.` : ''}${others}`;
+			return `Kept from reaching ${sites.join(', ')}.${https.length ? ` “${settings.widgets}”, in Settings › Web connections, would let it${others && ` reach ${https.join(', ')}`}. It can also list ${https.length > 1 ? 'those sites' : 'that site'} for this quilt alone.` : ''}${others}`;
 		},
 		left: (site: string | null) => `This page tried to go to ${site ?? 'an address that is no website’s'}, which a widget’s tab never does. Load it again to bring it back.`,
 		/** Of a link clicked in the page that opens nothing, each followed by the link's address: one to a website, with Open beside it, one to a file that is not listed, one to a file that only its own application shows, and one to neither a file nor a website, as `mailto:` is. */
@@ -254,6 +254,23 @@ export const docs = {
 		showSource: 'show the source',
 		showPdf: 'show the PDF',
 		showPage: 'show the rendered page'
+	},
+	/** Open in, in Docs' head: the file on screen opened outside loom, a text file in the person's editor and any other in its own application. */
+	openIn: {
+		editor: 'Open in editor',
+		app: 'Open in app',
+		/** The button's hover card, by what it opens in: the editor command set in Settings › Files, or none. */
+		hover: (name: string, to: 'editor' | 'app', command: string) =>
+			to === 'app' ? `Open ${name} in its default application` : command ? `Open ${name} with ${command}. Settings › Files sets the command.` : `Open ${name} in your default text editor. Settings › Files sets the command, such as emacsclient -n.`,
+		/** Beside the button once the file did not open, by the server's reason. */
+		refused: (code: string) =>
+			({
+				'no-such-file': 'The file is no longer in the quilt.',
+				'not-openable': 'loom opens only documents in their application, never a file that may run code.',
+				'no-editor': 'No editor is set: Settings › Files sets one.',
+				'bad-command': 'The editor command in Settings › Files cannot be run as it stands.',
+				unsupported: 'This machine has no way for loom to open an application.'
+			})[code] ?? 'The program did not start.'
 	},
 	/** A Markdown or Org file's page. */
 	page: {

@@ -153,6 +153,39 @@ test('the leader lists the commands after it, runs the one whose key follows, an
 	await expect(list).toBeVisible();
 });
 
+test('Open in opens the file on screen outside loom, a PDF in its own application and a source file in the editor, and says why where loom refuses', async ({ page }) => {
+	await serve(page, { 1: pages }, {}, new Set(), quilt());
+	await page.route('**/api/file?*', (route) => route.fulfill({ body: pdf(['figure 1']), contentType: 'application/pdf' }));
+	const opened: string[] = [];
+	await page.route('**/api/open', async (route) => {
+		const { path } = route.request().postDataJSON() as { path: string };
+		opened.push(path);
+		return path === 'notes/ideas.md' ? route.fulfill({ status: 409, json: { error: 'no-editor' } }) : route.fulfill({ status: 204 });
+	});
+	await page.goto('/');
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+	const tree = page.getByRole('region', { name: 'Files' });
+
+	// the document is a text file: its source opens in the editor
+	await page.getByRole('button', { name: /^Open in editor/ }).click();
+	await expect.poll(() => opened).toEqual(['paper/draft.tex']);
+
+	// a PDF opens in its own application
+	await tree.getByRole('button', { name: '▸ figures' }).click();
+	await tree.getByRole('button', { name: 'sketch.pdf' }).click();
+	await expect(page.locator('.reader.file .sheet')).toBeAttached();
+	await page.getByRole('button', { name: /^Open in app/ }).click();
+	await expect.poll(() => opened).toEqual(['paper/draft.tex', 'figures/sketch.pdf']);
+
+	// a refusal is said beside the button and goes with the file
+	await tree.getByRole('button', { name: '▸ notes' }).click();
+	await tree.getByRole('button', { name: 'ideas.md' }).click();
+	await page.getByRole('button', { name: /^Open in editor/ }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'No editor is set' })).toBeVisible();
+	await tree.getByRole('button', { name: 'sketch.pdf' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'No editor is set' })).toHaveCount(0);
+});
+
 test('the file tree lists the quilt, opens a PDF in the reader and a spreadsheet in its own application on a click, and keeps its folds', async ({ page }) => {
 	const listing = quilt();
 	const server = await serve(page, { 1: pages }, {}, new Set(), listing);

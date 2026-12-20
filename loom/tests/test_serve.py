@@ -16,7 +16,7 @@ import pytest
 from click.testing import CliRunner
 
 from conftest import needs_tex, serving, unplaced
-from loom import person, texreport
+from loom import editor, person, texreport
 from loom.cli import main
 from loom.serve import Session, listen, outlines, placed, printed, unbuilt
 from loom.tex import Build, Outcome
@@ -344,10 +344,12 @@ def _post(
     return out
 
 
-def test_the_quilt_s_files_are_listed_a_pdf_served_and_another_file_opened_in_its_application(
-    tmp_path: Path, started: Any
+def test_the_quilt_s_files_are_listed_a_pdf_served_and_another_file_opened_outside_loom(
+    tmp_path: Path, started: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`/api/files` lists the quilt's files and how each opens; `/api/file` serves a PDF it lists and nothing else; a POST to `/api/open` from the viewer's own page opens a listed file in its application, and one from anywhere else opens nothing."""
+    """`/api/files` lists the quilt's files and how each opens; `/api/file` serves a PDF it lists and nothing else; a POST to `/api/open` from the viewer's own page opens a listed file, a text one in the person's editor and any other in its application, and one from anywhere else opens nothing."""
+    monkeypatch.setattr(editor, "confirm", lambda command: True)
+    editor.set_command("emacsclient -n {path}")
     launched: list[list[str]] = []
     session, build = started([GOOD])
     q = build.quilt
@@ -377,7 +379,11 @@ def test_the_quilt_s_files_are_listed_a_pdf_served_and_another_file_opened_in_it
         assert _post(port, "/api/open", b'{"path": "table.xlsx"}', "http://attacker.example")[0] == 403
         assert _post(port, "/api/open", b'{"path": "table.xlsx"}', None)[0] == 403
         assert _post(port, "/api/open", b'{"path": "table.xlsx"}', own, host="attacker.example:80")[0] == 403
-        assert _post(port, "/api/open", b'{"path": "main.tex"}', own) == (409, b'{"error": "not-openable"}')
+        assert _post(port, "/api/open", b'{"path": "main.tex"}', own) == (204, b"")
+        assert launched.pop() == ["emacsclient", "-n", str((q / "main.tex").resolve())]
+        assert _post(port, "/api/open", b'{"path": "figures/plot.pdf"}', own) == (204, b"")
+        assert launched.pop()[-1] == str((q / "figures/plot.pdf").resolve())
+        assert _post(port, "/api/open", b'{"path": ".secret.pdf"}', own) == (404, b'{"error": "no-such-file"}')
         assert _post(port, "/api/open", b'{"path": "gone.xlsx"}', own) == (404, b'{"error": "no-such-file"}')
         assert _post(port, "/api/open", b"not json", own) == (400, b'{"error": "bad-request"}')
         assert launched == []
@@ -422,7 +428,11 @@ def test_the_person_s_settings_are_read_and_written_from_their_own_page_and_the_
         change = json.dumps({"files": {"hide_aux": False, "hide_agent_config": True}}).encode()
         assert _post(port, "/api/settings", change, "http://attacker.example")[0] == 403
         status, body = _post(port, "/api/settings", change, own)
-        assert status == 200 and json.loads(body)["settings"]["files"] == {"hide_aux": False, "hide_agent_config": True}
+        assert status == 200 and json.loads(body)["settings"]["files"] == {
+            "hide_aux": False,
+            "hide_agent_config": True,
+            "editor": "",
+        }
         assert person.path().read_text(encoding="utf-8") == "[files]\nhide_aux = false\nhide_agent_config = true\n"
         assert "CLAUDE.md" not in listed() and "main.aux" in listed()
         _until(session, lambda s: s["settings"] > first["settings"])

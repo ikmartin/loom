@@ -259,21 +259,40 @@ def test_a_look_given_what_git_ignored_before_starts_no_git_and_differs_when_a_r
         ("data/gone.xlsx", "no-such-file"),
         ("../outside.xlsx", "no-such-file"),
         ("draft.aux", "no-such-file"),
-        ("scripts/run.sh", "not-openable"),
-        ("page.html", "not-openable"),
         ("data/macro.xlsx", "not-openable"),
+        ("data/blob.bin", "not-openable"),
+        ("data/notes.xyz", "not-openable"),
     ],
-    ids=["not there", "outside", "not listed", "a script", "a web page", "executable"],
+    ids=["not there", "outside", "not listed", "executable", "binary", "unknown kind"],
 )
-def test_a_file_opens_in_its_application_only_when_listed_and_inert(tmp_path: Path, rel: str, code: str) -> None:
+def test_a_file_opens_outside_loom_only_when_listed_and_inert(tmp_path: Path, rel: str, code: str) -> None:
     q = quilt(tmp_path)
     (tmp_path / "outside.xlsx").write_text("x", encoding="utf-8")
     (q / "data/macro.xlsx").write_text("x", encoding="utf-8")
     os.chmod(q / "data/macro.xlsx", 0o755)
-    listed = [f["path"] for f in files.listing(files.shown(q), DRAFT)] + ["data/gone.xlsx", "../outside.xlsx"]
+    (q / "data/blob.bin").write_bytes(b"\0\1\2")
+    opens = {f["path"]: f["opens"] for f in files.listing(files.shown(q), DRAFT)} | {"data/gone.xlsx": "app", "../outside.xlsx": "app", "data/notes.xyz": "unknown"}  # fmt: skip
+    (q / "data/notes.xyz").write_text("x", encoding="utf-8")
     with pytest.raises(files.Refused) as refused:
-        files.open_command(q, rel, listed, platform="darwin")
+        files.open_command(q, rel, opens, platform="darwin")
     assert refused.value.code == code
+
+
+def test_text_opens_in_the_persons_editor_and_never_in_a_default_application(tmp_path: Path) -> None:
+    """A script, a web page and a source file are handed to an editor as data: the editor's command is split with no shell, `{path}` replaced inside its argument or the path added last, else a Mac's text editor, and elsewhere nothing."""
+    q = quilt(tmp_path)
+    opens = {f["path"]: f["opens"] for f in files.listing(files.shown(q), DRAFT)}
+    where = str((q / "scripts/run.sh").resolve())
+    assert files.open_command(q, "scripts/run.sh", opens, platform="darwin") == ["open", "-t", where]
+    assert files.open_command(q, "scripts/run.sh", opens, platform="darwin", editor="emacsclient -n") == ["emacsclient", "-n", where]  # fmt: skip
+    assert files.open_command(q, "scripts/run.sh", opens, platform="linux", editor="emacs +1 --eval='x' {path}") == ["emacs", "+1", "--eval=x", where]  # fmt: skip
+    assert files.open_command(q, "scripts/run.sh", opens, platform="linux", editor="ed -p{path}!") == ["ed", f"-p{where}!"]  # fmt: skip
+    assert files.open_command(q, "page.html", opens, platform="darwin", editor="vi")[0] == "vi"
+    assert files.open_command(q, "draft.tex", opens, platform="linux", editor="vi")[-1] == str((q / "draft.tex").resolve())  # fmt: skip
+    with pytest.raises(files.Refused, match="no-editor"):
+        files.open_command(q, "scripts/run.sh", opens, platform="linux")
+    with pytest.raises(files.Refused, match="bad-command"):
+        files.open_command(q, "scripts/run.sh", opens, platform="linux", editor="vi 'unclosed")
 
 
 @pytest.mark.parametrize(
@@ -367,7 +386,7 @@ def test_a_link_is_listed_only_where_its_file_is_and_a_pipe_never(tmp_path: Path
 
 def test_the_command_is_open_on_a_mac_xdg_open_on_linux_and_none_elsewhere(tmp_path: Path) -> None:
     q = quilt(tmp_path)
-    listed = [f["path"] for f in files.listing(files.shown(q), DRAFT)]
+    listed = {f["path"]: f["opens"] for f in files.listing(files.shown(q), DRAFT)}
     where = str((q / "data/table.xlsx").resolve())
     assert files.open_command(q, "data/table.xlsx", listed, platform="darwin") == ["open", where]
     assert files.open_command(q, "data/table.xlsx", listed, platform="linux") == ["xdg-open", where]

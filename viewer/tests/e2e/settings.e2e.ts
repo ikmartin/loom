@@ -34,8 +34,8 @@ for (const width of [1440, 720]) {
 		await gear.click();
 		await expect(window(page)).toBeVisible();
 		const names = await window(page).getByRole('navigation').getByRole('button').allTextContents();
-		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader', 'Library', 'Notes', 'Documents', 'Agents', 'Variants']);
-		for (const name of names.slice(0, 6)) {
+		expect(names.map((n) => n.trim())).toEqual(['Profile', 'Appearance', 'Files', 'Reader', 'Library', 'Web connections', 'Notes', 'Documents', 'Agents', 'Variants']);
+		for (const name of names.slice(0, 7)) {
 			await section(page, name.trim()).click();
 			await expect(window(page).getByRole('heading', { level: 2, name: name.trim() })).toBeVisible();
 			await expect(window(page)).toContainText('Kept for you on this computer in ~/.config/loom/config.toml, for every quilt.');
@@ -43,7 +43,7 @@ for (const width of [1440, 720]) {
 		// every section name and control explains itself in a hover card
 		await page.mouse.move(5, 5);
 		await section(page, 'Files').hover();
-		await expect(page.getByRole('tooltip')).toContainText('Which of the quilt’s files Docs lists.');
+		await expect(page.getByRole('tooltip')).toContainText('Which of the quilt’s files Docs lists, and the editor Open in starts for a text file.');
 		await section(page, 'Files').click();
 		await window(page).getByRole('switch', { name: 'Hide aux LaTeX files' }).hover();
 		await expect(page.getByRole('tooltip')).toContainText('Click to list them.');
@@ -115,6 +115,28 @@ test('each setting changes what it says at once, is sent to be written, and hold
 	await expect(window(page).getByRole('switch', { name: 'Hide aux LaTeX files' })).not.toBeChecked();
 	await section(page, 'Library').click();
 	await expect(window(page).getByRole('switch', { name: 'Fetch from arXiv' })).not.toBeChecked();
+});
+
+test('Web connections lists the sites this quilt’s pages may fetch from in its quilt.toml, adds a bare host as an https origin, refuses what loom cannot use under the field, and keeps the person’s switch for every https site apart', async ({ page }) => {
+	const server = await stand(page);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await section(page, 'Web connections').click();
+	await expect(window(page)).toContainText('Kept for you on this computer');
+	const field = window(page).getByRole('textbox', { name: 'A site to allow' });
+	await expect(window(page)).toContainText('No site is listed');
+	await field.fill(' Status.Example.ts.net/ ');
+	await window(page).getByRole('button', { name: 'Allow' }).click();
+	await expect.poll(() => server.quilt().widgets).toEqual({ sites: ['https://status.example.ts.net'] });
+	await expect(window(page).getByRole('button', { name: 'Stop allowing https://status.example.ts.net' })).toBeVisible();
+	await expect(field).toHaveValue('');
+	// the person's switch is theirs, in their own file, and does not touch the list
+	await window(page).getByRole('switch', { name: 'Allow any https site' }).check();
+	await expect.poll(() => server.settings().library).toMatchObject({ widget_internet: true });
+	expect(server.quilt().widgets).toEqual({ sites: ['https://status.example.ts.net'] });
+	await window(page).getByRole('switch', { name: 'Allow any https site' }).uncheck();
+	await window(page).getByRole('button', { name: 'Stop allowing https://status.example.ts.net' }).click();
+	await expect.poll(() => server.quilt().widgets).toEqual({ sites: [] });
+	await expect(window(page).getByRole('button', { name: 'Remove all' })).toBeDisabled();
 });
 
 test('at 1440 wide a note’s lines run 46 rem at Narrow and 60 rem at Medium, as loom starts, and across the whole pane less its gutters at Wide', async ({ page }) => {

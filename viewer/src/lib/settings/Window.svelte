@@ -24,6 +24,7 @@
 	import Profile from './Profile.svelte';
 	import Reader from './Reader.svelte';
 	import Variants from './Variants.svelte';
+	import Web from './Web.svelte';
 
 	let { listing = null }: { listing?: Listing | null } = $props();
 
@@ -34,6 +35,7 @@
 		files: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
 		reader: 'M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z',
 		library: 'M4 4h4v16H4zM10 4h4v16h-4zM15.5 5.2l3.8-1 4 15.4-3.8 1zM2 20h20',
+		widgets: 'M4 5h16v14H4zM4 9h16M7 7h.01M10 7h.01',
 		notes: 'M5 3h10l4 4v14H5zM9 10h6M9 14h6M9 18h3',
 		documents: 'M7 3h7l5 5v13H7zM14 3v5h5',
 		agents: 'M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3M12 3v4M9 13h.01M15 13h.01',
@@ -41,12 +43,12 @@
 	};
 
 	/** The tables of the file each section shows, whose problems it says. */
-	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', notes: 'notes', documents: 'tex viewer', agents: 'agents', variants: 'variants' };
+	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', widgets: 'library', notes: 'notes', documents: 'tex viewer', agents: 'agents', variants: 'variants' };
 
 	let shown = $state<Section>(last);
 	const quilt = $derived((QUILT_SECTIONS as readonly Section[]).includes(shown));
-	// Notes holds the quilt's notes folder beside the person's own settings, so it says the quilt file's problems with that table too
-	const problems = $derived([...(quilt ? shared.problems : mine.problems).filter((p) => !p.table || TABLES[shown].split(' ').includes(p.table)), ...(shown === 'notes' ? shared.problems.filter((p) => p.table === 'notes') : [])]);
+	// Notes and Web connections hold a quilt setting beside the person's own, so each says the quilt file's problems with its table too
+	const problems = $derived([...(quilt ? shared.problems : mine.problems).filter((p) => !p.table || TABLES[shown].split(' ').includes(p.table)), ...(shown === 'notes' || shown === 'widgets' ? shared.problems.filter((p) => p.table === shown) : [])]);
 	const refused = $derived(quilt ? shared.refused : mine.refused);
 	let box = $state<HTMLElement>();
 	let width = $state(globalThis.innerWidth ?? 1440);
@@ -97,7 +99,7 @@
 			{#if problems.length}
 				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
-			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents {listing} />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
+			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'widgets'}<Web />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents {listing} />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
 		</div>
 	</section>
 </div>

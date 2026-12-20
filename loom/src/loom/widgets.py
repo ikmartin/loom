@@ -1,6 +1,6 @@
 """A quilt's HTML files, run in tabs of the viewer: each is a page of its own origin, served by a second listener at a port of its own (`listen`), so it stands nowhere in the viewer's and can neither read nor call loom's API.
 
-The listener answers GET and HEAD for the files the tree lists, under `/SECRET/LOAD/`, the secret drawn as it starts and the load a name the viewer gives each page it opens, by which `Loads` knows what that page has loaded and what it was kept from. Every answer carries the policy that keeps the page to this one origin (`policy`), or to `https:` sites as well where the person's `library.widget_internet` is on. A policy does not govern WebRTC, nor every browser's early connections, so a page written to can still send something out with the setting off.
+The listener answers GET and HEAD for the files the tree lists, under `/SECRET/LOAD/`, the secret drawn as it starts and the load a name the viewer gives each page it opens, by which `Loads` knows what that page has loaded and what it was kept from. Every answer carries the policy that keeps the page to this one origin (`policy`), or to the https sites the quilt lists in `[widgets] sites`, to fetch from and nothing else, or to every `https:` site where the person's `library.widget_internet` is on. A policy does not govern WebRTC, nor every browser's early connections, so a page written to can still send something out with the setting off.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from loom import person
+from loom import person, quiltfile
 
 #: The files that open as a widget.
 SUFFIXES = (".html", ".htm")
@@ -51,10 +51,11 @@ def internet() -> bool:
     return person.read().settings["library"]["widget_internet"] is True
 
 
-def policy(viewers: Collection[str], report: str, own: str) -> str:
-    """The content policy of everything a widget loads: what stands under its own address `own` alone, and `https:` sites where the person lets it; inline script, `eval` and WebAssembly run. Only the viewer's origins `viewers`, and the widget itself, frame it, and the browser posts what it refused to `report`. `own` is a path and never `'self'`, the whole origin: a widget left open outlives this listener, and the next loom on its port may hold its viewer there."""
-    sites = " https:" if internet() else ""
-    return f"default-src {own} 'unsafe-inline' 'unsafe-eval' data: blob:{sites}; form-action {own}; base-uri {own}; frame-ancestors 'self' {' '.join(viewers)}; sandbox {SANDBOX}; report-uri {report}"
+def policy(viewers: Collection[str], report: str, own: str, sites: Collection[str] = ()) -> str:
+    """The content policy of everything a widget loads: what stands under its own address `own` alone, and `https:` sites where the person lets it; inline script, `eval` and WebAssembly run. The `sites` the quilt lists may be fetched from, by `fetch`, XHR and WebSocket (`connect-src`), and nothing else loads from them; with every `https:` site let, they add nothing. Only the viewer's origins `viewers`, and the widget itself, frame it, and the browser posts what it refused to `report`. `own` is a path and never `'self'`, the whole origin: a widget left open outlives this listener, and the next loom on its port may hold its viewer there."""
+    anywhere = internet()
+    connect = f"connect-src {own} data: blob: {' '.join(sites)}; " if sites and not anywhere else ""
+    return f"default-src {own} 'unsafe-inline' 'unsafe-eval' data: blob:{' https:' if anywhere else ''}; {connect}form-action {own}; base-uri {own}; frame-ancestors 'self' {' '.join(viewers)}; sandbox {SANDBOX}; report-uri {report}"
 
 
 def shell(title: str, src: str, under: str) -> tuple[bytes, dict[str, str]]:
@@ -259,7 +260,10 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
             self.send_header("Cache-Control", "no-store")
             host = headers.get("Host") if (headers := getattr(self, "headers", None)) else None
             own = f"http://{host}/{server.secret}/" if host in hosts else "'none'"
-            self.send_header("Content-Security-Policy", policy(viewers, report or "/", own))
+            self.send_header(
+                "Content-Security-Policy",
+                policy(viewers, report or "/", own, quiltfile.read(quilt).settings["widgets"]["sites"]),
+            )
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Referrer-Policy", "same-origin")
             self.send_header("X-DNS-Prefetch-Control", "off")  # no policy stops a name being looked up for a link

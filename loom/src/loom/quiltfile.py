@@ -1,6 +1,6 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
-It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), which agents' clients loom writes files for (`CLIENTS`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's records in `.loom/`, which agents never write (`ALWAYS`); their own working files go in `.loom/agents/` (`WORKING`). Each change through loom rewrites, in the same act, Claude Code's project permission file (`claude`) and Codex's permission profile (`codex`) to match, for each client ticked, and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the https sites its HTML files may fetch from (`[widgets] sites`, each an origin as `SITE` has it), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), which agents' clients loom writes files for (`CLIENTS`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's records in `.loom/`, which agents never write (`ALWAYS`); their own working files go in `.loom/agents/` (`WORKING`). Each change through loom rewrites, in the same act, Claude Code's project permission file (`claude`) and Codex's permission profile (`codex`) to match, for each client ticked, and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 """
 
 from __future__ import annotations
@@ -27,9 +27,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "tex": {"engine": "pdflatex"},
     "notes": {"folder": "notes"},
     "viewer": {"open_on": ""},
+    "widgets": {"sites": []},
     "library": {"prefix": ""},
     "agents": {"deny": [], "orientation": "every", "clients": ["claude", "codex"]},
 }
+#: A site a widget may fetch from, as an origin: `https://`, a host of letters, digits, dots and hyphens (no wildcard) and optionally a port; no path, query or `http`.
+SITE = re.compile(r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::[0-9]{1,5})?")
 #: The agents' clients loom writes its orientation, modes and denies for, by their key in `[agents] clients`, with their names.
 CLIENTS = {"claude": "Claude Code", "codex": "Codex"}
 #: Each engine, by its name in the file and in `% !TEX program`, with the flag latexmk runs it by.
@@ -148,6 +151,10 @@ def why_not(table: str, key: str, value: Any) -> str | None:
             (f"holds an entry loom cannot use: {got}" for v in value if isinstance(got := compile_pattern(v), str)),
             None,
         )
+    if (table, key) == ("widgets", "sites"):
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            return "is a list of strings"
+        return next((f"holds {json.dumps(v)}, which is no site: write https://, a host and, if it has one, :port, with no path, wildcard or http" for v in value if not _site(v)), None)  # fmt: skip
     if (table, key) == ("agents", "clients"):
         ok = isinstance(value, list) and all(v in CLIENTS for v in value)
         return None if ok else f"is a list of {', '.join(json.dumps(c) for c in CLIENTS)}"
@@ -166,6 +173,11 @@ def why_not(table: str, key: str, value: Any) -> str | None:
     return None
 
 
+def _site(text: str) -> bool:
+    """Whether `text` is an origin a widget may fetch from (`SITE`), its port, where it has one, a real one."""
+    return bool(SITE.fullmatch(text)) and int(text.rpartition(":")[2] if re.search(r":[0-9]+$", text) else 1) <= 65535
+
+
 def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, str]:
     """Write `changes` into `quilt.toml`, every other line as it was, and the clients' permission files to match (`held`), in one act.
 
@@ -174,7 +186,7 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
     quilt : Path
         The quilt's folder.
     changes : dict
-        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a deny list loses its repeats. Or `{"variants": [...]}`, every variant as `variants.save` takes them.
+        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a deny list and a list of sites lose their repeats. Or `{"variants": [...]}`, every variant as `variants.save` takes them.
 
     Returns
     -------
@@ -186,6 +198,9 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
     person.Refused
         A setting the quilt has not, a value it cannot be, or a file whose layout the edit would misread; nothing is written.
     """
+    sites = changes.get("widgets")
+    if isinstance(sites, dict) and isinstance(sites.get("sites"), list):
+        changes = {**changes, "widgets": {**sites, "sites": list(dict.fromkeys(sites["sites"]))}}
     agents = changes.get("agents")
     if isinstance(agents, dict) and isinstance(agents.get("deny"), list):
         changes = {**changes, "agents": {**agents, "deny": list(dict.fromkeys(agents["deny"]))}}

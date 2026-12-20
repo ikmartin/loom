@@ -198,22 +198,22 @@ def check_command(command: str) -> list[str]:
 #: The dialog that confirms a new command, given the command as data (`on run argv`), never spliced into the script: Cancel is the default and the answer to Escape, closing it or letting it time out.
 _DIALOG = (
     "on run argv",
-    'set msg to "Set the command loom runs when you choose New note?" & return & return & item 1 of argv & return & return & "Choose Cancel unless you have just set this in loom\'s Settings."',
-    f'set answer to display dialog msg with title "loom: New note" buttons {{"Cancel", "Set"}} default button "Cancel" cancel button "Cancel" with icon caution giving up after {CONFIRM_WAIT}',
+    'set msg to "Set the command loom runs when you choose " & item 2 of argv & "?" & return & return & item 1 of argv & return & return & "Choose Cancel unless you have just set this in loom\'s Settings."',
+    f'set answer to display dialog msg with title ("loom: " & item 2 of argv) buttons {{"Cancel", "Set"}} default button "Cancel" cancel button "Cancel" with icon caution giving up after {CONFIRM_WAIT}',
     'if gave up of answer then return "no"',
     "return button returned of answer",
     "end run",
 )
 
 
-def ask_in_dialog(command: str) -> bool:
+def ask_in_dialog(command: str, what: str = "New note", setting: str = "[notes] command") -> bool:
     """Whether the person chose Set in a dialog showing the exact command, which loom opens outside the browser; Cancel, Escape, closing it or `CONFIRM_WAIT` passing is no.
 
-    Refused (`no-dialog`) where loom has no dialog to show (no `osascript`).
+    `what` names the act the command serves in the dialog, `setting` the key a person edits by hand where there is no dialog. Refused (`no-dialog`) where loom has no dialog to show (no `osascript`).
     """
     if shutil.which("osascript") is None:
-        raise Refused("no-dialog", f"loom cannot ask you outside the browser on this computer; set [notes] command in {person.shown()} yourself")  # fmt: skip
-    argv = ["osascript", *(part for line in _DIALOG for part in ("-e", line)), command]
+        raise Refused("no-dialog", f"loom cannot ask you outside the browser on this computer; set {setting} in {person.shown()} yourself")  # fmt: skip
+    argv = ["osascript", *(part for line in _DIALOG for part in ("-e", line)), command, what]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=CONFIRM_WAIT + 30, check=False)
     except subprocess.TimeoutExpired:

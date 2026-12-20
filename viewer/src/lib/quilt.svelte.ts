@@ -6,7 +6,7 @@ import { settings as words } from './words/settings';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 /** Each table of `quilt.toml`, as `loom.quiltfile.DEFAULTS` holds it, and its variants, in their order there (`loom.quiltfile.VARIANTS` where it names none). */
-export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; agents: { deny: string[]; orientation: Oriented; clients: Client[] }; variants: Variant[] };
+export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; widgets: { sites: string[] }; agents: { deny: string[]; orientation: Oriented; clients: Client[] }; variants: Variant[] };
 /** Who starts with loom's orientation, as `loom.quiltfile.ORIENTED` names each choice. */
 export type Oriented = 'every' | 'except' | 'request';
 /** An agent's app loom writes files for, as `loom.quiltfile.CLIENTS` names each. */
@@ -32,7 +32,7 @@ type Said = {
 	denied?: Record<string, Mark>;
 };
 
-export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, agents: { deny: [], orientation: 'every', clients: ['claude', 'codex'] }, variants: [] };
+export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, widgets: { sites: [] }, agents: { deny: [], orientation: 'every', clients: ['claude', 'codex'] }, variants: [] };
 
 class Shared {
 	settings = $state<QuiltSettings>(structuredClone(DEFAULTS));
@@ -102,6 +102,15 @@ class Shared {
 		return '';
 	}
 
+	/** Write `list` as the sites the quilt's widgets may fetch from; '' once written, else why not in the person's words, for the page to say under the field, which keeps what was typed. */
+	async sites(list: string[]): Promise<string> {
+		const answer = await send('/api/quilt', { widgets: { sites: list } });
+		if (!answer.ok) return answer.body.message ?? words.unsaved;
+		this.refused = '';
+		this.#take(answer.body as Said);
+		return '';
+	}
+
 	/** Write `list` as the quilt's variants, each change at once; '' once written, else why not in the person's words, for the page to say where it was made. */
 	async variants(list: Variant[]): Promise<string> {
 		this.settings = { ...this.settings, variants: list };
@@ -127,7 +136,7 @@ class Shared {
 	}
 
 	#take(said: Said): void {
-		this.settings = { tex: { ...DEFAULTS.tex, ...said.settings.tex }, notes: { ...DEFAULTS.notes, ...said.settings.notes }, viewer: { ...DEFAULTS.viewer, ...said.settings.viewer }, agents: { ...DEFAULTS.agents, ...said.settings.agents }, variants: said.settings.variants ?? [] };
+		this.settings = { tex: { ...DEFAULTS.tex, ...said.settings.tex }, notes: { ...DEFAULTS.notes, ...said.settings.notes }, viewer: { ...DEFAULTS.viewer, ...said.settings.viewer }, widgets: { ...DEFAULTS.widgets, ...said.settings.widgets }, agents: { ...DEFAULTS.agents, ...said.settings.agents }, variants: said.settings.variants ?? [] };
 		this.where = said.where;
 		this.problems = said.problems;
 		this.programs = said.programs ?? {};

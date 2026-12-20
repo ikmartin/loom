@@ -11,7 +11,7 @@ export type Width = 'narrow' | 'medium' | 'wide';
 export type Settings = {
 	author: { name: string };
 	appearance: { theme: Theme; typeface: Face; size: Size; width: Width; dark_pages: boolean };
-	files: { hide_aux: boolean; hide_agent_config: boolean };
+	files: { hide_aux: boolean; hide_agent_config: boolean; editor: string };
 	reader: { leader: string; marks: boolean; zoom: number | 'fit'; review_copy: 'in place' | 'beside' };
 	library: { fetch: boolean; doi: boolean; folder: string; widget_internet: boolean };
 	notes: { command: string };
@@ -24,7 +24,7 @@ type Changes = { [T in Table]?: Partial<Settings[T]> };
 export const DEFAULTS: Settings = {
 	author: { name: '' },
 	appearance: { theme: 'auto', typeface: 'serif', size: 'medium', width: 'medium', dark_pages: false },
-	files: { hide_aux: true, hide_agent_config: false },
+	files: { hide_aux: true, hide_agent_config: false, editor: '' },
 	reader: { leader: 'Ctrl-l', marks: true, zoom: 'fit', review_copy: 'in place' },
 	library: { fetch: true, doi: true, folder: '', widget_internet: false },
 	notes: { command: '' }
@@ -98,8 +98,17 @@ class Mine {
 	}
 
 	/** Set the person's new-note command, which `loom serve` keeps only once they choose Set in its own dialog, outside the browser; '' once kept, else why not in their words. The answer waits on that dialog. */
-	async command(value: string): Promise<string> {
-		const answer = await send('/api/settings', { notes: { command: value } });
+	command(value: string): Promise<string> {
+		return this.#dialog({ notes: { command: value } });
+	}
+
+	/** Set the person's editor, the command Open in runs for a text file, kept the same way as the new-note command. */
+	editor(value: string): Promise<string> {
+		return this.#dialog({ files: { editor: value } });
+	}
+
+	async #dialog(changes: Changes): Promise<string> {
+		const answer = await send('/api/settings', changes);
 		if (!answer.ok) return answer.body.message ?? words.unsaved;
 		this.#take(answer.body as never);
 		return '';

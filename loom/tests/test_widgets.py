@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from loom import person, widgets
+from loom import person, quiltfile, widgets
 from loom.cli import main
 from loom.serve import Session, listen
 
@@ -197,6 +197,29 @@ def test_every_answer_carries_the_policy_which_follows_the_person_s_setting(serv
         for path in ("/", "/app.js"):
             said = served.ask(served.port, path, {"Host": f"{host}:{served.port}"})[1]["Content-Security-Policy"]
             assert said == f"default-src 'none'; script-src 'self'; frame-ancestors 'none'; frame-src http://{other}:{served.beside}/{served.secret}/"  # fmt: skip
+
+
+def test_the_sites_a_quilt_lists_may_be_fetched_from_and_nothing_more(served: Served) -> None:
+    """With no list the policy is what it was; with one, `connect-src` names its sites beside the widget's own path and nothing else of the policy changes; the person's switch for every https site makes the list moot, as it was."""
+
+    def policy() -> dict[str, str]:
+        said = served.get("charts/a.html", FRAME)[1]["Content-Security-Policy"]
+        return dict(d.strip().partition(" ")[::2] for d in said.split(";"))
+
+    off = policy()
+    own = f"http://127.0.0.1:{served.beside}/{served.secret}/"
+    assert "connect-src" not in off
+    site, other = "https://status.example.ts.net", "https://api.example.org:8443"
+    quiltfile.save(served.quilt, {"widgets": {"sites": [site]}})
+    one = policy()
+    assert one.pop("connect-src") == f"{own} data: blob: {site}" and one == off
+    quiltfile.save(served.quilt, {"widgets": {"sites": [site, other, site]}})
+    assert policy()["connect-src"] == f"{own} data: blob: {site} {other}"
+    person.save({"library": {"widget_internet": True}})
+    assert policy() == {**off, "default-src": off["default-src"] + " https:"}
+    person.save({"library": {"widget_internet": False}})
+    quiltfile.save(served.quilt, {"widgets": {"sites": []}})
+    assert policy() == off
 
 
 def test_what_the_base_class_refuses_by_itself_carries_the_policy_too(served: Served) -> None:

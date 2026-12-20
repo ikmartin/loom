@@ -287,7 +287,7 @@ test('a hostile widget reaches nothing of the viewer’s, no file the tree does 
 	expect(context.pages()).toHaveLength(1);
 	expect(page.url()).toBe(`${loom.url}/`);
 	await expect(bar(page)).toContainText(loom.site);
-	await expect(bar(page)).toContainText('“Let widgets use the internet”, in Settings › Library');
+	await expect(bar(page)).toContainText('“Allow any https site”, in Settings › Web connections');
 	expect(await page.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((s) => s.settings.library.widget_internet))).toBe(false);
 });
 
@@ -297,8 +297,8 @@ test('with the switch on, an open widget loads a script, an image and data from 
 	const flip = async () => {
 		await page.getByRole('button', { name: 'Settings' }).click();
 		const window = page.getByRole('dialog', { name: 'Settings' });
-		await window.getByRole('navigation').getByRole('button', { name: 'Library' }).click();
-		await window.getByRole('switch', { name: 'Let widgets use the internet' }).click();
+		await window.getByRole('navigation').getByRole('button', { name: 'Web connections' }).click();
+		await window.getByRole('switch', { name: 'Allow any https site' }).click();
 		await page.keyboard.press('Escape');
 	};
 	const elsewhere = ['script elsewhere', 'image elsewhere', 'data elsewhere'];
@@ -333,7 +333,7 @@ test('the bar names a site a widget was kept from loading from, and the switch',
 	writeFileSync(join(loom.quilt, 'needs.html'), `<h1>Needs</h1><script src="${loom.site}/d3.js"></script>`);
 	await page.goto(loom.url);
 	await open(page, 'needs.html');
-	await expect(bar(page)).toHaveText(`Kept from reaching ${loom.site}. “Let widgets use the internet”, in Settings › Library, would let it.`);
+	await expect(bar(page)).toHaveText(`Kept from reaching ${loom.site}. “Allow any https site”, in Settings › Web connections, would let it. It can also list that site for this quilt alone.`);
 });
 
 test('a page that leaves for another site by itself is stopped, its bar says so, and Load again brings it back', async ({ page, loom }) => {

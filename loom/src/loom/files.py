@@ -1,4 +1,4 @@
-"""A quilt's files as the viewer lists them, and opening one in its own application on the person's click.
+"""A quilt's files as the viewer lists them, and opening one outside loom on the person's click: a text file in their editor, any other in its own application.
 
 Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): a document as its PDF; a `.tex` file documents read, in the one of them the person has open, at its place (`read_by`); any other `.tex` file as its source alone; a Markdown or Org file as its page; an HTML file running, as a widget; a PDF in loom's reader; an image as itself; a notebook, spreadsheet, office document or recording in its own application; anything else as its source where it is text, which the file itself tells and no list of endings (`is_text`).
 """
@@ -10,6 +10,7 @@ import contextlib
 import os
 import posixpath
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -36,6 +37,8 @@ IN_APP = frozenset(
     | {".epub", ".djvu", ".apkg", ".colpkg"}
     | {".tif", ".tiff", ".mp4", ".mov", ".mp3", ".m4a", ".wav"}
 )
+#: How a listed file opens (`opens`) when it is text, which opens in the person's editor and never in a default application: that may run what it is handed.
+EDITED = frozenset({"document", "part", "source", "markup", "widget", "text"})
 #: How much of a file says whether it is text, in bytes, as much as git reads for it; and how much of a text file is shown, in bytes and in lines, which a browser draws in a moment.
 HEAD, MOST, LINES = 8000, 500_000, 10_000
 #: The bytes text is written in, whatever its encoding: all but the control characters no text file uses.
@@ -65,7 +68,7 @@ class Landing(TypedDict):
 
 
 class Refused(Exception):
-    """Why a file will not open in its application: `code` is `unsupported`, `no-such-file` or `not-openable`."""
+    """Why a file will not open outside loom: `code` is `unsupported`, `no-such-file`, `not-openable`, `no-editor` (a text file on a computer with no editor set and no default one) or `bad-command` (the person's editor command does not split)."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -281,18 +284,37 @@ def landing(quilt: Path, named: str, listed: Collection[Listed]) -> Landing | No
     return Landing(path=rel, why="kind" if rel in opens or path.is_dir() else "hidden")
 
 
-def open_command(quilt: Path, rel: str, listed: Collection[str], platform: str = sys.platform) -> list[str]:
-    """The command that opens the listed file `rel` of `quilt` in its own application, or `Refused`.
+def open_command(
+    quilt: Path, rel: str, opens: Mapping[str, str], platform: str = sys.platform, editor: str = ""
+) -> list[str]:
+    """The command that opens the listed file `rel` of `quilt` outside loom, or `Refused`.
 
-    Only a file of a kind in `IN_APP` with no executable bit opens, so a click never runs code: an agent can write a file into the quilt, but not make the person's click execute it.
+    A text file (`EDITED`, `.svg` too) opens in the person's `editor` command, `{path}` in it replaced inside its own argument or the path added as its last argument, else on a Mac in the default text editor, and elsewhere is `no-editor`; a PDF, an image or a kind of `IN_APP` opens in its default application, none with an executable bit. A click never runs code: an agent can write a file into the quilt, but not make the person's click execute it.
     """
     darwin = platform == "darwin"
     if not darwin and not platform.startswith("linux"):
         raise Refused("unsupported")
     path = (quilt / rel).resolve()
-    if rel not in listed or not path.is_relative_to(quilt.resolve()) or not path.is_file():
+    if rel not in opens or not path.is_relative_to(quilt.resolve()) or not path.is_file():
         raise Refused("no-such-file")
-    if PurePosixPath(rel).suffix.lower() not in IN_APP or path.stat().st_mode & 0o111:
+    suffix = PurePosixPath(rel).suffix.lower()
+    if opens[rel] in EDITED or suffix == ".svg":
+        if opens[rel] == "text" and not is_text(path):
+            raise Refused("not-openable")
+        if editor.strip():
+            try:
+                argv = shlex.split(editor)
+            except ValueError as exc:
+                raise Refused("bad-command") from exc
+            if not argv:
+                raise Refused("bad-command")
+            if not any("{path}" in a for a in argv):
+                return [*argv, str(path)]
+            return [a.replace("{path}", str(path)) for a in argv]
+        if darwin:
+            return ["open", "-t", str(path)]
+        raise Refused("no-editor")
+    if suffix not in IN_APP | IMAGES | {".pdf"} or path.stat().st_mode & 0o111:
         raise Refused("not-openable")
     return ["open", str(path)] if darwin else ["xdg-open", str(path)]
 
