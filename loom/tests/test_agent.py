@@ -468,6 +468,15 @@ def test_an_agent_lists_what_is_suggested_with_its_state_and_whether_its_old_tex
     assert not (q.root / ".loom" / "tasks.jsonl").exists()
 
 
+def test_an_agent_reads_a_suggestion_the_person_kept_with_their_edit_beside_what_it_proposed(q: Quilt) -> None:
+    run(q, "suggest", "Lemma", "2", "--old", "at most five", "--new", "at most 5")
+    (s,) = records.read(q.root).suggestions
+    records.keep(q.root, "main.tex", q.out, s, by=records.PERSON, new="at most six")
+    said = run(q, "suggestions")[1]
+    assert "kept by the person, with their edit" in said and "to become:\n    at most 5\n" in said
+    assert "kept as the person edited it:\n    at most six\n" in said
+
+
 @pytest.mark.parametrize(("marker", "client"), [("CODEX_THREAD_ID", "Codex"), ("CLAUDECODE", "Claude Code")])
 def test_what_an_agent_files_records_its_client_from_the_marker_and_review_shows_it(
     q: Quilt, monkeypatch: pytest.MonkeyPatch, marker: str, client: str

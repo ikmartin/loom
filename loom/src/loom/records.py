@@ -1,6 +1,6 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`), a suggestion's closed too by its revision, filed naming it in `redoes` as a redo is; a `run` holds what an HTML file of the quilt, its `record`, asked for in words and named values, filed by the person alone (`run`) and closed by an agent's answer (`close`).
+Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion's new text, or the person's edit of it, which its event then carries (`EDITED`), into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`), a suggestion's closed too by its revision, filed naming it in `redoes` as a redo is; a `run` holds what an HTML file of the quilt, its `record`, asked for in words and named values, filed by the person alone (`run`) and closed by an agent's answer (`close`).
 
 A comment is for the person, or for agents (`FOR`, `Comment.agents`): an agent may file one for agents, and pass it to the person on a reply; once the person has written in its thread, or reopened it, it is theirs. An agent resolves only one still for agents, saying why (`resolve`), judged under the lock against the logs as they stand then, and read by `by`, which no command lets an agent set; the name an agent gives itself (`AS`) decides nothing. Where two branches of a quilt are merged, the order of their lines never decides against the person: a resolution of an agent's that meets their reply, or a pass to them, on either side of it leaves the comment open and theirs, and stands in its thread as what that agent said.
 
@@ -86,6 +86,8 @@ CLIENT = "client"
 CLIENTS = {"CLAUDECODE": "Claude Code", "CLAUDE_CODE_ENTRYPOINT": "Claude Code", "CODEX_THREAD_ID": "Codex", "CODEX_SANDBOX": "Codex", "CURSOR_AGENT": "Cursor", "GEMINI_CLI": "Gemini CLI"}  # fmt: skip
 #: The field a Keep that changed a result's statement or a paragraph adds: that unit's fingerprint before it and after.
 UNIT = "unit"
+#: The field a Keep adds where it wrote the person's own text in place of the agent's new text: that text.
+EDITED = "new"
 #: The kind of task an HTML file of the quilt asks for, and the fields its `asked` adds: its words, and its values by their names, all text.
 RUN, SAYS, VALUES = "run", "says", "values"
 #: The most characters of a run's words, of its file's path, of a value's name and of a value; and the most values.
@@ -101,12 +103,12 @@ ADDS: dict[tuple[Path, str], set[str]] = {
     (COMMENTS, "resolved"): {"body", AS},
     (SUGGESTIONS, "filed"): {VARIANT, REDOES},
     (SUGGESTIONS, "replied"): {REPLY, AS},
-    (SUGGESTIONS, "kept"): {UNIT},
+    (SUGGESTIONS, "kept"): {UNIT, EDITED},
     (TASKS, "asked"): {SAYS, VALUES},
 }
 #: What each event that changes a record sets on it; `reopened` sets `resolved` and `deleted` on a comment.
 _SETS: dict[str, dict[str, Any]] = {
-    "undone": {"kept": ""},
+    "undone": {"kept": "", "edited": None},
     "resolved": {"resolved": True},
     "deleted": {"deleted": True},
     "discarded": {"discarded": True},
@@ -191,7 +193,7 @@ class Comment:
 
 @dataclass(frozen=True)
 class Suggestion:
-    """A suggestion: `old`, at character `at` of the statement's text, to become `new`; `kept` is the act of the Keep that stands, '' for none; `redoes` the suggestion it was filed to replace, and `redone` the one filed to replace it, '' for none; `decided` when the Keep or discard that stands was made, ''; `thread` its replies, oldest first."""
+    """A suggestion: `old`, at character `at` of the statement's text, to become `new`; `kept` is the act of the Keep that stands, '' for none, and `edited` the person's text it wrote in place of `new`, None where it wrote `new`; `redoes` the suggestion it was filed to replace, and `redone` the one filed to replace it, '' for none; `decided` when the Keep or discard that stands was made, ''; `thread` its replies, oldest first."""
 
     id: str
     time: str
@@ -203,6 +205,7 @@ class Suggestion:
     at: int
     body: str
     kept: str = ""
+    edited: str | None = None
     discarded: bool = False
     redoes: str = ""
     redone: str = ""
@@ -456,7 +459,9 @@ def read(quilt: Path) -> Records:
                         ):
                             raise ValueError("a unit that is not two fingerprints")
                         became.setdefault(e[UNIT][0], set()).add(e[UNIT][1])
-                    sets = {"kept": e.get("act")} if event == "kept" else dict(_SETS[event])
+                    if not isinstance(e.get(EDITED, ""), str):
+                        raise ValueError("a kept text that is not text")
+                    sets = {"kept": e.get("act"), "edited": e.get(EDITED)} if event == "kept" else dict(_SETS[event])
                     decided = {"decided": e["time"] if event in ("kept", "resolved", "deleted", "discarded") else ""}
                     sets |= {"closing": _said(e)} if event == "resolved" else {}
                     if prefix + event == "mreopened":
@@ -902,8 +907,8 @@ def carry(quilt: Path, document: str) -> Callable[[Path | None, Path], None]:
     return hook
 
 
-def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
-    """Keep a suggestion: write its new text into the person's file in place of its old, where the old stands once at its place in the source as it is now; its event names the fingerprint of the result's statement or the paragraph it changed, before and after (`UNIT`).
+def keep(quilt: Path, document: str, out: Path, id: str, *, by: str, new: str | None = None) -> str:
+    """Keep a suggestion: write its new text, or the person's edit of it, into the person's file in place of its old, where the old stands once at its place in the source as it is now; its event names the fingerprint of the result's statement or the paragraph it changed, before and after (`UNIT`), and the person's text where it differs from the agent's (`EDITED`).
 
     Parameters
     ----------
@@ -917,6 +922,8 @@ def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
         The suggestion.
     by : str
         Who keeps it.
+    new : str, optional
+        The person's text in place of the agent's new text; '' deletes the old text. Default the agent's.
 
     Returns
     -------
@@ -950,15 +957,15 @@ def keep(quilt: Path, document: str, out: Path, id: str, *, by: str) -> str:
         r = u.result
         if r is not None and r.label and sum(r.label in x.labels for x in later.results) > 1:
             raise Refused("conflicted", f"two results carry the label {r.label}; keep it once one of them goes")
+        text = s.new if new is None else new
         try:
-            act = door.keep(
-                quilt, (Path(document).parent / u.file).as_posix(), u.offset + got.span[0], s.old, s.new, id
-            )
+            act = door.keep(quilt, (Path(document).parent / u.file).as_posix(), u.offset + got.span[0], s.old, text, id)
         except door.Refused as no:
             raise Refused("refused", str(no)) from None
         a, b = got.span
-        prints = (texsource.fingerprint(u.text), texsource.fingerprint(u.text[:a] + s.new + u.text[b:]))
-        moved = {UNIT: list(prints)} if u.proof is None and prints[0] != prints[1] else {}
+        prints = (texsource.fingerprint(u.text), texsource.fingerprint(u.text[:a] + text + u.text[b:]))
+        moved: dict[str, Any] = {UNIT: list(prints)} if u.proof is None and prints[0] != prints[1] else {}
+        moved |= {EDITED: text} if text != s.new else {}
         door.append(quilt / SUGGESTIONS, {**_event(id, "kept", by, act), **moved})
         return act
 
@@ -1463,7 +1470,8 @@ def _reconciled(quilt: Path, by: str) -> Records:
         if s is None or act.state != "done":
             continue
         if act.kind == "keep" and not act.undone and s.kept != act.act:
-            door.append(quilt / SUGGESTIONS, _event(s.id, "kept", by, act.act))
+            edited = {EDITED: act.new} if act.new.replace("\r\n", "\n") != s.new.replace("\r\n", "\n") else {}
+            door.append(quilt / SUGGESTIONS, {**_event(s.id, "kept", by, act.act), **edited})
         elif act.kind == "undo" and s.kept == act.undoes:
             door.append(quilt / SUGGESTIONS, _event(s.id, "undone", by, act.act))
         else:

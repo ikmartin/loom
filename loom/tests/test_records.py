@@ -512,6 +512,36 @@ def test_keep_writes_only_the_new_text_and_undo_puts_back_the_exact_bytes(q: Qui
     assert no.value.code == "not-kept"
 
 
+@pytest.mark.parametrize("mine", ["a cycle of even length at last", ""])  # an edit, and one that deletes
+def test_an_edited_keep_writes_the_person_s_text_records_it_beside_the_agent_s_and_undo_takes_it_out(
+    q: Quilt, mine: str
+) -> None:
+    s = q.suggest()
+    records.keep(q.root, "main.tex", q.out, s, by="person", new=mine)
+    assert q.main.read_text() == SOURCE.replace("an even cycle", mine)
+    kept = records.read(q.root).suggestions[s]
+    assert (kept.new, kept.edited) == ("a cycle of even length", mine)
+    assert json.loads((q.root / records.SUGGESTIONS).read_text().splitlines()[-1])[records.EDITED] == mine
+    records.undo(q.root, s, by="person")
+    assert q.main.read_bytes() == SOURCE.encode() and records.read(q.root).suggestions[s].edited is None
+    records.keep(q.root, "main.tex", q.out, s, by="person", new="a cycle of even length")  # the agent's own text
+    assert records.read(q.root).suggestions[s].edited is None
+    assert records.EDITED not in json.loads((q.root / records.SUGGESTIONS).read_text().splitlines()[-1])
+
+
+def test_an_edited_keep_cut_short_before_its_event_is_logged_is_logged_with_the_person_s_text(
+    q: Quilt, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = q.suggest()
+    journal = door.append
+    monkeypatch.setattr(door, "append", lambda path, entry: (_ for _ in ()).throw(KeyboardInterrupt) if entry.get("event") == "kept" else journal(path, entry))  # fmt: skip
+    with pytest.raises(KeyboardInterrupt):
+        records.keep(q.root, "main.tex", q.out, s, by="person", new="an odd cycle")
+    monkeypatch.undo()
+    records.keep(q.root, "main.tex", q.out, q.suggest(2, "two leaves", "two ends"), by="person")
+    assert records.read(q.root).suggestions[s].edited == "an odd cycle"
+
+
 def test_keep_and_undo_in_a_proof_and_in_prose_change_only_their_words_byte_for_byte(tmp_path: Path) -> None:
     q = Quilt(tmp_path, PROSE)
     for unit, old, new in (("0/0", "a longest path", "a maximal path"), ("p1", "finite and simple", "finite")):

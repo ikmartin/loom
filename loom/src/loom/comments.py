@@ -119,7 +119,9 @@ def _named(now: Compiled | None, query: str, document: str) -> set[str]:
 def _state(s: Suggestion, spot: Spot | None) -> str:
     """A suggestion's state as `loom suggestions` says it: decided, else whether its old text stands as Keep needs it."""
     if s.kept or s.discarded or s.redone:
-        return "kept by the person" if s.kept else "discarded by the person" if s.discarded else f"redone as {s.redone}"
+        if s.kept:
+            return "kept by the person, with their edit" if s.edited is not None else "kept by the person"
+        return "discarded by the person" if s.discarded else f"redone as {s.redone}"
     stands = {
         "placed": "its old text standing once, as Keep needs",
         "stale": "stale: its old text no longer stands once",
@@ -165,6 +167,7 @@ def one(c: Comment | Suggestion, now: Compiled | None, spot: Spot | None, there:
         why = "may be any of several alike now" if spot is not None and spot.state == "ambiguous" else "is gone"
         head, lines = f"{c.document}: it has lost its place, as what it stood on, {was}, {why}", quote
     lines += _block("to become", c.new or "(nothing)") if isinstance(c, Suggestion) else []
+    lines += _block("kept as the person edited it", c.edited or "(nothing)") if isinstance(c, Suggestion) and c.edited is not None else []  # fmt: skip
     called, empty = ("", "(no reason given)") if isinstance(c, Suggestion) else (c.called, "(no words, a highlight)")
     lines += _block(f"{_who(c.by, c.name, called, c.client)}, {day(c.time)}", c.body or empty)
     for r in c.thread:
