@@ -56,7 +56,7 @@ async function waiting(page: Page, server: { next: (change: object) => void }) {
 		else if (i >= 0) {
 			const [gone] = list.splice(i, 1);
 			const done = { '/api/resolve': 'resolved', '/api/delete': 'deleted', '/api/keep': 'kept', '/api/discard': 'discarded', '/api/confirm': 'confirmed' }[path];
-			if (done) decided.unshift({ ...gone, done, decided: T });
+			if (done) decided.unshift({ ...gone, done, decided: T, ...(typeof body.new === 'string' ? { edited: body.new } : {}) });
 		}
 		server.next({ records: ++state.records });
 		const made = path === '/api/redo' ? 't-aaaaaaaa' : path === '/api/confirm' ? 'c-cccccccc' : undefined;
@@ -276,6 +276,25 @@ test('each act is a POST from the page, its row holding still with the act that 
 	await page.mouse.click(tick.x + tick.width / 2, tick.y + tick.height / 2);
 	await expect(page.locator('.card[data-record="s-bbbbbbbb"]').getByRole('button')).toHaveText(['', 'Preview', 'Reply', 'Leave for an agent to redo', 'Discard']);
 	expect(late).toEqual([]); // no request for the records of a PDF once a newer one is drawn
+	expect(errors).toEqual([]);
+});
+
+test('a suggestion kept with the person’s edit on its card reads so under Decided, what the agent proposed beside what was kept', async ({ page }) => {
+	const { errors, views, stand } = await open(page);
+	const mark = (await page.locator('.page[data-page="1"] .mark.suggestion').first().boundingBox())!;
+	await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
+	await card.getByRole('button', { name: 'Edit' }).click();
+	await card.getByRole('textbox').fill('a field \\(K\\)');
+	await card.getByRole('button', { name: 'Keep' }).click();
+	await expect(card).toContainText('Kept in the source, with your edit.');
+	expect(stand.sent['/api/keep']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa', new: 'a field \\(K\\)' }]);
+	await views.getByRole('button', { name: 'Review', exact: true }).click();
+	await page.getByRole('region', { name: 'Waiting for you' }).getByRole('button', { name: /Decided/ }).click();
+	const kept = row(page, 's-aaaaaaaa');
+	await expect(kept).toContainText('Kept in the source, with your edit.');
+	await expect(kept.locator('.gist')).toContainText('Proposed');
+	await expect(kept.getByRole('button', { name: 'Undo' })).toBeVisible();
 	expect(errors).toEqual([]);
 });
 

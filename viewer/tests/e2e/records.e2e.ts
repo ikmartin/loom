@@ -259,8 +259,8 @@ test('a suggestion’s Edit makes its new text editable as source, Escape leaves
 	await expect(card).toContainText('Kept in the source, with your edit.');
 	expect(sent['/api/keep']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa', new: 'an algebraic stack' }]);
 	await expect(card.locator('.edit ins')).toContainText('algebraic');
-	await expect(card.locator('.was')).toContainText('Proposed');
-	await expect(card.locator('.was ins mjx-container')).toBeAttached();
+	await expect(card.locator('.proposed')).toContainText('Proposed');
+	await expect(card.locator('.proposed ins mjx-container')).toBeAttached();
 	await expect(field).toHaveCount(0);
 	if (process.env.LOOM_SHOTS) await card.screenshot({ path: `${process.env.LOOM_SHOTS}/card-kept-edited.png` });
 	await card.getByRole('button', { name: 'Undo' }).click();

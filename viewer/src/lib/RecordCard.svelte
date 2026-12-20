@@ -167,7 +167,7 @@
 		<div class="scroll">
 			<p class="edit"><Tex html={changed(cut(suggestion.old), cut(draft ?? (done === 'kept' ? (suggestion.edited ?? suggestion.new) : suggestion.new)), names(), 6)} /></p>
 			{#if draft !== undefined && !done}<textarea class="source" aria-label={note ? words.newFieldNote : words.newField} spellcheck="false" bind:this={field} bind:value={edits[suggestion.id]} onkeydown={typed} disabled={busy}></textarea>{/if}
-			{#if done === 'kept' && suggestion.edited != null}<p class="was"><span class="label">{words.proposed}</span> <Tex html={changed(cut(suggestion.old), cut(suggestion.new), names(), 6)} /></p>{/if}
+			{#if done === 'kept' && suggestion.edited != null}<p class="proposed"><span class="label">{words.proposed}</span> <Tex html={changed(cut(suggestion.old), cut(suggestion.new), names(), 6)} /></p>{/if}
 			{#if suggestion.body}<p class="why"><Tex said tex={suggestion.body} /></p>{/if}
 			{#if suggestion.revises}<Revised was={suggestion.revises} {note} />{/if}
 			{#if refused}<p class="refused">{refused}</p>{/if}
@@ -284,7 +284,7 @@
 		border-radius: var(--rad-pill);
 		resize: none;
 	}
-	.was {
+	.proposed {
 		color: var(--ink-soft);
 	}
 	.refused {
