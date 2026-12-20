@@ -24,7 +24,7 @@ from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
-#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`, loom's rules binding the whole quilt, every agent given loom's orientation, and files written for both clients.
+#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`, loom's rules binding the whole quilt, every agent given loom's orientation, files written for both clients, and nothing left out of the quilt beyond what git ignores.
 DEFAULTS: dict[str, dict[str, Any]] = {
     "tex": {"engine": "pdflatex"},
     "notes": {"folder": "notes"},
