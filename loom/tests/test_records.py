@@ -720,6 +720,12 @@ def test_the_person_files_keeps_and_undoes_through_the_server_and_only_from_its_
         assert json.loads(_get(port, "/api/records?document=main.tex")[2])["suggestions"][0]["state"] == "kept"
         assert post("/api/undo", {"id": made["id"]})[0] == 200 and q.main.read_bytes() == SOURCE.encode()
         assert post("/api/undo", {"id": "s-aaaaaaaa"})[0] == 404 and post("/api/undo", {})[0] == 400
+        assert post("/api/keep", {"document": "main.tex", "id": made["id"], "new": 3})[0] == 400
+        assert post("/api/keep", {"document": "main.tex", "id": made["id"], "new": "an odd cycle"})[0] == 200
+        assert q.main.read_text() == SOURCE.replace("an even cycle", "an odd cycle")
+        (listed,) = json.loads(_get(port, "/api/records?document=main.tex")[2])["suggestions"]
+        assert (listed["new"], listed["edited"], listed["state"]) == ("a cycle", "an odd cycle", "kept")
+        assert post("/api/undo", {"id": made["id"]})[0] == 200 and q.main.read_bytes() == SOURCE.encode()
     finally:
         server.shutdown()
         server.server_close()

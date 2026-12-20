@@ -487,3 +487,12 @@ def test_a_library_task_waits_for_an_agent_last_naming_its_work_until_dropped(q:
     assert last["work"] == {"id": ref.id, "key": "Smi24", "title": "Widgets", "author": "Smith, Jane", "year": "2024"}
     records.act(q.root, asked, "dropped", by="person")
     assert all(i["id"] != asked for i in q.listed())
+
+
+def test_a_suggestion_kept_with_the_person_s_edit_is_listed_under_decided_with_their_text_beside_the_agent_s(
+    q: Review,
+) -> None:
+    ids = q.ids  # type: ignore[attr-defined]
+    records.keep(q.root, "main.tex", q.out, ids["edit"], by="person", new="has an odd cycle")
+    (kept,) = (d for d in waiting.listed(q.root, {"main.tex": q.out})[1] if d["id"] == ids["edit"])
+    assert (kept["done"], kept["new"], kept["edited"]) == ("kept", "has an even cycle", "has an odd cycle")

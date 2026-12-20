@@ -71,8 +71,8 @@ def folder(main: Build) -> Path:
     return main.folder.with_name(f"{main.folder.name}-review")
 
 
-def build(main: Build, *, budget: int = COMPILES) -> Review:
-    """Compile the document's review copy from its source as it stands, each pending suggestion applied in red.
+def build(main: Build, *, budget: int = COMPILES, edits: dict[str, str] | None = None) -> Review:
+    """Compile the document's review copy from its source as it stands, each pending suggestion applied in red, as the person is editing it where they are.
 
     Parameters
     ----------
@@ -80,6 +80,8 @@ def build(main: Build, *, budget: int = COMPILES) -> Review:
         The document's own build, whose last good compile places the suggestions as Keep does.
     budget : int, default COMPILES
         The most compiles to take; past it the copy has no PDF.
+    edits : dict of str to str, optional
+        The person's text in place of a suggestion's new text, by its id, as Keep would take it (`records.keep`).
 
     Returns
     -------
@@ -88,12 +90,12 @@ def build(main: Build, *, budget: int = COMPILES) -> Review:
     """
     shutil.rmtree(folder(main), ignore_errors=True)
     try:
-        return _build(main, budget)
+        return _build(main, budget, edits or {})
     finally:
         shutil.rmtree(folder(main), ignore_errors=True)
 
 
-def _build(main: Build, budget: int) -> Review:
+def _build(main: Build, budget: int, edits: dict[str, str]) -> Review:
     """`build`, in a folder of its own."""
     root, snap = folder(main), folder(main) / "quilt"
     base = (snap / main.document).parent
@@ -107,7 +109,7 @@ def _build(main: Build, budget: int) -> Review:
     texts = {main.document: (snap / main.document).read_bytes().decode("utf-8", errors="surrogateescape")}
     made = Review(None)
     chosen: list[door.Act] = []
-    for a in sorted(_places(snap, main, texts, made.left), key=lambda a: (a.file, a.at)):
+    for a in sorted(_places(snap, main, texts, made.left, edits), key=lambda a: (a.file, a.at)):
         if chosen and chosen[-1].file == a.file and a.at < chosen[-1].at + len(chosen[-1].old):
             made.left[a.record] = ("overlaps", f"its words overlap those of {chosen[-1].record}, which is shown")
         else:
@@ -234,14 +236,16 @@ def _shaded(pdf: bytes) -> dict[tuple[int, int], dict[int, list[tuple[float, flo
     return out
 
 
-def _places(snap: Path, main: Build, texts: dict[str, str], left: dict[str, tuple[str, str]]) -> list[door.Act]:
+def _places(
+    snap: Path, main: Build, texts: dict[str, str], left: dict[str, tuple[str, str]], edits: dict[str, str]
+) -> list[door.Act]:
     """Where Keep writes each pending suggestion of the document, found by keeping it on the snapshot and splicing its old text back; `texts` takes each file so written as it stands, and `left` each suggestion Keep refuses, with its code and words."""
     out: list[door.Act] = []
     for s in records.read(snap).suggestions.values():
         if s.document != main.document or not s.pending:
             continue
         try:
-            act = records.keep(snap, main.document, main.out, s.id, by=BY)
+            act = records.keep(snap, main.document, main.out, s.id, by=BY, new=edits.get(s.id))
         except records.Refused as no:
             left[s.id] = (no.code, str(no))
             continue

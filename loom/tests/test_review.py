@@ -184,6 +184,18 @@ def test_each_pending_suggestion_is_red_on_a_copy_and_what_cannot_be_shown_is_sa
 
 
 @needs_tex
+def test_a_suggestion_the_person_is_editing_is_red_on_the_copy_as_they_edited_it(tmp_path: Path) -> None:
+    q, build = quilt_with(tmp_path)
+    edited = suggest(q, build, 0, "ends here.", "ends right here.")
+    other = suggest(q, build, 1, "nothing more.", "nothing else.")
+    before = digest(q)
+    made = review.build(build, edits={edited: "stops abruptly here."})
+    assert made.red == [edited, other] and digest(q) == before
+    shown = red(made.pdf or b"")
+    assert "abruptly" in shown and "right" not in shown and "else" in shown
+
+
+@needs_tex
 def test_a_new_text_running_onto_later_pages_is_found_on_each(tmp_path: Path) -> None:
     """`spans` holds every page a long new text prints on, in order, its red words between each one's top and bottom; `at` its first."""
     q, build = quilt_with(tmp_path)
@@ -251,6 +263,9 @@ def test_the_review_copy_is_asked_for_from_the_viewer_s_page_alone_and_outdated_
         assert list(said["at"]) == [s] and "right" in red_between(body, tuple(said["at"][s]))
         assert said["spans"] == {s: [said["at"][s][:3]]}
         assert not review.folder(build).exists()
+        assert _post(port, "/api/review", b'{"document": "main.tex", "edits": {"x": 3}}', own)[0] == 400
+        edited = json.dumps({"document": "main.tex", "edits": {s: "ends abruptly here."}}).encode()
+        assert "abruptly" in red(_post_with_headers(port, own, edited)[2])
         suggest(q, build, 1, "nothing more.", "nothing else.")
         state = _until(session, lambda x: x["review"] > said["basis"])
         (q / "main.tex").write_text(DOC.replace("goes on", "goes further"), encoding="utf-8")
@@ -260,13 +275,13 @@ def test_the_review_copy_is_asked_for_from_the_viewer_s_page_alone_and_outdated_
         session.stop()
 
 
-def _post_with_headers(port: int, origin: str) -> tuple[int, dict[str, str], bytes]:
+def _post_with_headers(port: int, origin: str, body: bytes = BODY) -> tuple[int, dict[str, str], bytes]:
     """A POST to `/api/review` as the viewer's page sends it, with the answer's headers."""
     import http.client
 
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
     headers = {"Host": f"127.0.0.1:{port}", "Origin": origin, "Sec-Fetch-Site": "same-origin"}
-    conn.request("POST", "/api/review", body=BODY, headers={**headers, "Content-Type": "application/json"})
+    conn.request("POST", "/api/review", body=body, headers={**headers, "Content-Type": "application/json"})
     res = conn.getresponse()
     out = res.status, dict(res.getheaders()), res.read()
     conn.close()
