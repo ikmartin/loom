@@ -17,7 +17,7 @@
 </script>
 
 <script lang="ts">
-	// One row of Review: its kind, what it stands on and, where the quilt has more than one document, quietly which (`paper`), a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them, and the edit it replaced folded under its why (`Revised`); a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent; a run names the HTML file that asked for it, its words and values plain text, never set as the paper's are, and, closed, the agent's answer; a PDF found in the person's folder names its work too, with where it was found and what matched, and offers Copy and Not this. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
+	// One row of Review: its kind, what it stands on and, where the quilt has more than one document, quietly which (`paper`), a gist beneath, and the acts that decide it at its right. Opened in place, the gist gives way to the whole: a comment's own words first, then what it stands on with its words marked; an edit's statement with its old words struck and its new ones after them, and the edit it replaced folded under its why (`Revised`), and, kept with the person's edit, what the agent proposed beside it; a confirmation as its statement and what it uses beside its Lean (`LeanBeside`), one gone stale after a narrative of what was confirmed and when and what changed since, part by part (`Changes`, as the card shows it), and the question; and a link that shows the PDF at that place over Review. Once acted on it stays where it stood, saying what was done, with the act that takes it back in the place of the one pressed (`pressed`, sized to it, those after it held empty, `trail`), so the pointer rests on the way back. A row the logs moved on from while the pointer rested on the list (`moved`) offers nothing and says why. A library's task names its work, as the Library does, and says what it asks of an agent; a run names the HTML file that asked for it, its words and values plain text, never set as the paper's are, and, closed, the agent's answer; a PDF found in the person's folder names its work too, with where it was found and what matched, and offers Copy and Not this. A comment's gist is its last word, a reply where it has one, and a task to answer the person's reply shows theirs; opened, a comment shows its thread under its own words, a suggestion under its why, with Reply beneath while it waits for the person, which opens a field there (`Thread`). Drop on a reply's task says what it does to a reply.
 	import Changes from './Changes.svelte';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import LeanBeside from './LeanBeside.svelte';
@@ -90,7 +90,7 @@
 	/** A library's task dropped is asked again from its work in the Library, not from here. */
 	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
 	/** What a row once acted on says; a proposed work's in words of its own. */
-	const doneSaid = $derived((item.kind === 'work' ? words.work.done : words.done)[done ?? ''] ?? '');
+	const doneSaid = $derived(done === 'kept' && item.edited != null ? words.done.keptEdited : ((item.kind === 'work' ? words.work.done : words.done)[done ?? ''] ?? ''));
 	const uses = $derived(item.usage ?? []);
 	/** An edit's words, set as a formula where they were cut from one; a Markdown or Org file's are never half a formula. */
 	const alone = (tex: string) => fragment(tex, names.note ? false : item.span ? inMath(item.text, item.span[0]) : undefined);
@@ -147,7 +147,8 @@
 			{:else if last}
 				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client)}</span> <Tex said tex={last.body} />
 			{:else if edit}
-				<Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />
+				<Tex html={changed(alone(item.old ?? ''), alone(item.edited ?? item.new ?? ''), names, 4, 80)} />
+				{#if item.edited != null}<br /><span class="label">{words.proposed}</span> <Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />{/if}
 			{:else if item.kind === 'work'}
 				{#if item.done === 'declined'}{item.reason}{:else if item.work}{decode(item.work.title)}{:else if uses.length}<span class="label">{words.work.by(uses.at(-1)!.by, uses.at(-1)!.client, uses.at(-1)!.time)}</span> {uses.at(-1)!.why}{/if}
 			{:else if item.kind === 'pdf'}
@@ -199,6 +200,7 @@
 					{#if p}<div class="source proof"><span class="label">{words.proof}.</span> <Tex tex={p} /></div>{/if}
 				{/each}
 			{/if}
+			{#if edit && item.edited != null}<p><span class="label">{words.proposed}</span> <Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} /></p>{/if}
 			{#if edit && item.body}<p><span class="label">{words.why}</span> <Tex said tex={item.body} /></p>{/if}
 			{#if edit && item.revises}<Revised was={item.revises} note={!!names.note} />{/if}
 			{#if about === 'suggestion'}{@render talk()}{/if}

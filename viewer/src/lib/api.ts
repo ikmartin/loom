@@ -169,10 +169,10 @@ export type Reply = { by: string; name?: string; called?: string; client?: strin
 type Spot = { block?: [number, number] | null; place?: [number, number] | null; id: string; by: string; name?: string; called?: string; client?: string; variant?: string; thread?: Reply[]; answering?: string | null; time: string; body: string; state: string; result: number | null; span: [number, number] | null; now: string; at?: { page: number; y: number } | null; boxes: Box[] };
 /** A comment, and whether it is for agents to settle (`agents`), not the person. */
 export type Comment = Spot & { quote: string; agents?: boolean };
-/** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
 /** The suggestion one was filed to replace, a redo or a revision answering the person's reply: its id, old and new text, why, and its thread. */
 export type Revised = { id: string; old: string; new: string; body: string; thread: Reply[] };
-export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean; revises?: Revised | null };
+/** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, stale, whether its new text already stands (`made`), the suggestion it replaced (`revises`), and, kept, the person's text its Keep wrote in place of the agent's (`edited`, null where it wrote the agent's). */
+export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean; revises?: Revised | null; edited?: string | null };
 /** A declaration a result's `\lean` names: Lean's latest verdict on it, in the Lean check's words; its statement as lean/ writes it ('' where lean/ does not hold it); and each of the project's own declarations that statement names. */
 export type Declared = { name: string; said: string; text: string; uses: { name: string; text: string }[] };
 /** A part of a confirmation that changed since it was made: its statement, a result it uses (`name` its head, `via` the head of the result through which it uses it, '' where directly), a declaration its `\lean` names, or one of the project's that declaration's statement names (`meant`); its text as confirmed and now, '' where it is gone. */
@@ -222,6 +222,8 @@ export type Item = {
 	body?: string;
 	old?: string;
 	new?: string;
+	/** A suggestion kept with the person's edit: the text it wrote in place of the agent's `new`. */
+	edited?: string | null;
 	result?: number | null;
 	proofs?: string[];
 	changed?: string[];
@@ -324,10 +326,10 @@ export async function notes(get: typeof fetch = fetch): Promise<Notes> {
 /** What became of each pending suggestion in a review copy: those in red, those applied without it, and each left out with why (`stale`, `overlaps`, `breaks`, or another of Keep's refusals) and the server's words; where each applied one prints (`at`: its page, then the top and bottom of its words and, where known, their left and right, in PDF points from the page's lower left), and each page it prints on with its top and bottom there (`spans`); `basis` is the state's `review` it stands for. */
 export type Reviewed = { basis: number; red: string[]; unmarked: string[]; left: { id: string; why: string; message: string }[]; at?: Record<string, number[]>; spans?: Record<string, [number, number, number][]> };
 
-/** Ask `loom serve` to compile `document`'s review copy, the pending suggestions applied in red: its PDF and what became of each, or why there is none, `answered` where loom serve said so rather than the request failing or being stopped by `signal`. */
-export async function review(document: string, signal?: AbortSignal, get: typeof fetch = fetch): Promise<{ pdf: Uint8Array; said: Reviewed } | { error: string; answered: boolean }> {
+/** Ask `loom serve` to compile `document`'s review copy, the pending suggestions applied in red, those the person is editing as `edits` has them by id: its PDF and what became of each, or why there is none, `answered` where loom serve said so rather than the request failing or being stopped by `signal`. */
+export async function review(document: string, signal?: AbortSignal, get: typeof fetch = fetch, edits: Record<string, string> = {}): Promise<{ pdf: Uint8Array; said: Reviewed } | { error: string; answered: boolean }> {
 	try {
-		const res = await get('/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ document }), signal });
+		const res = await get('/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ document, edits }), signal });
 		if (!res.ok) return { error: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? 'loom serve did not answer.', answered: true };
 		return { pdf: new Uint8Array(await res.arrayBuffer()), said: JSON.parse(res.headers.get('X-Loom-Review') ?? '') as Reviewed };
 	} catch {

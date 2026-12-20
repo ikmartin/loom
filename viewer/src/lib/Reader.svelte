@@ -50,6 +50,7 @@
 	import Compare from './Compare.svelte';
 	import ReaderBar from './ReaderBar.svelte';
 	import RecordCard from './RecordCard.svelte';
+	import { edits } from './edits.svelte';
 	import ReviewBand, { type Named } from './ReviewBand.svelte';
 	import Said from './Said.svelte';
 	import { shelf } from './shelf.svelte';
@@ -142,10 +143,13 @@
 	let drawnFile = $state(false);
 	let unrendered = $state<Rendered | null>(null);
 	/** The review copy, asked for once a suggestion's card shows or the person asks to see it, and held only here for the source and suggestions it stands for: what each preview crops and what the bar puts on screen while `showing`; `copying` while it compiles, `failed` why there is none, `reviewSaid` why it closed. */
-	let copy = $state.raw<{ pdf: Uint8Array; said: Reviewed; doc: Promise<PDFDocumentProxy>; drop: () => void } | null>(null);
+	let copy = $state.raw<{ pdf: Uint8Array; said: Reviewed; doc: Promise<PDFDocumentProxy>; drop: () => void; edits: string } | null>(null);
 	let copying = $state(false);
 	/** Why the last request for the copy brought none, for the source and suggestions it asked about; one loom serve answered (`answered`, a compile that failed) is not asked again until they change, one that got no answer is asked again at the next press. */
-	let failed = $state<{ basis: number | undefined; message: string; answered: boolean } | null>(null);
+	let failed = $state<{ basis: number | undefined; message: string; answered: boolean; edits: string } | null>(null);
+	/** The person's edits of this document's suggestions that differ from the agent's text, by id, which the review copy is compiled with, and as one key. */
+	const editing = $derived(Object.fromEntries(Object.entries(edits).filter(([id, text]) => recs?.suggestions.some((s) => s.id === id && s.new !== text))));
+	const edited = $derived(JSON.stringify(editing));
 	/** The request under way, and when it was made, so a press long after it, which may never be answered, asks again. */
 	let asking: { stop: AbortController; since: number } | null = null;
 	let showing = $state(false);
@@ -216,23 +220,25 @@
 	/** Ask for the review copy once for the source and suggestions as they stand, unless it is here, on its way, or failed for them. */
 	async function ensureCopy(): Promise<void> {
 		const basis = doc?.review;
-		if (copy?.said.basis === basis || (failed?.answered && failed.basis === basis)) return;
+		const [mine, key] = [editing, edited];
+		if ((copy?.said.basis === basis && copy?.edits === key) || (failed?.answered && failed.basis === basis && failed.edits === key)) return;
 		if (asking && Date.now() - asking.since < STALLED) return;
 		asking?.stop.abort();
-		const mine = (asking = { stop: new AbortController(), since: Date.now() });
+		const ask = (asking = { stop: new AbortController(), since: Date.now() });
 		copying = true;
 		failed = null;
-		const got = await review(tab.path, mine.stop.signal);
-		if (asking !== mine) return;
+		const got = await review(tab.path, ask.stop.signal, fetch, mine);
+		if (asking !== ask) return;
 		asking = null;
 		copying = false;
 		if ('error' in got) {
-			failed = { basis, message: got.error, answered: got.answered };
+			failed = { basis, message: got.error, answered: got.answered, edits: key };
 			if (showing) reviewSaid = words.review.failed(got.error);
 			showing = false;
 		} else if (got.said.basis === doc?.review) {
 			const task = import('./pdf').then(({ openPdf }) => openPdf(got.pdf));
-			copy = { ...got, doc: task.then((t) => t.promise), drop: () => void task.then((t) => t.destroy()) };
+			copy?.drop();
+			copy = { ...got, doc: task.then((t) => t.promise), drop: () => void task.then((t) => t.destroy()), edits: key };
 		}
 		else if (showing) {
 			reviewSaid = words.review.dropped;
@@ -243,7 +249,7 @@
 	/** The review copy on screen in place of the paper, or the paper again at the place the copy was read to; one that failed for the source as it stands says why. */
 	function toggleCopy(): void {
 		if (showing) return paperAgain();
-		reviewSaid = failed?.answered && failed.basis === doc?.review ? words.review.failed(failed.message) : null;
+		reviewSaid = failed?.answered && failed.basis === doc?.review && failed.edits === edited ? words.review.failed(failed.message) : null;
 		showing = !reviewSaid;
 		if (showing) void ensureCopy();
 	}
@@ -933,13 +939,17 @@
 	/** Do an act from a record's card: POST it, then mark the card done (`done`), or no longer done (null) once the records say how it stands again. */
 	async function act(id: string, path: string, done: Done | null): Promise<void> {
 		busy = id;
-		const answer = await send(path, { document: tab.path, id });
+		const text = path === '/api/keep' && id in edits ? edits[id] : undefined;
+		const answer = await send(path, { document: tab.path, id, ...(text === undefined ? {} : { new: text }) });
 		busy = null;
 		refusals = { ...refusals, [id]: answer.ok ? '' : words.records.refused(answer.body.error, answer.body.message) };
 		if (!answer.ok) return;
 		const was = decided.get(id);
 		const next = new Map(decided);
-		if (done) next.set(id, { done, comment: was?.comment ?? recs?.comments.find((n) => n.id === id), suggestion: was?.suggestion ?? recs?.suggestions.find((s) => s.id === id), marks: was?.marks ?? marks.filter((m) => m.id === id), on: shown });
+		const s = was?.suggestion ?? recs?.suggestions.find((x) => x.id === id);
+		const suggestion = s && done === 'kept' ? { ...s, edited: text === undefined || text === s.new ? null : text } : s;
+		if (text !== undefined) delete edits[id];
+		if (done) next.set(id, { done, comment: was?.comment ?? recs?.comments.find((n) => n.id === id), suggestion, marks: was?.marks ?? marks.filter((m) => m.id === id), on: shown });
 		else next.delete(id);
 		if (!done) await refresh();
 		decided = next;
@@ -1215,6 +1225,7 @@
 					place={cardAt.up ? 'above' : 'below'}
 					onheight={measured}
 					onkeep={() => act(id, '/api/keep', 'kept')}
+					onedit={() => ((held = id), (hovered = null))}
 					onundo={() => act(id, '/api/undo', 'undone')}
 					ondiscard={() => act(id, '/api/discard', 'discarded')}
 					onresolve={() => act(id, '/api/resolve', 'resolved')}
@@ -1390,9 +1401,10 @@
 			printed={results.find((r) => r.id === compared.result)?.printed ?? ''}
 			paper={() => pages?.pdf() ?? null}
 			version={shown}
-			copy={copy && copy.said.basis === doc?.review ? copy : null}
+			copy={copy && copy.said.basis === doc?.review && copy.edits === edited ? copy : null}
+			draft={compared.id in edits ? edits[compared.id] : undefined}
 			busy={copying}
-			failed={failed && failed.basis === doc?.review ? failed.message : null}
+			failed={failed && failed.basis === doc?.review && failed.edits === edited ? failed.message : null}
 			block={outlined?.block ?? null}
 			acting={busy === compared.id}
 			refused={refusals[compared.id] || null}

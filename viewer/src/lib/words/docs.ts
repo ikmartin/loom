@@ -212,6 +212,8 @@ export const docs = {
 		viewsLabel: 'how to compare',
 		now: 'As the paper prints it now',
 		kept: 'With this edit kept',
+		/** Under the window while the person is editing the suggestion's new text on its card. */
+		yours: 'With your edit, which Keep writes in place of the agent’s text.',
 		on: (printed: string) => (printed ? `on ${printed}` : ''),
 		removed: 'removed',
 		added: 'added',
@@ -363,6 +365,13 @@ export const docs = {
 		undone: 'Undone. It stands here again once the source compiles.',
 		undoneNote: 'Undone. It stands here again once the page is drawn.',
 		kept: 'Kept in the source.',
+		/** Edit on a pending suggestion's card, which opens a field on its new text (`newField`) with Cancel beside it, Cancel's hover card and Keep's meanwhile, and what the card says once the edit is kept, with the agent's text beside it. */
+		edit: 'Edit',
+		editHint: 'Change the new text, as source, before you keep it: Keep then writes yours. Cancel or Escape leaves the agent’s.',
+		cancelHint: 'Leave the agent’s text as it was (Escape)',
+		keepEditedHint: 'Write your text into the source, where the old words stand; Undo takes it back out. (⌘Enter)',
+		keptEdited: 'Kept in the source, with your edit.',
+		proposed: 'Proposed',
 		stale: 'Its words have changed since; it cannot be kept.',
 		/** A stale suggestion's card: the button that leaves an agent the task of filing it again, what the card says once it has, one whose new text already stands, and Discard. */
 		redo: 'Leave for an agent to redo',

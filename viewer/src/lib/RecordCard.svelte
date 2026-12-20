@@ -1,9 +1,10 @@
 <script lang="ts">
-	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, and, filed to replace another, that one folded under its why (`Revised`); or, stale, saying it cannot be kept and offering Preview and to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard; Preview opens the suggestion compared in a window over the frame (`Compare`). Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. On a Markdown or Org file (`note`) there is no Preview. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`). Past its tallest (`--tall`) its text and thread scroll, so its head, acts and reply field stay in view and nothing shows outside it. Each button's hover card says what it does; × closes the card.
+	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Edit, Discard and Keep, and, filed to replace another, that one folded under its why (`Revised`); or, stale, saying it cannot be kept and offering Preview and to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard; Preview opens the suggestion compared in a window over the frame (`Compare`). Edit opens its new text as source in a field (`edits`), the typeset change above it following each keystroke, with Cancel and Keep, which writes the person's text; Escape or Cancel leaves the agent's. A Keep with the person's edit says so, the agent's text beside what was kept. Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. On a Markdown or Org file (`note`) there is no Preview. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`). Past its tallest (`--tall`) its text and thread scroll, so its head, acts and reply field stay in view and nothing shows outside it. Each button's hover card says what it does; × closes the card.
 	import type { Comment, Reply, Suggestion } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import { PLAIN, variantOf, vars } from './looks';
 	import { shared } from './quilt.svelte';
+	import { edits } from './edits.svelte';
 	import { replies } from './replies.svelte';
 	import Icon from './Icon.svelte';
 	import { changed, fragment } from './tex';
@@ -34,6 +35,7 @@
 		ondelete,
 		onreopen,
 		onpreview,
+		onedit,
 		onreply,
 		onfiled,
 		onunreply,
@@ -61,6 +63,8 @@
 		ondelete?: () => void;
 		onreopen?: () => void;
 		onpreview?: () => void;
+		/** Edit was pressed, so the card stays while the person writes. */
+		onedit?: () => void;
 		/** Send a reply in the record's thread; the reply as filed, null where refused. */
 		onreply?: (text: string, key: string) => Promise<Reply | null>;
 		/** A reply whose answer was lost is seen to have been filed. */
@@ -79,6 +83,26 @@
 	let inside = $state(false);
 
 	$effect(() => onheight(height));
+
+	let field = $state<HTMLTextAreaElement>();
+	/** The person's text in place of the agent's, while they edit it, else undefined. */
+	const draft = $derived(suggestion && suggestion.id in edits ? edits[suggestion.id] : undefined);
+
+	function edit(): void {
+		if (!suggestion) return;
+		edits[suggestion.id] = suggestion.new;
+		onedit?.();
+		queueMicrotask(() => field?.focus());
+	}
+
+	function cancel(): void {
+		if (suggestion) delete edits[suggestion.id];
+	}
+
+	function typed(e: KeyboardEvent): void {
+		if (e.key === 'Escape') (e.stopPropagation(), cancel());
+		else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) (e.preventDefault(), onkeep?.());
+	}
 
 	const enter = () => ((inside = true), onpointerenter?.());
 	const leave = () => ((inside = false), onpointerleave?.());
@@ -141,7 +165,9 @@
 	<div class="card suggestion" class:stale role="dialog" tabindex="-1" aria-label={words.card} data-record={suggestion.id} {style} bind:clientHeight={height} onpointerenter={enter} onpointerleave={leave}>
 		{@render head('suggestion', suggestion.variant, who(suggestion.by, suggestion.name, '', suggestion.client))}
 		<div class="scroll">
-			<p class="edit"><Tex html={changed(cut(suggestion.old), cut(suggestion.new), names(), 6)} /></p>
+			<p class="edit"><Tex html={changed(cut(suggestion.old), cut(draft ?? (done === 'kept' ? (suggestion.edited ?? suggestion.new) : suggestion.new)), names(), 6)} /></p>
+			{#if draft !== undefined && !done}<textarea class="source" aria-label={note ? words.newFieldNote : words.newField} spellcheck="false" bind:this={field} bind:value={edits[suggestion.id]} onkeydown={typed} disabled={busy}></textarea>{/if}
+			{#if done === 'kept' && suggestion.edited != null}<p class="was"><span class="label">{words.proposed}</span> <Tex html={changed(cut(suggestion.old), cut(suggestion.new), names(), 6)} /></p>{/if}
 			{#if suggestion.body}<p class="why"><Tex said tex={suggestion.body} /></p>{/if}
 			{#if suggestion.revises}<Revised was={suggestion.revises} {note} />{/if}
 			{#if refused}<p class="refused">{refused}</p>{/if}
@@ -151,14 +177,17 @@
 			{#if done === 'undone'}
 				<span class="said">{note ? words.undoneNote : words.undone}</span>
 			{:else if done}
-				<span class="said">{done === 'kept' ? words.kept : words.discarded}</span>
+				<span class="said">{done === 'kept' ? (suggestion.edited != null ? words.keptEdited : words.kept) : words.discarded}</span>
 				{#if done === 'kept'}{@render act(words.undo, words.undoHint, onundo)}{:else}{@render act(words.reopen, words.reopenHint, onreopen)}{/if}
 			{:else if stale}
 				<span class="lead">{@render compare()}{@render reply(suggestion.id)}</span>
 				{#if !suggestion.task && !suggestion.made}{@render act(words.redo, words.redoHint, onredo)}{/if}
 				{@render act(words.discard, words.discardHint, ondiscard)}
+			{:else if draft !== undefined}
+				<span class="lead">{@render compare()}<button class="quiet" use:hovercard={{ text: words.cancelHint, place, delay: QUICK }} onclick={cancel}>{words.cancel}</button></span>
+				{@render act(words.keep, words.keepEditedHint, onkeep, true)}
 			{:else}
-				<span class="lead">{@render compare()}{@render reply(suggestion.id)}</span>
+				<span class="lead">{@render compare()}<button class="quiet" use:hovercard={{ text: words.editHint, place, delay: QUICK }} onclick={edit}>{words.edit}</button>{@render reply(suggestion.id)}</span>
 				{@render act(words.discard, words.discardHint, ondiscard)}
 				{@render act(words.keep, words.keepHint, onkeep, true)}
 			{/if}
@@ -237,6 +266,25 @@
 		visibility: hidden;
 	}
 	.stale .edit {
+		color: var(--ink-soft);
+	}
+	/* the new text as source, as tall as it is up to a third of the card's tallest */
+	textarea.source {
+		box-sizing: border-box;
+		width: 100%;
+		min-height: 3.2em;
+		max-height: calc(var(--tall, 30em) / 3);
+		field-sizing: content;
+		margin: 2px 0 4px;
+		padding: 4px 6px;
+		font: 12px/1.45 var(--mono);
+		color: var(--ink);
+		background: var(--sheet);
+		border: 1px solid var(--rule-strong);
+		border-radius: var(--rad-pill);
+		resize: none;
+	}
+	.was {
 		color: var(--ink-soft);
 	}
 	.refused {

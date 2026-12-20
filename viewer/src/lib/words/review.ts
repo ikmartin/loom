@@ -167,6 +167,8 @@ export const review = {
 	close: 'Close',
 	filedOn: 'Filed on',
 	why: 'Why',
+	/** Beside a suggestion kept with the person's edit: what the agent proposed. */
+	proposed: 'Proposed',
 	proof: 'Proof',
 	stale: 'Its words have changed since it was filed, so it cannot be kept. Leave it for an agent to redo on the text as it stands, or discard it.',
 	removed: 'What it was filed on is no longer in its document, so it cannot be kept. Discard it.',
@@ -228,6 +230,7 @@ export const review = {
 	/** A row once acted on, kept where it stood until Review is left. */
 	done: {
 		kept: 'Kept in the source.',
+		keptEdited: 'Kept in the source, with your edit.',
 		discarded: 'Discarded.',
 		resolved: 'Resolved.',
 		deleted: 'Deleted.',

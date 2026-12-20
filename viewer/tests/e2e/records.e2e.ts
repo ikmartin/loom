@@ -223,6 +223,51 @@ test('a suggestion’s card, its new text typeset, keeps it, undoes it and disca
 	expect(errors).toEqual([]);
 });
 
+test('a suggestion’s Edit makes its new text editable as source, Escape leaves the agent’s, and Keep writes the person’s, read as kept with their edit beside what was proposed', async ({ page }) => {
+	const errors: Error[] = [];
+	page.on('pageerror', (error) => errors.push(error));
+	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
+	const suggestion = { id: 's-aaaaaaaa', by: 'agent', time: '2026-12-02T10:00:00+00:00', body: 'Name the stack.', state: 'placed', result: 1, span: [4, 15] as [number, number], now: 'a stack', boxes: [words], old: 'a stack', new: 'a stack \\(\\cX\\)' };
+	const sent = await keeping(page, [suggestion]);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/');
+	const at = await middleOf(page, 'suggestion');
+	await page.mouse.click(at.x, at.y);
+	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
+	const field = card.getByRole('textbox', { name: 'the new text, as LaTeX' });
+
+	// Edit opens the agent's text as source, focused; Escape leaves it as it was, the card still held
+	await card.getByRole('button', { name: 'Edit' }).click();
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue('a stack \\(\\cX\\)');
+	await field.fill('a stack \\(\\cY\\)');
+	await page.keyboard.press('Escape');
+	await expect(field).toHaveCount(0);
+	await expect(card).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Discard' })).toBeVisible();
+	await card.getByRole('button', { name: 'Edit' }).click();
+	await expect(field).toHaveValue('a stack \\(\\cX\\)');
+
+	// the typeset change follows the field; Cancel and Keep stand in Discard's place
+	await field.fill('an algebraic stack');
+	await expect(card.locator('.edit ins')).toContainText('algebraic');
+	await expect(card.locator('.edit mjx-container')).toHaveCount(0);
+	await expect(card.getByRole('button', { name: 'Discard' })).toHaveCount(0);
+	await expect(card.getByRole('button', { name: 'Cancel' })).toBeVisible();
+	if (process.env.LOOM_SHOTS) await card.screenshot({ path: `${process.env.LOOM_SHOTS}/card-editing.png` });
+	await card.getByRole('button', { name: 'Keep' }).click();
+	await expect(card).toContainText('Kept in the source, with your edit.');
+	expect(sent['/api/keep']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa', new: 'an algebraic stack' }]);
+	await expect(card.locator('.edit ins')).toContainText('algebraic');
+	await expect(card.locator('.was')).toContainText('Proposed');
+	await expect(card.locator('.was ins mjx-container')).toBeAttached();
+	await expect(field).toHaveCount(0);
+	if (process.env.LOOM_SHOTS) await card.screenshot({ path: `${process.env.LOOM_SHOTS}/card-kept-edited.png` });
+	await card.getByRole('button', { name: 'Undo' }).click();
+	expect(sent['/api/undo']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa' }]);
+	expect(errors).toEqual([]);
+});
+
 test('words in the prose outside every result file a note on their paragraph, named by its section', async ({ page }) => {
 	const errors: Error[] = [];
 	page.on('pageerror', (error) => errors.push(error));

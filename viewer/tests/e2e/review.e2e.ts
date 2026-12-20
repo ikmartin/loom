@@ -306,6 +306,36 @@ test('a long suggestion heavy in displays reads side by side, on every page each
 	await expect(compared(page).locator('footer')).toContainText('The pullback argument is shorter');
 });
 
+test('Preview while the person edits a suggestion’s new text compares their text: a copy compiled with it, its source as a diff, and Keep writing it', async ({ page }) => {
+	const errors: Error[] = [];
+	page.on('pageerror', (error) => errors.push(error));
+	await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
+	const { asked } = await reviewing(page);
+	const bodies: unknown[] = [];
+	const kept: unknown[] = [];
+	await page.route('**/api/review', (route: Route) => (bodies.push(route.request().postDataJSON()), route.fallback()));
+	await page.route('**/api/keep', (route: Route) => (kept.push(route.request().postDataJSON()), route.fulfill({ json: { act: 'k-aaaaaaaa' } })));
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/');
+	const mark = (await page.locator('.page[data-page="1"] .mark.suggestion').boundingBox())!;
+	await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
+	await expect.poll(() => asked).toEqual(['POST']);
+	await card.getByRole('button', { name: 'Edit' }).click();
+	await card.getByRole('textbox').fill('a stack \\(Y\\)');
+	await card.getByRole('button', { name: 'Preview' }).click();
+	await expect.poll(() => bodies).toEqual([{ document: 'draft.tex', edits: {} }, { document: 'draft.tex', edits: { 's-aaaaaaaa': 'a stack \\(Y\\)' } }]);
+	await expect(compared(page)).toContainText('With your edit, which Keep writes in place of the agent’s text.');
+	await expect(sideOf(page, 'With this edit kept').locator('canvas')).toBeVisible();
+	await compared(page).getByRole('radio', { name: 'Source' }).click();
+	await expect(compared(page).getByRole('listitem', { name: 'added' }).locator('mark')).toHaveText(' \\(Y\\)');
+	await compared(page).getByRole('button', { name: 'Keep' }).click();
+	await expect(compared(page)).toHaveCount(0);
+	expect(kept).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa', new: 'a stack \\(Y\\)' }]);
+	await expect(card).toContainText('Kept in the source, with your edit.');
+	expect(errors).toEqual([]);
+});
+
 test('a request for the review copy that got no answer is asked again at the next press, by the bar and by Preview', async ({ page }) => {
 	const server = await serve(page, { 1: pdf(['Let X be a stack', 'two']) }, { 1: { block, results: [lemma] } });
 	const { asked, gate } = await reviewing(page);

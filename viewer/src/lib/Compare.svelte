@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	// A suggestion compared, in a window over the frame as Settings opens its own, which takes nothing while it is open: side by side, the passage as the paper prints it now, edged red and its old words inked red, beside how the review copy prints it with the edit kept, edged green and its new words, red in the copy, turned green, each cropped across the text block at one width and scale on every page its words print on, the two scrolling together; or its source as git shows a diff (`sourcediff.ts`). Its why, Keep and Discard (or, stale, Leave for an agent to redo and Discard) stand at its foot; Escape, the backdrop or × closes it. A side with nothing to show says why: the copy compiling or failed, the suggestion left out of it, its words gone (stale).
+	// A suggestion compared, in a window over the frame as Settings opens its own, which takes nothing while it is open: side by side, the passage as the paper prints it now, edged red and its old words inked red, beside how the review copy prints it with the edit kept, edged green and its new words, red in the copy, turned green, each cropped across the text block at one width and scale on every page its words print on, the two scrolling together; or its source as git shows a diff (`sourcediff.ts`). Its why, Keep and Discard (or, stale, Leave for an agent to redo and Discard) stand at its foot; Escape, the backdrop or × closes it. A side with nothing to show says why: the copy compiling or failed, the suggestion left out of it, its words gone (stale). While the person is editing the new text on the card (`draft`), both views show their text, and the foot says so.
 	import { onMount, untrack } from 'svelte';
 	import type { PDFDocumentProxy } from 'pdfjs-dist';
 	import type { Block, Reviewed, Suggestion } from './api';
@@ -44,6 +44,7 @@
 		busy,
 		failed,
 		block,
+		draft,
 		acting = false,
 		refused = null,
 		onkeep,
@@ -61,6 +62,8 @@
 		busy: boolean;
 		failed: string | null;
 		block: Block | null;
+		/** The person's text in place of the agent's, while they edit it on the card; the copy is then compiled with it. */
+		draft?: string;
 		acting?: boolean;
 		refused?: string | null;
 		onkeep: () => void;
@@ -73,7 +76,7 @@
 	const v = $derived(variantOf('suggestion', suggestion.variant, shared.settings.variants));
 	const look = $derived(v ?? PLAIN.suggestion);
 	const stale = $derived(suggestion.state === 'stale');
-	const rows = $derived(sourceDiff(suggestion.old, suggestion.new));
+	const rows = $derived(sourceDiff(suggestion.old, draft ?? suggestion.new));
 	let view = $state(untrack(() => (suggestion.state === 'stale' ? 'source' : last)));
 	/** Each page the old words print on now, with their top and bottom there. */
 	const before = $derived.by((): Span[] => {
@@ -237,6 +240,7 @@
 		<footer>
 			<div class="why">
 				{#if suggestion.body}<Tex said tex={suggestion.body} />{/if}
+				{#if draft !== undefined}<p class="yours">{words.yours}</p>{/if}
 				{#if refused}<p class="refused" role="alert">{refused}</p>{/if}
 			</div>
 			{#if stale}
@@ -311,6 +315,11 @@
 	.refused {
 		margin: 4px 0 0;
 		color: var(--state-incomplete);
+	}
+	.yours {
+		margin: 4px 0 0;
+		color: var(--ink-soft);
+		font-size: 12px;
 	}
 	.act {
 		font: inherit;
