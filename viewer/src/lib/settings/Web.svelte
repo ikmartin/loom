@@ -1,9 +1,10 @@
 <script lang="ts">
-	// Settings › Web connections: what the quilt's HTML files may reach on the internet as they run, with why they may reach nothing until the person allows it. Then the person's switch for every https site, off until they turn it on and holding for every quilt; then, under a line saying so, the quilt's own list of sites its widgets may fetch from, written into `quilt.toml` at once: each removed by its ×, another added by the field (a bare host gets `https://`, a trailing `/` goes), a site loom cannot use said on a line kept for it under the field, what was typed kept. While the switch is on the list changes nothing, and is drawn faint.
+	// Settings › Web connections: what the quilt's HTML files may reach on the internet as they run, with why they may reach nothing until the person allows it. Then the person's switch for every https site, off until they turn it on and holding for every quilt; then, under a line saying so, the quilt's own list of sites its widgets may fetch from, written into `quilt.toml` at once: each removed by its ×, another added by the field (a bare host gets `https://`, a trailing `/` goes), a site loom cannot use said on a line kept for it under the field, what was typed kept. While the switch is on the list changes nothing, and is drawn faint. Last, in a card of its own, the folders the quilt's pages may read though Docs leaves them out (`[widgets] read`), a list of patterns as Settings › Files edits what loom leaves out.
 	import { hovercard, QUICK } from '../hovercards.svelte';
 	import { mine } from '../mine.svelte';
 	import { shared } from '../quilt.svelte';
 	import { settings as words } from '../words/settings';
+	import Patterns from './Patterns.svelte';
 	import Row from './Row.svelte';
 	import Toggle from './Toggle.svelte';
 
@@ -53,6 +54,11 @@
 			<button class="act" type="button" disabled={!sites.length} use:hovercard={{ text: words.sitesClearHint, delay: QUICK }} onclick={() => void shared.sites([])}>{words.sitesClear}</button>
 		</form>
 		<p class="why" role="status" aria-label={words.sites}>{why}</p>
+	</Row>
+</div>
+<div class="card">
+	<Row name={words.read} what={words.readWhat} stack>
+		<Patterns name={words.read} list={shared.settings.widgets.read} send={(list) => shared.patterns('widgets', 'read', list)} label={words.readLabel} placeholder={words.readPlaceholder} none={words.readNone} remove={words.readRemove} removeHint={words.readRemoveHint} addHint={words.readAddHint} />
 	</Row>
 </div>
 

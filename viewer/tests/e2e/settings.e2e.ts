@@ -126,17 +126,25 @@ test('Web connections lists the sites this quilt’s pages may fetch from in its
 	await expect(window(page)).toContainText('No site is listed');
 	await field.fill(' Status.Example.ts.net/ ');
 	await window(page).getByRole('button', { name: 'Allow' }).click();
-	await expect.poll(() => server.quilt().widgets).toEqual({ sites: ['https://status.example.ts.net'] });
+	await expect.poll(() => server.quilt().widgets.sites).toEqual(['https://status.example.ts.net']);
 	await expect(window(page).getByRole('button', { name: 'Stop allowing https://status.example.ts.net' })).toBeVisible();
 	await expect(field).toHaveValue('');
 	// the person's switch is theirs, in their own file, and does not touch the list
 	await window(page).getByRole('switch', { name: 'Allow any https site' }).check();
 	await expect.poll(() => server.settings().library).toMatchObject({ widget_internet: true });
-	expect(server.quilt().widgets).toEqual({ sites: ['https://status.example.ts.net'] });
+	expect(server.quilt().widgets.sites).toEqual(['https://status.example.ts.net']);
 	await window(page).getByRole('switch', { name: 'Allow any https site' }).uncheck();
 	await window(page).getByRole('button', { name: 'Stop allowing https://status.example.ts.net' }).click();
-	await expect.poll(() => server.quilt().widgets).toEqual({ sites: [] });
+	await expect.poll(() => server.quilt().widgets.sites).toEqual([]);
 	await expect(window(page).getByRole('button', { name: 'Remove all' })).toBeDisabled();
+	// the folders its pages may read, a list of patterns as the others are
+	const read = window(page).getByRole('group', { name: 'Folders this quilt’s pages may read' });
+	await expect(read.getByText('None: this quilt’s pages read only the files Docs lists.')).toBeVisible();
+	await read.getByRole('textbox', { name: 'A pattern pages may read' }).fill('/data/pipeline/');
+	await read.getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => server.quilt().widgets).toEqual({ sites: [], read: ['/data/pipeline/'] });
+	await read.getByRole('button', { name: 'Stop pages reading /data/pipeline/' }).click();
+	await expect.poll(() => server.quilt().widgets.read).toEqual([]);
 });
 
 test('at 1440 wide Settings › Files adds and removes a folder loom leaves out, kept in the quilt’s quilt.toml beside the person’s own settings', async ({ page }) => {
