@@ -11,6 +11,7 @@ import socket
 import subprocess
 import threading
 import time
+import tracemalloc
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -146,6 +147,73 @@ def test_only_a_file_the_tree_lists_is_served_wherever_the_path_or_a_link_leads(
     for rel in refused:
         status, _, body = served.get(rel)
         assert status in (403, 404) and b"secret" not in body and b"outside" not in body, rel
+
+
+def test_a_widget_reads_what_the_quilt_s_read_names_though_git_ignores_it_and_nothing_beside(
+    served: Served, tmp_path: Path
+) -> None:
+    """Under `[widgets] read` a file git or `[files] ignore` leaves out is served and a folder answers its listing, without a name under a dot or a link out of what may be read; outside it, and before it is set, the same files are refused as ever."""
+    quilt = served.quilt
+    git(quilt, "init")
+    (tmp_path / "outside.txt").write_text("outside", encoding="utf-8")
+    (quilt / ".gitignore").write_text("/feeds/\n/other/\n", encoding="utf-8")
+    for rel, text in {"feeds/state.json": '{"ok": 1}', "feeds/rec/2026-12-19.jsonl": "{}\n", "feeds/rec/2026-12-20.jsonl": "{}\n{}\n", "feeds/rec/.part": "secret", "feeds/.keys/k": "secret", "other/x.csv": "secret", ".env": "secret"}.items():  # fmt: skip
+        (quilt / rel).parent.mkdir(parents=True, exist_ok=True)
+        (quilt / rel).write_text(text, encoding="utf-8")
+    links = {"out.txt": tmp_path / "outside.txt", "env": quilt / ".env", "csv": quilt / "other/x.csv", "up": tmp_path, "same.json": quilt / "feeds/state.json"}  # fmt: skip
+    for name, to in links.items():
+        (quilt / "feeds" / name).symlink_to(to)
+    assert served.get("feeds/state.json")[0] == 404 and served.get("feeds/rec/")[0] == 404
+    quiltfile.save(quilt, {"widgets": {"read": ["/feeds/"]}, "files": {"ignore": ["/feeds/"]}})  # read wins over ignore
+    status, headers, body = served.get("feeds/state.json")
+    assert (status, headers["Content-Type"], body) == (200, "application/json", b'{"ok": 1}')
+    assert (
+        served.get("feeds/same.json")[2] == b'{"ok": 1}' and served.get("feeds/rec/2026-12-20.jsonl")[2] == b"{}\n{}\n"
+    )
+    status, headers, body = served.get("feeds/rec/")
+    assert (status, headers["Content-Type"]) == (200, "application/json") and "Content-Security-Policy" in headers
+    listing = json.loads(body)
+    assert [(e["name"], e["folder"], e["size"]) for e in listing] == [
+        ("2026-12-19.jsonl", False, 3),
+        ("2026-12-20.jsonl", False, 6),
+    ]
+    assert listing[1]["modified"] == (quilt / "feeds/rec/2026-12-20.jsonl").stat().st_mtime_ns // 1_000_000
+    assert [(e["name"], e["size"]) for e in json.loads(served.get("feeds/")[2])] == [
+        ("rec", None),
+        ("same.json", 9),
+        ("state.json", 9),
+    ]
+    refused = ["feeds/rec/.part", "feeds/.keys/k", "feeds/.keys/", "feeds/out.txt", "feeds/env", "feeds/csv", "feeds/up/outside.txt", "feeds/up/", "feeds/../.env", "feeds/%2e%2e/.env", "feeds//state.json", "other/x.csv", "other/", ".env", ".git/config", "feeds", "feeds/rec"]  # fmt: skip
+    for rel in refused:
+        status, _, body = served.get(rel)
+        assert status in (403, 404) and b"secret" not in body and b"outside" not in body, rel
+    quiltfile.save(quilt, {"widgets": {"read": ["/other/*.csv"]}})
+    assert served.get("other/x.csv")[2] == b"secret" and served.get("other/")[0] == 404
+    assert served.get("feeds/state.json")[0] == 404
+
+
+def test_a_large_file_under_read_is_sent_in_pieces_never_held_whole(served: Served) -> None:
+    """A file of 300 MB, as a market recording may be, reaches the widget whole while the server holds a few pieces of it at a time."""
+    big = served.quilt / "feeds/day.bin"
+    big.parent.mkdir()
+    with big.open("wb") as f:
+        f.truncate(300 << 20)
+    quiltfile.save(served.quilt, {"widgets": {"read": ["feeds/"]}})
+    tracemalloc.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", served.beside, timeout=30)
+        conn.request(
+            "GET", f"/{served.secret}/a/feeds/day.bin", headers={"Host": f"127.0.0.1:{served.beside}", **BESIDE}
+        )
+        res, got = conn.getresponse(), 0
+        assert res.status == 200 and res.getheader("Content-Length") == str(300 << 20)
+        while chunk := res.read(1 << 20):
+            got += len(chunk)
+        conn.close()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert got == 300 << 20 and peak < 32 << 20, peak
 
 
 def test_the_listener_refuses_a_wrong_name_secret_method_or_asker(served: Served) -> None:

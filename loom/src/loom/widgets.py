@@ -1,12 +1,14 @@
 """A quilt's HTML files, run in tabs of the viewer: each is a page of its own origin, served by a second listener at a port of its own (`listen`), so it stands nowhere in the viewer's and can neither read nor call loom's API.
 
-The listener answers GET and HEAD for the files the tree lists, under `/SECRET/LOAD/`, the secret drawn as it starts and the load a name the viewer gives each page it opens, by which `Loads` knows what that page has loaded and what it was kept from. Every answer carries the policy that keeps the page to this one origin (`policy`), or to the https sites the quilt lists in `[widgets] sites`, to fetch from and nothing else, or to every `https:` site where the person's `library.widget_internet` is on. A policy does not govern WebRTC, nor every browser's early connections, so a page written to can still send something out with the setting off.
+The listener answers GET and HEAD for the files the tree lists, and for those under the patterns of the quilt's `[widgets] read` wherever git or `[files] ignore` leaves them out of the tree, each folder of those answering its listing in JSON (`contents`), all under `/SECRET/LOAD/`, the secret drawn as it starts and the load a name the viewer gives each page it opens, by which `Loads` knows what that page has loaded and what it was kept from. Every answer carries the policy that keeps the page to this one origin (`policy`), or to the https sites the quilt lists in `[widgets] sites`, to fetch from and nothing else, or to every `https:` site where the person's `library.widget_internet` is on. A policy does not govern WebRTC, nor every browser's early connections, so a page written to can still send something out with the setting off.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import mimetypes
+import os
 import re
 import secrets
 import threading
@@ -17,7 +19,7 @@ from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import quote, unquote, urlsplit
 
 from loom import person, quiltfile
@@ -28,8 +30,8 @@ SUFFIXES = (".html", ".htm")
 SANDBOX = "allow-scripts allow-same-origin allow-forms"
 #: Seconds a look at the quilt's files is held, so a page of many files walks the quilt once.
 HELD = 1.0
-#: The most loads followed, files of one, characters of a file's name, sites named of one, and bytes of a browser's report.
-LOADS, FILES, NAME, SITES, REPORT = 64, 2000, 1000, 8, 1 << 16
+#: The most loads followed, files of one, characters of a file's name, sites named of one, and bytes of a browser's report; and the bytes of a file sent at a time.
+LOADS, FILES, NAME, SITES, REPORT, CHUNK = 64, 2000, 1000, 8, 1 << 16, 1 << 16
 #: Appended to a page shown in a frame. At the viewer's word it says it heard and loads itself again, which keeps its scroll as no other page can; as it loses the keyboard it says so, for a page beside it may have taken it, and at the viewer's word puts it back in the box last in use, which the browser forgets; and a link the person clicks, where the page left the click alone, it hands to the viewer, as a frame may neither leave for a website nor open a tab, and one to an address such as `mailto:` would leave it empty. One within the page itself, its `?…` and `#…` aside, stays in place, as does one into a frame of the page's own; a link in a frame inside the page, or in a browser tab of its own, is left to the browser.
 _BRIDGE = b"""<script>{document.currentScript.remove();
 addEventListener("message",e=>{if(e.source===parent&&e.data==="loom:again"){parent.postMessage(e.data,"*");location.reload()}});
@@ -56,6 +58,23 @@ def policy(viewers: Collection[str], report: str, own: str, sites: Collection[st
     anywhere = internet()
     connect = f"connect-src {own} data: blob: {' '.join(sites)}; " if sites and not anywhere else ""
     return f"default-src {own} 'unsafe-inline' 'unsafe-eval' data: blob:{' https:' if anywhere else ''}; {connect}form-action {own}; base-uri {own}; frame-ancestors 'self' {' '.join(viewers)}; sandbox {SANDBOX}; report-uri {report}"
+
+
+def contents(folder: Path, follows: Callable[[str, bool], bool]) -> list[dict[str, Any]]:
+    """What `folder` holds, as its listing answers it, by name: each entry's name, whether it is a folder, its size in bytes (None for a folder) and when it was last saved, in milliseconds since 1970.
+
+    A name under a dot is left out, and a link unless `follows` says of its name, and whether it leads to a folder, that it may be served.
+    """
+    held = []
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            try:
+                is_dir, st = entry.is_dir(), entry.stat()
+            except OSError:
+                continue
+            if not entry.name.startswith(".") and (not entry.is_symlink() or follows(entry.name, is_dir)):
+                held.append({"name": entry.name, "folder": is_dir, "size": None if is_dir else st.st_size, "modified": st.st_mtime_ns // 1_000_000})  # fmt: skip
+    return sorted(held, key=lambda e: str(e["name"]))
 
 
 def shell(title: str, src: str, under: str) -> tuple[bytes, dict[str, str]]:
@@ -190,15 +209,21 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
                 walked = (time.monotonic(), now)
             return rel in walked[1]
 
-    def found(rel: str) -> Path | None:
-        """The file to serve for `rel`: one the tree lists, a link's target one it lists too."""
-        if not listed(rel):
+    def readable(rel: str, folder: bool = False) -> bool:
+        """Whether `rel`, a folder where `folder`, stands under `[widgets] read`: a pattern names it or a folder it is in, and none of its names is empty or starts with a dot."""
+        if "\0" in rel or any(not part or part.startswith(".") for part in rel.split("/")):
+            return False
+        return any(p.hits(rel, folder) for p in quiltfile.reads(quiltfile.read(quilt)))
+
+    def found(rel: str, folder: bool = False) -> Path | None:
+        """The file to serve for `rel`, or the folder where `folder`: one the tree lists, or one under `[widgets] read` (`readable`), asked first, so that it wins over git and `[files] ignore`, which leave a file out of the tree, and no walk of the tree is waited on; a link's target must be in the quilt, and one of those too."""
+        if not readable(rel, folder) and (folder or not listed(rel)):
             return None
         path = (root / rel).resolve()
-        if not path.is_file() or not path.is_relative_to(root):
+        if not (path.is_dir() if folder else path.is_file()) or not path.is_relative_to(root):
             return None
         leads = path.relative_to(root).as_posix()
-        return path if leads == rel or listed(leads) else None
+        return path if leads == rel or readable(leads, folder) or (not folder and listed(leads)) else None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -217,21 +242,23 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
             if asked is None or dest in ("document", "serviceworker") or (site not in ("same-origin", "none") and dest != "iframe"):  # fmt: skip
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain", "")
             load, rel = asked[0], unquote(asked[1] or "")
-            rel += "index.html" if rel.endswith("/") else ""
             held = f"/{server.secret}/{load}"
-            file = found(rel)
+            file = found(rel + "index.html" if rel.endswith("/") else rel)
+            folder = found(rel[:-1], folder=True) if rel.endswith("/") and not file else None
+            rel += "index.html" if rel.endswith("/") and not folder else ""
             if not rel.startswith(("/", ".")) and "/." not in rel and "\0" not in rel:
                 loads.asked(load, rel)
-            try:
-                body = file.read_bytes() if file else None
-            except OSError:
-                body = None
-            if body is None:
-                return self._send(HTTPStatus.NOT_FOUND, b"the quilt's file tree lists no such file", "text/plain", held)
+            if folder:
+                with contextlib.suppress(OSError):
+                    shown = contents(folder, lambda name, is_dir: bool(found(rel + name, is_dir)))
+                    return self._send(HTTPStatus.OK, json.dumps(shown).encode(), "application/json", held)
             kind = mimetypes.guess_type(rel)[0] or "application/octet-stream"
-            if dest == "iframe" and kind == "text/html":
-                body += _BRIDGE
-            self._send(HTTPStatus.OK, body, f"{kind}; charset=utf-8" if kind.startswith("text/") else kind, held)
+            if file:
+                with contextlib.suppress(OSError), file.open("rb") as f:
+                    if dest == "iframe" and kind == "text/html":
+                        return self._send(HTTPStatus.OK, f.read() + _BRIDGE, f"{kind}; charset=utf-8", held)
+                    return self._send(HTTPStatus.OK, f, f"{kind}; charset=utf-8" if kind.startswith("text/") else kind, held)  # fmt: skip
+            self._send(HTTPStatus.NOT_FOUND, b"the quilt's file tree lists no such file", "text/plain", held)
 
         do_HEAD = do_GET
 
@@ -253,10 +280,12 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
             """What the base class refuses by itself, an address too long among it, answered as the rest is: a page of its own would stand at this origin with no policy, for a widget to frame and write into."""
             self._send(HTTPStatus(code), b"", "text/plain", "")
 
-        def _send(self, status: HTTPStatus, body: bytes, kind: str, report: str) -> None:
+        def _send(self, status: HTTPStatus, body: bytes | BinaryIO, kind: str, report: str) -> None:
+            """Answer with `body`, or a file open on it, sent `CHUNK` by `CHUNK` and only as long as it was when this began, so a file of any size is never held whole."""
+            size = len(body) if isinstance(body, bytes) else os.fstat(body.fileno()).st_size
             self.send_response(status)
             self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(size))
             self.send_header("Cache-Control", "no-store")
             host = headers.get("Host") if (headers := getattr(self, "headers", None)) else None
             own = f"http://{host}/{server.secret}/" if host in hosts else "'none'"
@@ -269,9 +298,15 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
             self.send_header("X-DNS-Prefetch-Control", "off")  # no policy stops a name being looked up for a link
             try:
                 self.end_headers()
-                if self.command != "HEAD":
+                if self.command == "HEAD":
+                    return
+                if isinstance(body, bytes):
                     self.wfile.write(body)
-            except ConnectionError:
+                while size > 0 and not isinstance(body, bytes) and (chunk := body.read(min(CHUNK, size))):
+                    self.wfile.write(chunk)
+                    size -= len(chunk)
+                self.close_connection |= size > 0 and not isinstance(body, bytes)  # it shrank as it was sent
+            except OSError:
                 self.close_connection = True
 
     try:

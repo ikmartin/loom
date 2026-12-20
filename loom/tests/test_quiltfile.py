@@ -184,6 +184,19 @@ def test_the_scope_is_a_list_of_patterns_as_the_deny_is_and_none_is_the_whole_qu
     assert "Edit(/research/**)" not in _claude(q)  # the scope keeps agents from nothing
 
 
+def test_the_folders_widgets_read_are_a_list_of_patterns_as_the_deny_is_and_none_is_read_by_default(
+    tmp_path: Path,
+) -> None:
+    q = _quilt(tmp_path)
+    assert quiltfile.read(q).settings["widgets"] == {"sites": [], "read": []}
+    quiltfile.save(q, {"widgets": {"read": ["/data/pipeline/", "*.jsonl", "/data/pipeline/"]}})
+    assert [p.text for p in quiltfile.reads(quiltfile.read(q))] == ["/data/pipeline/", "*.jsonl"]
+    for bad in ("!data/x", "../x"):
+        with pytest.raises(person.Refused):
+            quiltfile.save(q, {"widgets": {"read": ["/data/", bad]}})
+    assert quiltfile.read(q).settings["widgets"]["read"] == ["/data/pipeline/", "*.jsonl"]
+
+
 def test_the_tree_s_marks_say_what_keeps_agents_out_and_a_click_toggles_a_folder_and_a_file(tmp_path: Path) -> None:
     q = _quilt(tmp_path, '[agents]\ndeny = ["*.md"]\n')
     files = _listed(q)
