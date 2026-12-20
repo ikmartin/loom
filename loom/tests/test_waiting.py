@@ -298,6 +298,40 @@ def test_a_reply_to_an_agent_waits_for_an_agent_in_its_record_s_place_until_an_a
     assert alone.exit_code == 2 and "or --reply ID" in alone.output
 
 
+def test_an_agent_revises_its_suggestion_in_answer_to_the_person_s_reply_which_closes_the_reply_and_retires_the_old_one(
+    q: Review,
+) -> None:
+    ids = q.ids  # type: ignore[attr-defined]
+
+    def revise(rid: str, what: str = "base", old: str = "has a cycle") -> tuple[int, str]:
+        done = CliRunner().invoke(main, ["suggest", what, "--quilt", str(q.root), "--old", old, "--new", "contains a cycle", "--redoes", rid])  # fmt: skip
+        return done.exit_code, done.output
+
+    code, said = revise(ids["edit"])
+    assert code == 2 and "has not asked for" in said and f"loom comment --reply {ids['edit']}" in said  # no reply waits
+    task = records.reply(q.root, ids["edit"], "Say contains, not has.", by="person")
+    assert f"--redoes {ids['edit']}" in CliRunner().invoke(main, ["tasks", "--quilt", str(q.root)]).output
+    assert revise(ids["edit"])[0] == 0
+    read = records.read(q.root)
+    new = next(s for s in read.suggestions.values() if s.redoes == ids["edit"])
+    assert read.suggestions[ids["edit"]].redone == new.id and read.answering(ids["edit"]) is None
+    item = next(i for i in q.listed() if ids["edit"] in (i["id"], i.get("record"), i.get("redoes")))
+    assert (item["kind"], item["id"], item["new"]) == ("suggestion", new.id, "contains a cycle")
+    with pytest.raises(Refused, match="^an agent already redid this edit$"):
+        records.act(q.root, task, "dropped", by="person")
+    # what cannot be revised: one revised already, one kept, one discarded, another document's, none at all
+    assert "is no longer pending: the person has it redone as " + new.id in revise(ids["edit"])[1]
+    records.act(q.root, ids["stale"], "discarded", by="person")
+    assert "is no longer pending: the person discarded it already" in revise(ids["stale"], "girth", "is a forest")[1]
+    records.reply(q.root, new.id, "Better.", by="person")
+    with pytest.raises(Refused, match=f"^{new.id} is on main.tex, not other.tex$"):
+        records.file_suggestion(q.root, "other.tex", q.now(), "1", "has a cycle", "x", redoes=new.id, by="agent")
+    assert "loom holds no suggestion s-aaaaaaaa" in revise("s-aaaaaaaa")[1]
+    records.keep(q.root, "main.tex", q.out, new.id, by="person")
+    with pytest.raises(Refused, match="is no longer pending: the person kept it already$"):
+        records.file_suggestion(q.root, "main.tex", q.now(), "1", "has a cycle", "x", redoes=new.id, by="agent")
+
+
 def test_a_confirmation_made_by_mistake_is_withdrawn_the_one_before_standing_again_and_is_named_as_its_result_prints_now(
     q: Review,
 ) -> None:

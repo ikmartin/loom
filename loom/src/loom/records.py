@@ -1,6 +1,6 @@
 """Comments and suggestions on a document, kept in logs loom owns, and where each stands in the last good compile.
 
-Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`); a `run` holds what an HTML file of the quilt, its `record`, asked for in words and named values, filed by the person alone (`run`) and closed by an agent's answer (`close`).
+Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`), a suggestion's closed too by its revision, filed naming it in `redoes` as a redo is; a `run` holds what an HTML file of the quilt, its `record`, asked for in words and named values, filed by the person alone (`run`) and closed by an agent's answer (`close`).
 
 A comment is for the person, or for agents (`FOR`, `Comment.agents`): an agent may file one for agents, and pass it to the person on a reply; once the person has written in its thread, or reopened it, it is theirs. An agent resolves only one still for agents, saying why (`resolve`), judged under the lock against the logs as they stand then, and read by `by`, which no command lets an agent set; the name an agent gives itself (`AS`) decides nothing. Where two branches of a quilt are merged, the order of their lines never decides against the person: a resolution of an agent's that meets their reply, or a pass to them, on either side of it leaves the comment open and theirs, and stands in its thread as what that agent said.
 
@@ -769,7 +769,7 @@ def file_suggestion(
     body : str, default ''
         Why, in words.
     redoes : str, default ''
-        The stale suggestion it replaces, which an open task asks to redo (`ask`); filing it closes the task.
+        The pending suggestion it replaces, which the person asked to redo (`ask`), or in whose thread their reply waits on an agent (`Records.answering`); filing it retires that one (`Suggestion.redone`), which closes the task.
     variant : str, default ''
         The id of one of the quilt's variants for suggestions; '' for none.
     by : str
@@ -783,7 +783,7 @@ def file_suggestion(
     Raises
     ------
     Refused
-        Where `old` is empty or `new` the same, the unit does not hold `old` exactly once, at `offset` where given, no open task asks to redo `redoes` or it is on another document, or the quilt has no such variant for suggestions.
+        Where `old` is empty or `new` the same, the unit does not hold `old` exactly once, at `offset` where given, `redoes` is no pending suggestion of this document with a redo asked or a reply waiting (`no-such-record`, `not-now`, `another-document`, `no-task`), or the quilt has no such variant for suggestions.
     """
     text = _unit(at, unit).text
     _variant(quilt, "suggestion", variant)
@@ -797,12 +797,27 @@ def file_suggestion(
     entry |= {VARIANT: variant} if variant else {}
     with door.lock(quilt):
         logs = read(quilt)
-        if redoes and logs.asked(redoes) is None:
-            raise Refused("no-task", f"the person has not asked for {redoes} to be redone, or has dropped the task")
-        if redoes and (was := logs.suggestions[redoes].document) != document:
-            raise Refused("another-document", f"{redoes} is on {was}, not {document}")
+        if redoes:
+            _redoable(logs, redoes, document)
         filed = _file(quilt, SUGGESTIONS, "s", document, at, unit, by, entry)
     return read(quilt).suggestions[filed]
+
+
+def _redoable(logs: Records, sid: str, document: str) -> None:
+    """Refuse a suggestion filed to replace `sid` unless `sid` is pending on `document` and the person asked for it to be redone or waits on an agent's answer in its thread.
+
+    Each refusal names what stands in the way, so an agent knows whether to reply instead, or to file afresh.
+    """
+    s = logs.suggestions.get(sid)
+    if s is None:
+        raise Refused("no-such-record", f"loom holds no suggestion {sid}")
+    if not s.pending:
+        state = "kept it" if s.kept else "discarded it" if s.discarded else f"has it redone as {s.redone}"
+        raise Refused("not-now", f"{sid} is no longer pending: the person {state} already")
+    if s.document != document:
+        raise Refused("another-document", f"{sid} is on {s.document}, not {document}")
+    if logs.asked(sid) is None and logs.answering(sid) is None:
+        raise Refused("no-task", f"the person has not asked for {sid} to be redone, nor is their reply in its thread waiting on an agent; answer them with loom comment --reply {sid} instead")  # fmt: skip
 
 
 def place(quilt: Path, document: str, out: Path) -> tuple[Compiled | None, dict[str, Spot]]:

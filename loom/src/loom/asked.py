@@ -64,6 +64,8 @@ def _records(quilt: Path, logs: Records, tasks: list[Task]) -> dict[str, str]:
 def _one(t: Task, lib: store.Library, on: str) -> str:
     """One task: its id and what it asks, what it stands on, and what closes it."""
     head, closes = f"{t.id}  {t.kind}", CLOSES.get(t.kind, "").format(t.record)
+    if t.kind == "reply" and t.record.startswith("s-"):
+        closes += f", or, where they ask for a change, its revision, loom suggest WHAT --old '…' --new '…' --why '…' --redoes {t.record}"
     lines = [f"  {line}".rstrip() for line in on.splitlines()]
     if t.kind == RUN:
         file, says, *values = (json.dumps(x, ensure_ascii=False) for x in (t.record, t.says, *chain(*t.values.items())))

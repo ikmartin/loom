@@ -44,6 +44,10 @@ def test_the_tools_are_the_table_s_commands_with_their_options_as_arguments() ->
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["names"]["type"] == "array"
     assert tools["loom_lean_check"]["inputSchema"]["properties"]["record"]["type"] == "boolean"
     assert tools["loom_resolve"]["description"].startswith("Show the result of a document that WHAT names")
+    assert (
+        "whose thread ends in their reply"
+        in tools["loom_suggest"]["inputSchema"]["properties"]["redoes"]["description"]
+    )
     assert mcp.argv("loom_comment", {"what": "Lemma 1", "says": "Why?"}, Path("/q")) == [
         "comment", "--quilt", "/q", "--says", "Why?", "--", "Lemma 1"
     ]  # fmt: skip

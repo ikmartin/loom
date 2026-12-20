@@ -426,7 +426,7 @@ def suggestions(what: tuple[str, ...], quilt: Path, document: str | None) -> Non
     "--redoes",
     default="",
     metavar="ID",
-    help="The stale suggestion this one replaces, which the person asked an agent to redo (a task in .loom/tasks.jsonl). Filing it closes the task.",
+    help="The suggestion this one replaces: a stale one the person asked an agent to redo, or a pending one whose thread ends in their reply, as when they ask for a change. Filing it retires that one and closes the task.",
 )
 @click.option("--variant", default="", metavar="NAME", help=VARIANT.format("suggestions"))
 @click.option(
