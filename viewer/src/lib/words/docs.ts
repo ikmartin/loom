@@ -369,6 +369,8 @@ export const docs = {
 		redoHint: 'Leave this edit for an agent to file again on the text as it stands. Tell an agent “do the tasks I left you in loom”; its new edit then takes this one’s place.',
 		asked: 'Its words have changed since; it is left for an agent to redo. Tell one “do the tasks I left you in loom”.',
 		made: 'Already made in the source: its new text stands where its old text stood.',
+		/** Under a suggestion filed to replace another: the line that unfolds the earlier one, which a reply of the person's asked to change, or which went stale. */
+		revises: (replied: boolean) => (replied ? 'Revises the suggestion you replied on' : 'Redoes an earlier suggestion'),
 		discard: 'Discard',
 		discardHint: 'Set this edit aside without changing the source; Reopen brings it back.',
 		discarded: 'Discarded.',

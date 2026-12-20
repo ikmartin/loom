@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './policed';
 import { pdf, serve, waits } from './stand-in';
 
-// Replies, against a stand-in for `loom serve` (`stand-in.ts`) that keeps each record's thread as the viewer's POSTs to `/api/reply` and `/api/unreply` change it: a card no one has replied to gains only a quiet Reply among its acts, which opens a field under them; a draft is kept by its record, so it follows no other card and outlives the card's closing; a reply sent stands in the field's place with Undo where Send was; an agent's answer waits while the pointer rests on the card; a long thread shows its last two replies, the card held inside the window with its thread scrolling; and Review keeps a suggestion replied to under Waiting for you, with its task beside it under Waiting for an agent.
+// Replies, against a stand-in for `loom serve` (`stand-in.ts`) that keeps each record's thread as the viewer's POSTs to `/api/reply` and `/api/unreply` change it: a card no one has replied to gains only a quiet Reply among its acts, which opens a field under them; a draft is kept by its record, so it follows no other card and outlives the card's closing; a reply sent stands in the field's place with Undo where Send was; an agent's answer waits while the pointer rests on the card; a long thread shows its last two replies, the card held inside the window with its thread scrolling; Review keeps a suggestion replied to under Waiting for you, with its task beside it under Waiting for an agent; and an agent's revision, on the card and in Review, unfolds the suggestion it revises with that one's thread.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
 const lemma = { id: 1, env: 'lemma', printed: 'Lemma 1', number: '1', note: '', labels: [], file: 'draft.tex', lines: [4, 6], start: { page: 1, x: 72, y: 640 }, stop: { page: 1, x: 300, y: 560 } };
@@ -10,7 +10,7 @@ const T = '2026-12-05T10:00:00+00:00';
 const TEXT = 'Let \\(X\\) be a stack over a field.';
 type Reply = { by: string; name?: string; time: string; body: string; id: string };
 type Box = [number, number, number, number, number];
-type Rec = { id: string; kind: 'comment' | 'suggestion'; by: string; thread: Reply[]; boxes: Box[]; dropped?: boolean };
+type Rec = { id: string; kind: 'comment' | 'suggestion'; by: string; thread: Reply[]; boxes: Box[]; dropped?: boolean; revises?: { id: string; old: string; new: string; body: string; thread: Reply[] } };
 
 /** The stand-in's records, each with its thread, and the POSTs the viewer sent, by path; a reply of the person's where an agent has spoken leaves a task for one, and the records' version moves on with each change. */
 async function threaded(page: Page, next: (change: object) => void, held: Rec[]) {
@@ -25,7 +25,7 @@ async function threaded(page: Page, next: (change: object) => void, held: Rec[])
 		route.fulfill({
 			json: {
 				comments: held.filter((r) => r.kind === 'comment').map((r) => ({ ...spot(r), quote: 'a stack' })),
-				suggestions: held.filter((r) => r.kind === 'suggestion').map((r) => ({ ...spot(r), old: 'a stack', new: 'a stack \\(X\\)', task: null, made: false })),
+				suggestions: held.filter((r) => r.kind === 'suggestion').map((r) => ({ ...spot(r), old: 'a stack', new: 'a stack \\(X\\)', task: null, made: false, revises: r.revises ?? null })),
 				confirmations: [],
 				problems: []
 			}
@@ -35,7 +35,7 @@ async function threaded(page: Page, next: (change: object) => void, held: Rec[])
 	await page.route('**/api/waiting', (route: Route) => {
 		const where = { head: 'Lemma 1', text: TEXT, file: 'draft.tex', lines: [4, 6], at: { page: 1, y: 640 } };
 		const items = held.flatMap((r) => {
-			const item = { ...spot(r), kind: r.kind, record: r.id, quote: 'a stack', old: 'a stack', new: 'a stack \\(X\\)', ...where };
+			const item = { ...spot(r), kind: r.kind, record: r.id, quote: 'a stack', old: 'a stack', new: 'a stack \\(X\\)', redoes: r.revises?.id ?? '', revises: r.revises ?? null, ...where };
 			const asked = task(r) ? [{ ...item, kind: 'task', id: task(r), asks: 'reply' }] : [];
 			return r.kind === 'suggestion' ? [...asked, item] : asked.length ? asked : spoken(r) ? [item] : [];
 		});
@@ -251,6 +251,32 @@ test('Review keeps a suggestion replied to under Waiting for you, with Keep and 
 	await expect(task.locator('.gist')).toHaveText('You replied: Done; resolve it?');
 	await task.getByRole('button', { name: 'Drop' }).hover();
 	await expect(page.getByRole('tooltip')).toHaveText('Ask no agent to answer your reply; it stays in the thread, and the comment or the suggestion waits for you again');
+	expect(errors).toEqual([]);
+});
+
+test('an agent’s revision names the suggestion it revises, on its card and in Review, and unfolds it with its thread, read only', async ({ page }) => {
+	const asked = { by: 'person', time: T, body: 'Name the field.', id: 'r-aaaaaaaa' };
+	const revision: Rec = { id: 's-bbbbbbbb', kind: 'suggestion', by: 'agent', thread: [], boxes: [[1, 72, 590, 300, 640]], revises: { id: 's-aaaaaaaa', old: 'a field', new: 'a big field', body: 'Say which.', thread: [asked] } };
+	const { errors } = await open(page, [revision]);
+	const card = page.locator('.card[data-record="s-bbbbbbbb"]');
+	const mark = await box(page, '.mark[data-record="s-bbbbbbbb"]');
+	await page.mouse.click(mark.x + 20, mark.y + mark.height / 2);
+	const named = card.getByRole('button', { name: 'Revises the suggestion you replied on' });
+	await expect(named).toHaveAttribute('aria-expanded', 'false');
+	await expect(card.getByRole('list', { name: 'replies' })).toHaveCount(0);
+	await named.click();
+	await expect(named).toHaveAttribute('aria-expanded', 'true');
+	await expect(card.locator('.revised')).toContainText('Say which.');
+	await expect(card.locator('.revised').getByRole('list', { name: 'replies' })).toContainText('Name the field.');
+	await expect(card.locator('.revised').getByRole('textbox')).toHaveCount(0);
+	await expect(card.locator('.actions button')).toHaveText(['Preview', 'Reply', 'Discard', 'Keep']); // it is kept or discarded as any other
+	await page.keyboard.press('Escape');
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
+	const row = page.locator('.item[data-id="s-bbbbbbbb"]');
+	await expect(row.locator('.kind')).toContainText('redone by an agent');
+	await row.getByRole('button', { name: 'Show what it stands on' }).click();
+	await row.getByRole('button', { name: 'Revises the suggestion you replied on' }).click();
+	await expect(row.locator('.revised').getByRole('list', { name: 'replies' })).toContainText('Name the field.');
 	expect(errors).toEqual([]);
 });
 

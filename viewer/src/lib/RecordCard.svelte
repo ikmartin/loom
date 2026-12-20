@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, or, stale, saying it cannot be kept and offering Preview and to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard; Preview opens the suggestion compared in a window over the frame (`Compare`). Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. On a Markdown or Org file (`note`) there is no Preview. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`). Past its tallest (`--tall`) its text and thread scroll, so its head, acts and reply field stay in view and nothing shows outside it. Each button's hover card says what it does; × closes the card.
+	// A record's card over the page, headed by its variant's name drawn in its look, else its kind's in the plain look it has on the page: a comment (its words, its author, the words it was filed on where the page now differs) with Resolve and Delete, each holding its place once done with the act that takes it back, Reopen or Undo, the other held empty; or a suggestion, its changed words typeset from source, the old struck and the new marked, with Preview, Discard and Keep, and, filed to replace another, that one folded under its why (`Revised`); or, stale, saying it cannot be kept and offering Preview and to leave it for an agent to redo, or that it is left, or that its new text already stands, and Discard; Preview opens the suggestion compared in a window over the frame (`Compare`). Once an act is done the card says so and offers the act that takes it back in its place: Undo after Keep or Delete, Reopen after Discard or Resolve; an undone Keep says it is being placed again, and offers nothing until the compile has. On a Markdown or Org file (`note`) there is no Preview. Either offers a quiet Reply among its acts while no act is done on the card, which opens a field under them, and shows its thread of replies there once it has one (`Thread`). Past its tallest (`--tall`) its text and thread scroll, so its head, acts and reply field stay in view and nothing shows outside it. Each button's hover card says what it does; × closes the card.
 	import type { Comment, Reply, Suggestion } from './api';
 	import { hovercard, QUICK, type Placement } from './hovercards.svelte';
 	import { PLAIN, variantOf, vars } from './looks';
@@ -9,6 +9,7 @@
 	import { changed, fragment } from './tex';
 	import Tex from './Tex.svelte';
 	import Thread from './Thread.svelte';
+	import Revised from './Revised.svelte';
 	import { namesHere } from './names';
 	import { docs, who } from './words/docs';
 
@@ -142,6 +143,7 @@
 		<div class="scroll">
 			<p class="edit"><Tex html={changed(cut(suggestion.old), cut(suggestion.new), names(), 6)} /></p>
 			{#if suggestion.body}<p class="why"><Tex said tex={suggestion.body} /></p>{/if}
+			{#if suggestion.revises}<Revised was={suggestion.revises} {note} />{/if}
 			{#if refused}<p class="refused">{refused}</p>{/if}
 			{#if stale}<p class="said">{suggestion.made ? words.made : suggestion.task ? words.asked : words.stale}</p>{/if}
 		</div>

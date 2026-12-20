@@ -317,6 +317,11 @@ def test_an_agent_revises_its_suggestion_in_answer_to_the_person_s_reply_which_c
     assert read.suggestions[ids["edit"]].redone == new.id and read.answering(ids["edit"]) is None
     item = next(i for i in q.listed() if ids["edit"] in (i["id"], i.get("record"), i.get("redoes")))
     assert (item["kind"], item["id"], item["new"]) == ("suggestion", new.id, "contains a cycle")
+    (card,) = [x for x in drawn(serving(Served(q)))["suggestions"] if x["id"] == new.id]  # type: ignore[arg-type]
+    for shown in (item, card):  # the new one names the old, whose thread the person reads from it
+        assert (shown["revises"]["id"], shown["revises"]["new"]) == (ids["edit"], "has an even cycle")
+        assert [r["body"] for r in shown["revises"]["thread"]] == ["Say contains, not has."]
+    assert not any(x["id"] == ids["edit"] for x in drawn(serving(Served(q)))["suggestions"])  # type: ignore[arg-type]
     with pytest.raises(Refused, match="^an agent already redid this edit$"):
         records.act(q.root, task, "dropped", by="person")
     # what cannot be revised: one revised already, one kept, one discarded, another document's, none at all

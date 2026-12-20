@@ -170,7 +170,9 @@ type Spot = { block?: [number, number] | null; place?: [number, number] | null; 
 /** A comment, and whether it is for agents to settle (`agents`), not the person. */
 export type Comment = Spot & { quote: string; agents?: boolean };
 /** A suggestion, with the open task asking an agent to redo it (`task`), where it has one, and, stale, whether its new text already stands (`made`). */
-export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean };
+/** The suggestion one was filed to replace, a redo or a revision answering the person's reply: its id, old and new text, why, and its thread. */
+export type Revised = { id: string; old: string; new: string; body: string; thread: Reply[] };
+export type Suggestion = Spot & { old: string; new: string; task?: string | null; made?: boolean; revises?: Revised | null };
 /** A declaration a result's `\lean` names: Lean's latest verdict on it, in the Lean check's words; its statement as lean/ writes it ('' where lean/ does not hold it); and each of the project's own declarations that statement names. */
 export type Declared = { name: string; said: string; text: string; uses: { name: string; text: string }[] };
 /** A part of a confirmation that changed since it was made: its statement, a result it uses (`name` its head, `via` the head of the result through which it uses it, '' where directly), a declaration its `\lean` names, or one of the project's that declaration's statement names (`meant`); its text as confirmed and now, '' where it is gone. */
@@ -256,10 +258,11 @@ export type Item = {
 	reason?: string;
 	/** An added work that lacks the PDF it gets, which Decided offers to keep again. */
 	unkept?: boolean;
-	/** Where its head prints; a stale edit's `made` (its new text stands already) and `redoes` (the edit it replaced, '' for none); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
+	/** Where its head prints; a stale edit's `made` (its new text stands already), and an edit's `redoes` (the edit it replaced, '' for none) and that edit (`revises`); a stale confirmation's changed `parts`; a decided one's `done` and when (`decided`). */
 	at?: { page: number; y: number } | null;
 	made?: boolean;
 	redoes?: string;
+	revises?: Revised | null;
 	parts?: Part[];
 	done?: string;
 	decided?: string;
