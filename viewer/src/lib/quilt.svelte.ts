@@ -6,7 +6,7 @@ import { settings as words } from './words/settings';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 /** Each table of `quilt.toml`, as `loom.quiltfile.DEFAULTS` holds it, and its variants, in their order there (`loom.quiltfile.VARIANTS` where it names none). */
-export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; widgets: { sites: string[] }; agents: { deny: string[]; orientation: Oriented; clients: Client[] }; variants: Variant[] };
+export type QuiltSettings = { tex: { engine: Engine }; notes: { folder: string }; viewer: { open_on: string }; widgets: { sites: string[] }; agents: { deny: string[]; scope: string[]; orientation: Oriented; clients: Client[] }; variants: Variant[] };
 /** Who starts with loom's orientation, as `loom.quiltfile.ORIENTED` names each choice. */
 export type Oriented = 'every' | 'except' | 'request';
 /** An agent's app loom writes files for, as `loom.quiltfile.CLIENTS` names each. */
@@ -32,7 +32,7 @@ type Said = {
 	denied?: Record<string, Mark>;
 };
 
-export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, widgets: { sites: [] }, agents: { deny: [], orientation: 'every', clients: ['claude', 'codex'] }, variants: [] };
+export const DEFAULTS: QuiltSettings = { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, widgets: { sites: [] }, agents: { deny: [], scope: [], orientation: 'every', clients: ['claude', 'codex'] }, variants: [] };
 
 class Shared {
 	settings = $state<QuiltSettings>(structuredClone(DEFAULTS));
@@ -69,9 +69,9 @@ class Shared {
 		await this.#answer(await send('/api/quilt', { [table]: { [key]: value } }));
 	}
 
-	/** Write `list` as where agents may not write; '' once written, else why not in the person's words, for the page to say where they typed rather than over it. */
-	async deny(list: string[]): Promise<string> {
-		const answer = await send('/api/quilt', { agents: { deny: list } });
+	/** Write `list` as the quilt's list of patterns `table.key`, where agents may not write or where loom's rules bind; '' once written, else why not in the person's words, for the page to say where they typed rather than over it. */
+	async patterns(table: 'agents', key: 'deny' | 'scope', list: string[]): Promise<string> {
+		const answer = await send('/api/quilt', { [table]: { [key]: list } });
 		if (!answer.ok) return answer.body.message ?? words.unsaved;
 		this.refused = '';
 		this.#take(answer.body as Said);

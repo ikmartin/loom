@@ -35,7 +35,7 @@ export const settings = {
 		widgets: { name: 'Web connections', hint: 'Which websites the quilt’s HTML files may fetch from or send to while they run: any https site, or only the sites this quilt lists.' },
 		notes: { name: 'Notes', hint: 'The command loom runs when you choose New note, to start a note of your own in your own editor, and the quilt’s notes folder, where New note writes.' },
 		documents: { name: 'Documents', hint: 'The file this quilt opens on, and the TeX engine its documents compile with.' },
-		agents: { name: 'Agents', hint: 'Which agents’ apps loom writes for, which agents start with loom’s orientation, where agents may not write in this quilt, and how each agent is held to it.' },
+		agents: { name: 'Agents', hint: 'Which agents’ apps loom writes for, which agents start with loom’s orientation, where its rules bind, where agents may not write in this quilt, and how each agent is held to it.' },
 		variants: { name: 'Variants', hint: 'The variants a comment or a suggestion may carry to tell marks apart: each a name, a look, and a line telling agents when to use it.' }
 	} as Record<Section, { name: string; hint: string }>,
 	/** Library's switches for arXiv and for doi.org. */
@@ -198,6 +198,14 @@ export const settings = {
 			request: 'Codex: no lines in `AGENTS.md`; an agent reads the skill `loom` when its work needs it, or when you type `$loom`.'
 		}
 	},
+	scope: 'Where loom’s rules bind',
+	scopeWhat: 'Patterns as in `.gitignore`, from the quilt’s top, naming your text: the files loom’s orientation and its rule that a change to your text is a suggestion are for. Claude Code then gives an agent the orientation only once it works on a file here, and Codex’s lines in `AGENTS.md` call the rest a plain repository. With none, they bind the whole quilt. Where agents may not write holds wherever it points.',
+	scopeNone: 'The whole quilt.',
+	scopePlaceholder: 'docs/  or  research/',
+	scopeLabel: 'A pattern loom’s rules bind',
+	scopeAddHint: 'Bind loom’s rules to every file this pattern names, and to no file outside the list.',
+	scopeRemove: (pattern: string) => `Stop binding loom’s rules to ${pattern}`,
+	scopeRemoveHint: 'Loom’s rules stop binding here; with no pattern left, they bind the whole quilt.',
 	deny: 'Where agents may not write',
 	denyWhat: 'Patterns as in `.gitignore`, from the quilt’s top. Docs’ file tree marks each such file and folder with a slashed AI, and a click on a file’s or folder’s own mark adds or removes it here. An agent may still suggest an edit there.',
 	denyNone: 'Nothing beyond what is always kept from them.',

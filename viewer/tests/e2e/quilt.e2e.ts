@@ -60,24 +60,43 @@ for (const width of [1440, 720]) {
 
 		await section(page, 'Agents').click();
 		await expect(window(page).getByText('.loom/', { exact: true })).toBeVisible();
-		const field = window(page).getByRole('textbox', { name: 'A pattern agents may not write' });
-		const add = window(page).getByRole('button', { name: 'Add' });
+		const deny = window(page).getByRole('group', { name: 'Where agents may not write' });
+		const field = deny.getByRole('textbox', { name: 'A pattern agents may not write' });
+		const add = deny.getByRole('button', { name: 'Add' });
 		await field.fill('../outside');
 		await add.scrollIntoViewIfNeeded(); // below the Clients and orientation cards, so a click would scroll it first
 		const at = await add.boundingBox();
 		await add.click();
-		await expect(window(page).locator('.why')).toHaveText('../outside names no place in this quilt');
+		await expect(deny.locator('.why')).toHaveText('../outside names no place in this quilt');
 		await expect(field).toHaveValue('../outside');
 		expect(await add.boundingBox()).toEqual(at);
 		await expect(window(page)).not.toContainText('agents.deny');
 		await field.fill('*.bib');
-		await expect(window(page).locator('.why')).toHaveText('');
+		await expect(deny.locator('.why')).toHaveText('');
 		await add.click();
 		await expect.poll(() => server.quilt().agents.deny).toEqual(['*.bib']);
 		await expect(field).toHaveValue('');
 		expect(await add.boundingBox()).toEqual(at);
 		await window(page).getByRole('button', { name: 'Let agents write *.bib again' }).hover();
 		await expect(page.getByRole('tooltip')).toContainText('Let agents write here again.');
+	});
+
+	test(`at ${width} wide Settings › Agents adds and removes a pattern where loom's rules bind, kept in quilt.toml, the whole quilt where none is left`, async ({ page }) => {
+		const { server } = await stand(page, width);
+		await page.getByRole('button', { name: 'Settings' }).first().click();
+		await section(page, 'Agents').click();
+		const scope = window(page).getByRole('group', { name: 'Where loom’s rules bind' });
+		await expect(scope.getByText('The whole quilt.')).toBeVisible();
+		const field = scope.getByRole('textbox', { name: 'A pattern loom’s rules bind' });
+		await field.fill('research/');
+		await field.press('Enter');
+		await expect.poll(() => server.quilt().agents.scope).toEqual(['research/']);
+		await expect(field).toHaveValue('');
+		await expect(scope.getByText('The whole quilt.')).toBeHidden();
+		await expect.poll(() => server.quilt().agents.deny).toEqual([]); // the scope keeps agents from nothing
+		await window(page).getByRole('button', { name: 'Stop binding loom’s rules to research/' }).click();
+		await expect.poll(() => server.quilt().agents.scope).toEqual([]);
+		await expect(scope.getByText('The whole quilt.')).toBeVisible();
 	});
 
 	test(`at ${width} wide each document that names its own engine is named beside the quilt's engine, which still chooses for the others`, async ({ page }) => {
