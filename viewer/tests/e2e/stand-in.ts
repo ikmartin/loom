@@ -43,7 +43,7 @@ export const SETTINGS = {
 /** The quilt's settings as `loom serve` gives them for a quilt whose `quilt.toml` holds none. */
 export const QUILT = {
 	where: 'quilt.toml',
-	settings: { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, widgets: { sites: [] as string[] }, agents: { deny: [] as string[], scope: [] as string[], orientation: 'every' } } as Record<string, Record<string, unknown>>,
+	settings: { tex: { engine: 'pdflatex' }, notes: { folder: 'notes' }, viewer: { open_on: '' }, widgets: { sites: [] as string[] }, agents: { deny: [] as string[], scope: [] as string[], orientation: 'every' }, files: { ignore: [] as string[] } } as Record<string, Record<string, unknown>>,
 	problems: [],
 	programs: {},
 	always: ['quilt.toml', '.loom/'],

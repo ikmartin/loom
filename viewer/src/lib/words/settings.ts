@@ -29,7 +29,7 @@ export const settings = {
 	sections: {
 		profile: { name: 'Profile', hint: 'Your name, which loom writes beside what you file and decide.' },
 		appearance: { name: 'Appearance', hint: 'The theme, how rendered text reads in Markdown and Org pages and on the cards over the page, and whether the PDF’s pages turn dark.' },
-		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists, and the editor Open in starts for a text file.' },
+		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists, the editor Open in starts for a text file, and the folders loom leaves out of the quilt.' },
 		reader: { name: 'Reader', hint: 'The leader key and what each key after it does, and how the reader opens: the marks, the zoom and the review copy.' },
 		library: { name: 'Library', hint: 'Whether loom may ask arXiv and doi.org about a work, and the folder where it looks for your PDFs.' },
 		widgets: { name: 'Web connections', hint: 'Which websites the quilt’s HTML files may fetch from or send to while they run: any https site, or only the sites this quilt lists.' },
@@ -127,6 +127,16 @@ export const settings = {
 	hideAgents: 'Hide agent config files',
 	hideAgentsWhat: 'Leave out the files an agent’s app reads its instructions from: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and the like, wherever they stand.',
 	hideAgentsHint: (on: boolean) => (on ? 'Agents’ config files are left out of Docs’ list. Click to list them.' : 'Agents’ config files are listed. Click to leave them out.'),
+	/** The quilt's folders loom leaves out, beneath Files' own settings. */
+	ignoreQuilt: 'This setting is the quilt’s, not yours: kept in its quilt.toml under [files] ignore, shared and committed with it, for everyone who opens it.',
+	ignore: 'Folders loom leaves out',
+	ignoreWhat: 'Patterns as in `.gitignore`, from the quilt’s top. Loom never enters what they name, as though git ignored it: Docs does not list it, no widget is served it, it is no note or document, and no change in it is watched. It keeps agents from nothing; Settings › Agents says where they may not write.',
+	ignoreNone: 'Nothing beyond what git ignores.',
+	ignorePlaceholder: 'dev/  or  runs/',
+	ignoreLabel: 'A pattern loom leaves out',
+	ignoreAddHint: 'Leave every file this pattern names out of the quilt.',
+	ignoreRemove: (pattern: string) => `Take ${pattern} back into the quilt`,
+	ignoreRemoveHint: 'Loom lists and watches what this pattern names again.',
 	/** Documents' settings: the file the quilt opens on, its field, and under it why no tab shows the file named. */
 	openOn: 'Open on',
 	openOnWhat: 'The file shown in front when this quilt opens in a new browser tab or window, or after loom is started again: a document, a note, a PDF or an HTML page. The other tabs stay as they were, and a reload keeps your place. With none, the quilt opens on the tab last in front.',

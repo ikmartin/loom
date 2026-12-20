@@ -43,7 +43,7 @@ for (const width of [1440, 720]) {
 		// every section name and control explains itself in a hover card
 		await page.mouse.move(5, 5);
 		await section(page, 'Files').hover();
-		await expect(page.getByRole('tooltip')).toContainText('Which of the quilt’s files Docs lists, and the editor Open in starts for a text file.');
+		await expect(page.getByRole('tooltip')).toContainText('Which of the quilt’s files Docs lists, the editor Open in starts for a text file, and the folders loom leaves out of the quilt.');
 		await section(page, 'Files').click();
 		await window(page).getByRole('switch', { name: 'Hide aux LaTeX files' }).hover();
 		await expect(page.getByRole('tooltip')).toContainText('Click to list them.');
@@ -137,6 +137,24 @@ test('Web connections lists the sites this quilt’s pages may fetch from in its
 	await window(page).getByRole('button', { name: 'Stop allowing https://status.example.ts.net' }).click();
 	await expect.poll(() => server.quilt().widgets).toEqual({ sites: [] });
 	await expect(window(page).getByRole('button', { name: 'Remove all' })).toBeDisabled();
+});
+
+test('at 1440 wide Settings › Files adds and removes a folder loom leaves out, kept in the quilt’s quilt.toml beside the person’s own settings', async ({ page }) => {
+	const server = await stand(page);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await section(page, 'Files').click();
+	await expect(window(page)).toContainText('kept in its quilt.toml under [files] ignore');
+	const ignore = window(page).getByRole('group', { name: 'Folders loom leaves out' });
+	await expect(ignore.getByText('Nothing beyond what git ignores.')).toBeVisible();
+	const field = ignore.getByRole('textbox', { name: 'A pattern loom leaves out' });
+	await field.fill('dev/');
+	await ignore.getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => server.quilt().files.ignore).toEqual(['dev/']);
+	await expect(field).toHaveValue('');
+	await expect.poll(() => server.settings().files).toMatchObject({ hide_aux: true, hide_agent_config: false }); // the person's own settings untouched
+	await ignore.getByRole('button', { name: 'Take dev/ back into the quilt' }).click();
+	await expect.poll(() => server.quilt().files.ignore).toEqual([]);
+	await expect(ignore.getByText('Nothing beyond what git ignores.')).toBeVisible();
 });
 
 test('at 1440 wide a note’s lines run 46 rem at Narrow and 60 rem at Medium, as loom starts, and across the whole pane less its gutters at Wide', async ({ page }) => {
