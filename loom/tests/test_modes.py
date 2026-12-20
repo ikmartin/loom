@@ -202,12 +202,57 @@ def test_the_server_places_codex_s_files_as_it_starts_where_loom_placed_claude_c
     )
 
 
+def test_a_scope_binds_claude_code_s_rule_codex_s_block_and_the_orientation_to_its_files_and_none_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    plain, q = tmp_path / "plain", tmp_path / "q"
+    for at in (plain, q):
+        at.mkdir()
+        modes.place(at)
+    unscoped = {f: (plain / f).read_bytes() for f in (modes.ORIENTATION, modes.CODEX_ORIENTATION, Path("AGENTS.md"))}
+    assert unscoped[modes.ORIENTATION].startswith(b"<!-- loom wrote this file (")
+    assert not [f for f, text in unscoped.items() if b"plain repository" in text or b"{scope}" in text]
+    quiltfile.save(plain, {"agents": {"scope": []}})  # an empty scope is the whole quilt, as none is
+    assert set(modes.orient(plain).values()) == {"unchanged"}
+    quiltfile.save(q, {"agents": {"scope": ["research/", "/docs/"]}})
+    assert modes.orient(q) == {"claude": "updated", "codex": "updated"}
+    rule = (q / modes.ORIENTATION).read_text()
+    lines = rule.splitlines()
+    # Claude Code's documented front matter, first in the file: a YAML list of globs under `paths`
+    assert lines[:5] == ["---", "paths:", '  - "**/research/**"', '  - "docs/**"', "---"]
+    assert lines[5].startswith("<!-- loom wrote this file (") and lines[6] == "# This folder is a loom quilt"
+    told = "Loom's rules bind work on the files under `research/`, `/docs/` (patterns as in `.gitignore`), which are the person's text. Elsewhere this folder is a plain repository"  # fmt: skip
+    assert told in rule and told in (q / modes.CODEX_ORIENTATION).read_text()
+    agents = (q / "AGENTS.md").read_text()
+    assert "- Loom's rules bind work on the files under `research/`, `/docs/` (patterns as in `.gitignore`), the person's text; elsewhere this folder is a plain repository" in agents  # fmt: skip
+    # loom knows its own scoped rule, so it brings it up to date rather than writing one beside it
+    assert set(modes.orient(q).values()) == {"unchanged"}
+    quiltfile.save(q, {"agents": {"scope": ["research/", "/docs/", "learning/"]}})
+    assert modes.orient(q)["claude"] == "updated" and '  - "**/learning/**"' in (q / modes.ORIENTATION).read_text()
+    quiltfile.save(q, {"agents": {"scope": []}})
+    assert modes.orient(q) == {"claude": "updated", "codex": "updated"}
+    assert {f: (q / f).read_bytes() for f in unscoped} == unscoped and not list(q.rglob("*.new"))
+    quiltfile.save(q, {"agents": {"scope": ["docs/"]}})
+    modes.orient(q)
+    (q / modes.ORIENTATION).write_text((q / modes.ORIENTATION).read_text() + "Mine.\n")
+    quiltfile.save(q, {"agents": {"scope": []}})
+    assert modes.orient(q)["claude"] == "kept" and (q / modes.ORIENTATION).with_name("loom.md.new").exists()
+    # read on request, the orientation is a skill, scoped in its words alone
+    quiltfile.save(plain, {"agents": {"scope": ["docs/"], "orientation": "request"}})
+    modes.orient(plain)
+    asked = (plain / modes.ON_REQUEST).read_text()
+    assert "paths:" not in asked and "files under `docs/`" in asked
+    said = CliRunner().invoke(main, ["status", str(plain)]).stdout
+    assert "Scope: loom's rules bind work on the files under docs/; elsewhere the quilt is a plain repository" in said
+
+
 def test_loom_status_says_per_client_what_it_enforces_and_what_rests_on_the_agent(tmp_path: Path) -> None:
     quiltfile.save(tmp_path, {"agents": {"deny": ["*.bib"], "clients": ["codex"]}})
     said = CliRunner().invoke(main, ["status", str(tmp_path)]).stdout
     assert said.startswith("Claude Code: not ticked, so loom writes nothing for it; every rule rests on the agent\nCodex: orientation and modes not placed yet (loom add-modes)\n")  # fmt: skip
     assert "only once you trust this project" in said and "CODEX_THREAD_ID" in said and "--sandbox" in said
     assert "that *.bib names" in said
+    assert said.endswith("Scope: loom's rules bind work on every file of the quilt\n")
 
 
 def test_the_server_brings_what_an_older_loom_placed_up_to_date_and_keeps_what_the_person_edited(

@@ -1,6 +1,8 @@
 """The quilt's own settings, shared and committed with it: `quilt.toml` at its top, read by every command and written by the viewer's Settings line by line (`person.write`), so the person's comments and order survive.
 
 It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the https sites its HTML files may fetch from (`[widgets] sites`, each an origin as `SITE` has it), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), which agents' clients loom writes files for (`CLIENTS`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's records in `.loom/`, which agents never write (`ALWAYS`); their own working files go in `.loom/agents/` (`WORKING`). Each change through loom rewrites, in the same act, Claude Code's project permission file (`claude`) and Codex's permission profile (`codex`) to match, for each client ticked, and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
+
+`[agents] scope`, patterns too, names the files loom's rules bind (`scope`), the whole quilt where it is empty: Claude Code loads the orientation only for work on them, and the orientation and Codex's block in `AGENTS.md` call the rest a plain repository. The deny binds wherever it points.
 """
 
 from __future__ import annotations
@@ -22,17 +24,19 @@ from loom import person, variants
 
 #: The file, at the quilt's top.
 FILE = "quilt.toml"
-#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`, every agent given loom's orientation, and files written for both clients.
+#: Every setting, by its table and key, with its default: pdfLaTeX, new notes in `notes/`, no file to open on, the library's own prefix (`library.store.PREFIX`), no place denied beyond `ALWAYS`, loom's rules binding the whole quilt, every agent given loom's orientation, and files written for both clients.
 DEFAULTS: dict[str, dict[str, Any]] = {
     "tex": {"engine": "pdflatex"},
     "notes": {"folder": "notes"},
     "viewer": {"open_on": ""},
     "widgets": {"sites": []},
     "library": {"prefix": ""},
-    "agents": {"deny": [], "orientation": "every", "clients": ["claude", "codex"]},
+    "agents": {"deny": [], "scope": [], "orientation": "every", "clients": ["claude", "codex"]},
 }
 #: A site a widget may fetch from, as an origin: `https://`, a host of letters, digits, dots and hyphens (no wildcard) and optionally a port; no path, query or `http`.
 SITE = re.compile(r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::[0-9]{1,5})?")
+#: The settings that are lists of patterns as in `.gitignore` (`compile_pattern`), by table and key.
+LISTS = (("agents", "deny"), ("agents", "scope"))
 #: The agents' clients loom writes its orientation, modes and denies for, by their key in `[agents] clients`, with their names.
 CLIENTS = {"claude": "Claude Code", "codex": "Codex"}
 #: Each engine, by its name in the file and in `% !TEX program`, with the flag latexmk runs it by.
@@ -144,11 +148,15 @@ def why_not(table: str, key: str, value: Any) -> str | None:
     """Why `value` cannot be `table.key` of a quilt, said after its name; None where it can."""
     if key not in DEFAULTS.get(table, {}):
         return "is no setting of the quilt's"
-    if (table, key) == ("agents", "deny"):
+    if (table, key) in LISTS:
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             return "is a list of strings"
         return next(
-            (f"holds an entry loom cannot use: {got}" for v in value if isinstance(got := compile_pattern(v), str)),
+            (
+                f"holds an entry loom cannot use: {got}"
+                for v in value
+                if isinstance(got := compile_pattern(v, key), str)
+            ),
             None,
         )
     if (table, key) == ("widgets", "sites"):
@@ -186,7 +194,7 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
     quilt : Path
         The quilt's folder.
     changes : dict
-        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a deny list and a list of sites lose their repeats. Or `{"variants": [...]}`, every variant as `variants.save` takes them.
+        `{table: {key: value}}`, each a setting of `DEFAULTS` and a value `why_not` allows; a list of sites and each list of `LISTS` lose their repeats. Or `{"variants": [...]}`, every variant as `variants.save` takes them.
 
     Returns
     -------
@@ -201,12 +209,13 @@ def save(quilt: Path, changes: dict[str, dict[str, Any]]) -> tuple[person.Read, 
     sites = changes.get("widgets")
     if isinstance(sites, dict) and isinstance(sites.get("sites"), list):
         changes = {**changes, "widgets": {**sites, "sites": list(dict.fromkeys(sites["sites"]))}}
-    agents = changes.get("agents")
-    if isinstance(agents, dict) and isinstance(agents.get("deny"), list):
-        changes = {**changes, "agents": {**agents, "deny": list(dict.fromkeys(agents["deny"]))}}
-        wrong = [got for v in agents["deny"] if isinstance(v, str) and isinstance(got := compile_pattern(v), str)]
-        if wrong:  # said as the person reads it, under the field they typed it in
-            raise person.Refused(wrong[0])
+    for table, key in LISTS:
+        given = changes.get(table)
+        if isinstance(given, dict) and isinstance(given.get(key), list):
+            changes = {**changes, table: {**given, key: list(dict.fromkeys(given[key]))}}
+            wrong = [got for v in given[key] if isinstance(v, str) and isinstance(got := compile_pattern(v, key), str)]
+            if wrong:  # said as the person reads it, under the field they typed it in
+                raise person.Refused(wrong[0])
     with _ACT:
         if "variants" in changes:
             changes = dict(changes)
@@ -256,11 +265,13 @@ def program(quilt: Path, document: str) -> str | None:
     return found[1].lower() if found and found[1].lower() in ENGINES else None
 
 
-def compile_pattern(text: str) -> Pattern | str:
-    """`text` as a `Pattern`, or why it is refused, in the person's words: negation (a client's deny beats any allow, so none undoes it), a path that leaves the quilt, or nothing to match."""
+def compile_pattern(text: str, key: str = "deny") -> Pattern | str:
+    """`text` as a `Pattern` of the list `key` of `LISTS`, or why it is refused, in the person's words: negation (in the deny, a client's deny beats any allow, so none undoes it), a path that leaves the quilt, or nothing to match."""
     raw = text.strip()
-    if raw.startswith("!"):
+    if raw.startswith("!") and key == "deny":
         return f"{raw} lets agents back in, which this list cannot do: an agent's app lets a refusal win over any permission"
+    if raw.startswith("!"):
+        return f"{raw} takes a pattern back, which this list cannot do: list only what it names"
     body = raw.strip("/")
     if not body or raw.startswith(("//", "~")) or ".." in PurePosixPath(body).parts:
         return f"{raw or 'An empty pattern'} names no place in this quilt"
@@ -298,6 +309,17 @@ def _glob(body: str) -> str:
 def patterns(read: person.Read) -> list[Pattern]:
     """`[agents] deny` as `read` holds it, compiled."""
     return [p for v in read.settings["agents"]["deny"] if isinstance(p := compile_pattern(v), Pattern)]
+
+
+def scope(read: person.Read) -> list[Pattern]:
+    """`[agents] scope` as `read` holds it, compiled; empty where loom's rules bind the whole quilt."""
+    return [p for v in read.settings["agents"]["scope"] if isinstance(p := compile_pattern(v, "scope"), Pattern)]
+
+
+def globs(p: Pattern) -> list[str]:
+    """The entry as the globs of a Claude Code rule's `paths:`, from the quilt's top, which take a pattern's path and every file under it: an unanchored entry at any depth (`**/`), one ending in `/` as a folder alone; a brace, literal in `.gitignore` and a group to Claude Code, escaped."""
+    at = re.sub(r"(?<!\\)([{}])", r"\\\1", p.body if p.anchored else f"**/{p.body}")
+    return [f"{at}/**"] if p.directory else [at, f"{at}/**"]
 
 
 def keeps(quilt: Path, path: Path) -> str | None:

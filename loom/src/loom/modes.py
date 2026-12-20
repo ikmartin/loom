@@ -44,6 +44,9 @@ _HELD = {
     "claude": "Claude Code refuses those writes by loom's rules in `.claude/settings.json`, a script only with its sandbox on.",
     "codex": "Codex refuses those writes by loom's profile in `.codex/config.toml` once the person trusts this project; started with `--sandbox` or in full access, nothing does, and the rule rests on you.",
 }
+#: What the orientation, and Codex's block in `AGENTS.md`, say of `[agents] scope` where it names files (`quiltfile.scope`), the patterns in its place.
+_SCOPED = "Loom's rules bind work on the files under {} (patterns as in `.gitignore`), which are the person's text. Elsewhere this folder is a plain repository, where of these rules only the places no agent writes, below, still hold.\n\n"
+_SCOPED_BLOCK = "- Loom's rules bind work on the files under {} (patterns as in `.gitignore`), the person's text; elsewhere this folder is a plain repository, where only the places above that no agent writes still hold.\n"
 #: What each mode opens with there; `_READ` is how loom finds it in a mode.
 _READ = "what every agent in this quilt needs to know, unless you hold it already."
 _FIRST = "First read the skill `{}loom`, " + _READ
@@ -102,19 +105,32 @@ def skill(name: str, first: bool = False, client: str = "claude") -> str:
 
 
 def orientation(quilt: Path | None = None, client: str = "claude") -> str:
-    """The orientation as loom places it for `client`, a rule or, where `quilt` has it read on request or for Codex, a skill, listing the variants of `quilt` (`variants.DEFAULTS` for None) with their lines and saying what enforces its rules in that client, its first lines carrying the digest of the rest."""
-    held = quiltfile.read(quilt).settings["variants"] if quilt is not None else variants.DEFAULTS
+    """The orientation as loom places it for `client`, a rule or, where `quilt` has it read on request or for Codex, a skill, listing the variants of `quilt` (`variants.DEFAULTS` for None) with their lines and saying what enforces its rules in that client, its first lines carrying the digest of the rest.
+
+    Where `[agents] scope` names files, the text says its rules bind there alone, and the rule's front matter scopes it to them (`paths:`, `quiltfile.globs`), the digest's line after it; with none, the rule has no front matter.
+    """
+    read = quiltfile.read(quilt) if quilt is not None else None
+    held = read.settings["variants"] if read is not None else variants.DEFAULTS
+    scoped = quiltfile.scope(read) if read is not None else []
     kinds = {"comment": "comments", "suggestion": "suggestions"}
     listed = [f"  - {v['name']}, for {kinds[v['kind']]}{': ' + v['when'] if v['when'] else ''}" for v in held.values()]
     said = "- `--variant NAME`, optional on either, is one of this quilt's variants, which only tell marks apart:\n"
     text = (ASSETS.parent / "orientation.md").read_text(encoding="utf-8")
+    text = text.replace("{scope}", _SCOPED.format(_named(scoped)) if scoped else "")
     text = text.replace("- {variants}\n", said + "\n".join(listed) + "\n" if listed else "")
     text = (
         text.replace("{held}", _HELD[client]).replace("{marker}", _MARKER[client]).replace("{called}", _CALLED[client])
     )
     if client == "codex" or quilt is not None and on_request(quilt):
         return _marked(f"---\nname: loom\ndescription: {json.dumps(_DESCRIBED)}\n---\n\n{text}")
-    return _NOTE.format(_digest(text)) + "\n" + text
+    paths = "".join(f"  - {json.dumps(g)}\n" for p in scoped for g in quiltfile.globs(p))
+    front = f"---\npaths:\n{paths}---\n" if scoped else ""  # a JSON string is a YAML double-quoted one
+    return front + _NOTE.format(_digest(front + text)) + "\n" + text
+
+
+def _named(scoped: list[quiltfile.Pattern]) -> str:
+    """The patterns of `[agents] scope` as the orientation names them, each as code."""
+    return ", ".join(f"`{p.text}`" for p in scoped)
 
 
 def on_request(quilt: Path) -> bool:
@@ -207,14 +223,16 @@ def _orient_codex(quilt: Path) -> str:
 
 def block(quilt: Path) -> str:
     """Loom's block in `AGENTS.md`: what loom is, that its rules bind, where to read them, and the places no agent writes, as `quilt.toml` has them now, between loom's marks."""
-    deny = quiltfile.read(quilt).settings["agents"]["deny"]
+    read = quiltfile.read(quilt)
+    deny, scoped = read.settings["agents"]["deny"], quiltfile.scope(read)
     named = f", nor {', '.join(f'`{d}`' for d in deny)} (patterns as in `.gitignore`)" if deny else ""
     inner = (
         "## This folder is a loom quilt\n\n"
         "The person reads its documents in loom's viewer, each `.tex` document as its PDF with comments and suggestions on its words, and works with agents through loom's commands. "
         f"Loom's rules bind every agent here: they are rules, not advice. Before you work on the person's documents, notes, comments, suggestions or library, read the skill `loom` (`{CODEX_ORIENTATION.as_posix()}`).\n\n"
         f"- Never write `quilt.toml`, nor under `.loom/` outside your own folder in `.loom/agents/`{named}. Those are the person's alone; propose a change with `loom suggest`. {_HELD['codex']}\n"
-        f"- Keeping or discarding a suggestion, resolving the person's comments and confirming a result's Lean are the person's, in loom's viewer; loom refuses an agent every command but its own, knowing Codex by `{_MARKER['codex']}`.\n"
+        + (_SCOPED_BLOCK.format(_named(scoped)) if scoped else "")
+        + f"- Keeping or discarding a suggestion, resolving the person's comments and confirming a result's Lean are the person's, in loom's viewer; loom refuses an agent every command but its own, knowing Codex by `{_MARKER['codex']}`.\n"
         "- Loom's modes are skills, `$loom-referee` and the rest, started only when the person names one.\n"
     )
     return _BEGIN.format(_digest(inner)) + "\n" + inner + _END + "\n"

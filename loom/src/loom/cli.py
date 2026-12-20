@@ -501,7 +501,7 @@ def add_modes(quilt: Path) -> None:
 def status(quilt: Path) -> None:
     """Say, for each agent's client, what loom wrote for it and which of loom's rules the client enforces and which rest on the agent.
 
-    The rules are two: no agent writes quilt.toml, .loom/ outside .loom/agents/, or a place Settings › Agents denies; and no agent runs a command of yours. Ticks in Settings › Agents › Clients choose the clients loom writes files for. The clients' permission files are brought into line with quilt.toml first, as loom serve does.
+    The rules are two: no agent writes quilt.toml, .loom/ outside .loom/agents/, or a place Settings › Agents denies; and no agent runs a command of yours. Ticks in Settings › Agents › Clients choose the clients loom writes files for. The clients' permission files are brought into line with quilt.toml first, as loom serve does. Its last line names the files loom's rules bind, Settings › Agents' scope.
     """
     from loom import modes, quiltfile
 
@@ -524,6 +524,11 @@ def status(quilt: Path) -> None:
             click.echo("  on the agent: every write where Codex runs with --sandbox (or --full-auto), sandbox_mode in your Codex config, or in full access, each of which takes the place of loom's profile; and a write you allow outside its sandbox")  # fmt: skip
             if globbed:
                 click.echo(f"  on the agent: a file made since loom last wrote the profile that {', '.join(globbed)} names; loom serve writes it again as files change")  # fmt: skip
+    scoped = [p.text for p in quiltfile.scope(quiltfile.read(quilt))]
+    if scoped:
+        click.echo(f"Scope: loom's rules bind work on the files under {', '.join(scoped)}; elsewhere the quilt is a plain repository, where only the denied places still hold")  # fmt: skip
+    else:
+        click.echo("Scope: loom's rules bind work on every file of the quilt")
 
 
 @main.command()

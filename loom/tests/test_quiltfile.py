@@ -149,6 +149,41 @@ def test_a_pattern_that_negates_or_leaves_the_quilt_is_refused_in_the_person_s_w
     assert str(refused.value) == "../outside names no place in this quilt" and not (q / "quilt.toml").exists()
 
 
+@pytest.mark.parametrize(
+    ("pattern", "globs"),
+    [
+        ("research/", ["**/research/**"]),
+        ("/research/", ["research/**"]),
+        ("dev/eval", ["dev/eval", "dev/eval/**"]),
+        ("*.tex", ["**/*.tex", "**/*.tex/**"]),
+        ("/docs/*.md", ["docs/*.md", "docs/*.md/**"]),
+        ("**/notes/", ["**/notes/**"]),
+        ("a{b}", ["**/a\\{b\\}", "**/a\\{b\\}/**"]),
+    ],
+)
+def test_a_scope_pattern_is_the_claude_code_globs_that_name_what_gitignore_reads_it_to(
+    pattern: str, globs: list[str]
+) -> None:
+    p = quiltfile.compile_pattern(pattern, "scope")
+    assert isinstance(p, quiltfile.Pattern) and quiltfile.globs(p) == globs
+    # read back as globs, from the quilt's top, they name just the files the pattern does
+    files = ["research/a.md", "x/research/b/c.md", "researchx/a.md", "dev/eval/run.py", "dev/eval", "dev/evalx", "a.tex", "b/c.tex", "b/c.tex/d", "docs/a.md", "docs/b/a.md", "notes/y.md", "a{b}", "q/a{b}/z"]  # fmt: skip
+    read = [re.compile(quiltfile._glob(g)) for g in globs]
+    assert [f for f in files if any(r.fullmatch(f) for r in read)] == [f for f in files if p.hits(f)]
+
+
+def test_the_scope_is_a_list_of_patterns_as_the_deny_is_and_none_is_the_whole_quilt(tmp_path: Path) -> None:
+    q = _quilt(tmp_path)
+    assert quiltfile.read(q).settings["agents"]["scope"] == [] and quiltfile.scope(quiltfile.read(q)) == []
+    quiltfile.save(q, {"agents": {"scope": ["research/", "/docs/", "research/"]}})
+    assert quiltfile.read(q).settings["agents"]["scope"] == ["research/", "/docs/"]
+    assert [p.text for p in quiltfile.scope(quiltfile.read(q))] == ["research/", "/docs/"]
+    with pytest.raises(person.Refused) as refused:
+        quiltfile.save(q, {"agents": {"scope": ["!docs/"]}})
+    assert str(refused.value) == "!docs/ takes a pattern back, which this list cannot do: list only what it names"
+    assert "Edit(/research/**)" not in _claude(q)  # the scope keeps agents from nothing
+
+
 def test_the_tree_s_marks_say_what_keeps_agents_out_and_a_click_toggles_a_folder_and_a_file(tmp_path: Path) -> None:
     q = _quilt(tmp_path, '[agents]\ndeny = ["*.md"]\n')
     files = _listed(q)
