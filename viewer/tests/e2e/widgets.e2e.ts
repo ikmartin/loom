@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -496,6 +497,52 @@ test('a link in a widget to a file of the quilt opens it in its own tab, and one
 	await click('note');
 	await expect(page.locator('.rendered h1')).toHaveText('The note');
 	expect(launched).toEqual([]);
+});
+
+test('a widget’s loom: and cited: links and its window.loom.open open what they name, it takes the viewer’s theme and follows a change, and served plainly it has no window.loom', async ({ page, loom }) => {
+	writeFileSync(join(loom.quilt, 'notes/n.md'), '# The note\n');
+	writeFileSync(join(loom.quilt, 'w/plain.html'), '<h1>Plain</h1>');
+	writeFileSync(
+		join(loom.quilt, 'w/desk.html'),
+		`<!doctype html><p id="had"></p><script>had.textContent = typeof window.loom</script>
+		<a href="loom:sec:a">result</a> <a href="loom:sec:none">nowhere</a> <a href="cited:Hul22#page=3">book</a> <a href="plain.html">plain</a> <button onclick="loom.open('../notes/n.md')">open</button>
+		<p id="theme"></p><script>addEventListener('loom:theme', () => (theme.textContent = [document.documentElement.dataset.loomTheme, getComputedStyle(document.documentElement).getPropertyValue('--loom-paper'), loom.theme].join(' ')))</script>`
+	);
+	await page.route('**/api/holders?*', (r) => r.fulfill({ json: new URL(r.request().url()).searchParams.get('label') === 'sec:a' ? [['paper.tex', 'Section 1']] : [] }));
+	const work = { id: 'w1', key: 'Hul22', title: 'Options', authors: 'Hull, John', year: '2022', cited_by_work: false, arxiv: '', pdf: null, tex: false, results: 0, stubs: 0, cited_unread: 0, proofs: 0, digested: null, whole: false, entry: '', removable: false };
+	await page.route('**/api/library', (r) => r.fulfill({ json: { works: [work], cited: [], fetch: false, tasks: [], problems: [] } }));
+	await page.goto(loom.url);
+	let widget = await open(page, 'w/desk.html');
+	const tabs = () => page.getByRole('tab').allInnerTexts();
+	const back = async () => {
+		await page.getByRole('tab', { name: 'desk.html' }).click();
+		widget = page.frameLocator('iframe[title="w/desk.html"]');
+		await expect(widget.locator('#theme')).not.toBeEmpty();
+	};
+	await expect(widget.locator('#had')).toHaveText('object'); // there before the page's own script runs
+	await expect(widget.locator('#theme')).toHaveText('light rgb(251, 250, 248) light');
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await expect(widget.locator('#theme')).toHaveText('dark rgb(23, 23, 26) dark');
+	await page.emulateMedia({ colorScheme: 'light' });
+	await expect(widget.locator('#theme')).toHaveText('light rgb(251, 250, 248) light');
+	await widget.getByRole('link', { name: 'nowhere' }).click();
+	await expect(bar(page)).toHaveText('No document of the quilt holds the result this link names: loom:sec:none');
+	await widget.getByRole('link', { name: 'result' }).click();
+	await expect.poll(tabs).toEqual(['desk.html', 'paper.tex']);
+	await back();
+	await widget.getByRole('link', { name: 'book' }).click();
+	await expect.poll(tabs).toEqual(['desk.html', 'paper.tex', 'Hull 2022']);
+	await back();
+	await widget.getByRole('button', { name: 'open' }).click();
+	await expect(page.locator('.rendered h1')).toHaveText('The note');
+	// the same page from a plain web server: no window.loom, and its relative links go where they say
+	const plain = createHttpServer((q, r) => r.end(readFileSync(join(loom.quilt, 'w', decodeURIComponent(new URL(q.url ?? '/', 'http://x').pathname).replace(/^\/+/, '')))));
+	await new Promise<void>((done) => plain.listen(0, '127.0.0.1', done));
+	await page.goto(`http://127.0.0.1:${(plain.address() as AddressInfo).port}/desk.html`);
+	await expect(page.locator('#had')).toHaveText('undefined');
+	await page.getByRole('link', { name: 'plain' }).click();
+	await expect(page.locator('h1')).toHaveText('Plain');
+	plain.close();
 });
 
 /** What opens in a tab of its own by `act`: its address, and what it knows of the page that opened it. */

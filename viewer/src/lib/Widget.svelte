@@ -6,11 +6,14 @@
 </script>
 
 <script lang="ts">
-	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard gives it back, to loom or to the page in the other pane, unless the pointer is on it and the person just pressed there, for all the browser tells; one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, or the bar says why none opens; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, waits in the bar, where no page can draw, until the person presses Show there, the last it asked in place of the one before; from then on it is fixed, and stands in the page's place (`RunCard`) under the bar's line, the page covered and out of reach, and is left for an agent only as the person says so. One click gives one of these, an address or a run.
+	// An HTML file of the quilt, running, its pane the whole of it, under a bar that loads it again and opens it in a browser tab of its own. Its frame holds `loom serve`'s second origin, the only one the viewer's policy lets it frame, so it reads nothing of the viewer's and cannot leave for another site; it is there only while its tab is on screen, since a frame out of sight could still take what is typed in the viewer. Each time it is opened it is a load of its own, by which the server says what it loaded was saved (`saved`) and what sites it was kept from (`blocked`). A save loads it again from inside, by the line the server adds to it, so it keeps its scroll, its `?…` and its `#…`, and from outside where it does not answer or the person let widgets on the internet or took them off; files saved again and again load it every ten seconds. A page that takes the keyboard gives it back, to loom or to the page in the other pane, unless the pointer is on it and the person just pressed there, for all the browser tells; one that takes it again and again is stopped. One that never finished loading, as where its script runs without end, which in Safari holds the whole viewer, opens stopped. A link in it, clicked, to a file of the quilt opens that file as a note's link does, one to a result (`loom:LABEL`) shows it in its document as a note's link does, and one to a work (`cited:KEY`, a key or an id, with `?page=N` or `#page=N`) opens the library's copy as Docs' Library does, or the bar says why none opens; the page's `window.loom.open` (`widgets._LOOM`) gives an address as such a click does, under the same rules; one to a website opens in a new browser tab where the person lets widgets on the internet, and otherwise the bar gives its address, for the person to open it. The page writes that address, so the bar shows it set apart from loom's words and percent-encoded, keeps its height whatever it holds, and opens nothing for a moment after it comes. A run it asks for, at a click or a key pressed in it, waits in the bar, where no page can draw, until the person presses Show there, the last it asked in place of the one before; from then on it is fixed, and stands in the page's place (`RunCard`) under the bar's line, the page covered and out of reach, and is left for an agent only as the person says so. One click gives one of these, an address or a run. The page is told the viewer's theme when it asks, as it starts, and at each change: light or dark, and the viewer's colours and faces (`COLOURS`, `FACES`), resolved.
 	import { onMount, untrack } from 'svelte';
 	import type { Listing, State } from './api';
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
+	import { settled } from './documents';
+	import { shelfOf, short } from './library';
+	import { mine } from './mine.svelte';
 	import { asked as read, type Run } from './run';
 	import { shared } from './quilt.svelte';
 	import RunCard from './RunCard.svelte';
@@ -21,6 +24,10 @@
 	/** What the viewer and the page say to each other, as `loom.widgets` writes it into the page. */
 	const AGAIN = 'loom:again';
 	const BACK = 'loom:back';
+	const THEME = 'loom:theme';
+	/** The viewer's tokens a page is told, each as `--loom-NAME`: colours resolved for the theme shown, then faces and the text's size as they stand. */
+	const COLOURS = ['paper', 'leaf', 'sheet', 'rule', 'rule-strong', 'ink', 'ink-soft', 'ink-faint', 'link', 'accent', 'state-accepted', 'state-stale', 'state-incomplete'];
+	const FACES = ['serif', 'sans', 'mono', 'text-face', 'text-size'];
 	/** Milliseconds a save rests before the page loads again, in which others join it; how many loads for saves within `SPELL` are too many, after which it loads once each `REST` until that long passes with no save; how long the page has to answer; how soon after Tab it may take the keyboard, how long after a press or a key in loom a browser may still hold it to be fresh, how often that is looked at, and the milliseconds within which taking it `MANY` times more stops the page. */
 	const SOON = 200;
 	const MANY = 3;
@@ -154,6 +161,8 @@
 	function follow(href: unknown): void {
 		if (typeof href !== 'string' || href.length > LONGEST || !URL.canParse(href)) return;
 		const to = new URL(href);
+		if (to.protocol === 'loom:') return void result(decode(to.pathname), to.href);
+		if (to.protocol === 'cited:') return void work(to);
 		if (!/^https?:$/.test(to.protocol)) return give(words.unopened, to.href);
 		if (![new URL(at).origin, location.origin].includes(to.origin)) {
 			if (internet && Date.now() - opened >= CLICK) {
@@ -171,6 +180,48 @@
 		else if (f.opens === 'app') give(words.untabbed, asked);
 		else ui.choose(f, f.opens === 'widget' ? to.search + to.hash || null : decode(to.hash.slice(1)) || null, tab);
 	}
+
+	/** Show the result labelled `label` in the one document that holds it, or the one of those the person has open, as a note's link does; or say in the bar why none shows. */
+	async function result(label: string, href: string): Promise<void> {
+		const holders: [string, string][] = await fetch(`/api/holders?${new URLSearchParams({ label })}`).then((r) => (r.ok ? r.json() : []), () => []);
+		const document = settled(holders.map(([d]) => d), ui.documents, ui.document);
+		if (!document) return give(holders.length ? words.several(holders.map(([d]) => d)) : words.unheld, href);
+		ui.open(document, true, null, tab);
+		ui.goal = { document, label };
+	}
+
+	/** Open the library's work `to` names by its key or id, at its page where it gives one; or say in the bar that the library holds none. */
+	async function work(to: URL): Promise<void> {
+		const key = decode(to.pathname);
+		const w = (await shelfOf().catch(() => null))?.works.find((x) => x.key === key || x.id === key);
+		if (!w) return give(words.unworked, to.href);
+		ui.openWork(w.id, short(w));
+		const page = Number(/(?:^[?#]|&)page=(\d+)/.exec(to.search)?.[1] ?? /^#page=(\d+)$/.exec(to.hash)?.[1]);
+		if (page) ui.goal = { document: `/library/${w.id}.pdf`, page };
+	}
+
+	/** Tell the page the theme shown and the viewer's tokens, resolved: a colour as the browser computes it on this page, a face as it stands. */
+	function paint(): void {
+		const win = frame?.contentWindow;
+		if (!win || !at || !bar) return;
+		const probe = bar.appendChild(document.createElement('i'));
+		const vars: Record<string, string> = {};
+		for (const c of COLOURS) {
+			probe.style.color = `var(--${c})`;
+			vars[c] = getComputedStyle(probe).color;
+		}
+		probe.remove();
+		const root = getComputedStyle(document.documentElement);
+		for (const f of FACES) vars[f] = root.getPropertyValue(`--${f}`).trim();
+		win.postMessage({ loom: 'theme', theme: mine.dark ? 'dark' : 'light', vars }, new URL(at).origin);
+	}
+
+	// after <html> takes the theme's attributes, which the frame around sets as it changes
+	$effect(() => {
+		void [mine.dark, mine.settings.appearance.typeface, mine.settings.appearance.size];
+		const soon = setTimeout(paint);
+		return () => clearTimeout(soon);
+	});
 
 	/** Load the page again as it stands. */
 	function again(): void {
@@ -262,6 +313,7 @@
 			if (e.data === BACK) return focused(), taken(); // whichever page lost it, this one may have taken it
 			if (!frame || e.source !== frame.contentWindow) return;
 			if (e.data === AGAIN) return clearTimeout(answer);
+			if (e.data === THEME) return paint();
 			taken(); // the click it tells of may come before the browser says that the page has the keyboard
 			// its word is taken only while the keyboard is in it and a click or key of the person's is fresh, which the browser vouches for without saying where it fell: in the page, or in loom just before the pointer came to rest on the page. So it is taken only to show a listed file, an address or that it asks for a run, or, with the internet on, a website in a tab: never to start an application, show a run or leave one for an agent
 			if (run || inside !== frame || document.activeElement !== frame || !navigator.userActivation?.isActive) return;
