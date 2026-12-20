@@ -1,6 +1,8 @@
 """A quilt's files as the viewer lists them, and opening one outside loom on the person's click: a text file in their editor, any other in its own application.
 
 Listed: every file git does not ignore, each repository in the quilt asked by its own git, else every file; never one under a name that starts with a dot or in a tool's folder, and, as the person's settings say, not one LaTeX writes beside a document for its next run, nor an agent's config file. Each says how the viewer opens it (`opens`): a document as its PDF; a `.tex` file documents read, in the one of them the person has open, at its place (`read_by`); any other `.tex` file as its source alone; a Markdown or Org file as its page; an HTML file running, as a widget; a PDF in loom's reader; an image as itself; a notebook, spreadsheet, office document or recording in its own application; anything else as its source where it is text, which the file itself tells and no list of endings (`is_text`).
+
+What `[files] ignore` in `quilt.toml` names is left out as though git ignored it, a folder never entered (`left`), so nothing that reads the listing, nor the server's watch, sees it.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple, NotRequired, TypedDict
 
+from loom import quiltfile
 from loom.allow import IMAGES
 from loom.markup import MARKUP
 from loom.widgets import SUFFIXES
@@ -75,6 +78,11 @@ class Refused(Exception):
         self.code = code
 
 
+def left(quilt: Path, rel: str, folder: bool = False) -> bool:
+    """Whether the quilt's `[files] ignore` leaves the quilt-relative `rel` out, a folder where `folder`, as `walk` does."""
+    return any(p.hits(rel, folder) for p in quiltfile.ignore(quiltfile.read(quilt)))
+
+
 def hidden(rel: str) -> bool:
     """Whether the quilt-relative `rel` is never listed: under a name that starts with a dot, or in a tool's folder."""
     return any(p.startswith(".") or p in TOOL_DIRS for p in rel.split("/"))
@@ -90,12 +98,13 @@ class Found(NamedTuple):
 
 
 def walk(quilt: Path, ignored: set[str] | None = None) -> Found:
-    """Every file and folder of `quilt` not `hidden`, quilt-relative, less what git ignores: each repository in it, at any depth, is asked by its own git.
+    """Every file and folder of `quilt` not `hidden`, quilt-relative, less what git ignores and what the quilt's `[files] ignore` names: each repository in it, at any depth, is asked by its own git.
 
     A repository inside that the one around it ignores is listed all the same, since ignoring it is how the two are kept apart; any other folder git ignores is not entered, so a repository deeper in one stays out, as does a linked worktree of a repository in the quilt, a second copy of it. A linked folder is not entered either, and a link is listed only where the file it leads to is, so one out of the quilt, or to a file git ignores, is left out, as is what is no regular file, such as a pipe, which a read may never end. Given `ignored`, an earlier look's, no git is asked, so an idle server starts none; look again without it where that differs.
     """
     root, known = os.path.realpath(quilt), ignored is not None
     links: list[str] = []
+    leave = quiltfile.ignore(quiltfile.read(quilt))
     found = Found([], {}, set(ignored or ()), {})
     for folder, dirs, names in os.walk(quilt):
         at = Path(folder).relative_to(quilt).as_posix().removeprefix(".")
@@ -121,11 +130,13 @@ def walk(quilt: Path, ignored: set[str] | None = None) -> Found:
         dirs[:] = [
             d
             for d in dirs
-            if not hidden(d) and (under + d not in found.ignored or os.path.lexists(f"{folder}/{d}/.git"))
+            if not hidden(d)
+            and not any(p.hits(under + d, True) for p in leave)
+            and (under + d not in found.ignored or os.path.lexists(f"{folder}/{d}/.git"))
         ]
         for name in names:
             rel = under + name
-            if hidden(name) or rel in found.ignored:
+            if hidden(name) or rel in found.ignored or any(p.hits(rel) for p in leave):
                 continue
             with contextlib.suppress(OSError):
                 mode = os.lstat(f"{folder}/{name}").st_mode

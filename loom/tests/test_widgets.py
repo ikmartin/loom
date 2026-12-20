@@ -251,6 +251,41 @@ def test_what_the_base_class_refuses_by_itself_carries_the_policy_too(served: Se
         assert policy is not None and policy[1].startswith(b"default-src ") and b"frame-ancestors " in policy[1]
 
 
+def test_a_folder_the_quilt_leaves_out_is_neither_served_listed_nor_watched(served: Served) -> None:
+    """`[files] ignore` keeps the listener from what it names, and a change there wakes no watcher, as one beside it does."""
+    quilt = served.quilt
+    (quilt / "data/run.md").write_text("# Run", encoding="utf-8")
+    assert served.get("data/%C3%BC%201.json")[0] == 200
+    (quilt / "quilt.toml").write_text('[files]\nignore = ["data/"]\n', encoding="utf-8")
+
+    def state() -> dict[str, Any]:
+        got: dict[str, Any] = json.loads(served.ask(served.port, "/api/state")[2])
+        return got
+
+    def listed() -> set[str]:
+        return {f["path"] for f in json.loads(served.ask(served.port, "/api/files")[2])["files"]}
+
+    for _ in range(100):
+        if "data/run.md" not in listed():
+            break
+        time.sleep(0.05)
+    time.sleep(widgets.HELD)  # past the look that saw the list change, and the listener's hold on the last
+    before = state()
+    assert not [f for f in listed() if f.startswith("data/")] and "charts/a.html" in listed()
+    assert served.get("data/%C3%BC%201.json")[0] in (403, 404) and served.get("data/run.md")[0] in (403, 404)
+    (quilt / "data/run.md").write_text("# Run, again", encoding="utf-8")
+    (quilt / "data/new.md").write_text("# New", encoding="utf-8")
+    time.sleep(0.5)
+    after = state()
+    assert (after["files"], after["pages"]) == (before["files"], before["pages"])
+    (quilt / "charts/new.md").write_text("# New", encoding="utf-8")
+    for _ in range(100):
+        if state()["files"] > before["files"]:
+            break
+        time.sleep(0.05)
+    assert state()["files"] > before["files"]
+
+
 def test_a_save_of_any_file_a_widget_asked_for_is_told_once_and_of_no_other(served: Served) -> None:
     """Each page by its own load; a file asked for before it was there counts once it is made; the page asked for again starts its record anew."""
     served.get("charts/a.html", FRAME, "one")

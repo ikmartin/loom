@@ -45,8 +45,9 @@ def compiled(quilt: Path) -> dict[str, Path]:
 
 
 def holds(quilt: Path, rel: str) -> bool:
-    """Whether the quilt-relative `rel` is one of the quilt's documents, read from that file and those it reads: a path written as the quilt lists it, leading nowhere outside it."""
+    """Whether the quilt-relative `rel` is one of the quilt's documents, read from that file and those it reads: a path written as the quilt lists it, leading nowhere outside it nor into what `[files] ignore` leaves out."""
     plain = rel.endswith(".tex") and not os.path.isabs(rel) and os.path.normpath(rel) == rel and not files.hidden(rel)
+    plain = plain and not files.left(quilt, rel)
     return plain and (quilt / rel).resolve().is_relative_to(quilt.resolve()) and begins(quilt / rel, quilt)
 
 

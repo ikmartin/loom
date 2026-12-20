@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from loom import files
+from loom import documents, files, notes, person, quiltfile
 from loom.tex import Build
 
 #: The quilt's document, with the files it reads.
@@ -94,6 +94,28 @@ def _put(q: Path, held: dict[str, str]) -> None:
     for rel, text in held.items():
         (q / rel).parent.mkdir(parents=True, exist_ok=True)
         (q / rel).write_text(text, encoding="utf-8")
+
+
+def test_what_the_quilt_s_files_ignore_names_is_never_entered_listed_a_note_or_a_document(tmp_path: Path) -> None:
+    q = quilt(tmp_path)
+    doc = "\\documentclass{article}\\begin{document}x\\end{document}\n"
+    _put(q, {"dev/vmaker/docs/a.md": "# A", "dev/paper.tex": doc, "notes/sim/out.md": "# Out", "notes/kept.md": "# Kept", "runs/a.csv": "1", "docs/runs/b.csv": "2", "sim.log.md": "x"})  # fmt: skip
+    _git(q / "dev/vmaker", "init")  # a repository in a folder loom leaves out stays out
+    (q / "quilt.toml").write_text('[files]\nignore = ["/dev/", "notes/sim/", "runs/", "*.log.md"]\n', encoding="utf-8")
+    found = files.walk(q)
+    assert not [
+        f for f in found.files if f.startswith(("dev/", "notes/sim/", "runs/", "docs/runs/")) or f == "sim.log.md"
+    ]
+    assert not [d for d in found.folders if d.startswith(("dev", "notes/sim", "runs", "docs/runs"))]
+    assert {"notes/kept.md", "draft.tex", "notes/ideas.md"} <= set(found.files)
+    assert [n.path for n in notes.index(q, found.files)] == ["notes/ideas.md", "notes/kept.md"]
+    assert "dev/paper.tex" not in documents.listed(q)
+    assert not documents.holds(q, "dev/paper.tex") and files.left(q, "dev/paper.tex")
+    (q / "quilt.toml").write_text("", encoding="utf-8")  # with no list, loom enters it again
+    assert documents.holds(q, "dev/paper.tex") and documents.listed(q) == ["dev/paper.tex"]
+    assert "notes/sim/out.md" in files.walk(q).files
+    with pytest.raises(person.Refused):
+        quiltfile.save(q, {"files": {"ignore": ["../elsewhere/"]}})
 
 
 @pytest.mark.parametrize("repository", [True, False], ids=["a repository", "not one"])

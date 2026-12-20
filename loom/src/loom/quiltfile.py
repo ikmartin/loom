@@ -2,7 +2,7 @@
 
 It holds the TeX engine, which a document's own `% !TEX program` line overrides, the folder New note writes in, the file the viewer opens the quilt on (`files.landing`), the https sites its HTML files may fetch from (`[widgets] sites`, each an origin as `SITE` has it), the prefix the library mints its ids under, which Settings does not show, the variants comments and suggestions may carry (`loom.variants`), who gets loom's orientation (`ORIENTED`), which agents' clients loom writes files for (`CLIENTS`), and where agents may not write: patterns as in `.gitignore`, from the quilt's top (`Pattern`), beside `quilt.toml` and loom's records in `.loom/`, which agents never write (`ALWAYS`); their own working files go in `.loom/agents/` (`WORKING`). Each change through loom rewrites, in the same act, Claude Code's project permission file (`claude`) and Codex's permission profile (`codex`) to match, for each client ticked, and the orientation tells every agent where to look. An agent may still suggest an edit to a file it may not write.
 
-`[agents] scope`, patterns too, names the files loom's rules bind (`scope`), the whole quilt where it is empty: Claude Code loads the orientation only for work on them, and the orientation and Codex's block in `AGENTS.md` call the rest a plain repository. The deny binds wherever it points.
+`[agents] scope`, patterns too, names the files loom's rules bind (`scope`), the whole quilt where it is empty: Claude Code loads the orientation only for work on them, and the orientation and Codex's block in `AGENTS.md` call the rest a plain repository. The deny binds wherever it points. `[files] ignore`, patterns again, names what loom leaves out of the quilt as though git ignored it (`ignore`, `loom.files.walk`); it keeps agents from nothing.
 """
 
 from __future__ import annotations
@@ -32,11 +32,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "widgets": {"sites": []},
     "library": {"prefix": ""},
     "agents": {"deny": [], "scope": [], "orientation": "every", "clients": ["claude", "codex"]},
+    "files": {"ignore": []},
 }
 #: A site a widget may fetch from, as an origin: `https://`, a host of letters, digits, dots and hyphens (no wildcard) and optionally a port; no path, query or `http`.
 SITE = re.compile(r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::[0-9]{1,5})?")
 #: The settings that are lists of patterns as in `.gitignore` (`compile_pattern`), by table and key.
-LISTS = (("agents", "deny"), ("agents", "scope"))
+LISTS = (("agents", "deny"), ("agents", "scope"), ("files", "ignore"))
 #: The agents' clients loom writes its orientation, modes and denies for, by their key in `[agents] clients`, with their names.
 CLIENTS = {"claude": "Claude Code", "codex": "Codex"}
 #: Each engine, by its name in the file and in `% !TEX program`, with the flag latexmk runs it by.
@@ -314,6 +315,11 @@ def patterns(read: person.Read) -> list[Pattern]:
 def scope(read: person.Read) -> list[Pattern]:
     """`[agents] scope` as `read` holds it, compiled; empty where loom's rules bind the whole quilt."""
     return [p for v in read.settings["agents"]["scope"] if isinstance(p := compile_pattern(v, "scope"), Pattern)]
+
+
+def ignore(read: person.Read) -> list[Pattern]:
+    """`[files] ignore` as `read` holds it, compiled."""
+    return [p for v in read.settings["files"]["ignore"] if isinstance(p := compile_pattern(v, "ignore"), Pattern)]
 
 
 def globs(p: Pattern) -> list[str]:
