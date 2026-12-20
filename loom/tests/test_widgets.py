@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import email.utils
 import http.client
 import itertools
 import json
@@ -167,6 +168,7 @@ def test_a_widget_reads_what_the_quilt_s_read_names_though_git_ignores_it_and_no
     quiltfile.save(quilt, {"widgets": {"read": ["/feeds/"]}, "files": {"ignore": ["/feeds/"]}})  # read wins over ignore
     status, headers, body = served.get("feeds/state.json")
     assert (status, headers["Content-Type"], body) == (200, "application/json", b'{"ok": 1}')
+    assert headers["Last-Modified"] == email.utils.formatdate((quilt / "feeds/state.json").stat().st_mtime, usegmt=True)
     assert (
         served.get("feeds/same.json")[2] == b'{"ok": 1}' and served.get("feeds/rec/2026-12-20.jsonl")[2] == b"{}\n{}\n"
     )

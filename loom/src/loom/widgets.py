@@ -6,6 +6,7 @@ The listener answers GET and HEAD for the files the tree lists, and for those un
 from __future__ import annotations
 
 import contextlib
+import email.utils
 import json
 import mimetypes
 import os
@@ -19,7 +20,7 @@ from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, cast
 from urllib.parse import quote, unquote, urlsplit
 
 from loom import person, quiltfile
@@ -296,11 +297,14 @@ def listen(quilt: Path, listing: Callable[[], Collection[str]], loads: Loads, po
             self._send(HTTPStatus(code), b"", "text/plain", "")
 
         def _send(self, status: HTTPStatus, body: bytes | BinaryIO, kind: str, report: str) -> None:
-            """Answer with `body`, or a file open on it, sent `CHUNK` by `CHUNK` and only as long as it was when this began, so a file of any size is never held whole."""
-            size = len(body) if isinstance(body, bytes) else os.fstat(body.fileno()).st_size
+            """Answer with `body`, or a file open on it, sent `CHUNK` by `CHUNK` and only as long as it was when this began, so a file of any size is never held whole; a file's answer says when it was last saved (`Last-Modified`)."""
+            st = None if isinstance(body, bytes) else os.fstat(body.fileno())
+            size = st.st_size if st is not None else len(cast(bytes, body))
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(size))
+            if st is not None:
+                self.send_header("Last-Modified", email.utils.formatdate(st.st_mtime, usegmt=True))
             self.send_header("Cache-Control", "no-store")
             host = headers.get("Host") if (headers := getattr(self, "headers", None)) else None
             own = f"http://{host}/{server.secret}/" if host in hosts else "'none'"
