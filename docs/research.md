@@ -29,13 +29,13 @@ loom serve /path/to/quilt --port 8930 --research-parent http://127.0.0.1:5173
 
 Use `http://127.0.0.1:8930` for the viewer and the exact parent origin the browser uses. Forward only on loopback. Only the initial frame navigation to `/?research=1` accepts that parent. The host must allow the viewer in its frame policy. Research runs the viewer with its own origin and normal user controls, including comments, suggestions and Keep. Trust the parent with the placement of those controls (P7). No parent receives API access. Widget frames are disabled in Research. Standalone widgets keep their own listener and require that listener to be reachable.
 
-For private HTTPS, use a separate viewer origin with an **authenticating reverse proxy** in front of the loopback listener.
+For owner-only HTTPS without a Tailscale socket, use a separate viewer origin with an **authenticating reverse proxy** in front of the loopback listener.
 
 ```sh
 loom serve /path/to/quilt --public-origin https://loom.example.org --research-parent https://desk.example.org
 ```
 
-Loom provides neither authentication nor TLS. Restrict access to the quilt owner on every route. Preserve the viewer’s Host, Origin, Sec-Fetch headers and response policies. Proxy the root, including assets and `/api/`, with a timeout longer than the 25-second state poll. Keep widget traffic off the proxy. Both options take a single origin without a path. Only a loopback parent may use HTTP. File launches and native confirmation dialogs run on the server. TeX and Org isolation uses the macOS sandbox where available. Provide process isolation separately on Linux.
+With `--public-origin`, the proxy handles authentication and TLS. Restrict access to the quilt owner on every route. Preserve the viewer’s Host, Origin, Sec-Fetch headers and response policies. Proxy the root, including assets and `/api/`, with a timeout longer than the 25-second state poll. Keep widget traffic off the proxy. Both options take a single origin without a path. Only a loopback parent may use HTTP. File launches and native confirmation dialogs run on the server. TeX and Org isolation uses the macOS sandbox where available. Provide process isolation separately on Linux.
 
 ## Know when the viewer has answered
 
@@ -58,7 +58,7 @@ Ordinary Loom has no Git controls. On a private, single-owner desktop, run the h
 
 Start from a clean clone with a verified common `main` and `origin/main`, with both fetch and push URLs exactly `git@github.com:OWNER/REPO.git`. Review the ignore file before enabling local history. Create the dedicated local branch with `git switch --no-track -c isaac-gpt/quant-checkpoints` and set `git config --local push.default nothing`. Keep that branch local. Never mirror all branches. The checkout is for this worker alone. Staged edits or another branch pause checkpoints.
 
-Run `python -m loom.checkpoints /path/to/quilt OWNER/REPO /private/directory/history.sock` in the Loom environment. Set `LOOM_HISTORY_SOCKET` to that socket for the owner's viewer service. Settings → GitHub appears only on the loopback viewer. Every person with access to that listener can publish. Restrict SSH forwarding to the owner. Do not expose this listener to other users through a tunnel, proxy or shared browser. The public HTTPS origin does not offer this API. A shared viewer needs separate identity and authorization first.
+Run `python -m loom.checkpoints /path/to/quilt OWNER/REPO /private/directory/history.sock` in the Loom environment. Set `LOOM_HISTORY_SOCKET` to that socket for the owner's viewer service. Settings → GitHub appears on the loopback viewer and for the authenticated owner on the private Tailscale socket described below. Every person with access to the loopback listener can publish. Restrict SSH forwarding to the owner. Do not expose this listener to other users through a tunnel, proxy or shared browser. The `--public-origin` option disables this API over HTTPS.
 
 The worker checks approximately every ten seconds. It saves tracked changes and new non-ignored files after one quiet minute or five minutes of continuous work. It excludes local Loom state and common credential files. Check the ignore rules for any additional sensitive files. These commits remain on the desktop. They preserve attribution inside annotation logs and are not an off-machine backup. Inspect recovery points with `git log --first-parent` and read a previous file with `git show COMMIT:path`. No automatic pull or merge runs.
 
@@ -81,6 +81,8 @@ owner = "owner@example.org"
 ```
 
 Omit `parent` to serve the standalone viewer alone over HTTPS. Keep the original `--research-parent` for SSH. Do not pass `--public-origin` alongside this configuration. With a socket at `/private/loom/serve.sock`, the desktop administrator runs `sudo tailscale serve --bg --https=9443 unix:/private/loom/serve.sock`. Use private Serve only. Check the mapping with `tailscale serve status`. The HTTPS listener requires exactly one Tailscale user login from Serve on every request. Tagged devices without a user identity and accounts absent from the table cannot enter. Grant network access to this port separately from your other desktop services. Changes to the allowlist require a Loom restart.
+
+If a proxy sits between Serve and the socket, restrict its listener to Serve and require an allowed login on every route. Forward exactly one `Tailscale-User-Login` from Serve along with the browser’s Origin and Sec-Fetch headers. Keep the proxy and Loom allowlists in sync. Verify both the proxy policy and the Loom profile before inviting a coauthor.
 
 Each login maps to a unique, stable public name. Keep names unchanged and never reassign an old name to someone else. Loom stores the public name with the act in the quilt. The login stays out of the annotation history. Settings → Profile shows the active signature. The owner retains existing settings and tabs. Each coauthor gets their own reading preferences, tabs and current location. Coauthors can comment, reply, propose, accept, edit on acceptance, discard and undo. The owner controls shared settings, desktop applications, GitHub publication and server restarts. The HTTPS viewer runs no widgets. Access through the owner's SSH port still acts as the owner regardless of who forwards it.
 
