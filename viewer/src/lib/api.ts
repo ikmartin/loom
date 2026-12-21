@@ -8,7 +8,7 @@ export type Last = { ok: boolean; seconds: number; message: string; file: string
 export type Doc = { compiling: boolean; pdf: number | null; review: number; gone: 'missing' | 'not-document' | null; last: Last | null };
 
 /** `/api/state`: the quilt, by a key of its own; the run of `loom serve` that answers (`run`), another once loom is started again, and whether this viewer can restart it; each document this viewer or another has open, by its path (`docs`); and the version of the quilt's list of files, that of its markup files, that of its comments, suggestions, tasks and confirmations, that of what the library's answers are read from, and that of the person's own settings; and how often each text file and image it served was saved since (`texts`). */
-export type State = { version: number; quilt: string; run?: string; restartable?: boolean; history?: boolean; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; library?: number; settings?: number; texts?: Record<string, number>; widgets?: Widgets };
+export type State = { version: number; quilt: string; run?: string; restartable?: boolean; history?: boolean; account?: {name: string; owner: boolean}; docs: Record<string, Doc>; files?: number; pages?: number; records?: number; library?: number; settings?: number; texts?: Record<string, number>; widgets?: Widgets };
 
 /** The quilt's HTML files as they run: where they are served (`at`), whether the person lets them on the internet, and, by each load the viewer named, how often a file it loaded was saved and which sites it was kept from. */
 export type Widgets = { at: string; internet: boolean; loads: Record<string, { saved: number; blocked: string[] }> };
@@ -197,6 +197,8 @@ export type Todo = { file: string; line: number; text: string };
 
 /** One thing waiting for the person, as `/api/waiting` lists it: the document it stands in ('' for the library's), its kind and id (a task's own; `record` is its suggestion's), its state, and what it stands on: its head, its source in the last good compile and the span of its words there, its file and lines; null and '' where that is gone, `gone` then saying what it was filed on. A comment carries its quote and words, a suggestion (and a task) its old and new text and why, either its thread of replies (and so a task to answer the person's reply, `asks` a `reply`), a confirmation what changed since it was made and its result's Lean (`lean`), with why Confirm waits (`unready`), a to-do or a confirmation its result's id in `/api/report`, and a to-do its proofs' source. */
 export type Item = {
+	author?: string;
+	decidedBy?: string;
 	kind: 'suggestion' | 'task' | 'comment' | 'confirmation' | 'todo' | 'pdf' | 'work';
 	document: string;
 	id: string;

@@ -63,3 +63,25 @@ Run `python -m loom.checkpoints /path/to/quilt OWNER/REPO /private/directory/his
 The worker checks approximately every ten seconds. It saves tracked changes and new non-ignored files after one quiet minute or five minutes of continuous work. It excludes local Loom state and common credential files. Check the ignore rules for any additional sensitive files. These commits remain on the desktop. They preserve attribution inside annotation logs and are not an off-machine backup. Inspect recovery points with `git log --first-parent` and read a previous file with `git show COMMIT:path`. No automatic pull or merge runs.
 
 **Review changes** checkpoints immediately and compares that fixed snapshot with the last published tree. Inspect the files and diff. **Push to GitHub** publishes one new commit on main. Unreviewed local commits never become its parents. Newer edits wait for the next review. Reviews expire after fifteen minutes and when the worker restarts. A lost acknowledgement is reconciled with GitHub at the next review. A changed remote or truncated annotation log stops publication (P13). Resolve competing histories separately and preserve the local branch before making changes. Restarting the viewer leaves the history worker running.
+
+## Coauthors using private Tailscale HTTPS
+
+Run the same single Loom service as for SSH. Keep the SSH listener private to the owner. Give the service two environment variables, `LOOM_TAILSCALE_AUTHORS` for a trusted TOML file mounted read-only outside the quilt and `LOOM_TAILSCALE_SOCKET` for a dedicated Unix socket in a private, writable directory. The socket and configuration belong to the service account. The settings are read at server startup. Keep the file and socket away from other users, agents and untrusted programs. Never proxy the Tailscale origin directly to the owner’s TCP listener.
+
+For example, with VDesk on port 8443 and Loom on 9443, use the desktop’s actual MagicDNS name and exact Tailscale logins in place of these examples.
+
+```toml
+origin = "https://desktop.example.ts.net:9443"
+parent = "https://desktop.example.ts.net:8443"
+owner = "owner@example.org"
+
+[authors]
+"owner@example.org" = "Owner"
+"coauthor@example.org" = "Coauthor"
+```
+
+Omit `parent` to serve the standalone viewer alone over HTTPS. Keep the original `--research-parent` for SSH. Do not pass `--public-origin` alongside this configuration. With a socket at `/private/loom/serve.sock`, the desktop administrator runs `sudo tailscale serve --bg --https=9443 unix:/private/loom/serve.sock`. Use private Serve only. Check the mapping with `tailscale serve status`. The HTTPS listener requires exactly one Tailscale user login from Serve on every request. Tagged devices without a user identity and accounts absent from the table cannot enter. Grant network access to this port separately from your other desktop services. Changes to the allowlist require a Loom restart.
+
+Each login maps to a unique, stable public name. Keep names unchanged and never reassign an old name to someone else. Loom stores the public name with the act in the quilt. The login stays out of the annotation history. Settings → Profile shows the active signature. The owner retains existing settings and tabs. Each coauthor gets their own reading preferences, tabs and current location. Coauthors can comment, reply, propose, accept, edit on acceptance, discard and undo. The owner controls shared settings, desktop applications, GitHub publication and server restarts. The HTTPS viewer runs no widgets. Access through the owner's SSH port still acts as the owner regardless of who forwards it.
+
+Before sharing a quilt, verify the identity in Profile, the original SSH route, the trusted Research parent, and a denied request from an unlisted account. For a disposable quilt, test one author proposing an edit and the other accepting, then check the two names in the suggestions log and the decision in Review.

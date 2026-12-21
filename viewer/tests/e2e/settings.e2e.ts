@@ -389,3 +389,17 @@ test('GitHub is opt-in and only the reviewed snapshot is sent after a separate c
 	expect(posts.filter((b) => b.action === 'push')).toEqual([{action:'push',token:'one',message:'New result'}]);
 	await expect(push).toHaveCount(0);
 });
+
+test('a coauthor has a fixed signature, personal reading preferences and no shared settings or server controls', async ({page}) => {
+	const server=await stand(page);
+	server.next({account:{name:'Ada',owner:false}});
+	await page.getByRole('button',{name:'Settings'}).click();
+	const dialog = window(page);
+	await expect(dialog).toContainText('Ada');
+	await expect(dialog).toContainText('Coauthor');
+	await expect(dialog.getByRole('textbox')).toHaveCount(0);
+	expect(await dialog.getByRole('navigation').getByRole('button').allTextContents()).toEqual(['Profile','Appearance','Reader']);
+	await expect(dialog.getByRole('button',{name:'Restart server'})).toHaveCount(0);
+	await section(page,'Reader').click();
+	await expect(dialog.getByRole('heading',{name:'Reader'})).toBeVisible();
+});

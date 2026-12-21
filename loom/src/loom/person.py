@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from loom import coauthors
+
 #: Every setting, by its table and key, with its default.
 DEFAULTS: dict[str, dict[str, Any]] = {
     "author": {"name": ""},
@@ -67,7 +69,10 @@ _READ: dict[Path, tuple[tuple[int, int] | None, Read]] = {}
 def path() -> Path:
     """The person's config file, which need not exist."""
     base = os.environ.get("XDG_CONFIG_HOME")
-    return (Path(base) if base else Path.home() / ".config") / "loom" / "config.toml"
+    root = (Path(base) if base else Path.home() / ".config") / "loom"
+    if handle := coauthors.scope():
+        root = root / "authors" / handle
+    return root / "config.toml"
 
 
 def shown() -> str:
@@ -141,7 +146,8 @@ def read() -> Read:
 
 def name() -> str:
     """The person's name, `[author] name`; '' where they have not given one."""
-    return str(read().settings["author"]["name"]).strip()
+    member = coauthors.current.get()
+    return member.name if member else str(read().settings["author"]["name"]).strip()
 
 
 def save(changes: dict[str, dict[str, Any]]) -> Read:

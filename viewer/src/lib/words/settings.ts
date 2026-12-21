@@ -8,6 +8,9 @@ export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number
 export const settings = {
 	/** The window's accessible name and the head of its column. */
 	title: 'Settings',
+	signedIn: 'Loom signs your comments, suggestions and decisions with this name.',
+	owner: 'Owner',
+	coauthor: 'Coauthor',
 	github: {
 		where: 'Local checkpoints are automatic. Only a push sends changes to GitHub.',
 		desktop: 'Desktop history',

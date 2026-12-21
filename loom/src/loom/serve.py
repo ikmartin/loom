@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
+from socketserver import ThreadingUnixStreamServer
 from typing import Any, TypeVar
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -30,6 +31,7 @@ from loom import (
     allow,
     blocks,
     checkpoints,
+    coauthors,
     confirmations,
     documents,
     door,
@@ -408,7 +410,13 @@ class Session:
         """The viewer the person last moved in of those whose pages are there, None before one has said where; and the documents open in any of them, in the order opened."""
         with self._cond:
             now = time.monotonic()
-            there = [v for v in self._viewers.values() if not v.left and now - v.heard < LAPSE]
+            there = [
+                v
+                for key, v in self._viewers.items()
+                if not v.left
+                and now - v.heard < LAPSE
+                and (not coauthors.current.get() or key.partition(":")[0] == coauthors.scope())
+            ]
             last = max((v for v in there if v.place is not None), key=lambda v: v.placed, default=None)
             return last, list(dict.fromkeys(d for v in there for d in v.open))
 
@@ -818,9 +826,15 @@ def listen(
     viewer = viewer.resolve()
     if research_parent is not None:
         research_parent = _origin(research_parent)
+    team = coauthors.configured()
+    secure_parent = _origin(team.parent, public=True) if team and team.parent else None
+    if team:
+        if public_origin:
+            raise ValueError("Use either the private Tailscale socket or a public origin.")
+        public_origin = team.origin
     if public_origin is not None:
         public_origin = _origin(public_origin, public=True)
-        if research_parent == public_origin:
+        if research_parent == public_origin or secure_parent == public_origin:
             raise ValueError("the viewer and its parent need separate origins")
     origins: dict[str, str] = {}
     remote = urlsplit(public_origin).netloc if public_origin else None
@@ -854,10 +868,28 @@ def listen(
 
         def _said(self, answer: Callable[[], None]) -> None:
             """Answer, or say why not where a request about a document names none of the quilt's."""
+            member = None
+            if team is not None:
+                if isinstance(self.server, ThreadingUnixStreamServer):
+                    # Serve rewrites Host to localhost for Unix targets. This socket is bound to exactly one configured HTTPS origin.
+                    logins = self.headers.get_all("Tailscale-User-Login", [])
+                    member = team.members.get(logins[0]) if len(logins) == 1 else None
+                    if member is None:
+                        return self._refuse(HTTPStatus.FORBIDDEN, "unknown-author")
+                    del self.headers["Host"]
+                    self.headers["Host"] = str(remote)
+                else:
+                    if self.headers.get("Host") == remote or self.headers.get_all("Tailscale-User-Login"):
+                        return self._refuse(HTTPStatus.FORBIDDEN, "wrong-listener")
+                    member = team.owner
+            token = coauthors.current.set(member)
             try:
                 answer()
             except Unnamed as no:
                 self._send(no.status, json.dumps({"error": no.code, "message": str(no)}).encode(), "application/json")
+
+            finally:
+                coauthors.current.reset(token)
 
         def _get(self) -> None:
             if self.headers.get("Host") not in origins:
@@ -870,18 +902,24 @@ def listen(
             host = str(self.headers["Host"])
             own = site in ("same-origin", "none") and origin in (None, origins[host])
             framed = self.headers.get("Sec-Fetch-Dest") == "iframe"
-            parent = research_parent if framed and url.path == "/" and many.get("research") == ["1"] else None
+            allowed_parent = secure_parent if team and host == remote else research_parent
+            parent = allowed_parent if framed and url.path == "/" and many.get("research") == ["1"] else None
             followed = self.headers.get("Sec-Fetch-Dest") == "document" and not url.path.startswith("/api/")
             if not own and not followed and not parent:
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain", {"Content-Security-Policy": _NOTHING})
             if url.path == "/api/state":
                 who, since, at = query.get("viewer", "")[:64], query.get("since", ""), query.get("said", "")
+                who = coauthors.viewer(who)
                 if who and site == "same-origin":  # a browser's own word, so no other page has loom compile
                     session.attend(who, many.get("open", []), many.get("shown", []), int(at) if at.isdigit() else 0, many.get("beside", []))  # fmt: skip
                 body = session.state(int(since) if since.isdigit() else None)
-                if history and host != remote:
+                member = coauthors.current.get()
+                if member:
+                    body["account"] = asdict(member)
+                    body["quilt"] = coauthors.tab_key(body["quilt"])
+                if history and (host != remote or (member and member.owner)):
                     body["history"] = True
-                if restart is not None:
+                if restart is not None and not coauthors.scope():
                     body["restartable"] = True
                 if host == remote:
                     body.pop("widgets", None)
@@ -1014,8 +1052,10 @@ def listen(
             ):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             size = int(self.headers.get("Content-Length") or 0)
+            if coauthors.scope() and path not in (*RECORDS, SELECTION, TABS, REVIEW, SETTINGS, "/api/here", BOX, LABEL):
+                return self._refuse(HTTPStatus.FORBIDDEN, "owner-only")
             if path == "/api/history":
-                if not history or self.headers.get("Host") == remote:
+                if not history or (self.headers.get("Host") == remote and not team):
                     return self._refuse(HTTPStatus.NOT_FOUND, "no-history")
                 if not 0 < size <= 4096:
                     return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
@@ -1046,7 +1086,7 @@ def listen(
                         return self._refuse(HTTPStatus.CONFLICT, "busy-or-stale")
                     restart.set()
                 self._send(HTTPStatus.ACCEPTED, b"", "text/plain")
-                self.server.shutdown()
+                server.shutdown()
                 return
             if path.startswith(library.PREFIX + "/"):
                 status, answer = library.post(session, path, asked)
@@ -1063,6 +1103,8 @@ def listen(
                 status, answer = noted(session, path, asked)
                 return self._send(status, json.dumps(answer).encode(), "application/json")
             if path == SETTINGS:
+                if team and ("author" in asked or (coauthors.scope() and set(asked) - {"appearance", "reader"})):
+                    return self._refuse(HTTPStatus.FORBIDDEN, "owner-only")
                 try:
                     return self._send(HTTPStatus.OK, json.dumps(mine(saved(asked))).encode(), "application/json")
                 except (person.Refused, notes.Refused) as no:
@@ -1070,7 +1112,7 @@ def listen(
                     body = json.dumps({"error": code, "message": str(no)}).encode()
                     return self._send(HTTPStatus.CONFLICT, body, "application/json")
             if path == "/api/here":
-                who = str(asked.get("viewer") or "")[:64]
+                who = coauthors.viewer(str(asked.get("viewer") or "")[:64])
                 if asked.get("gone"):
                     session.leave(who)
                     return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
@@ -1088,7 +1130,9 @@ def listen(
                     return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
                 return self._review(session.named(asked.get("document")), edits)
             if path == TABS:
-                if asked.get("quilt") != here.key(session.quilt):  # a page another quilt's server left open
+                if asked.get("quilt") != coauthors.tab_key(
+                    here.key(session.quilt)
+                ):  # a page another quilt's server left open
                     return self._refuse(HTTPStatus.CONFLICT, "another-quilt")
                 if not keep(session.quilt, asked.get("tabs")):
                     return self._refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too-large")
@@ -1190,9 +1234,14 @@ def listen(
         daemon_threads = True
 
         beside: widgets.Listener | None = None
+        trusted: ThreadingUnixStreamServer | None = None
 
         def server_close(self) -> None:
             super().server_close()
+            if self.trusted and team:
+                self.trusted.shutdown()
+                self.trusted.server_close()
+                team.socket.unlink(missing_ok=True)
             if self.beside:  # none yet where the port was busy, which closes this before it is made
                 self.beside.shutdown()
                 self.beside.server_close()
@@ -1210,6 +1259,13 @@ def listen(
     beside = widgets.listen(session.quilt, lambda: [f["path"] for f in session.listing()], session.widgets, server.server_port + 1, viewers)  # fmt: skip
     server.beside = beside
     threading.Thread(target=beside.serve_forever, name="loom-widgets", daemon=True).start()
+    if team:
+        if team.socket.is_socket():
+            team.socket.unlink()
+        server.trusted = ThreadingUnixStreamServer(str(team.socket), Handler)
+        server.trusted.daemon_threads = True
+        team.socket.chmod(0o600)
+        threading.Thread(target=server.trusted.serve_forever, name="loom-tailscale", daemon=True).start()
     return server
 
 
@@ -1335,7 +1391,10 @@ def shown(session: Session, doc: Doc | Note) -> dict[str, Any]:
 def mine(read: person.Read) -> dict[str, Any]:
     """The person's settings as `/api/settings` gives them: where they are kept, each setting, and what of the file loom passed over, each with the table it concerns ('' for the file whole)."""
     problems = [{"table": table, "said": said} for table, said in read.problems]
-    return {"where": person.shown(), "settings": read.settings, "problems": problems}
+    settings = read.settings
+    if member := coauthors.current.get():
+        settings = {**settings, "author": {"name": member.name}}
+    return {"where": person.shown(), "settings": settings, "problems": problems}
 
 
 def shared(session: Session) -> dict[str, Any]:
@@ -1819,7 +1878,9 @@ def placed(doc: Doc, query: dict[str, str]) -> dict[str, Any] | None:
 def kept(quilt: Path) -> Any:
     """What the viewer last kept of its tabs for this quilt (`keep`), as it said it; None before it has."""
     try:
-        return json.loads((fence.cache_dir() / "tabs" / f"{here.key(quilt)}.json").read_text(encoding="utf-8"))
+        return json.loads(
+            (fence.cache_dir() / "tabs" / f"{coauthors.tab_key(here.key(quilt))}.json").read_text(encoding="utf-8")
+        )
     except (OSError, ValueError):
         return None
 
@@ -1829,7 +1890,7 @@ def keep(quilt: Path, tabs: Any) -> bool:
     said = json.dumps(tabs)
     if len(said) > TABS_SIZE:
         return False
-    path = fence.cache_dir() / "tabs" / f"{here.key(quilt)}.json"
+    path = fence.cache_dir() / "tabs" / f"{coauthors.tab_key(here.key(quilt))}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(f".{threading.get_ident()}")
     part.write_text(said, encoding="utf-8")

@@ -99,7 +99,7 @@
 	const file = $derived(words.pdf.file(item.heading ?? '', item.pages ?? 0, item.version ?? ''));
 	/** The variant it carries, whose name opens its kind, drawn in its look. */
 	const variant = $derived(variantOf(item.kind === 'comment' ? 'comment' : 'suggestion', item.kind === 'confirmation' || item.kind === 'todo' ? undefined : item.variant, shared.settings.variants));
-	const said = $derived(item.kind === 'work' ? words.work.kind(item.state, item.done ?? null, uses.length) : item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, called: item.called, client: item.client }));
+	const said = $derived(item.kind === 'work' ? words.work.kind(item.state, item.done ?? null, uses.length) : item.kind === 'pdf' && !item.how ? words.pdf.aside : item.kind === 'pdf' ? words.pdf.kind(item.how ?? '', item.also?.length ?? 0, item.rivals ?? 0) : item.asks ? words.asks[item.asks] : words.kind(item.kind, item.state, item.by ?? '', { redoes: item.redoes, made: item.made, done, name: variant?.name, author: item.author, called: item.called, client: item.client }));
 	/** A comment's or a suggestion's first word, drawn as the page draws it: its variant's name in its look, else its kind's in the plain look. */
 	const chip = $derived(item.kind === 'comment' || item.kind === 'suggestion' ? { name: said.split(' · ')[0], look: variant ?? PLAIN[item.kind] } : null);
 </script>
@@ -127,7 +127,7 @@
 			{#if moved}
 				<span class="said" role="status">{moved}</span>
 			{:else if done}
-				{#if doneSaid}<span class="said">{doneSaid}</span>{/if}
+				{#if doneSaid}<span class="said">{item.decidedBy ? words.decision(doneSaid, item.decidedBy) : doneSaid}</span>{/if}
 				{#if back && !(open && confirming)}{@render undo(back)}{/if}
 				{#each back && !(open && confirming) ? trail : [] as t (t)}<span class="slot" aria-hidden="true">{words.acts[t]}</span>{/each}
 			{:else}
@@ -145,7 +145,7 @@
 				<Tex said tex={item.body || item.quote || ''} /><br />
 				<span class="label">{words.closed(closing.called, closing.client)}</span> <Tex said tex={closing.body} />
 			{:else if last}
-				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client)}</span> <Tex said tex={last.body} />
+				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client, last.name)}</span> <Tex said tex={last.body} />
 			{:else if edit}
 				<Tex html={changed(alone(item.old ?? ''), alone(item.edited ?? item.new ?? ''), names, 4, 80)} />
 				{#if item.edited != null}<br /><span class="label">{words.proposed}</span> <Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />{/if}

@@ -48,8 +48,10 @@
 	const TABLES: Record<Section, string> = { github: '', profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', widgets: 'library', notes: 'notes', documents: 'tex viewer', agents: 'agents', variants: 'variants' };
 
 	let shown = $state<Section>(last);
-	const sections = $derived(QUILT_SECTIONS.filter((s) => s !== 'github' || now?.history));
-	$effect(() => { if (shown === 'github' && !now?.history) shown = 'profile'; });
+	const guest = $derived(now?.account?.owner === false);
+	const personal = $derived(SECTIONS.filter((s) => !guest || s === 'profile' || s === 'reader' || s === 'appearance'));
+	const sections = $derived(guest ? [] : QUILT_SECTIONS.filter((s) => s !== 'github' || now?.history));
+	$effect(() => { if (![...personal, ...sections].includes(shown)) shown = 'profile'; });
 	const quilt = $derived((QUILT_SECTIONS as readonly Section[]).includes(shown));
 	// Notes and Web connections hold a quilt setting beside the person's own, so each says the quilt file's problems with its table too
 	const problems = $derived([...(quilt ? shared.problems : mine.problems).filter((p) => !p.table || TABLES[shown].split(' ').includes(p.table)), ...(shown === 'notes' || shown === 'widgets' ? shared.problems.filter((p) => p.table === shown) : [])]);
@@ -106,15 +108,17 @@
 	<nav aria-label={words.title} inert={restarting}>
 		<h2>{words.title}</h2>
 		<div class="group" use:hovercard={{ text: words.loomHint, place, delay: QUICK }}>{words.loom}</div>
-		{#each SECTIONS as s (s)}{@render section(s)}{/each}
+		{#each personal as s (s)}{@render section(s)}{/each}
+		{#if sections.length}
 		<div class="group" use:hovercard={{ text: words.quiltHint, place, delay: QUICK }}>{words.quilt}</div>
 		{#each sections as s (s)}{@render section(s)}{/each}
+		{/if}
 	</nav>
 	<section class="main" aria-label={words.sections[shown].name}>
 		<header>
 			<div>
 				<h2>{words.sections[shown].name}</h2>
-				<p class="where">{shown === 'github' ? words.github.where : quilt ? words.whereQuilt(shared.where) : words.where(mine.where || '~/.config/loom/config.toml')}</p>
+				<p class="where">{shown === 'profile' && now?.account ? words.signedIn : shown === 'github' ? words.github.where : quilt ? words.whereQuilt(shared.where) : words.where(mine.where || '~/.config/loom/config.toml')}</p>
 			</div>
 			<button class="icon-button" disabled={restarting} aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={close}><Icon name="close" /></button>
 		</header>
@@ -124,7 +128,12 @@
 			{#if problems.length}
 				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
-			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'widgets'}<Web />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents {listing} />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
+			{#if shown === 'profile' && now?.account}
+				<div class="card identity">
+					<strong>{now.account.name}</strong>
+					<span>{now.account.owner ? words.owner : words.coauthor}</span>
+				</div>
+			{:else if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'widgets'}<Web />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents {listing} />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
 			{/if}
 		</div>
 		{#if restarting || (now?.restartable && now.run)}
@@ -254,6 +263,20 @@
 		flex: 1;
 		overflow-y: auto;
 		padding: 4px 28px 28px;
+	}
+	.identity {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 16px;
+		font-size: 14px;
+	}
+	.identity span {
+		color: var(--ink-soft);
+		background: var(--leaf);
+		padding: 4px 10px;
+		border-radius: 10px;
+		font-size: 12px;
 	}
 	footer {
 		display: flex;
