@@ -269,7 +269,7 @@ test('an agent’s revision names the suggestion it revises, on its card and in 
 	await expect(card.locator('.revised')).toContainText('Say which.');
 	await expect(card.locator('.revised').getByRole('list', { name: 'replies' })).toContainText('Name the field.');
 	await expect(card.locator('.revised').getByRole('textbox')).toHaveCount(0);
-	await expect(card.locator('.actions button')).toHaveText(['Preview', 'Reply', 'Discard', 'Keep']); // it is kept or discarded as any other
+	await expect(card.locator('.actions button')).toHaveText(['Preview', 'Edit', 'Reply', 'Discard', 'Keep']); // it is kept or discarded as any other
 	await page.keyboard.press('Escape');
 	await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
 	const row = page.locator('.item[data-id="s-bbbbbbbb"]');
