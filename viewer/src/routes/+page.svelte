@@ -104,10 +104,14 @@
 		const quilt = kept;
 		listFiles()
 			.then((l) => {
+				if (ui.parent) l.files = l.files.filter((f) => f.opens !== 'widget');
 				listing = l;
 				shared.denied = null;
 				if (settled === quilt) ui.began(l.files);
-				else ui.settle(l.files, l.open_on, new URLSearchParams(location.search));
+				else {
+					ui.settle(l.files, l.open_on, new URLSearchParams(location.search));
+					if (ui.parent) window.parent.postMessage({ type: 'loom.ready', version: 1, opened: !!ui.tab }, ui.parent);
+				}
 				settled = quilt;
 			})
 			.catch(() => (asked = ''));

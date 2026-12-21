@@ -25,6 +25,7 @@ export default defineConfig({
 		{
 			command: `uv run --locked --project ../loom python tests/e2e/served.py ${SERVED}`,
 			url: `http://127.0.0.1:${SERVED}/`,
+			env: { TEST_RESEARCH_PARENT: `http://127.0.0.1:${port}` },
 			reuseExistingServer: false,
 			// so it removes its scratch folder
 			gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }

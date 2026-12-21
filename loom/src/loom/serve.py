@@ -782,21 +782,44 @@ class Session:
         return []
 
 
+def _origin(value: str, *, public: bool = False) -> str:
+    """One browser origin safe to put in a policy and a page. HTTP is for a local parent alone."""
+    match = re.fullmatch(r"(https?)://([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::([1-9][0-9]{0,4}))?", value)
+    if match:
+        scheme, name, port = match.groups()
+        if (scheme == "https" or (not public and name in ("localhost", "127.0.0.1"))) and int(port or 0) <= 65535:
+            default = "443" if scheme == "https" else "80"
+            return f"{scheme}://{name}" + (f":{port}" if port and port != default else "")
+    raise ValueError("expected one HTTPS origin without a path" + ("" if public else " or a loopback HTTP origin"))
+
+
 def listen(
     session: Session,
     viewer: Path,
     port: int,
     host: str = "127.0.0.1",
     launch: Callable[[list[str]], None] = files.launch,
+    *,
+    research_parent: str | None = None,
+    public_origin: str | None = None,
 ) -> ThreadingHTTPServer:
     """An HTTP server for `session` and the built viewer in `viewer`, bound to `host` and `port` (0 for any free one), not yet serving; `launch` starts the command that opens a file outside loom (`files.open_command`).
 
     It answers only requests addressed to itself by name, so a web page that rebinds a name of its own to this machine reads nothing, and none a browser marks as another page's (`Sec-Fetch-Site`), another site's or a widget's, but for a person following a link to the viewer; and it takes a POST only where the browser says it came from its own page (`Origin`, and `Sec-Fetch-Site: same-origin`, which a browser sets itself and no page's script can), so another site cannot open a file or write, and a command that does not forge both headers, as none of loom's does, files nothing as the person and neither keeps nor undoes.
 
+    Only the initial viewer request for /?research=1 in an iframe may come from another site, with the page's policy requiring `research_parent` for every ancestor. A private HTTPS proxy for `public_origin` must authenticate the person and preserve Host. Neither option grants an API origin to the parent.
+
     The quilt's HTML files run at a second listener (`loom.widgets`), which starts and closes with this server and is the one origin the viewer's policy lets it frame.
     """
     viewer = viewer.resolve()
-    hosts: set[str] = set()  # the server's own names, with the port it is bound to
+    if research_parent is not None:
+        research_parent = _origin(research_parent)
+    if public_origin is not None:
+        public_origin = _origin(public_origin, public=True)
+        if research_parent == public_origin:
+            raise ValueError("the viewer and its parent need separate origins")
+    origins: dict[str, str] = {}
+    remote = urlsplit(public_origin).netloc if public_origin else None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -820,24 +843,29 @@ def listen(
                 self._send(no.status, json.dumps({"error": no.code, "message": str(no)}).encode(), "application/json")
 
         def _get(self) -> None:
-            if self.headers.get("Host") not in hosts:
+            if self.headers.get("Host") not in origins:
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
             url = urlsplit(self.path)
             many = parse_qs(url.query)
             query = {k: v[0] for k, v in many.items()}
             # the person's own tab, or a command, which sends neither header; never another site's page
             origin, site = self.headers.get("Origin"), self.headers.get("Sec-Fetch-Site", "none")
-            own = site in ("same-origin", "none") and origin in (None, *(f"http://{h}" for h in hosts))
-            followed = self.headers.get("Sec-Fetch-Dest") == "document" and not url.path.startswith("/api/")
-            if not own and not followed:
-                return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain", {"Content-Security-Policy": _NOTHING})
             host = str(self.headers["Host"])
+            own = site in ("same-origin", "none") and origin in (None, origins[host])
+            framed = self.headers.get("Sec-Fetch-Dest") == "iframe"
+            parent = research_parent if framed and url.path == "/" and many.get("research") == ["1"] else None
+            followed = self.headers.get("Sec-Fetch-Dest") == "document" and not url.path.startswith("/api/")
+            if not own and not followed and not parent:
+                return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain", {"Content-Security-Policy": _NOTHING})
             if url.path == "/api/state":
                 who, since, at = query.get("viewer", "")[:64], query.get("since", ""), query.get("said", "")
                 if who and site == "same-origin":  # a browser's own word, so no other page has loom compile
                     session.attend(who, many.get("open", []), many.get("shown", []), int(at) if at.isdigit() else 0, many.get("beside", []))  # fmt: skip
                 body = session.state(int(since) if since.isdigit() else None)
-                body["widgets"]["at"] = beside.under(host).removesuffix("/")
+                if host == remote:
+                    body.pop("widgets", None)
+                else:
+                    body["widgets"]["at"] = beside.under(host).removesuffix("/")
                 session.heard(who)
                 return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
             if url.path in ("/api/pdf", "/api/report"):
@@ -905,7 +933,7 @@ def listen(
             if url.path == "/api/here":
                 body = looking(session, crop=query.get("crop") == "1")
                 return self._send(HTTPStatus.OK, json.dumps(body).encode(), "application/json")
-            if url.path == WIDGET:
+            if url.path == WIDGET and host != remote:
                 rel, state = query.get("path", ""), query.get("state", "")
                 if {f["path"]: f["opens"] for f in session.listing()}.get(rel) != "widget":
                     return self._send(HTTPStatus.NOT_FOUND, b"no such file in the quilt", "text/plain")
@@ -916,7 +944,7 @@ def listen(
                 return self._send(*library.get(session, url.path, query))
             if url.path.startswith("/api/"):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
-            policy = _policy(viewer)
+            policy = _policy(viewer, parent)
             if policy is None:
                 return self._send(
                     HTTPStatus.OK, _UNBUILT.encode(), "text/html; charset=utf-8", {"Content-Security-Policy": _NOTHING}
@@ -925,17 +953,18 @@ def listen(
             if not file.is_file() or not file.is_relative_to(viewer):
                 file = viewer / "index.html"
             kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-            served = (
-                dressed(file.read_bytes(), beside.under(host)) if file == viewer / "index.html" else file.read_bytes()
-            )
-            self._send(
-                HTTPStatus.OK, served, kind, {"Content-Security-Policy": f"{policy}; frame-src {beside.under(host)}"}
-            )
+            frames = "'none'" if parent or host == remote else beside.under(host)
+            served = file.read_bytes()
+            if file == viewer / "index.html":
+                served = dressed(served, frames)
+                if parent:
+                    served = served.replace(b"<html", f'<html data-loom-parent="{parent}"'.encode(), 1)
+            self._send(HTTPStatus.OK, served, kind, {"Content-Security-Policy": f"{policy}; frame-src {frames}"})
 
         def _post(self) -> None:
             if (
-                self.headers.get("Host") not in hosts
-                or self.headers.get("Origin") not in {f"http://{h}" for h in hosts}
+                self.headers.get("Host") not in origins
+                or self.headers.get("Origin") != origins[self.headers["Host"]]
                 or self.headers.get("Sec-Fetch-Site") != "same-origin"
             ):
                 return self._send(HTTPStatus.FORBIDDEN, b"", "text/plain")
@@ -1042,6 +1071,8 @@ def listen(
             """What the quilt's files answer: their list, a PDF or an image, a source."""
             if path == "/api/files":
                 listing = session.listing(found := files.walk(session.quilt))
+                if self.headers["Host"] == remote:
+                    listing = [f for f in listing if f["opens"] != "widget"]
                 paths = [f["path"] for f in listing]
                 folders = files.bare(found, paths)
                 denied = quiltfile.marks(session.quilt, paths, [d["path"] for d in folders])
@@ -1126,7 +1157,14 @@ def listen(
                 self.beside.server_close()
 
     server = Server((host, port), Handler)
-    hosts.update(f"{name}:{server.server_port}" for name in ("127.0.0.1", "localhost", "[::1]"))
+    for name in ("127.0.0.1", "localhost", "[::1]"):
+        address = f"{name}:{server.server_port}"
+        origins[address] = f"http://{address}"
+    if research_parent in origins.values() or remote in origins:
+        server.server_close()
+        raise ValueError("the viewer, proxy and parent need separate addresses")
+    if remote and public_origin:
+        origins[remote] = public_origin
     viewers = [f"http://{name}:{server.server_port}" for name in ("127.0.0.1", "localhost")]
     beside = widgets.listen(session.quilt, lambda: [f["path"] for f in session.listing()], session.widgets, server.server_port + 1, viewers)  # fmt: skip
     server.beside = beside
@@ -1134,16 +1172,17 @@ def listen(
     return server
 
 
-def _policy(viewer: Path) -> str | None:
+def _policy(viewer: Path, parent: str | None = None) -> str | None:
     """The content policy every file of the built viewer is served with, read from its `index.html` at each request, so a rebuild takes effect on a reload; None where the build holds none.
 
-    SvelteKit wrote it there with its bootstrap's hash; `frame-ancestors 'none'`, which a page's own policy cannot carry, is added, so no other page frames the viewer to steer its clicks. A build without one, or without an `index.html`, is no build: the caller answers with the page that says to build it, never a blank one.
+    SvelteKit wrote it there with its bootstrap's hash; `frame-ancestors 'none'`, which a page's own policy cannot carry, is added, except for the Research page, which only the configured parent may frame. A build without one, or without an `index.html`, is no build: the caller answers with the page that says to build it, never a blank one.
     """
     try:
         found = _POLICY.search((viewer / "index.html").read_text(encoding="utf-8"))
     except OSError:
         return None
-    return html.unescape(found[1]) + "; frame-ancestors 'none'" if found else None
+    ancestors = parent or "'none'"
+    return html.unescape(found[1]) + f"; frame-ancestors {ancestors}" if found else None
 
 
 def unbuilt(viewer: Path) -> str | None:

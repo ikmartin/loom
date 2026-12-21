@@ -55,6 +55,8 @@ for marker in AGENT_MARKERS:  # the tests may be run by an agent; this loom serv
     os.environ.pop(marker, None)
 
 sys.argv = ["loom", "serve", str(quilt), "--port", sys.argv[1], "--viewer", str(viewer)]
+if parent := os.environ.get("TEST_RESEARCH_PARENT"):
+    sys.argv.extend(["--research-parent", parent])
 try:
     main()
 finally:

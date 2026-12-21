@@ -109,9 +109,11 @@ function trees(): Record<string, Record<string, boolean>> {
 }
 
 class Ui {
+	/** Set by the viewer server only on a Research frame. Its tabs and column stay with that frame. */
+	readonly parent = globalThis.document?.documentElement.dataset.loomParent;
 	view = $state<View>('docs');
 	/** The column's fold as the person last set it; null before they have, when it follows the window (`narrow`). */
-	#chosen = $state<string | null>(kept(COLUMN));
+	#chosen = $state<string | null>(this.parent ? 'folded' : kept(COLUMN));
 	/** Whether the window is too narrow for the column open, which would leave the pages under `PAGES` pixels. */
 	narrow = $state(typeof window !== 'undefined' && narrowAt(window.innerWidth));
 	get folded(): boolean {
@@ -261,6 +263,15 @@ class Ui {
 
 	/** Read the tabs kept for `quilt`, the one `loom serve` serves now, in place of those on screen: those this browser tab had there, as after a reload, else those of the one last used; another is served once it was started again on the same port. `run` is that server's, and `placed` says the page's address names a place, which wins over the file the quilt opens on. */
 	async load(quilt: string, get: typeof fetch = fetch, run = '', placed = false): Promise<void> {
+		if (this.parent) {
+			if (quilt !== this.#quilt) {
+				this.panes = [{ tabs: [], shown: -1 }];
+				this.at = 0;
+				this.goal = null;
+				this.#quilt = quilt;
+			}
+			return;
+		}
 		if (quilt === this.#quilt) return void arrives(run);
 		const res = await get('/api/tabs', { cache: 'no-store' });
 		if (!res.ok) throw new Error(`loom serve answered ${res.status}`);
@@ -288,6 +299,7 @@ class Ui {
 			for (const t of p.tabs) t.document = opens.get(t.path) === 'document';
 		}
 		this.#drop();
+		this.missing = null;
 		const documents = files.filter((f) => f.opens === 'document');
 		this.unopened = landing?.why ? landing : null;
 		const front = landing && !landing.why && files.find((f) => f.path === landing.path);
@@ -449,7 +461,7 @@ class Ui {
 	#owed = false;
 	#told = '';
 	keepTabs(leaving = false): void {
-		if (!this.#quilt) return;
+		if (this.parent || !this.#quilt) return;
 		const body = { quilt: this.#quilt, tabs: $state.snapshot({ panes: this.panes, at: this.at, split: this.split }) };
 		const said = JSON.stringify(body);
 		try {
@@ -470,7 +482,7 @@ class Ui {
 
 	fold(folded: boolean): void {
 		this.#chosen = folded ? 'folded' : 'open';
-		keep(COLUMN, this.#chosen);
+		if (!this.parent) keep(COLUMN, this.#chosen);
 	}
 
 	/** Zoom the tab shown to `z`, which new tabs open at too; a tab still following the setting keeps the zoom it had. */

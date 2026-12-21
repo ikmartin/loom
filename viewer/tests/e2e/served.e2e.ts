@@ -88,3 +88,36 @@ test('a setting made in Settings is written by loom serve into the person’s fi
 	await expect.poll(kept).toEqual(['', 'auto']);
 	expect(refused).toEqual([]);
 });
+
+test('only Research can be framed by its configured host, with its own tabs and a ready message', async ({ page }) => {
+	const tabs: string[] = [];
+	page.on('request', (r) => {
+		if (r.url() === served + '/api/tabs') tabs.push(r.method());
+	});
+	// Use the preview server's actual origin as the host, without starting another viewer.
+	await page.goto('/_app/version.json');
+	await page.setContent(`
+		<script>onmessage = e => {
+			if (e.origin === '${served}' && e.source === frames[0]) document.title = JSON.stringify(e.data)
+		}</script>
+		<iframe width="900" height="600" src="${served}/?research=1&document=notes%2Fa.md"></iframe>`);
+	const research = page.frameLocator('iframe');
+	await expect(research.locator('.rendered mjx-container svg')).toBeAttached();
+	await expect(research.getByRole('tab')).toHaveCount(1);
+	await expect(research.locator('.column.folded')).toBeVisible();
+	await expect(page).toHaveTitle(JSON.stringify({ type: 'loom.ready', version: 1, opened: true }));
+	await page.locator('iframe').evaluate((el, url) => el.setAttribute('src', url), served + '/?research=1&document=missing.tex');
+	await expect(page).toHaveTitle(JSON.stringify({ type: 'loom.ready', version: 1, opened: false }));
+	await expect(research.getByRole('alert')).toContainText('missing.tex');
+	expect(tabs).toEqual([]);
+	const refused = refusals(page);
+	await page.locator('iframe').evaluate((el, url) => el.setAttribute('src', url), served + '/');
+	await expect.poll(() => refused.join('\n')).toContain("frame-ancestors 'none'");
+});
+
+test('a different parent cannot frame even the Research address', async ({ page }) => {
+	const refused = refusals(page);
+	await page.setContent(`<iframe src="${served}/?research=1&document=plan.pdf"></iframe>`);
+	await expect.poll(() => refused.join('\n')).toContain('frame-ancestors http://127.0.0.1:');
+	expect(page.frames()[1]?.url()).not.toContain(served);
+});

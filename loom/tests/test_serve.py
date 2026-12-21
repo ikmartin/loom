@@ -712,7 +712,7 @@ def test_run_in_a_folder_of_the_quilt_serve_reads_the_file_it_opens_on_from_the_
         (tmp_path / rel).write_text("<h1>Home</h1>", encoding="utf-8")
     said: list[Any] = []
 
-    def asked(session: Session, *rest: Any) -> Any:
+    def asked(session: Session, *rest: Any, **kwargs: Any) -> Any:
         server = listen(session, tmp_path, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         said.append(json.loads(_get(server.server_address[1], "/api/files")[2]))
@@ -793,3 +793,83 @@ def test_the_macros_of_a_document_are_its_own_with_the_quilt_s(tmp_path: Path, s
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "null",
+        "http://desk.example",
+        "https://*.example",
+        "https://desk.example/path",
+        "https://desk.example; script-src *",
+        "https://user@desk.example",
+        "http://localhost:70000",
+        "https://desk.example\r\nBad: header",
+    ],
+)
+def test_research_requires_one_exact_origin(tmp_path: Path, origin: str) -> None:
+    result = CliRunner().invoke(main, ["serve", str(tmp_path), "--research-parent", origin])
+    assert result.exit_code == 2 and "Invalid value" in result.output
+
+
+def test_only_research_can_be_framed_and_only_the_viewer_posts(tmp_path: Path) -> None:
+    viewer = tmp_path / "viewer"
+    viewer.mkdir()
+    (viewer / "index.html").write_text(
+        """<html><head><meta http-equiv="content-security-policy" content="default-src 'none'"></head></html>"""
+    )
+    (tmp_path / "home.html").write_text("<h1>Home</h1>")
+    parent, public = "https://desk.example", "https://loom.example:8443"
+    host = "loom.example:8443"
+    server = listen(Session(tmp_path), viewer, 0, research_parent=parent, public_origin=public)
+    port = server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def frame(path: str, name: str = host) -> tuple[int, str, bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", path, headers={"Host": name, "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-site"})
+        res = conn.getresponse()
+        out = res.status, res.getheader("Content-Security-Policy") or "", res.read()
+        conn.close()
+        return out
+
+    try:
+        status, policy, html = frame("/?research=1&document=main.tex")
+        assert status == 200 and policy.endswith(f"frame-ancestors {parent}; frame-src 'none'")
+        assert b'data-loom-parent="https://desk.example"' in html
+        for path in (
+            "/",
+            "/?document=main.tex",
+            "/index.html?research=1",
+            "/api/state?research=1",
+            "/?research=1&research=0",
+        ):
+            assert frame(path)[0] == 403
+        assert frame("/?research=1", "other.example")[0] == 403
+        assert "frame-ancestors 'none'" in _get(port, "/", host)[1]["Content-Security-Policy"]
+        assert "widgets" not in json.loads(_get(port, "/api/state", host)[2])
+        assert "widgets" in json.loads(_get(port, "/api/state")[2])
+        assert b"home.html" not in _get(port, "/api/files", host)[2]
+        assert b"home.html" in _get(port, "/api/files")[2]
+        assert _get(port, "/api/widget?path=home.html")[0] == 200
+        assert _get(port, "/api/widget?path=home.html", host)[0] == 404
+        assert _post(port, "/api/tabs", b"{}", parent, host)[0] == 403
+        assert _post(port, "/api/tabs", b"{}", public, host, "same-site")[0] == 403
+        key = json.loads(_get(port, "/api/state", host)[2])["quilt"]
+        saved = json.dumps({"quilt": key, "tabs": {"panes": []}}).encode()
+        assert _post(port, "/api/tabs", saved, public, host)[0] == 204
+        assert _post(port, "/api/tabs", b"{}", public)[0] == 403
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("public", "parent"),
+    [("http://loom.example", None), ("https://desk.example:443", "https://desk.example")],
+)
+def test_a_proxy_requires_https_and_an_origin_of_its_own(tmp_path: Path, public: str, parent: str | None) -> None:
+    with pytest.raises(ValueError):
+        listen(Session(tmp_path), tmp_path, 0, public_origin=public, research_parent=parent)
