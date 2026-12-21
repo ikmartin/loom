@@ -51,3 +51,15 @@ window.addEventListener('message', (event) => {
 ```
 
 The message precedes any wait for compilation or label resolution. The viewer shows compile and navigation errors. No document text, selections, evaluation data or commands cross this channel. The host owns the return position, a timeout and retry if Loom is unavailable. Loom starts independently of the host.
+
+## Optional owner-only desktop history
+
+Ordinary Loom has no Git controls. On a private, single-owner desktop, run the history worker as a separate service. The worker needs a dedicated Git checkout rooted at the quilt, a writable Git directory, the quilt's lock under `.loom/local`, a Git identity and a private socket directory. Give only that worker a repository-specific SSH key. Keep the viewer and the programs it launches outside the key's filesystem. The viewer needs access to the socket and can mount the Git directory read-only.
+
+Start from a clean clone with a verified common `main` and `origin/main`, with both fetch and push URLs exactly `git@github.com:OWNER/REPO.git`. Review the ignore file before enabling local history. Create the dedicated local branch with `git switch --no-track -c isaac-gpt/quant-checkpoints` and set `git config --local push.default nothing`. Keep that branch local. Never mirror all branches. The checkout is for this worker alone. Staged edits or another branch pause checkpoints.
+
+Run `python -m loom.checkpoints /path/to/quilt OWNER/REPO /private/directory/history.sock` in the Loom environment. Set `LOOM_HISTORY_SOCKET` to that socket for the owner's viewer service. Settings → GitHub appears only on the loopback viewer. Every person with access to that listener can publish. Restrict SSH forwarding to the owner. Do not expose this listener to other users through a tunnel, proxy or shared browser. The public HTTPS origin does not offer this API. A shared viewer needs separate identity and authorization first.
+
+The worker checks approximately every ten seconds. It saves tracked changes and new non-ignored files after one quiet minute or five minutes of continuous work. It excludes local Loom state and common credential files. Check the ignore rules for any additional sensitive files. These commits remain on the desktop. They preserve attribution inside annotation logs and are not an off-machine backup. Inspect recovery points with `git log --first-parent` and read a previous file with `git show COMMIT:path`. No automatic pull or merge runs.
+
+**Review changes** checkpoints immediately and compares that fixed snapshot with the last published tree. Inspect the files and diff. **Push to GitHub** publishes one new commit on main. Unreviewed local commits never become its parents. Newer edits wait for the next review. Reviews expire after fifteen minutes and when the worker restarts. A lost acknowledgement is reconciled with GitHub at the next review. A changed remote or truncated annotation log stops publication (P13). Resolve competing histories separately and preserve the local branch before making changes. Restarting the viewer leaves the history worker running.

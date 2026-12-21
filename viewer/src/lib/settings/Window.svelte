@@ -19,6 +19,7 @@
 	import Appearance from './Appearance.svelte';
 	import Documents from './Documents.svelte';
 	import Files from './Files.svelte';
+	import GitHub from './GitHub.svelte';
 	import Library from './Library.svelte';
 	import Notes from './Notes.svelte';
 	import Profile from './Profile.svelte';
@@ -30,6 +31,7 @@
 
 	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book, books on a shelf, a note with its lines; a page, v0.1's agent, and a highlighted line. */
 	const ICONS: Record<Section, string> = {
+		github: 'M6 8v8m3 2a3 3 0 1 1-6 0a3 3 0 1 1 6 0M9 5a3 3 0 1 1-6 0a3 3 0 1 1 6 0M21 5a3 3 0 1 1-6 0a3 3 0 1 1 6 0M18 8c0 7-12 2-12 7',
 		profile: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21a8 8 0 0 1 16 0',
 		appearance: 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
 		files: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
@@ -43,9 +45,11 @@
 	};
 
 	/** The tables of the file each section shows, whose problems it says. */
-	const TABLES: Record<Section, string> = { profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', widgets: 'library', notes: 'notes', documents: 'tex viewer', agents: 'agents', variants: 'variants' };
+	const TABLES: Record<Section, string> = { github: '', profile: 'author', appearance: 'appearance', files: 'files', reader: 'reader', library: 'library', widgets: 'library', notes: 'notes', documents: 'tex viewer', agents: 'agents', variants: 'variants' };
 
 	let shown = $state<Section>(last);
+	const sections = $derived(QUILT_SECTIONS.filter((s) => s !== 'github' || now?.history));
+	$effect(() => { if (shown === 'github' && !now?.history) shown = 'profile'; });
 	const quilt = $derived((QUILT_SECTIONS as readonly Section[]).includes(shown));
 	// Notes and Web connections hold a quilt setting beside the person's own, so each says the quilt file's problems with its table too
 	const problems = $derived([...(quilt ? shared.problems : mine.problems).filter((p) => !p.table || TABLES[shown].split(' ').includes(p.table)), ...(shown === 'notes' || shown === 'widgets' ? shared.problems.filter((p) => p.table === shown) : [])]);
@@ -104,22 +108,24 @@
 		<div class="group" use:hovercard={{ text: words.loomHint, place, delay: QUICK }}>{words.loom}</div>
 		{#each SECTIONS as s (s)}{@render section(s)}{/each}
 		<div class="group" use:hovercard={{ text: words.quiltHint, place, delay: QUICK }}>{words.quilt}</div>
-		{#each QUILT_SECTIONS as s (s)}{@render section(s)}{/each}
+		{#each sections as s (s)}{@render section(s)}{/each}
 	</nav>
 	<section class="main" aria-label={words.sections[shown].name}>
 		<header>
 			<div>
 				<h2>{words.sections[shown].name}</h2>
-				<p class="where">{quilt ? words.whereQuilt(shared.where) : words.where(mine.where || '~/.config/loom/config.toml')}</p>
+				<p class="where">{shown === 'github' ? words.github.where : quilt ? words.whereQuilt(shared.where) : words.where(mine.where || '~/.config/loom/config.toml')}</p>
 			</div>
 			<button class="icon-button" disabled={restarting} aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={close}><Icon name="close" /></button>
 		</header>
 		<div class="body" inert={restarting}>
+			{#if shown === 'github' && now?.history}<GitHub />{:else}
 			{#if refused}<p class="note refused" role="alert">{refused}</p>{/if}
 			{#if problems.length}
 				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
 			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'widgets'}<Web />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents {listing} />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
+			{/if}
 		</div>
 		{#if restarting || (now?.restartable && now.run)}
 			<footer>

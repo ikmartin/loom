@@ -352,3 +352,40 @@ test('Settings offers restart when served by the CLI, asks first, and reloads on
 	await expect(window(page)).toBeHidden();
 	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
 });
+
+test('GitHub is opt-in and only the reviewed snapshot is sent after a separate click', async ({ page }) => {
+	const server = await stand(page, 720);
+	const posts: Record<string, string>[] = [];
+	let pushed = false;
+	await page.route('**/api/history', (route) => {
+		const body = route.request().postDataJSON();
+		posts.push(body);
+		if (body.action === 'review') return route.fulfill({json: {source: 'abcdef123', token: 'one', files: [{path:'paper.tex', added:'1', removed:'0'}], diff:'+A result', ahead: 2}});
+		if (body.action === 'push') {
+			pushed = true;
+			return route.fulfill({json:{commit:'123456789abc'}});
+		}
+		return route.fulfill({json:{project:'author/quilt', checkpoint: '1800000000', published: '1800000000', ahead:!pushed}});
+	});
+	await page.getByRole('button', { name: 'Show the column' }).click();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const dialog = window(page);
+	await expect(section(page, 'GitHub')).toHaveCount(0);
+	server.next({ history:true });
+	await section(page, 'GitHub').click();
+	await expect(dialog).toContainText('author/quilt');
+	const push = dialog.getByRole('button',{name:'Push to GitHub'});
+	await expect(push).toHaveCount(0);
+	await dialog.getByRole('button',{name:'Review changes'}).click();
+	await expect(dialog).toContainText('paper.tex');
+	await dialog.getByText('View diff').click();
+	await expect(dialog).toContainText('+A result');
+	await dialog.getByRole('button',{name:'Cancel'}).click();
+	expect(posts.some((b) => b.action === 'push')).toBe(false);
+	await dialog.getByRole('button',{name:'Review changes'}).click();
+	await dialog.getByLabel('Commit message').fill('New result');
+	await push.click();
+	await expect(dialog).toContainText('123456789');
+	expect(posts.filter((b) => b.action === 'push')).toEqual([{action:'push',token:'one',message:'New result'}]);
+	await expect(push).toHaveCount(0);
+});

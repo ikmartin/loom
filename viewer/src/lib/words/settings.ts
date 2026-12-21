@@ -2,12 +2,40 @@
 
 /** Settings' sections, in the order the window lists them: the person's own, then the quilt's. */
 export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library', 'widgets', 'notes'] as const;
-export const QUILT_SECTIONS = ['documents', 'agents', 'variants'] as const;
+export const QUILT_SECTIONS = ['documents', 'agents', 'variants', 'github'] as const;
 export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number];
 
 export const settings = {
 	/** The window's accessible name and the head of its column. */
 	title: 'Settings',
+	github: {
+		where: 'Local checkpoints are automatic. Only a push sends changes to GitHub.',
+		desktop: 'Desktop history',
+		published: 'Last published commit',
+		timing: 'Loom saves a checkpoint after a minute without edits, or every five minutes while you work.',
+		branch: 'main',
+		waiting: 'Checking desktop history…',
+		saving: 'Preparing a snapshot…',
+		pushing: 'Pushing to GitHub…',
+		updated: 'No changes since the last published commit.',
+		dirty: 'Changes waiting for a checkpoint',
+		ready: 'Changes ready to review',
+		check: 'Check again',
+		failed: 'Loom could not confirm the result. Check desktop history before trying again.',
+		uncertain: 'The last push needs verification. Review changes to check GitHub.',
+		review: 'Review changes',
+		push: 'Push to GitHub',
+		diff: 'View diff',
+		cancel: 'Cancel',
+		message: 'Commit message',
+		defaultMessage: 'Update quilt documents and annotations',
+		truncated: 'The diff is too large to show in full. Check the complete snapshot on the desktop before pushing.',
+		snapshot: (id: string, count: number) => `Snapshot ${id} · ${count} changed ${count === 1 ? 'file' : 'files'}`,
+		notice: 'One commit will be sent. Later edits stay on the desktop for the next push.',
+		success: (id: string) => `Pushed commit ${id} to GitHub.`,
+		binary: 'Binary',
+		lines: (add: string, remove: string) => `+${add} / −${remove}`
+	},
 	restart: {
 		button: 'Restart server',
 		hint: 'Restart Loom on the same port and reload this tab.',
@@ -37,6 +65,7 @@ export const settings = {
 	unsaved: 'Not saved: loom serve did not answer.',
 	/** Each section: its name in the column, the hover card on that name. */
 	sections: {
+		github: { name: 'GitHub', hint: 'Review desktop changes and push a snapshot to GitHub.' },
 		profile: { name: 'Profile', hint: 'Your name, which loom writes beside what you file and decide.' },
 		appearance: { name: 'Appearance', hint: 'The theme, how rendered text reads in Markdown and Org pages and on the cards over the page, and whether the PDF’s pages turn dark.' },
 		files: { name: 'Files', hint: 'Which of the quilt’s files Docs lists, the editor Open in starts for a text file, and the folders loom leaves out of the quilt.' },
