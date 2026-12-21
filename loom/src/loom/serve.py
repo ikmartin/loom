@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from loom import (
     allow,
     blocks,
+    checkpoints,
     confirmations,
     documents,
     door,
@@ -824,6 +825,7 @@ def listen(
     origins: dict[str, str] = {}
     remote = urlsplit(public_origin).netloc if public_origin else None
 
+    history = os.environ.get("LOOM_HISTORY_SOCKET")
     posting = threading.Lock()
     active = 0
 
@@ -877,6 +879,8 @@ def listen(
                 if who and site == "same-origin":  # a browser's own word, so no other page has loom compile
                     session.attend(who, many.get("open", []), many.get("shown", []), int(at) if at.isdigit() else 0, many.get("beside", []))  # fmt: skip
                 body = session.state(int(since) if since.isdigit() else None)
+                if history and host != remote:
+                    body["history"] = True
                 if restart is not None:
                     body["restartable"] = True
                 if host == remote:
@@ -992,6 +996,7 @@ def listen(
                     "/api/open",
                     "/api/modes",
                     "/api/restart",
+                    "/api/history",
                     "/api/here",
                     SELECTION,
                     REVIEW,
@@ -1009,6 +1014,11 @@ def listen(
             ):
                 return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain")
             size = int(self.headers.get("Content-Length") or 0)
+            if path == "/api/history":
+                if not history or self.headers.get("Host") == remote:
+                    return self._refuse(HTTPStatus.NOT_FOUND, "no-history")
+                if not 0 < size <= 4096:
+                    return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
             if path in (library.DROP, library.READ_PDF):
                 if size > library.LARGEST:
                     return self._refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too-large")
@@ -1025,6 +1035,9 @@ def listen(
                 asked = rel = None
             if not isinstance(asked, dict) or (path == "/api/open" and not isinstance(rel, str)):
                 return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
+            if path == "/api/history" and history:
+                result = checkpoints.ask(history, session.quilt, asked)
+                return self._send(HTTPStatus.OK, json.dumps(result).encode(), "application/json")
             if path == "/api/restart":
                 if restart is None:
                     return self._refuse(HTTPStatus.NOT_FOUND, "no-restart")
