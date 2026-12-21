@@ -8,12 +8,12 @@
 <script lang="ts">
 	// Settings, v0.1's window over the page: its sections down the left under their group, Loom's then the Quilt's, each name with a hover card, and the open section's page, its title and, under it, where its settings are kept. Escape, a click outside it or its × closes it. Every setting is changed at once and saved as it is made: Loom's in the person's own file (`mine.svelte.ts`), the Quilt's in its `quilt.toml` (`quilt.svelte.ts`); what loom passed over in that file, or a change it did not write, is said above the page. In a narrow window the sections are a row above the page, wrapping, so every one stays in reach.
 	import { onMount } from 'svelte';
-	import type { Listing } from '../api';
+	import { restartServer, type Listing, type State } from '../api';
 	import { hovercard, hovercards, QUICK } from '../hovercards.svelte';
 	import Icon from '../Icon.svelte';
 	import { mine } from '../mine.svelte';
 	import { shared } from '../quilt.svelte';
-	import { ui } from '../ui.svelte';
+	import { arrives, ui } from '../ui.svelte';
 	import { QUILT_SECTIONS, SECTIONS, settings as words } from '../words/settings';
 	import Agents from './Agents.svelte';
 	import Appearance from './Appearance.svelte';
@@ -26,7 +26,7 @@
 	import Variants from './Variants.svelte';
 	import Web from './Web.svelte';
 
-	let { listing = null }: { listing?: Listing | null } = $props();
+	let { listing = null, now = null }: { listing?: Listing | null; now?: State | null } = $props();
 
 	/** Each section's glyph, stroked on a 24-unit square: a person, a sun, a folder, an open book, books on a shelf, a note with its lines; a page, v0.1's agent, and a highlighted line. */
 	const ICONS: Record<Section, string> = {
@@ -66,7 +66,27 @@
 		return () => queueMicrotask(() => (before?.focus(), hovercards.disarm()));
 	});
 
-	const close = () => (ui.settings = false);
+	let confirming = $state('');
+	let restarting = $state(false);
+	let failure = $state('');
+	function close() {
+		if (!restarting) ui.settings = false;
+	}
+
+	async function restart() {
+		if (restarting || !now?.restartable || !now.run || confirming !== now.run) return;
+		confirming = '';
+		restarting = true;
+		ui.remember();
+		const result = await restartServer(now.quilt, now.run);
+		if (typeof result === 'string') {
+			failure = words.restart[result];
+			restarting = false;
+			return;
+		}
+		if (!ui.parent) arrives(result.run);
+		location.reload();
+	}
 </script>
 
 <svelte:window bind:innerWidth={width} onkeydown={(e) => e.key === 'Escape' && close()} />
@@ -79,7 +99,7 @@
 
 <div class="backdrop" role="presentation" onpointerdown={close}></div>
 <div class="win" role="dialog" aria-modal="true" aria-label={words.title} tabindex="-1" bind:this={box}>
-	<nav aria-label={words.title}>
+	<nav aria-label={words.title} inert={restarting}>
 		<h2>{words.title}</h2>
 		<div class="group" use:hovercard={{ text: words.loomHint, place, delay: QUICK }}>{words.loom}</div>
 		{#each SECTIONS as s (s)}{@render section(s)}{/each}
@@ -92,15 +112,31 @@
 				<h2>{words.sections[shown].name}</h2>
 				<p class="where">{quilt ? words.whereQuilt(shared.where) : words.where(mine.where || '~/.config/loom/config.toml')}</p>
 			</div>
-			<button class="icon-button" aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={close}><Icon name="close" /></button>
+			<button class="icon-button" disabled={restarting} aria-label={words.close} use:hovercard={{ text: words.closeHint, delay: QUICK }} onclick={close}><Icon name="close" /></button>
 		</header>
-		<div class="body">
+		<div class="body" inert={restarting}>
 			{#if refused}<p class="note refused" role="alert">{refused}</p>{/if}
 			{#if problems.length}
 				<div class="note" role="note">{words.problems}<ul>{#each problems as p (p.said)}<li>{p.said}</li>{/each}</ul></div>
 			{/if}
 			{#if shown === 'profile'}<Profile />{:else if shown === 'appearance'}<Appearance />{:else if shown === 'files'}<Files />{:else if shown === 'reader'}<Reader />{:else if shown === 'library'}<Library />{:else if shown === 'widgets'}<Web />{:else if shown === 'notes'}<Notes />{:else if shown === 'documents'}<Documents {listing} />{:else if shown === 'variants'}<Variants />{:else}<Agents />{/if}
 		</div>
+		{#if restarting || (now?.restartable && now.run)}
+			<footer>
+				{#if restarting}
+					<span role="status">{words.restart.waiting}</span>
+				{:else if confirming && confirming === now?.run}
+					<span role="alert">{words.restart.warning}</span>
+					<button onclick={() => (confirming = '')}>{words.restart.cancel}</button>
+					<button class="confirm" onclick={restart}>{words.restart.confirm}</button>
+				{:else}
+					{#if failure}<span role="alert">{failure}</span>{/if}
+					<button use:hovercard={{ text: words.restart.hint, delay: QUICK }} onclick={() => { failure = ''; confirming = now?.run ?? ''; }}>
+						<Icon name="again" />{words.restart.button}
+					</button>
+				{/if}
+			</footer>
+		{/if}
 	</section>
 </div>
 
@@ -212,6 +248,41 @@
 		flex: 1;
 		overflow-y: auto;
 		padding: 4px 28px 28px;
+	}
+	footer {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 10px 16px;
+		border-top: 1px solid var(--rule);
+		color: var(--ink-soft);
+		font-size: 13px;
+	}
+	footer span {
+		flex: 1 1 16rem;
+		line-height: 1.4;
+	}
+	footer button {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px 10px;
+		font: inherit;
+		color: inherit;
+		background: none;
+		border: 1px solid var(--rule);
+		border-radius: 8px;
+		cursor: pointer;
+	}
+	footer button:hover {
+		background: var(--neutral-wash);
+		color: var(--ink);
+	}
+	footer .confirm {
+		color: var(--state-incomplete);
+		background: var(--state-incomplete-wash);
 	}
 	.note {
 		margin: 12px 0;

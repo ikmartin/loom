@@ -216,7 +216,7 @@
 		</div>
 	</main>
 </div>
-{#if ui.settings}<Window {listing} />{/if}
+{#if ui.settings}<Window {listing} {now} />{/if}
 {/if}
 <HoverCard />
 

@@ -318,3 +318,37 @@ test('a name typed and left by a click outside or Escape is saved, and closing t
 	await expect(window(page)).toBeHidden();
 	await expect.poll(() => server.settings().author.name).toBe('Ada Lovelace');
 });
+
+test('Settings offers restart when served by the CLI, asks first, and reloads only after a new run answers', async ({ page }) => {
+	const server = await stand(page);
+	const posts: unknown[] = [];
+	await page.route('**/api/restart', (route) => {
+		posts.push(route.request().postDataJSON());
+		return route.fulfill({ status: posts.length === 1 ? 409 : 202 });
+	});
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const restart = window(page).getByRole('button', { name: 'Restart server' });
+	const confirm = window(page).getByRole('button', { name: 'Restart and reload' });
+	await expect(restart).toHaveCount(0);
+	server.next({ restartable: true });
+	await restart.click();
+	await window(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+	expect(posts).toEqual([]);
+	await restart.click();
+	server.next({ run: 'another' });
+	await expect(confirm).toHaveCount(0);
+	await restart.click();
+	await confirm.click();
+	await expect(window(page).getByRole('alert')).toContainText('busy');
+	await restart.click();
+	await confirm.click();
+	await expect(window(page).getByRole('status')).toContainText('Restarting');
+	expect(posts).toEqual([{ run: 'another' }, { run: 'another' }]);
+	await page.keyboard.press('Escape');
+	await expect(window(page)).toBeVisible();
+	const loaded = page.waitForEvent('load');
+	server.next({ run: 'second' });
+	await loaded;
+	await expect(window(page)).toBeHidden();
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+});

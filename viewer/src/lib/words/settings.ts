@@ -8,6 +8,16 @@ export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number
 export const settings = {
 	/** The window's accessible name and the head of its column. */
 	title: 'Settings',
+	restart: {
+		button: 'Restart server',
+		hint: 'Restart Loom on the same port and reload this tab.',
+		warning: 'This restarts Loom for everyone viewing this quilt. Reloading this tab will discard unsent drafts.',
+		cancel: 'Cancel',
+		confirm: 'Restart and reload',
+		waiting: 'Restarting Loom…',
+		busy: 'Loom is busy or has already restarted. Try again in a moment.',
+		failed: 'Couldn’t confirm the restart. Check the terminal where you started Loom.'
+	},
 	/** The group the sections stand under, and its hover card. */
 	loom: 'Loom',
 	loomHint: 'Your own settings, on this computer: every quilt you open with loom reads them, in any browser.',
