@@ -7,6 +7,7 @@ import os
 import shutil
 import signal
 import sys
+import threading
 import time
 import unicodedata
 import webbrowser
@@ -143,8 +144,11 @@ def serve(
         click.echo(line, err=True)
     port = DEFAULT_PORT if port is None else port
     session = Session(quilt, told=say)
+    restart = threading.Event()
     try:
-        server = listen(session, viewer, port, research_parent=research_parent, public_origin=public_origin)
+        server = listen(
+            session, viewer, port, research_parent=research_parent, public_origin=public_origin, restart=restart
+        )
     except ValueError as exc:
         raise click.BadParameter(str(exc), param_hint="--research-parent or --public-origin") from exc
     except OSError as exc:
@@ -161,11 +165,29 @@ def serve(
     try:
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
-        pass
+        return
     finally:
         here.withdraw(announced)
         server.server_close()
         session.stop()
+    if restart.is_set():
+        # Reuse the bound port even for --port 0. Never open a second tab, and never import Python from the quilt.
+        args = [
+            sys.executable,
+            "-I",
+            "-m",
+            "loom",
+            "serve",
+            "--port",
+            str(server.server_address[1]),
+            "--viewer",
+            str(viewer.resolve()),
+        ]
+        if research_parent:
+            args.extend(["--research-parent", research_parent])
+        if public_origin:
+            args.extend(["--public-origin", public_origin])
+        os.execv(sys.executable, [*args, str(quilt)])
 
 
 @main.command("here")

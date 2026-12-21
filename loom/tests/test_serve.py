@@ -873,3 +873,98 @@ def test_only_research_can_be_framed_and_only_the_viewer_posts(tmp_path: Path) -
 def test_a_proxy_requires_https_and_an_origin_of_its_own(tmp_path: Path, public: str, parent: str | None) -> None:
     with pytest.raises(ValueError):
         listen(Session(tmp_path), tmp_path, 0, public_origin=public, research_parent=parent)
+
+
+def test_restart_runs_the_same_viewer_on_the_bound_port_with_the_same_quilt_and_origins(tmp_path: Path) -> None:
+    import sys
+
+    quilt = tmp_path / "my quilt"
+    quilt.mkdir()
+    (quilt / "quilt.toml").touch()
+    (quilt / "loom.py").write_text("raise SystemExit('Do not run a file from the quilt')")
+    viewer = tmp_path / "my viewer"
+    viewer.mkdir()
+    (viewer / "index.html").write_text(
+        """<html><head><meta http-equiv="content-security-policy" content="default-src 'none'"></head></html>"""
+    )
+    parent, public = "https://desk.example", "https://loom.example"
+    args = [
+        sys.executable,
+        "-I",
+        "-m",
+        "loom",
+        "serve",
+        "--port",
+        "0",
+        "--viewer",
+        str(viewer),
+        "--research-parent",
+        parent,
+        "--public-origin",
+        public,
+    ]
+    with subprocess.Popen(args, cwd=quilt, stderr=subprocess.PIPE, text=True) as child:
+        try:
+            assert child.stderr
+            line = child.stderr.readline()
+            assert "http://127.0.0.1:" in line, line
+            origin = line.split()[2].rstrip("/")
+            port = int(origin.rsplit(":", 1)[1])
+            state = json.loads(_get(port, "/api/state")[2])
+            assert state["restartable"]
+            body = json.dumps({"run": state["run"]}).encode()
+            assert _post(port, "/api/restart", body, parent)[0] == 403
+            assert _post(port, "/api/restart", body, origin, site="cross-site")[0] == 403
+            assert _post(port, "/api/restart", b'{"run":"old"}', origin)[0] == 409
+            assert _post(port, "/api/restart", body[:-1] + b',"port":9999}', origin)[0] == 409
+            assert _post(port, "/api/restart", body, origin)[0] == 202
+            end = time.monotonic() + 12
+            while time.monotonic() < end:
+                assert child.poll() is None, child.stderr.read()
+                time.sleep(0.1)
+                try:
+                    new = json.loads(_get(port, "/api/state", "loom.example")[2])
+                except (OSError, http.client.HTTPException):
+                    continue
+                if new["run"] != state["run"]:
+                    break
+            else:
+                pytest.fail("the new server did not answer")
+            assert new["quilt"] == state["quilt"]
+            assert b"data-loom-parent" not in _get(port, "/")[2]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            headers = {"Host": "loom.example", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-site"}
+            conn.request("GET", "/?research=1", headers=headers)
+            assert b'data-loom-parent="https://desk.example"' in conn.getresponse().read()
+            conn.close()
+            assert _post(port, "/api/restart", body, origin)[0] == 409
+            assert _post(port, "/api/tabs", b"{}", public, "loom.example")[0] == 409
+        finally:
+            child.terminate()
+            child.wait(timeout=8)
+
+
+def test_restart_waits_for_the_person_to_finish_saving(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    saving, finish, restart = threading.Event(), threading.Event(), threading.Event()
+
+    def hold(quilt: Path, tabs: Any) -> bool:
+        saving.set()
+        return finish.wait(10)
+
+    monkeypatch.setattr("loom.serve.keep", hold)
+    server = listen(Session(tmp_path), tmp_path, 0, restart=restart)
+    port = server.server_port
+    origin = f"http://127.0.0.1:{port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        state = json.loads(_get(port, "/api/state")[2])
+        body = json.dumps({"quilt": state["quilt"], "tabs": {"panes": []}}).encode()
+        writer = threading.Thread(target=_post, args=(port, "/api/tabs", body, origin))
+        writer.start()
+        assert saving.wait(5)
+        assert _post(port, "/api/restart", json.dumps({"run": state["run"]}).encode(), origin)[0] == 409
+        assert not restart.is_set()
+    finally:
+        finish.set()
+        server.shutdown()
+        server.server_close()

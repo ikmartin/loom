@@ -802,10 +802,13 @@ def listen(
     *,
     research_parent: str | None = None,
     public_origin: str | None = None,
+    restart: threading.Event | None = None,
 ) -> ThreadingHTTPServer:
     """An HTTP server for `session` and the built viewer in `viewer`, bound to `host` and `port` (0 for any free one), not yet serving; `launch` starts the command that opens a file outside loom (`files.open_command`).
 
     It answers only requests addressed to itself by name, so a web page that rebinds a name of its own to this machine reads nothing, and none a browser marks as another page's (`Sec-Fetch-Site`), another site's or a widget's, but for a person following a link to the viewer; and it takes a POST only where the browser says it came from its own page (`Origin`, and `Sec-Fetch-Site: same-origin`, which a browser sets itself and no page's script can), so another site cannot open a file or write, and a command that does not forge both headers, as none of loom's does, files nothing as the person and neither keeps nor undoes.
+
+    Where the caller supplies `restart`, the viewer may ask the caller to run again. Only a request naming this run, with no other POST in progress, sets the event and stops the listener. A stand-alone listener without a command to restart never offers it.
 
     Only the initial viewer request for /?research=1 in an iframe may come from another site, with the page's policy requiring `research_parent` for every ancestor. A private HTTPS proxy for `public_origin` must authenticate the person and preserve Host. Neither option grants an API origin to the parent.
 
@@ -821,6 +824,9 @@ def listen(
     origins: dict[str, str] = {}
     remote = urlsplit(public_origin).netloc if public_origin else None
 
+    posting = threading.Lock()
+    active = 0
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             pass
@@ -833,7 +839,16 @@ def listen(
             self._said(self._get)
 
         def do_POST(self) -> None:
-            self._said(self._post)
+            nonlocal active
+            with posting:
+                if restart is not None and restart.is_set():
+                    return self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "restarting")
+                active += 1
+            try:
+                self._said(self._post)
+            finally:
+                with posting:
+                    active -= 1
 
         def _said(self, answer: Callable[[], None]) -> None:
             """Answer, or say why not where a request about a document names none of the quilt's."""
@@ -862,6 +877,8 @@ def listen(
                 if who and site == "same-origin":  # a browser's own word, so no other page has loom compile
                     session.attend(who, many.get("open", []), many.get("shown", []), int(at) if at.isdigit() else 0, many.get("beside", []))  # fmt: skip
                 body = session.state(int(since) if since.isdigit() else None)
+                if restart is not None:
+                    body["restartable"] = True
                 if host == remote:
                     body.pop("widgets", None)
                 else:
@@ -974,6 +991,7 @@ def listen(
                 not in (
                     "/api/open",
                     "/api/modes",
+                    "/api/restart",
                     "/api/here",
                     SELECTION,
                     REVIEW,
@@ -1007,6 +1025,16 @@ def listen(
                 asked = rel = None
             if not isinstance(asked, dict) or (path == "/api/open" and not isinstance(rel, str)):
                 return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
+            if path == "/api/restart":
+                if restart is None:
+                    return self._refuse(HTTPStatus.NOT_FOUND, "no-restart")
+                with posting:
+                    if asked != {"run": session.run} or active != 1:
+                        return self._refuse(HTTPStatus.CONFLICT, "busy-or-stale")
+                    restart.set()
+                self._send(HTTPStatus.ACCEPTED, b"", "text/plain")
+                self.server.shutdown()
+                return
             if path.startswith(library.PREFIX + "/"):
                 status, answer = library.post(session, path, asked)
                 return self._send(status, json.dumps(answer).encode(), "application/json")
