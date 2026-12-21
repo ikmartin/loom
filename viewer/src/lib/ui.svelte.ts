@@ -277,7 +277,7 @@ class Ui {
 	}
 
 	/** Set the tabs against the quilt's `files`, as they are first listed after the tabs were read: those of files it lists no longer close, a work's aside, and each is a document's where its file begins one. Where the page came to the quilt afresh, the file it opens on (`landing`) then shows in front, in the tab it has or a new one, every other tab as it was. With none, a quilt seen for the first time opens its document, where it has one alone. */
-	settle(files: Listed[], landing: Landing | null = null): void {
+	settle(files: Listed[], landing: Landing | null = null, address?: URLSearchParams): void {
 		this.#holding = false;
 		if (!this.#afresh) landing = null;
 		const opens = new Map(files.map((f) => [f.path, f.opens]));
@@ -291,10 +291,28 @@ class Ui {
 		const documents = files.filter((f) => f.opens === 'document');
 		this.unopened = landing?.why ? landing : null;
 		const front = landing && !landing.why && files.find((f) => f.path === landing.path);
-		if (front) this.open(front.path, front.opens === 'document');
+		if (address?.has('document') || address?.has('label')) this.destination(files, address);
+		else if (front) this.open(front.path, front.opens === 'document');
 		else if (this.#first && !this.all.length && documents.length === 1) this.open(documents[0].path, true);
 		else this.keepTabs();
 		this.#first = false;
+	}
+
+	/** Resolve the initial address once against the listing. A link can read a document, never launch an application or run a widget. */
+	missing = $state<string | null>(null);
+	private destination(files: Listed[], address: URLSearchParams): void {
+		const paths = address.getAll('document');
+		const labels = address.getAll('label');
+		const f = files.find((f) => f.path === paths[0]);
+		if (!f || paths.length !== 1 || labels.length > 1 || !['document', 'markup', 'pdf'].includes(f.opens) || (labels.length && (f.opens !== 'document' || !labels[0]))) {
+			this.missing = paths.join(', ');
+			return;
+		}
+		this.view = 'docs';
+		this.choose(f);
+		this.tab!.verbatim = false;
+		if (labels.length) this.goal = { document: f.path, label: labels[0] };
+		this.keepTabs();
 	}
 
 	/** Hold each tab whose `.tex` file begins a document now as that document's, still at its source, which Rendered then turns into its PDF. */

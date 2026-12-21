@@ -3,6 +3,9 @@
 export type View = 'docs' | 'library' | 'web' | 'review';
 
 export const frame = {
+	/** The address names no readable document or asks for a LaTeX label on another kind of file. */
+	missing: (path: string) => path ? `Cannot open the link to ${path}. Check the document and label in the address.` : 'Cannot open this link without a document.',
+	dismiss: 'Dismiss',
 	views: {
 		/** The row of four view names, and the folded column's strip: its accessible name. */
 		nav: 'Views',
