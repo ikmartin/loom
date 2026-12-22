@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import socket
 import socketserver
 import subprocess
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -169,7 +171,7 @@ class History:
 
     def upstream(self) -> str:
         value = self.run("ls-remote", "--exit-code", self.remote, MAIN)
-        return value.split("\t")[0]
+        return value.split()[0]
 
     def reconcile(self) -> str:
         base = self.run("rev-parse", MAIN)
@@ -200,7 +202,7 @@ class History:
         for entry in stats.split("\0"):
             if not entry:
                 continue
-            added, removed, path = entry.split("\t", 2)
+            added, removed, path = entry.split(chr(9), 2)  # Git numstat uses two tabs before the unescaped path.
             if PRIVATE.search(path):
                 raise Problem("Private files in this snapshot require manual review on the desktop.")
             if path.startswith(".loom/") and path.endswith(".jsonl") and removed != "0":
@@ -260,17 +262,31 @@ def dispatch(history: History, request: dict[str, Any]) -> dict[str, Any]:
     raise Problem("Invalid history request.")
 
 
-def ask(path: str, quilt: Path, request: dict[str, Any]) -> dict[str, Any]:
+@contextlib.contextmanager
+def writing() -> Iterator[None]:
+    """Keep an update from interrupting a viewer write, a checkpoint or a publication."""
+    path = os.environ.get("LOOM_UPDATE_SOCKET")
+    if path:
+        with Path(path).with_name("busy").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            yield
+    else:
+        yield
+
+
+def ask(path: str, quilt: Path, request: dict[str, Any], *, updates: bool = False) -> dict[str, Any]:
     """The viewer passes only the action and review data, pinning the root from its own session."""
     try:
         with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(130)
+            sock.settimeout(5 if updates else 130)
             sock.connect(path)
             sock.sendall(json.dumps({**request, "root": str(quilt.resolve())}).encode() + b"\n")
             with sock.makefile("rb") as reply:
                 result: dict[str, Any] = json.loads(reply.readline(8 << 20))
                 return result
     except (OSError, ValueError):
+        if updates:
+            return {"error": "offline"}
         return {"error": "Could not reach the desktop history service. Check its status before retrying."}
 
 
@@ -284,7 +300,8 @@ def worker(history: History, path: Path) -> None:
                 request = json.loads(self.rfile.readline(4096))
                 if not isinstance(request, dict):
                     raise ValueError
-                answer = dispatch(history, request)
+                with writing():
+                    answer = dispatch(history, request)
             except Problem as exc:
                 answer = {"error": str(exc)}
             except (OSError, ValueError, KeyError):
@@ -300,7 +317,8 @@ def worker(history: History, path: Path) -> None:
             now = time.monotonic()
             if now >= next_check:
                 try:
-                    history.tick(now)
+                    with writing():
+                        history.tick(now)
                     history.fault = ""
                 except (Problem, OSError) as exc:
                     history.fault = (

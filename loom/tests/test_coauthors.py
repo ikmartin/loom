@@ -73,6 +73,10 @@ def test_two_people_keep_each_others_work_but_not_each_others_identity(
         monkeypatch.setenv("LOOM_TAILSCALE_AUTHORS", str(config))
         monkeypatch.setenv("LOOM_TAILSCALE_SOCKET", str(path))
         monkeypatch.setenv("LOOM_HISTORY_SOCKET", "/does/not/exist")
+        (tmp_path / "busy").touch()
+        (tmp_path / "revision").write_text("ab" * 20)
+        monkeypatch.setenv("LOOM_UPDATE_SOCKET", str(tmp_path / "absent.sock"))
+        monkeypatch.setenv("LOOM_RELEASE_FILE", str(tmp_path / "revision"))
         server = listen(Session(q), tmp_path, 0, research_parent="http://127.0.0.1:8765", restart=threading.Event())
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
@@ -84,6 +88,8 @@ def test_two_people_keep_each_others_work_but_not_each_others_identity(
                 assert unknown.request("/api/keep", {})[0] == 403
             assert _get(server.server_port, "/api/state", "machine.example.ts.net:8443")[0] == 403
             assert one.get("/api/state")["history"]
+            assert one.get("/api/state")["release"] == "ab" * 20
+            assert one.post("/api/updates", action="status")[1] == {"error": "offline"}
             for i in range(2):
                 conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
                 if i:
@@ -112,9 +118,10 @@ def test_two_people_keep_each_others_work_but_not_each_others_identity(
             assert one.get("/api/state")["restartable"]
             state = two.get("/api/state")
             assert state["account"] == {"name": "Two", "owner": False}
+            assert "release" not in state
             assert not state.get("restartable") and not state.get("history")
             assert two.request("/api/keep", {}, "https://elsewhere.example")[0] == 403
-            for admin in ("history", "restart", "quilt", "deny", "role", "modes", "open"):
+            for admin in ("updates", "history", "restart", "quilt", "deny", "role", "modes", "open"):
                 assert two.request("/api/" + admin, {})[0] == 403
             for key in ("author", "notes", "files", "library"):
                 assert two.request("/api/settings", {key: {"name": "One"}})[0] == 403

@@ -403,3 +403,53 @@ test('a coauthor has a fixed signature, personal reading preferences and no shar
 	await section(page,'Reader').click();
 	await expect(dialog.getByRole('heading',{name:'Reader'})).toBeVisible();
 });
+
+test('Only the owner can check, pause and confirm a desktop release or a rollback', async ({ page }) => {
+	const server = await stand(page, 720);
+	const calls: string[] = [];
+	let current = 'aaaaaaaaa', previous = '', latest = current, automatic = true;
+	await page.route('**/api/updates', async (route) => {
+		const data = route.request().postDataJSON();
+		calls.push(data.action);
+		if (data.action === 'automatic') automatic = data.enabled;
+		if (data.action === 'check') latest = 'bbbbbbbbb';
+		if (data.action === 'update') {
+			expect(data.installed).toBe(current);
+			previous = current;
+			current = latest;
+		}
+		if (data.action === 'rollback') {
+			expect(data.installed).toBe(current);
+			[current, previous] = [previous, current];
+			automatic = false;
+		}
+		await route.fulfill({json: { installed: current, previous, latest, automatic, version: '0.2', busy: '', checked: 1800000000 }});
+	});
+	await page.getByRole('button', { name: 'Show the column' }).click();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const updates = section(page, 'Software updates');
+	await expect(updates).toHaveCount(0);
+	server.next({release:current});
+	await updates.click();
+	const box = window(page);
+	const toggle = box.getByRole('checkbox', { name: 'Automatic updates' });
+	await expect(toggle).toBeChecked();
+	await toggle.click();
+	await expect(toggle).not.toBeChecked();
+	await toggle.click();
+	await expect(toggle).toBeChecked();
+	const action = (name:string) => box.getByRole('button', { name, exact: true });
+	await expect(action('Update now')).toBeDisabled();
+	await action('Check for updates').click();
+	await action('Update now').click();
+	expect(calls).not.toContain('update');
+	await action('Install and restart').click();
+	await expect(box).toContainText('0.2 · bbbbbbbbb');
+	await action('Roll back').click();
+	expect(calls).not.toContain('rollback');
+	await action('Roll back and pause updates').click();
+	await expect(toggle).not.toBeChecked();
+	await expect(box).toContainText('0.2 · aaaaaaaaa');
+	server.next({account:{name:'Two',owner:false}});
+	await expect(updates).toHaveCount(0);
+});

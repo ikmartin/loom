@@ -1,7 +1,7 @@
 // Settings' words: its window, its sections and every setting's name, what it does and each choice's hover card. The leader's own words, and the reader's marks, zoom and review copy, are the frame's (`frame.settings`).
 
 /** Settings' sections, in the order the window lists them: the person's own, then the quilt's. */
-export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library', 'widgets', 'notes'] as const;
+export const SECTIONS = ['profile', 'appearance', 'files', 'reader', 'library', 'widgets', 'notes', 'updates'] as const;
 export const QUILT_SECTIONS = ['documents', 'agents', 'variants', 'github'] as const;
 export type Section = (typeof SECTIONS)[number] | (typeof QUILT_SECTIONS)[number];
 
@@ -11,6 +11,37 @@ export const settings = {
 	signedIn: 'Loom signs your comments, suggestions and decisions with this name.',
 	owner: 'Owner',
 	coauthor: 'Coauthor',
+	updates: {
+		where: 'Desktop releases follow successful CI checks on Loom’s main branch.',
+		installed: 'Installed version',
+		updated: 'Last successful update',
+		checked: 'Last checked',
+		never: 'Never',
+		auto: 'Automatic updates',
+		interval: 'Check every 15 minutes and install passing releases. If a release fails its health checks, Loom restores the previous one.',
+		check: 'Check for updates',
+		update: 'Update now',
+		rollback: 'Roll back',
+		previous: 'Previous release',
+		current: 'Loom is up to date.',
+		available: (sha: string) => `Update available · ${sha}`,
+		confirm: 'Install and restart',
+		back: 'Roll back and pause updates',
+		cancel: 'Cancel',
+		restart: 'This restarts Loom for everyone. Save any drafts first, then reload once the server returns.',
+		pause: 'Rolling back pauses automatic updates until you turn them on again.',
+		reload: 'Reload Loom',
+		unavailable: 'The update service is unavailable. If Loom is restarting, this panel will reconnect.',
+		activity: { checking: 'Checking GitHub…', building: 'Building the new release…', switching: 'Restarting and checking Loom…' },
+		errors: {
+			busy: 'Another update is in progress.',
+			changed: 'The release changed. Check for updates again.',
+			writing: 'A save or Git operation was in progress. Try again when it finishes.',
+			failed: 'Could not check or build this release. The installed version is unchanged.',
+			reverted: 'The new release failed verification. The previous version is running again.',
+			recovery: 'Could not verify the previous version. Check the desktop update service.'
+		}
+	},
 	github: {
 		where: 'Local checkpoints are automatic. Only a push sends changes to GitHub.',
 		desktop: 'Desktop history',
@@ -68,6 +99,7 @@ export const settings = {
 	unsaved: 'Not saved: loom serve did not answer.',
 	/** Each section: its name in the column, the hover card on that name. */
 	sections: {
+		updates: { name: 'Software updates', hint: 'Check, install or roll back desktop releases.' },
 		github: { name: 'GitHub', hint: 'Review desktop changes and push a snapshot to GitHub.' },
 		profile: { name: 'Profile', hint: 'Your name, which loom writes beside what you file and decide.' },
 		appearance: { name: 'Appearance', hint: 'The theme, how rendered text reads in Markdown and Org pages and on the cards over the page, and whether the PDF’s pages turn dark.' },

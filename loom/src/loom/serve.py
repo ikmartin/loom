@@ -840,6 +840,8 @@ def listen(
     remote = urlsplit(public_origin).netloc if public_origin else None
 
     history = os.environ.get("LOOM_HISTORY_SOCKET")
+    updates = os.environ.get("LOOM_UPDATE_SOCKET")
+    revision = Path(os.environ["LOOM_RELEASE_FILE"]).read_text().strip() if updates else ""
     posting = threading.Lock()
     active = 0
 
@@ -861,7 +863,8 @@ def listen(
                     return self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "restarting")
                 active += 1
             try:
-                self._said(self._post)
+                with checkpoints.writing():
+                    self._said(self._post)
             finally:
                 with posting:
                     active -= 1
@@ -919,6 +922,8 @@ def listen(
                     body["quilt"] = coauthors.tab_key(body["quilt"])
                 if history and (host != remote or (member and member.owner)):
                     body["history"] = True
+                if updates and not coauthors.scope() and (host != remote or (member and member.owner)):
+                    body["release"] = revision
                 if restart is not None and not coauthors.scope():
                     body["restartable"] = True
                 if host == remote:
@@ -1035,6 +1040,7 @@ def listen(
                     "/api/modes",
                     "/api/restart",
                     "/api/history",
+                    "/api/updates",
                     "/api/here",
                     SELECTION,
                     REVIEW,
@@ -1054,6 +1060,11 @@ def listen(
             size = int(self.headers.get("Content-Length") or 0)
             if coauthors.scope() and path not in (*RECORDS, SELECTION, TABS, REVIEW, SETTINGS, "/api/here", BOX, LABEL):
                 return self._refuse(HTTPStatus.FORBIDDEN, "owner-only")
+            if path == "/api/updates":
+                if not updates or (self.headers.get("Host") == remote and not team):
+                    return self._refuse(HTTPStatus.NOT_FOUND, "no-updates")
+                if not 0 < size <= 512:
+                    return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
             if path == "/api/history":
                 if not history or (self.headers.get("Host") == remote and not team):
                     return self._refuse(HTTPStatus.NOT_FOUND, "no-history")
@@ -1075,6 +1086,9 @@ def listen(
                 asked = rel = None
             if not isinstance(asked, dict) or (path == "/api/open" and not isinstance(rel, str)):
                 return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request")
+            if path == "/api/updates" and updates:
+                result = checkpoints.ask(updates, session.quilt, asked, updates=True)
+                return self._send(HTTPStatus.OK, json.dumps(result).encode(), "application/json")
             if path == "/api/history" and history:
                 result = checkpoints.ask(history, session.quilt, asked)
                 return self._send(HTTPStatus.OK, json.dumps(result).encode(), "application/json")
