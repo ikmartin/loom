@@ -12,7 +12,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from loom import blocks, confirmations, pdfmap, records, resolve, texsource
+from loom import blocks, coauthors, confirmations, pdfmap, records, resolve, texsource
 from loom.library import add, bib, pdfs, proposals, store, tasks
 
 #: How far back the person's decisions are listed to be taken back.
@@ -109,6 +109,9 @@ def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[st
             made["made"] = records.made(r, spot, now, later)
         place = span[0] if span else r.at if isinstance(r, records.Suggestion) else -1
         made |= {"id": r.id, "by": r.by, "client": r.client, "variant": r.variant, "time": r.time, "state": spot.state}
+        if coauthors.current.get():
+            made["author"] = r.name
+            made["decidedBy"] = r.decided_by
         made["place"] = place
         made["thread"] = [asdict(x) for x in r.thread]
         if u is None:
@@ -130,7 +133,7 @@ def _on(quilt: Path, document: str, out: Path, since: str) -> tuple[list[dict[st
     for n in logs.comments.values():
         if n.document == document and (t := logs.answering(n.id)):
             items.append(answer(n, t))
-        elif n.document == document and records.standing(n) and records.spoken(n):
+        elif n.document == document and records.standing(n) and (records.spoken(n) or coauthors.current.get()):
             items.append(on(n))
         elif n.document == document and n.decided and n.decided >= since:
             why = {"closing": asdict(n.closing)} if closed(n) and n.closing else {}

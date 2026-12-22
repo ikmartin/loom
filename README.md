@@ -23,6 +23,10 @@ A quilt is a folder for one piece of research: the papers you write or read, and
 - **Web**: how your results rest on each other, not built yet.
 - **Review**: what waits for your decision, such as edits proposed to your text.
 
+## Link to a paper
+
+Add `?document=research/math/strategy-selection/selection.tex&label=thm%3Apaired` to the viewer’s root URL to open a paper at a LaTeX label. Use a path from the quilt’s top. Without a label you can also link to a PDF, Markdown or Org file. See [Research in another application](docs/research.md) to let a trusted site show the reader.
+
 ## Your agent
 
 `loom add-modes` places loom's instructions and skills in the quilt for Claude Code. An agent comments on your words and proposes edits to them; each edit waits in Review until you keep or discard it, and a kept one can be undone. `[agents] deny` in `quilt.toml` names the places agents may not write.

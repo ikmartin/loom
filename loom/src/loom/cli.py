@@ -7,6 +7,7 @@ import os
 import shutil
 import signal
 import sys
+import threading
 import time
 import unicodedata
 import webbrowser
@@ -100,6 +101,14 @@ def main() -> None:
     default=None,
     help="The port to listen on; 0 for any free one. Default: 8930. The next one up serves the quilt's HTML files, or any free one where it is taken.",
 )
+@click.option(
+    "--research-parent",
+    help="Allow this exact HTTPS or loopback HTTP origin to frame /?research=1 only. The viewer retains its editing controls.",
+)
+@click.option(
+    "--public-origin",
+    help="Also accept this HTTPS viewer origin behind an authenticating private proxy that preserves Host. The listener stays on loopback.",
+)
 @click.option("--open", "open_browser", is_flag=True, help="Open the viewer in the browser.")
 @click.option(
     "--viewer",
@@ -107,7 +116,14 @@ def main() -> None:
     hidden=True,
     help="The built viewer to serve, for work on it.",
 )
-def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None) -> None:
+def serve(
+    quilt: Path,
+    port: int | None,
+    open_browser: bool,
+    viewer: Path | None,
+    research_parent: str | None,
+    public_origin: str | None,
+) -> None:
     r"""Show a quilt in loom's viewer: its files, and each LaTeX document you open as its PDF, compiled again on every save, with its comments and suggestions, until interrupted.
 
     A document is any .tex file that holds \begin{document}, with \documentclass in it or in a file it reads by \input or \include. Each opens from the file tree in a tab of its own, compiled when you open it and after each save of a file it reads while its tab is open, one document at a time, the one on screen first; one you have not open costs nothing, unless one you have prints its numbers. A tab's button, or a drag to the page's side, puts it in a second pane beside the others. The tabs are kept for the quilt: each browser tab keeps its own, and a new one starts with those of the one you last used. The quilt opens on the file Settings › Documents names, where it names one; with none, a quilt with one document opens it the first time. A document compiles with latexmk, pdfLaTeX, XeLaTeX or LuaLaTeX as quilt.toml or its own % !TEX program line says, and the TeX on PATH, inside the macOS sandbox where it is up, in a copy of its folder in loom's cache, so nothing is written beside your files. One that prints another's numbers with xr or xr-hyper names it by its path from its own folder, as \externaldocument{../drafts/paper} does for drafts/paper.tex: the numbers are those of that document's last good compile, which loom makes first where there is none, and it compiles again when they change; a path out of the quilt gives none. A save that fails to compile keeps the last good PDF on screen and shows TeX's error. ⌘K (Ctrl-K) goes to a result TeX reports by its printed number, as in "Lemma 3.2", or its label, and outlines it a moment. A result whose statement names its Lean by \lean has a glyph in the page's right margin by its first line, which opens its Lean beside its statement, with Lean's verdict from loom lean check: a faint ○ while you have not confirmed that its Lean states what it states, which Confirm records and Withdraw takes back; ◐ once you have, until Lean accepts it, or its proof, on its standard axioms in a check of lean/ as it stands; ✓ once Lean has; ↻ when the statement, a result it uses, the Lean statement or a definition that statement uses changed since you confirmed it; and ! while a \todo stands in its statement.
@@ -128,8 +144,13 @@ def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None
         click.echo(line, err=True)
     port = DEFAULT_PORT if port is None else port
     session = Session(quilt, told=say)
+    restart = threading.Event()
     try:
-        server = listen(session, viewer, port)
+        server = listen(
+            session, viewer, port, research_parent=research_parent, public_origin=public_origin, restart=restart
+        )
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--research-parent or --public-origin") from exc
     except OSError as exc:
         raise click.ClickException(
             f"cannot listen on port {port}: {exc.strerror or exc}; pass --port N for another"
@@ -144,11 +165,29 @@ def serve(quilt: Path, port: int | None, open_browser: bool, viewer: Path | None
     try:
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
-        pass
+        return
     finally:
         here.withdraw(announced)
         server.server_close()
         session.stop()
+    if restart.is_set():
+        # Reuse the bound port even for --port 0. Never open a second tab, and never import Python from the quilt.
+        args = [
+            sys.executable,
+            "-I",
+            "-m",
+            "loom",
+            "serve",
+            "--port",
+            str(server.server_address[1]),
+            "--viewer",
+            str(viewer.resolve()),
+        ]
+        if research_parent:
+            args.extend(["--research-parent", research_parent])
+        if public_origin:
+            args.extend(["--public-origin", public_origin])
+        os.execv(sys.executable, [*args, str(quilt)])
 
 
 @main.command("here")

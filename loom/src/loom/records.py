@@ -24,7 +24,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from loom import anchoring, blocks, door, fence, person, quiltfile, resolve, texreport, texsource
+from loom import anchoring, blocks, coauthors, door, fence, person, quiltfile, resolve, texreport, texsource
 
 #: The log of comments, quilt-relative.
 COMMENTS = Path(".loom") / "comments.jsonl"
@@ -184,6 +184,7 @@ class Comment:
     closing: Reply | None = None
     reopened: Reply | None = None
     client: str = ""
+    decided_by: str = ""
 
     @property
     def agents(self) -> bool:
@@ -214,6 +215,7 @@ class Suggestion:
     variant: str = ""
     thread: tuple[Reply, ...] = ()
     client: str = ""
+    decided_by: str = ""
 
     @property
     def pending(self) -> bool:
@@ -463,6 +465,7 @@ def read(quilt: Path) -> Records:
                         raise ValueError("a kept text that is not text")
                     sets = {"kept": e.get("act"), "edited": e.get(EDITED)} if event == "kept" else dict(_SETS[event])
                     decided = {"decided": e["time"] if event in ("kept", "resolved", "deleted", "discarded") else ""}
+                    decided["decided_by"] = str(e.get(NAME, "")) if decided["decided"] else ""
                     sets |= {"closing": _said(e)} if event == "resolved" else {}
                     if prefix + event == "mreopened":
                         held[rid] = _opened(held[rid], _said(e))
@@ -496,7 +499,7 @@ def _opened(r: Comment, by: Reply | None = None) -> Comment:
     id = f"closed-{sum(x.closed for x in r.thread)}"
     end = (replace(r.closing, id=id, closed=True),) if r.closing is not None and r.closing.by != PERSON else ()
     to = PERSON if by is not None and r.resolved else r.to
-    return replace(r, resolved=False, deleted=False, decided="", closing=None, thread=(*r.thread, *end), to=to, reopened=by or r.reopened)  # fmt: skip
+    return replace(r, resolved=False, deleted=False, decided="", decided_by="", closing=None, thread=(*r.thread, *end), to=to, reopened=by or r.reopened)  # fmt: skip
 
 
 def _said(e: dict[str, Any], id: str = "") -> Reply:
@@ -1188,7 +1191,16 @@ def withdraw(quilt: Path, id: str, key: str, *, by: str) -> None:
         logs = read(quilt)
         r: Comment | Suggestion | None = logs.comments.get(id) or logs.suggestions.get(id)
         filed = logs.replies.get(id, {}).get(key) if REPLY_ID.fullmatch(key) else None
-        if r is None or filed is None or filed.by != by:
+        if (
+            r is None
+            or filed is None
+            or filed.by != by
+            or (
+                by == PERSON
+                and coauthors.current.get()
+                and (filed.name != person.name() if filed.name else bool(coauthors.scope()))
+            )
+        ):
             raise Refused("no-such-record", "this thread holds no such reply of yours")
         if not any(x.id == key for x in r.thread):
             return

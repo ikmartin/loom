@@ -104,10 +104,14 @@
 		const quilt = kept;
 		listFiles()
 			.then((l) => {
+				if (ui.parent) l.files = l.files.filter((f) => f.opens !== 'widget');
 				listing = l;
 				shared.denied = null;
 				if (settled === quilt) ui.began(l.files);
-				else ui.settle(l.files, l.open_on);
+				else {
+					ui.settle(l.files, l.open_on, new URLSearchParams(location.search));
+					if (ui.parent) window.parent.postMessage({ type: 'loom.ready', version: 1, opened: !!ui.tab }, ui.parent);
+				}
 				settled = quilt;
 			})
 			.catch(() => (asked = ''));
@@ -197,6 +201,9 @@
 	<Column {listing} />
 	<main>
 		{#if offline}<p class="offline" role="alert"><strong>{words.offline.head}</strong> {words.offline.body}</p>{/if}
+		{#if ui.missing !== null}
+			<p class="offline" role="alert">{words.missing(ui.missing)} <button onclick={() => (ui.missing = null)}>{words.dismiss}</button></p>
+		{/if}
 		<div class="views">
 			<div class="docs" class:away inert={!!away}>
 				<Docs {now} {connected} {listing} />
@@ -209,7 +216,7 @@
 		</div>
 	</main>
 </div>
-{#if ui.settings}<Window {listing} />{/if}
+{#if ui.settings}<Window {listing} {now} />{/if}
 {/if}
 <HoverCard />
 

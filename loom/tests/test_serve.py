@@ -712,7 +712,7 @@ def test_run_in_a_folder_of_the_quilt_serve_reads_the_file_it_opens_on_from_the_
         (tmp_path / rel).write_text("<h1>Home</h1>", encoding="utf-8")
     said: list[Any] = []
 
-    def asked(session: Session, *rest: Any) -> Any:
+    def asked(session: Session, *rest: Any, **kwargs: Any) -> Any:
         server = listen(session, tmp_path, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         said.append(json.loads(_get(server.server_address[1], "/api/files")[2]))
@@ -791,5 +791,180 @@ def test_the_macros_of_a_document_are_its_own_with_the_quilt_s(tmp_path: Path, s
         status, _, body = _get(port, "/api/macros?document=elsewhere.tex")
         assert status == 404 and json.loads(body)["error"] == "not-a-document"
     finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "null",
+        "http://desk.example",
+        "https://*.example",
+        "https://desk.example/path",
+        "https://desk.example; script-src *",
+        "https://user@desk.example",
+        "http://localhost:70000",
+        "https://desk.example\r\nBad: header",
+    ],
+)
+def test_research_requires_one_exact_origin(tmp_path: Path, origin: str) -> None:
+    result = CliRunner().invoke(main, ["serve", str(tmp_path), "--research-parent", origin])
+    assert result.exit_code == 2 and "Invalid value" in result.output
+
+
+def test_only_research_can_be_framed_and_only_the_viewer_posts(tmp_path: Path) -> None:
+    viewer = tmp_path / "viewer"
+    viewer.mkdir()
+    (viewer / "index.html").write_text(
+        """<html><head><meta http-equiv="content-security-policy" content="default-src 'none'"></head></html>"""
+    )
+    (tmp_path / "home.html").write_text("<h1>Home</h1>")
+    parent, public = "https://desk.example", "https://loom.example:8443"
+    host = "loom.example:8443"
+    server = listen(Session(tmp_path), viewer, 0, research_parent=parent, public_origin=public)
+    port = server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def frame(path: str, name: str = host) -> tuple[int, str, bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", path, headers={"Host": name, "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-site"})
+        res = conn.getresponse()
+        out = res.status, res.getheader("Content-Security-Policy") or "", res.read()
+        conn.close()
+        return out
+
+    try:
+        status, policy, html = frame("/?research=1&document=main.tex")
+        assert status == 200 and policy.endswith(f"frame-ancestors {parent}; frame-src 'none'")
+        assert b'data-loom-parent="https://desk.example"' in html
+        for path in (
+            "/",
+            "/?document=main.tex",
+            "/index.html?research=1",
+            "/api/state?research=1",
+            "/?research=1&research=0",
+        ):
+            assert frame(path)[0] == 403
+        assert frame("/?research=1", "other.example")[0] == 403
+        assert "frame-ancestors 'none'" in _get(port, "/", host)[1]["Content-Security-Policy"]
+        assert "widgets" not in json.loads(_get(port, "/api/state", host)[2])
+        assert "widgets" in json.loads(_get(port, "/api/state")[2])
+        assert b"home.html" not in _get(port, "/api/files", host)[2]
+        assert b"home.html" in _get(port, "/api/files")[2]
+        assert _get(port, "/api/widget?path=home.html")[0] == 200
+        assert _get(port, "/api/widget?path=home.html", host)[0] == 404
+        assert _post(port, "/api/tabs", b"{}", parent, host)[0] == 403
+        assert _post(port, "/api/tabs", b"{}", public, host, "same-site")[0] == 403
+        key = json.loads(_get(port, "/api/state", host)[2])["quilt"]
+        saved = json.dumps({"quilt": key, "tabs": {"panes": []}}).encode()
+        assert _post(port, "/api/tabs", saved, public, host)[0] == 204
+        assert _post(port, "/api/tabs", b"{}", public)[0] == 403
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("public", "parent"),
+    [("http://loom.example", None), ("https://desk.example:443", "https://desk.example")],
+)
+def test_a_proxy_requires_https_and_an_origin_of_its_own(tmp_path: Path, public: str, parent: str | None) -> None:
+    with pytest.raises(ValueError):
+        listen(Session(tmp_path), tmp_path, 0, public_origin=public, research_parent=parent)
+
+
+def test_restart_runs_the_same_viewer_on_the_bound_port_with_the_same_quilt_and_origins(tmp_path: Path) -> None:
+    import sys
+
+    quilt = tmp_path / "my quilt"
+    quilt.mkdir()
+    (quilt / "quilt.toml").touch()
+    (quilt / "loom.py").write_text("raise SystemExit('Do not run a file from the quilt')")
+    viewer = tmp_path / "my viewer"
+    viewer.mkdir()
+    (viewer / "index.html").write_text(
+        """<html><head><meta http-equiv="content-security-policy" content="default-src 'none'"></head></html>"""
+    )
+    parent, public = "https://desk.example", "https://loom.example"
+    args = [
+        sys.executable,
+        "-I",
+        "-m",
+        "loom",
+        "serve",
+        "--port",
+        "0",
+        "--viewer",
+        str(viewer),
+        "--research-parent",
+        parent,
+        "--public-origin",
+        public,
+    ]
+    with subprocess.Popen(args, cwd=quilt, stderr=subprocess.PIPE, text=True) as child:
+        try:
+            assert child.stderr
+            line = child.stderr.readline()
+            assert "http://127.0.0.1:" in line, line
+            origin = line.split()[2].rstrip("/")
+            port = int(origin.rsplit(":", 1)[1])
+            state = json.loads(_get(port, "/api/state")[2])
+            assert state["restartable"]
+            body = json.dumps({"run": state["run"]}).encode()
+            assert _post(port, "/api/restart", body, parent)[0] == 403
+            assert _post(port, "/api/restart", body, origin, site="cross-site")[0] == 403
+            assert _post(port, "/api/restart", b'{"run":"old"}', origin)[0] == 409
+            assert _post(port, "/api/restart", body[:-1] + b',"port":9999}', origin)[0] == 409
+            assert _post(port, "/api/restart", body, origin)[0] == 202
+            end = time.monotonic() + 12
+            while time.monotonic() < end:
+                assert child.poll() is None, child.stderr.read()
+                time.sleep(0.1)
+                try:
+                    new = json.loads(_get(port, "/api/state", "loom.example")[2])
+                except (OSError, http.client.HTTPException):
+                    continue
+                if new["run"] != state["run"]:
+                    break
+            else:
+                pytest.fail("the new server did not answer")
+            assert new["quilt"] == state["quilt"]
+            assert b"data-loom-parent" not in _get(port, "/")[2]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            headers = {"Host": "loom.example", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-site"}
+            conn.request("GET", "/?research=1", headers=headers)
+            assert b'data-loom-parent="https://desk.example"' in conn.getresponse().read()
+            conn.close()
+            assert _post(port, "/api/restart", body, origin)[0] == 409
+            assert _post(port, "/api/tabs", b"{}", public, "loom.example")[0] == 409
+        finally:
+            child.terminate()
+            child.wait(timeout=8)
+
+
+def test_restart_waits_for_the_person_to_finish_saving(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    saving, finish, restart = threading.Event(), threading.Event(), threading.Event()
+
+    def hold(quilt: Path, tabs: Any) -> bool:
+        saving.set()
+        return finish.wait(10)
+
+    monkeypatch.setattr("loom.serve.keep", hold)
+    server = listen(Session(tmp_path), tmp_path, 0, restart=restart)
+    port = server.server_port
+    origin = f"http://127.0.0.1:{port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        state = json.loads(_get(port, "/api/state")[2])
+        body = json.dumps({"quilt": state["quilt"], "tabs": {"panes": []}}).encode()
+        writer = threading.Thread(target=_post, args=(port, "/api/tabs", body, origin))
+        writer.start()
+        assert saving.wait(5)
+        assert _post(port, "/api/restart", json.dumps({"run": state["run"]}).encode(), origin)[0] == 409
+        assert not restart.is_set()
+    finally:
+        finish.set()
         server.shutdown()
         server.server_close()

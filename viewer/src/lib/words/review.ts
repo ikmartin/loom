@@ -111,7 +111,8 @@ export const review = {
 		done: { added: 'Added to the library.', same: 'Linked to the library’s work.', declined: 'Declined.', later: 'Moved below the rest.', back: 'Taken back.', unadded: 'Taken back; the work Add made left the library.' } as Record<string, string>
 	},
 	/** Before the last reply in a row's gist, by who wrote it. */
-	replied: (by: string, called = '', client = '') => (by === 'person' ? 'You replied:' : `An ${signed('agent', '', called, client)} replied:`),
+	decision: (action: string, name: string) => `${action} · ${name}`,
+	replied: (by: string, called = '', client = '', name = '') => (by === 'person' ? (name ? `${name} replied` : 'You replied:') : `An ${signed('agent', '', called, client)} replied:`),
 	/** Before the reason an agent gave for resolving a comment, under Decided. */
 	closed: (called = '', client = '') => `Resolved by an ${signed('agent', '', called, client)}:`,
 	asked: 'Left for an agent. Tell one “do the tasks I left you in loom”; Drop takes it back.',
@@ -143,11 +144,11 @@ export const review = {
 	name: 'Review',
 	loading: 'reading what waits',
 	/** Each row's kind, before what it stands on; a comment's or a suggestion's first word its variant's name where it carries one (`name`). */
-	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null; name?: string; called?: string; client?: string } = {}) =>
+	kind: (kind: string, state: string, by: string, more: { redoes?: string; made?: boolean; done?: string | null; name?: string; author?: string; called?: string; client?: string } = {}) =>
 		({
-			suggestion: `${more.name ?? 'Suggestion'} · ${who(by, '', more.client)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
+			suggestion: `${more.name ?? 'Suggestion'} · ${more.author || who(by, '', more.client)}${more.redoes ? ' · redone by an agent' : ''}${state === 'stale' && !more.done ? (more.made ? ' · already made' : ' · its words changed') : ''}`,
 			task: 'Left for an agent to redo',
-			comment: `${more.name ?? 'Comment'} · ${who(by, more.called, more.client)}`,
+			comment: `${more.name ?? 'Comment'} · ${more.author || who(by, more.called, more.client)}`,
 			confirmation: more.done === 'confirmed' || state === 'confirmed' ? 'Your confirmation of its Lean' : state === 'stale' ? 'Your confirmation of its Lean, gone stale' : 'Lean to confirm',
 			todo: 'To-do'
 		})[kind] ?? kind,

@@ -318,3 +318,138 @@ test('a name typed and left by a click outside or Escape is saved, and closing t
 	await expect(window(page)).toBeHidden();
 	await expect.poll(() => server.settings().author.name).toBe('Ada Lovelace');
 });
+
+test('Settings offers restart when served by the CLI, asks first, and reloads only after a new run answers', async ({ page }) => {
+	const server = await stand(page);
+	const posts: unknown[] = [];
+	await page.route('**/api/restart', (route) => {
+		posts.push(route.request().postDataJSON());
+		return route.fulfill({ status: posts.length === 1 ? 409 : 202 });
+	});
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const restart = window(page).getByRole('button', { name: 'Restart server' });
+	const confirm = window(page).getByRole('button', { name: 'Restart and reload' });
+	await expect(restart).toHaveCount(0);
+	server.next({ restartable: true });
+	await restart.click();
+	await window(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+	expect(posts).toEqual([]);
+	await restart.click();
+	server.next({ run: 'another' });
+	await expect(confirm).toHaveCount(0);
+	await restart.click();
+	await confirm.click();
+	await expect(window(page).getByRole('alert')).toContainText('busy');
+	await restart.click();
+	await confirm.click();
+	await expect(window(page).getByRole('status')).toContainText('Restarting');
+	expect(posts).toEqual([{ run: 'another' }, { run: 'another' }]);
+	await page.keyboard.press('Escape');
+	await expect(window(page)).toBeVisible();
+	const loaded = page.waitForEvent('load');
+	server.next({ run: 'second' });
+	await loaded;
+	await expect(window(page)).toBeHidden();
+	await expect(page.locator('.sheet[data-pdf="1"]')).toBeAttached();
+});
+
+test('GitHub is opt-in and only the reviewed snapshot is sent after a separate click', async ({ page }) => {
+	const server = await stand(page, 720);
+	const posts: Record<string, string>[] = [];
+	let pushed = false;
+	await page.route('**/api/history', (route) => {
+		const body = route.request().postDataJSON();
+		posts.push(body);
+		if (body.action === 'review') return route.fulfill({json: {source: 'abcdef123', token: 'one', files: [{path:'paper.tex', added:'1', removed:'0'}], diff:'+A result', ahead: 2}});
+		if (body.action === 'push') {
+			pushed = true;
+			return route.fulfill({json:{commit:'123456789abc'}});
+		}
+		return route.fulfill({json:{project:'author/quilt', checkpoint: '1800000000', published: '1800000000', ahead:!pushed}});
+	});
+	await page.getByRole('button', { name: 'Show the column' }).click();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const dialog = window(page);
+	await expect(section(page, 'GitHub')).toHaveCount(0);
+	server.next({ history:true });
+	await section(page, 'GitHub').click();
+	await expect(dialog).toContainText('author/quilt');
+	const push = dialog.getByRole('button',{name:'Push to GitHub'});
+	await expect(push).toHaveCount(0);
+	await dialog.getByRole('button',{name:'Review changes'}).click();
+	await expect(dialog).toContainText('paper.tex');
+	await dialog.getByText('View diff').click();
+	await expect(dialog).toContainText('+A result');
+	await dialog.getByRole('button',{name:'Cancel'}).click();
+	expect(posts.some((b) => b.action === 'push')).toBe(false);
+	await dialog.getByRole('button',{name:'Review changes'}).click();
+	await dialog.getByLabel('Commit message').fill('New result');
+	await push.click();
+	await expect(dialog).toContainText('123456789');
+	expect(posts.filter((b) => b.action === 'push')).toEqual([{action:'push',token:'one',message:'New result'}]);
+	await expect(push).toHaveCount(0);
+});
+
+test('a coauthor has a fixed signature, personal reading preferences and no shared settings or server controls', async ({page}) => {
+	const server=await stand(page);
+	server.next({account:{name:'Ada',owner:false}});
+	await page.getByRole('button',{name:'Settings'}).click();
+	const dialog = window(page);
+	await expect(dialog).toContainText('Ada');
+	await expect(dialog).toContainText('Coauthor');
+	await expect(dialog.getByRole('textbox')).toHaveCount(0);
+	expect(await dialog.getByRole('navigation').getByRole('button').allTextContents()).toEqual(['Profile','Appearance','Reader']);
+	await expect(dialog.getByRole('button',{name:'Restart server'})).toHaveCount(0);
+	await section(page,'Reader').click();
+	await expect(dialog.getByRole('heading',{name:'Reader'})).toBeVisible();
+});
+
+test('Only the owner can check, pause and confirm a desktop release or a rollback', async ({ page }) => {
+	const server = await stand(page, 720);
+	const calls: string[] = [];
+	let current = 'aaaaaaaaa', previous = '', latest = current, automatic = true;
+	await page.route('**/api/updates', async (route) => {
+		const data = route.request().postDataJSON();
+		calls.push(data.action);
+		if (data.action === 'automatic') automatic = data.enabled;
+		if (data.action === 'check') latest = 'bbbbbbbbb';
+		if (data.action === 'update') {
+			expect(data.installed).toBe(current);
+			previous = current;
+			current = latest;
+		}
+		if (data.action === 'rollback') {
+			expect(data.installed).toBe(current);
+			[current, previous] = [previous, current];
+			automatic = false;
+		}
+		await route.fulfill({json: { installed: current, previous, latest, automatic, version: '0.2', busy: '', checked: 1800000000 }});
+	});
+	await page.getByRole('button', { name: 'Show the column' }).click();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const updates = section(page, 'Software updates');
+	await expect(updates).toHaveCount(0);
+	server.next({release:current});
+	await updates.click();
+	const box = window(page);
+	const toggle = box.getByRole('checkbox', { name: 'Automatic updates' });
+	await expect(toggle).toBeChecked();
+	await toggle.click();
+	await expect(toggle).not.toBeChecked();
+	await toggle.click();
+	await expect(toggle).toBeChecked();
+	const action = (name:string) => box.getByRole('button', { name, exact: true });
+	await expect(action('Update now')).toBeDisabled();
+	await action('Check for updates').click();
+	await action('Update now').click();
+	expect(calls).not.toContain('update');
+	await action('Install and restart').click();
+	await expect(box).toContainText('0.2 · bbbbbbbbb');
+	await action('Roll back').click();
+	expect(calls).not.toContain('rollback');
+	await action('Roll back and pause updates').click();
+	await expect(toggle).not.toBeChecked();
+	await expect(box).toContainText('0.2 · aaaaaaaaa');
+	server.next({account:{name:'Two',owner:false}});
+	await expect(updates).toHaveCount(0);
+});
