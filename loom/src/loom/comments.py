@@ -1,4 +1,4 @@
-"""The open comments of a quilt as text, for `loom comments`: those filed for agents, or the person's, each with its id, where it stands in the source as it is now, the words it stands on, what it says and its replies; and its suggestions, for `loom suggestions`.
+"""The open comments of a quilt as text, for `loom comments`: those an agent may resolve (filed for agents, or on a document `[agents] deny` does not name), or the person's alone, each with its id, where it stands in the source as it is now, the words it stands on, what it says and its replies; and its suggestions, for `loom suggestions`.
 
 A comment whose place is not known is listed like any other and says so: its document no document of the quilt now, or not compiled here, or what it stood on gone. An empty list so means that none is open, names the quilt and the document it was asked of, and is never given where a line of the log did not read.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from loom import documents, records, resolve
+from loom import documents, quiltfile, records, resolve
 from loom.confirmations import day
 from loom.records import PERSON, Comment, Compiled, Spot, Suggestion
 from loom.tex import Build
@@ -22,7 +22,7 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
     quilt : Path
         The quilt's folder.
     agents : bool
-        Whether to list those for agents, else the person's.
+        Whether to list those an agent may resolve (`records.resolve_own`), else the rest, the person's alone.
     document : str, optional
         One document, quilt-relative. Default: every one.
 
@@ -32,9 +32,10 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
         How many are open, then each, by document and down it, those with no place last; then how an agent answers one, and each line of the log that did not read. One line where none is open.
     """
     logs = records.read(quilt)
-    every = [c for c in logs.comments.values() if records.standing(c) and c.agents == agents]
+    free = {d: quiltfile.keeps(quilt, quilt / d) is None for d in {c.document for c in logs.comments.values()}}
+    every = [c for c in logs.comments.values() if records.standing(c) and (c.agents or free[c.document]) == agents]
     mine = [c for c in every if document in (None, c.document)]
-    whose = "filed for agents" if agents else "for the person"
+    whose = "for agents to settle" if agents else "for the person alone"
     on = f" on {document}" if document is not None else ""
     lost = [p for p in logs.problems if p.startswith(records.COMMENTS.as_posix())]
     unread = f"{len(lost)} line{'s' if len(lost) > 1 else ''} of {records.COMMENTS.as_posix()} did not read, so a comment may be missing here:\n" + "\n".join(f"  {p}" for p in lost)  # fmt: skip
@@ -52,9 +53,9 @@ def listed(quilt: Path, agents: bool, document: str | None = None) -> str:
     n = len(mine)
     head = f"{n} open comment{'s' if n > 1 else ''} {whose}{on}:"
     foot = (
-        "Once its finding no longer holds, fixed or shown to be wrong: loom comment --resolve ID --says 'what was done'. For the person to judge: loom comment --reply ID --for person --says 'why'."
+        "Once its finding no longer holds, fixed in a file you may edit or shown to be wrong: loom comment --resolve ID --says 'what was done'. For the person to judge: loom comment --reply ID --for person --says 'why'."
         if agents
-        else "Only the person resolves these; loom comment --reply ID --says '…' answers one in its thread."
+        else "Only the person resolves these, each on a document agents may not write; loom comment --reply ID --says '…' answers one in its thread."
     )
     return "\n\n".join([head, *said, foot, *([unread] if lost else [])])
 

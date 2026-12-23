@@ -35,7 +35,8 @@ def test_the_tools_are_the_table_s_commands_with_their_options_as_arguments() ->
     assert set(tools) == {"loom_" + c.replace(" ", "_") for c in AGENT_COMMANDS if c != "mcp"}
     note = tools["loom_comment"]["inputSchema"]
     assert (
-        set(note["properties"]) == {"what", "says", "quote", "variant", "reply", "resolve", "for", "as", "document"}
+        set(note["properties"])
+        == {"what", "says", "quote", "variant", "reply", "resolve", "discard", "for", "as", "document"}
         and note["required"] == []
     )
     # WHAT is a name, one string, though --reply leaves it out

@@ -2,7 +2,7 @@
 
 Two logs in the quilt, one for each kind (`COMMENTS`, `SUGGESTIONS`): each line is one event, appended under the door's lock and never rewritten, and a record's state is the replay of its events (`read`). A record is filed on a unit of the last good compile (`Unit`): a result, named by that compile's version, its place among the results, its environment, label and fingerprint; one of its proofs, named as the result and which proof; or a paragraph of prose, named by its section, its place among that section's paragraphs and the fingerprint of its text. Each compile that makes a PDF carries every record from the compile before it to the new one through `anchoring.place` (`carry`), and keeps where each stands beside the sources it read (`PLACED`, in loom's cache, this machine's alone); a record it cannot carry, as one a co-author filed, is found by its label, else its fingerprint, and is otherwise on a removed statement. Keep writes a suggestion's new text, or the person's edit of it, which its event then carries (`EDITED`), into the person's file through `door`, only where its old text stands once at its place, and its event says what fingerprint the unit it changed had before and has after (`UNIT`), so a record on that unit finds it again with no carry, as after a cold cache. The person's other acts are events too (`act`): a comment resolved, deleted or reopened, a suggestion discarded or reopened, a task dropped; a comment deleted is taken back only within `RECENT`. A comment or a suggestion still open takes replies, each a `replied` event in its log, its thread the replay of them (`reply`); the person takes one of theirs back with a `withdrawn` event naming it by its own id (`REPLY`, `withdraw`), so that no merge moves it to another's; a line from before replies had ids names it by its place among the record's replies, and takes back no other writer's. A comment or a suggestion may carry a variant of the quilt's (`VARIANT`, `loom.variants`), which only tells marks apart. A third log holds what the person asks of an agent (`TASKS`): a `redo` names a stale suggestion, and the suggestion an agent files to replace it, naming it in `redoes`, closes the task and the stale one with it; a `reply` names a record in whose thread the person replied to an agent, and waits while their word is the thread's last (`Records.answering`), a suggestion's closed too by its revision, filed naming it in `redoes` as a redo is; a `run` holds what an HTML file of the quilt, its `record`, asked for in words and named values, filed by the person alone (`run`) and closed by an agent's answer (`close`).
 
-A comment is for the person, or for agents (`FOR`, `Comment.agents`): an agent may file one for agents, and pass it to the person on a reply; once the person has written in its thread, or reopened it, it is theirs. An agent resolves only one still for agents, saying why (`resolve`), judged under the lock against the logs as they stand then, and read by `by`, which no command lets an agent set; the name an agent gives itself (`AS`) decides nothing. Where two branches of a quilt are merged, the order of their lines never decides against the person: a resolution of an agent's that meets their reply, or a pass to them, on either side of it leaves the comment open and theirs, and stands in its thread as what that agent said.
+A comment is for the person, or for agents (`FOR`, `Comment.agents`): an agent may file one for agents, and pass it to the person on a reply; once the person has written in its thread, or reopened it, it is theirs. An agent resolves one still for agents, or any on a document `[agents] deny` does not keep from it (`quiltfile.keeps`), the event then saying so (`OPEN`), saying why (`resolve_own`), judged under the lock against the logs and the settings as they stand then, and read by `by`, which no command lets an agent set; the name an agent gives itself (`AS`) decides nothing. Where two branches of a quilt are merged, the order of their lines never decides against the person: a resolution of an agent's that meets their reply, or a pass to them, on either side of it leaves the comment open and theirs, and stands in its thread as what that agent said.
 
 A Markdown or Org note is a document too, with no compile: it is prose alone, headings and the blocks under them (`loom.blocks`), and each text it is found with stands for a compile (`seen`), so its records are filed, carried, kept and found again as a paper's are.
 """
@@ -80,6 +80,8 @@ AS, CALLED = "as", 40
 REPLY, REPLY_ID = "reply", re.compile(r"r-[a-z2-7]{8}")
 #: The field any event may add beside `by`: the person's name, where they have given one (`signed`).
 NAME = "name"
+#: The field an agent's `resolved` on a comment not for agents, or its `discarded` on a suggestion, adds where its document is one agents may write: true, by which the act stands in a replay that does not read the settings of its day.
+OPEN = "open"
 #: The field an agent's event may add beside `by`: its client, by the first variable of `CLIENTS` set where the command ran; none where nothing names it, as where loom's MCP server alone marked it.
 CLIENT = "client"
 #: Each agent's client by a variable it sets in its shells, as `cli.AGENT_MARKERS` lists them with `AI_AGENT`, which names none.
@@ -100,7 +102,8 @@ _UNSEEN = re.compile(
 ADDS: dict[tuple[Path, str], set[str]] = {
     (COMMENTS, "filed"): {VARIANT, FOR, AS},
     (COMMENTS, "replied"): {REPLY, FOR, AS},
-    (COMMENTS, "resolved"): {"body", AS},
+    (COMMENTS, "resolved"): {"body", AS, OPEN},
+    (SUGGESTIONS, "discarded"): {AS, OPEN},
     (SUGGESTIONS, "filed"): {VARIANT, REDOES},
     (SUGGESTIONS, "replied"): {REPLY, AS},
     (SUGGESTIONS, "kept"): {UNIT, EDITED},
@@ -447,8 +450,10 @@ def read(quilt: Path) -> Records:
                     if held[rid].answer is None:  # the first stands, where two copies of a quilt are merged
                         held[rid] = replace(held[rid], ended=event, answer=_said(e))
                 elif rid in held:
+                    if log == SUGGESTIONS and event == "discarded" and e["by"] != PERSON and e.get(OPEN) is not True:
+                        raise ValueError(f"{rid} discarded by an agent with no word that its document is one agents may write")  # fmt: skip
                     if log == COMMENTS and event == "resolved" and e["by"] != PERSON:
-                        if not held[rid].agents:
+                        if not held[rid].agents and e.get(OPEN) is not True:
                             held[rid] = (
                                 _opened(replace(held[rid], closing=_said(e))) if standing(held[rid]) else held[rid]
                             )
@@ -1057,7 +1062,7 @@ def act(quilt: Path, id: str, event: str, *, by: str) -> None:
 
 
 def resolve_own(quilt: Path, id: str, why: str, *, by: str, called: str = "") -> None:
-    """Resolve, as an agent, a comment an agent filed for agents (`Comment.agents`), saying why; the person resolves any comment by `act`.
+    """Resolve, as an agent, a comment for agents (`Comment.agents`) or one on a document agents may write (`quiltfile.keeps`), saying why; the person resolves any comment by `act`.
 
     Parameters
     ----------
@@ -1075,7 +1080,7 @@ def resolve_own(quilt: Path, id: str, why: str, *, by: str, called: str = "") ->
     Raises
     ------
     Refused
-        `says-nothing` with no reason; `no-such-record`; `not-now` where it is resolved or deleted already; `not-yours` where it is the person's, as the logs stand once the lock is held, so that a reply of theirs logged first wins.
+        `says-nothing` with no reason; `no-such-record`; `not-now` where it is resolved or deleted already; `not-yours` where it is not for agents and its document is kept from them, as the logs and the settings stand once the lock is held, so that a reply of the person's logged first wins.
     """
     if not why.strip():
         raise Refused("says-nothing", "a resolution says why: the person reads it under Decided")
@@ -1088,10 +1093,48 @@ def resolve_own(quilt: Path, id: str, why: str, *, by: str, called: str = "") ->
             raise Refused("no-such-record", f"{id} is a suggestion, which the person keeps or discards" if edit else "loom holds no such comment")  # fmt: skip
         if not standing(r):
             raise Refused("not-now", _not_now(r, logs, "resolved"))
-        if not r.agents:
+        kept = None if r.agents else quiltfile.keeps(quilt, quilt / r.document)
+        if not r.agents and kept is not None:
             whose = "the person filed it" if r.by == PERSON else "the person has written in its thread" if any(x.by == PERSON for x in r.thread) else "the person reopened it" if r.reopened else "it is for the person"  # fmt: skip
-            raise Refused("not-yours", f"{id} is the person's to resolve, since {whose}")
-        door.append(quilt / COMMENTS, {**_event(id, "resolved", by), "body": why, **self_})
+            raise Refused("not-yours", f"{id} is the person's to resolve, since {whose} and {r.document} is kept from agents by {kept}")  # fmt: skip
+        door.append(quilt / COMMENTS, {**_event(id, "resolved", by), "body": why, **({} if r.agents else {OPEN: True}), **self_})  # fmt: skip
+
+
+def discard_own(quilt: Path, id: str, why: str, *, by: str, called: str = "") -> None:
+    """Discard, as an agent, a pending suggestion on a document agents may write (`quiltfile.keeps`), saying why in its thread; Keep and Undo stay the person's, and the person reopens a discarded one by `act`.
+
+    Parameters
+    ----------
+    quilt : Path
+        The quilt's folder.
+    id : str
+        The suggestion.
+    why : str
+        Why it is dropped, filed as a reply in its thread before the discard, which the person reads on its card and under Decided.
+    by : str
+        Who discards it, an agent.
+    called : str, default ''
+        What the agent calls itself (`AS`).
+
+    Raises
+    ------
+    Refused
+        `says-nothing` with no reason; `no-such-record`; `not-now` where it is kept, discarded or redone already; `not-yours` where its document is kept from agents, as the settings stand once the lock is held.
+    """
+    if not why.strip():
+        raise Refused("says-nothing", "a discard says why: the person reads it in the suggestion's thread")
+    self_ = _called(called)
+    with door.lock(quilt):
+        logs = read(quilt)
+        s = logs.suggestions.get(id)
+        if s is None:
+            raise Refused("no-such-record", f"{id} is a comment, which an agent resolves, not discards" if id in logs.comments else "loom holds no such suggestion")  # fmt: skip
+        if not s.pending:
+            raise Refused("not-now", _not_now(s, logs, "discarded"))
+        if (kept := quiltfile.keeps(quilt, quilt / s.document)) is not None:
+            raise Refused("not-yours", f"{id} is the person's to discard, since {s.document} is kept from agents by {kept}")  # fmt: skip
+        reply(quilt, id, why, by=by, called=called)
+        door.append(quilt / SUGGESTIONS, {**_event(id, "discarded", by), OPEN: True, **self_})
 
 
 def _called(name: str) -> dict[str, str]:

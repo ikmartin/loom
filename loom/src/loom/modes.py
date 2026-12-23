@@ -232,7 +232,7 @@ def block(quilt: Path) -> str:
         f"Loom's rules bind every agent here: they are rules, not advice. Before you work on the person's documents, notes, comments, suggestions or library, read the skill `loom` (`{CODEX_ORIENTATION.as_posix()}`).\n\n"
         f"- Never write `quilt.toml`, nor under `.loom/` outside your own folder in `.loom/agents/`{named}. Those are the person's alone; propose a change with `loom suggest`. {_HELD['codex']}\n"
         + (_SCOPED_BLOCK.format(_named(scoped)) if scoped else "")
-        + f"- Keeping or discarding a suggestion, resolving the person's comments and confirming a result's Lean are the person's, in loom's viewer; loom refuses an agent every command but its own, knowing Codex by `{_MARKER['codex']}`.\n"
+        + f"- Keeping or undoing a suggestion, deleting a comment and confirming a result's Lean are the person's, in loom's viewer; loom refuses an agent every command but its own, knowing Codex by `{_MARKER['codex']}`.\n"
         "- Loom's modes are skills, `$loom-referee` and the rest, started only when the person names one.\n"
     )
     return _BEGIN.format(_digest(inner)) + "\n" + inner + _END + "\n"

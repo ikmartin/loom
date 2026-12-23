@@ -53,7 +53,7 @@ def test_each_mode_is_a_skill_naming_only_what_v02_has(name: str) -> None:
 def test_the_orientation_is_short_names_only_the_agent_s_commands_and_is_kept_once_edited(tmp_path: Path) -> None:
     text = modes.orientation()
     named = set(re.findall(r"`loom ([a-z][a-z-]*(?: [a-z]+)?)", text))  # a command, as code
-    assert named == set(AGENT_COMMANDS) - {"mcp"} and len(text.splitlines()) <= 23 and len(text.split()) <= 740
+    assert named == set(AGENT_COMMANDS) - {"mcp"} and len(text.splitlines()) <= 23 and len(text.split()) <= 760
     assert (
         "Their reply asking a change is answered by a revision, `--redoes ID`" in text
         and "--redoes ID`, which stands in its place" in modes.skill("tasks")
