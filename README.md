@@ -12,7 +12,7 @@ git clone https://github.com/ikmartin/loom && cd loom
 uv tool install --editable ./loom
 ```
 
-To update, pull, build the viewer again and run the last line with `--force`.
+To update, pull, build the viewer again and run the last line with `--force`. Stop and restart any running `loom serve` processes, then reload their browser tabs.
 
 ## Quilts
 

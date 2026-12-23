@@ -2,6 +2,16 @@
 
 **Read this first.** This is loom v0.2, still being built, on `main` since 2026-12-15. v0.1 is another program, whose last commit on `main` is e95e0ad95 (`git show e95e0ad95:<path>`). The author's installed loom runs from the main checkout, so `main` is what they use: land only what passes. Start from `docs/plans/0.33-v0.2.md`, the master plan, then `docs/plans/v0.2-spine.md`; a task is in `docs/plans/0.33-v0.2-tasks.md`. `docs/design/` and `docs/specs/` describe v0.1: read them for what v0.1 decided and why, never as v0.2's current design. Where this file's rules below conflict with the v0.2 plan, the plan wins.
 
+## Learn from comparable systems
+
+When a design choice matters, follow a real example in a comparable system through the interface, code, stored data and failure handling as relevant. Weigh the tradeoffs for Loom and test the useful idea here. This applies to the viewer, commands, agent workflows, storage and operations. Scale the investigation to the decision.
+
+**Before designing a Loom interface, launch a comparable product and perform the same task whenever possible.** Start where the person would start, find the action, try it with sample data, inspect the result and return to the starting view. Check cancellation, recovery and which selections or filters survive where relevant. Keep the person's own data out of the experiment.
+
+Repeat the task in Loom on a scratch quilt or a copy. In the relevant plan or a short report under `docs/reports/`, record what you tried, what you observed and what you adopted or changed. Use captures from the walkthrough when available. If hands-on use is impractical, say why and identify the code, documentation or screenshots you used instead.
+
+## Repository guide
+
 This is one repository holding loom and the documents that govern it: `loom` itself (Python, in `loom/`) and its viewer (Svelte, in `viewer/`), which ships inside loom. Each codebase keeps its own build and tests; a change that crosses them is one branch and one pull request. Read in this order:
 
 1. **`docs/design/README.md`: start here.** What loom is for, the three people every decision is tested against (the Learner, the Explorer, the Author), how to judge a change, and what is decided but not built. Then `principles.md`, `model.md`, `agents.md` and `invariants.md` beside it as the work needs them. Judge a change against the principles and cite them by name.
