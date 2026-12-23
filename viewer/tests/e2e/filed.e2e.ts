@@ -177,6 +177,31 @@ test('a person’s comment and an agent’s suggestion on a lesson stay on their
 	await expect.poll(() => covers(page, suggestions, 'a bijection of the paths')).toBe(true);
 });
 
+for (const accept of ['card', 'Review']) {
+	test(`an edited suggestion kept from ${accept} writes the person's text through loom serve and Undo restores the file`, async ({ page }) => {
+		const { quilt, folder } = await course(page);
+		const file = join(quilt, folder, 'walks.md');
+		await open(page, folder, 'walks.md');
+		agent(quilt, 'suggest', '--document', `${folder}/walks.md`, '--old', 'a bijection of the paths', '--new', 'a bijection between the two kinds of path');
+		await expect(shown(page).locator('.mark.suggestion')).toHaveCount(1);
+		await page.getByRole('button', { name: /^Next comment or suggestion/ }).click();
+		const card = page.locator('.card.suggestion');
+		const id = await card.getAttribute('data-record');
+		const mine = 'a one-to-one correspondence of paths';
+		await card.getByRole('button', { name: 'Edit', exact: true }).click();
+		await card.getByRole('textbox').fill(mine);
+		if (accept === 'Review') await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Review', exact: true }).click();
+		const surface = accept === 'card' ? card : page.locator(`.item[data-id="${id}"]`);
+		await surface.getByRole('button', { name: 'Keep', exact: true }).click();
+		await expect(surface).toContainText('Kept in the source, with your edit.');
+		expect(readFileSync(file, 'utf-8')).toBe(LESSON.replace('a bijection of the paths', mine));
+		const events = readFileSync(join(quilt, '.loom/suggestions.jsonl'), 'utf-8').trim().split('\n').map((line) => JSON.parse(line));
+		expect(events.find((event) => event.id === id && event.event === 'kept')?.new).toBe(mine);
+		await surface.getByRole('button', { name: 'Undo', exact: true }).click();
+		await expect.poll(() => readFileSync(file, 'utf-8')).toBe(LESSON);
+	});
+}
+
 test('a comment on an Org note Emacs rendered marks its words over the page, drawing nothing of it again, and goes with its heading’s ID', async ({ page }) => {
 	const { quilt, folder } = await course(page);
 	const asked: string[] = [];

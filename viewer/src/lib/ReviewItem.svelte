@@ -23,6 +23,7 @@
 	import LeanBeside from './LeanBeside.svelte';
 	import { PLAIN, variantOf, vars } from './looks';
 	import { shared } from './quilt.svelte';
+	import { edits } from './edits.svelte';
 	import { decode, short } from './library';
 	import { changed, fragment, inMath, type Names } from './tex';
 	import Tex from './Tex.svelte';
@@ -91,6 +92,7 @@
 	const back = $derived(item.asks ? '' : (INVERSE[done ?? ''] ?? ''));
 	/** What a row once acted on says; a proposed work's in words of its own. */
 	const doneSaid = $derived(done === 'kept' && item.edited != null ? words.done.keptEdited : ((item.kind === 'work' ? words.work.done : words.done)[done ?? ''] ?? ''));
+	const replacement = $derived(!done && (item.record ?? item.id) in edits ? edits[item.record ?? item.id] : (item.edited ?? item.new ?? ''));
 	const uses = $derived(item.usage ?? []);
 	/** An edit's words, set as a formula where they were cut from one; a Markdown or Org file's are never half a formula. */
 	const alone = (tex: string) => fragment(tex, names.note ? false : item.span ? inMath(item.text, item.span[0]) : undefined);
@@ -147,7 +149,7 @@
 			{:else if last}
 				<span class="label">{last.closed ? words.closed(last.called, last.client) : words.replied(last.by, last.called, last.client, last.name)}</span> <Tex said tex={last.body} />
 			{:else if edit}
-				<Tex html={changed(alone(item.old ?? ''), alone(item.edited ?? item.new ?? ''), names, 4, 80)} />
+				<Tex html={changed(alone(item.old ?? ''), alone(replacement), names, 4, 80)} />
 				{#if item.edited != null}<br /><span class="label">{words.proposed}</span> <Tex html={changed(alone(item.old ?? ''), alone(item.new ?? ''), names, 4, 80)} />{/if}
 			{:else if item.kind === 'work'}
 				{#if item.done === 'declined'}{item.reason}{:else if item.work}{decode(item.work.title)}{:else if uses.length}<span class="label">{words.work.by(uses.at(-1)!.by, uses.at(-1)!.client, uses.at(-1)!.time)}</span> {uses.at(-1)!.why}{/if}
@@ -195,7 +197,7 @@
 					{#if done === 'confirmed'}{@render undo('withdraw')}{:else if !done && !moved}<button class="primary" use:hovercard={{ text: words.hints.confirm, delay: QUICK }} disabled={busy || !!item.unready} onclick={() => onact('confirm')}>{words.acts.confirm}</button>{/if}
 				</div>
 			{:else if item.text}
-				<div class="source" class:written={names.note}><Tex tex={item.text} span={item.span} insert={edit && item.state === 'placed' ? item.new : undefined} /></div>
+				<div class="source" class:written={names.note}><Tex tex={item.text} span={item.span} insert={edit && item.state === 'placed' ? replacement : undefined} /></div>
 				{#each item.proofs ?? [] as p, k (k)}
 					{#if p}<div class="source proof"><span class="label">{words.proof}.</span> <Tex tex={p} /></div>{/if}
 				{/each}

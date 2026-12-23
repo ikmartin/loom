@@ -298,6 +298,30 @@ test('a suggestion kept with the person’s edit on its card reads so under Deci
 	expect(errors).toEqual([]);
 });
 
+test('Review keeps the draft edited on a suggestion card, showing it before and after Keep', async ({ page }) => {
+	const { errors, views, stand } = await open(page);
+	const mark = (await page.locator('.page[data-page="1"] .mark.suggestion').first().boundingBox())!;
+	await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+	const card = page.locator('.card[data-record="s-aaaaaaaa"]');
+	await card.getByRole('button', { name: 'Edit' }).click();
+	await card.getByRole('textbox').fill('an algebraically closed field');
+	await views.getByRole('button', { name: 'Review', exact: true }).click();
+	const suggestion = row(page, 's-aaaaaaaa');
+	await expect(suggestion.locator('.gist')).toContainText('algebraically closed');
+	await suggestion.getByRole('button', { name: 'Keep', exact: true }).click();
+	expect(stand.sent['/api/keep']).toEqual([{ document: 'draft.tex', id: 's-aaaaaaaa', new: 'an algebraically closed field' }]);
+	await expect(suggestion).toContainText('Kept in the source, with your edit.');
+	await expect(suggestion.locator('.gist')).toContainText('algebraically closed');
+	await expect(suggestion.locator('.gist')).toContainText('Proposed');
+	await suggestion.getByRole('button', { name: 'Undo', exact: true }).click();
+	await views.getByRole('button', { name: 'Docs', exact: true }).click();
+	const again = (await page.locator('.page[data-page="1"] .mark.suggestion').first().boundingBox())!;
+	await page.mouse.click(again.x + again.width / 2, again.y + again.height / 2);
+	await card.getByRole('button', { name: 'Edit' }).click();
+	await expect(card.getByRole('textbox')).toHaveValue('a field \\(k\\)');
+	expect(errors).toEqual([]);
+});
+
 test('a row decided beside one decided before the list was read again holds its place with the act taking it back under the pointer, a row the logs moved on from offers nothing, and an opened confirmation is made again from within', async ({ page }) => {
 	const { errors, stand, views } = await open(page);
 	await views.getByRole('button', { name: 'Review', exact: true }).click();

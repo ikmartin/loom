@@ -9,6 +9,7 @@
 	import { macrosOf } from './macros.svelte';
 	import { proposing } from './proposing.svelte';
 	import { replies } from './replies.svelte';
+	import { edits } from './edits.svelte';
 	import { scan } from './scan.svelte';
 	import { ui } from './ui.svelte';
 	import { QUEUES, review as words, type Queue } from './words/review';
@@ -154,12 +155,13 @@
 	async function act(item: Item, what: string, key = '', said = '', more: object = {}): Promise<Answer['body'] | null> {
 		const { id, document } = item;
 		const record = item.record ?? id;
+		const text = what === 'keep' && record in edits ? edits[record] : undefined;
 		const done = doneOf(item);
 		const k = keyOf(id);
 		const was = pins.get(k);
 		const shown = offered(item, opened === id);
 		const [path, body]: [string, object] = {
-			keep: ['/api/keep', { document, id: record }],
+			keep: ['/api/keep', { document, id: record, ...(text === undefined ? {} : { new: text }) }],
 			undo: [done === 'kept' ? '/api/undo' : '/api/reopen', { id: record }],
 			reopen: ['/api/reopen', { id }],
 			discard: ['/api/discard', { id: record }],
@@ -187,6 +189,10 @@
 		refused = { ...refused, [id]: answer.ok ? '' : words.refused(answer.body.error, answer.body.message) };
 		if (what === 'add' || what === 'refetch' || what === 'undecide') unkept = { ...unkept, [id]: answer.ok && answer.body.unkept ? words.refused((answer.body.unkept as Answer['body']).error, (answer.body.unkept as Answer['body']).message) : what === 'refetch' && !answer.ok ? (unkept[id] ?? '') : null };
 		if (!answer.ok) return null;
+		if (text !== undefined) {
+			item = { ...item, edited: text === item.new ? null : text };
+			delete edits[record];
+		}
 		const at = all.findIndex((i) => i.id === id);
 		const now = what === 'reopen' && (item.agents || item.closing) ? 'yours' : what === 'undecide' && answer.body.removed ? 'unadded' : what === 'refetch' ? done : deciding ? 'back' : ({ keep: 'kept', discard: 'discarded', resolve: 'resolved', delete: 'deleted', confirm: 'confirmed', redo: 'asked', drop: 'dropped', copy: 'copied', aside: 'aside', unaside: null, add: 'added', same: 'same', decline: 'declined', later: 'later', undecide: null, refetch: done, reply: answer.body.task && item.kind === 'comment' ? 'replied' : null, unreply: null, undo: done === 'kept' ? 'undone' : null }[what] ?? null);
 		const made = typeof answer.body.id === 'string' ? answer.body.id : undefined;
