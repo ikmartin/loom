@@ -23,6 +23,12 @@ A quilt is a folder for one piece of research: the papers you write or read, and
 - **Web**: how your results rest on each other, not built yet.
 - **Review**: what waits for your decision, such as edits proposed to your text.
 
+## A copy without Loom
+
+`loom deloom draft.tex --to submission.tex` writes a new file without Loom's `% !LOOM` tags, package loading, macro definitions or annotations (`\uses`, `\lean`, `\leanok` and the legacy `\incomplete`, including its hidden text). Ordinary labels and references stay, as do comments and verbatim examples. The source and any existing output file are never overwritten. It works outside a quilt and needs no TeX installation.
+
+This cleans one source file; `\input` and `\include` stay as written, and the output needs the same supporting files as the source. Clean included sources separately where they contain Loom marks. Legacy `\nest` must be expanded first.
+
 ## Link to a paper
 
 Add `?document=research/math/strategy-selection/selection.tex&label=thm%3Apaired` to the viewer’s root URL to open a paper at a LaTeX label. Use a path from the quilt’s top. Without a label you can also link to a PDF, Markdown or Org file. See [Research in another application](docs/research.md) to let a trusted site show the reader.

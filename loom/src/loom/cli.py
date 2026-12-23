@@ -94,6 +94,29 @@ def main() -> None:
 
 
 @main.command()
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--to", "--output", "-o", "target", required=True, type=click.Path(dir_okay=False, path_type=Path), help="Write the cleaned source to this new file; an existing file is refused.")  # fmt: skip
+def deloom(source: Path, target: Path) -> None:
+    r"""Write a LaTeX source with Loom's tags and macros removed.
+
+    Removes % !LOOM directives, the loom package and macro block, and uses and definitions of \uses, \lean, \leanok and the legacy \incomplete (including its hidden argument). Ordinary labels and references, comments and verbatim examples stay as written. Reads one file, leaving \input and \include unchanged; legacy \nest must be expanded first. No quilt or TeX installation is needed. SOURCE stays untouched and the output must be a new file.
+    """
+    from loom.deloom import strip
+
+    if target.resolve() == source.resolve():
+        raise click.UsageError("the output must differ from SOURCE, which stays untouched")
+    try:
+        text = strip(source.read_bytes().decode("utf-8"))
+        with target.open("x", encoding="utf-8", newline="") as output:
+            output.write(text)
+    except FileExistsError:
+        raise click.ClickException(f"{target} already exists; choose a new output file") from None
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise click.ClickException(f"{source}: {exc}") from None
+    click.echo(f"Wrote {target} with Loom's tags and macros removed; {source} is unchanged.")
+
+
+@main.command()
 @click.argument("quilt", required=False, callback=_quilt, type=click.Path(exists=True, file_okay=False, path_type=Path))
 @click.option(
     "--port",
