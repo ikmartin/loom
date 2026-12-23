@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and holding its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF, one alone; several, or any other file, dropped there or anywhere else in the view open the panel that adds works (`AddWorks.svelte`), as `add works…` does beside the search and in an empty list. A work's details are corrected in a form over the list or its tab, wherever its menu asked for it (`EditDetails.svelte`). Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
+	// The Library: its own tabs, the list of works leftmost and a tab for each work opened, each closed by its ×, kept open across a reload; the list as a reference manager has it, searched by title, author or key, filtered from the column, sorted by any column, its rows holding their order until the person sorts, filters or searches again; each row opening its work in a tab and offering Edit and Delete beside its digest menu; and each work's tab (`Work.svelte`), kept laid out while another shows so it keeps its place. A PDF dropped from the Finder on a work's row or its tab becomes that work's PDF, one alone; several, or any other file, dropped there or anywhere else in the view open the panel that adds works (`AddWorks.svelte`), as `add works…` does beside the search and in an empty list. A work's details are corrected in a form over the list or its tab, wherever Edit was chosen (`EditDetails.svelte`). Read again whenever the library's logs change, whoever wrote them; the column's message (`Said.svelte`) stands at the view's foot while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import Acts from './Acts.svelte';
@@ -9,6 +9,7 @@
 	import EditDetails from './EditDetails.svelte';
 	import { details } from './details.svelte';
 	import { byline, carriesFiles, decode, listed, short } from './library';
+	import RemoveWork from './RemoveWork.svelte';
 	import Said from './Said.svelte';
 	import { shelf, type Column } from './shelf.svelte';
 	import { ui } from './ui.svelte';
@@ -33,6 +34,7 @@
 		shelf.pdfs = (listing?.files ?? []).filter((f) => f.opens === 'pdf').map((f) => f.path);
 	});
 
+	const deleting = $derived(shelf.deleting && shelf.work(shelf.deleting));
 	const rows = $derived(shelf.shelf ? shelf.rows() : []);
 	const hint = (c: Column) => [c === 'holds' ? words.list.holdsHint : c === 'digested' ? words.list.digestedHint : '', words.list.sort(words.list.columns[c])].filter(Boolean).join(' ');
 
@@ -97,16 +99,22 @@
 									<button use:hovercard={{ text: hint(c), delay: QUICK }} onclick={() => shelf.sortBy(c)}>{words.list.columns[c]}<span class="arrow" aria-hidden="true">{shelf.sort.by === c ? (shelf.sort.up ? '↑' : '↓') : ''}</span></button>
 								</th>
 							{/each}
+							<th class="actions" scope="col">{words.list.actions}</th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each rows as w (w.id)}
+							{@const name = decode(w.title) || w.key}
 							<tr onclick={() => shelf.open(w.id)} class:open={shelf.tabs.includes(w.id)} class:drop={target === w.id} ondragover={(e) => over(e, w.id)} ondragleave={() => (target = null)} ondrop={(e) => dropped(e, w.id)}>
 								<td class="title"><button aria-label={words.list.open(short(w))} use:hovercard={{ text: decode(w.title) || w.key, delay: QUICK, when: cut }} onclick={(e) => (e.stopPropagation(), shelf.open(w.id))}>{decode(w.title) || w.key}</button></td>
 								<td class="authors">{byline(w.authors)}</td>
 								<td class="year">{w.year}</td>
 								<td class="holds">{words.list.holds(!!w.pdf, w.tex)}</td>
 								<td class="digested"><span>{words.list.digested(w.results, w.stubs)}</span><Acts work={w} /></td>
+								<td class="actions">
+									<button aria-label={words.list.editLabel(name)} disabled={shelf.busy[w.id]} use:hovercard={{ text: words.acts.editHint, delay: QUICK }} onclick={(e) => (e.stopPropagation(), void details.edit(w.id, e.currentTarget))}>{words.list.edit}</button>
+									<button class="delete" class:blocked={!w.removable} aria-haspopup="dialog" aria-label={words.list.deleteLabel(name)} disabled={shelf.busy[w.id] || !!details.work} use:hovercard={{ text: w.removable ? words.acts.removeHint : words.acts.blocked(w.removal_reason), delay: QUICK }} onclick={(e) => (e.stopPropagation(), (shelf.deleting = w.id))}>{words.list.delete}</button>
+								</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -121,6 +129,7 @@
 		{/each}
 		{#if adding.open}<AddWorks />{/if}
 		{#if details.work}<EditDetails />{/if}
+		{#if deleting}<RemoveWork work={deleting} />{/if}
 		{#if ui.folded}<div class="foot"><Said /></div>{/if}
 	</div>
 </section>
@@ -233,6 +242,44 @@
 	tr.open td.title button {
 		font-weight: 600;
 	}
+	.actions {
+		width: 102px;
+		padding: 0 4px;
+	}
+	th.actions {
+		padding-left: 10px;
+		font-size: 11.5px;
+		color: var(--ink-faint);
+	}
+	.actions button {
+		height: 24px;
+		padding: 0 6px;
+		font: inherit;
+		font-size: 12px;
+		color: var(--ink-soft);
+		background: none;
+		border: 0;
+		border-radius: var(--rad-control);
+		cursor: pointer;
+	}
+	.actions button:first-child {
+		color: var(--link);
+	}
+	.actions .blocked {
+		color: var(--ink-faint);
+		cursor: help;
+	}
+	.actions button:disabled {
+		color: var(--ink-faint);
+		cursor: default;
+	}
+	.actions button:enabled:hover {
+		color: var(--link);
+		background: var(--sheet);
+	}
+	.actions .delete:enabled:not(.blocked):hover {
+		color: var(--state-incomplete);
+	}
 	.authors {
 		width: 20%;
 	}
@@ -284,13 +331,18 @@
 			display: none;
 		}
 	}
-	@container (width < 600px) {
+	@container (width < 680px) {
 		.holds,
 		.authors {
 			display: none;
 		}
 		.digested {
 			width: 128px;
+		}
+	}
+	@container (width < 420px) {
+		.digested {
+			width: 82px;
 		}
 	}
 	.foot {

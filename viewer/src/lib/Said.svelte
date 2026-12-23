@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The Library's one message: what the last act on a work is doing, then what it did or why not, wrapped within its box, with what can be done from it: Replace or Keep where a PDF would replace the one a work's marks stand on, Remove or Keep before a work is taken out, Undo once a PDF is given or its details are corrected. It stays until the next act or its ×. It stands at the foot of the Library's column, or of the view while the column is folded.
+	// The Library's one message: what the last act on a work is doing, then what it did or why not, wrapped within its box, with what can be done from it: Replace or Keep where a PDF would replace the one a work's marks stand on, Undo once a PDF is given or its details are corrected. It stays until the next act or its ×. It stands at the foot of the Library's column, or of the view while the column is folded.
 	import { hovercard, QUICK } from './hovercards.svelte';
 	import Icon from './Icon.svelte';
 	import { shelf } from './shelf.svelte';
@@ -13,14 +13,11 @@
 			<span>{said.text}</span>
 			{#if !said.running}<button class="icon-button" aria-label={words.acts.dismiss} use:hovercard={{ text: words.acts.dismiss, delay: QUICK }} onclick={() => (shelf.said = null)}><Icon name="close" /></button>{/if}
 		</p>
-		{#if !said.running && (said.replace || said.remove || said.undo)}
+		{#if !said.running && (said.replace || said.undo)}
 			<span class="acts">
 				{#if said.replace}
 					<button use:hovercard={{ text: words.acts.replaceHint, delay: QUICK }} onclick={said.replace}>{words.acts.replace}</button>
 					<button use:hovercard={{ text: words.acts.keepHint, delay: QUICK }} onclick={() => (shelf.said = null)}>{words.acts.keep}</button>
-				{:else if said.remove}
-					<button onclick={said.remove}>{words.acts.removeIt}</button>
-					<button onclick={() => (shelf.said = null)}>{words.acts.keep}</button>
 				{:else if said.undo}
 					<button use:hovercard={{ text: words.acts.undoHint, delay: QUICK }} onclick={said.undo}>{words.acts.undo}</button>
 				{/if}

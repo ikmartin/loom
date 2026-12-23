@@ -5,7 +5,7 @@ import { pdf, serve, waits } from './stand-in';
 // The Library against a stand-in for `loom serve` (`stand-in.ts`): its own tabs, the list of works leftmost and kept open across a reload; the list as a reference manager has it, with what loom holds of each, filtered from the column, searched and sorted, its rows holding still until sorted again, a work only a digested work cites left out of it until given a PDF and opened from a result's Uses; a work in a tab of its own, read in Docs' reader, its digest marks off until View ▾ turns them on; a mark opening the result's page beside its place and inside the window, which asks whether loom's copy matches the paper only of a node an agent transcribed, follows a use in place, says where the document cites it and confirms in place; the digest menu, whose acts complete in place and leave one message in the column; and a work given its PDF by a drop from the Finder or from the quilt's own. No control but the view names changes view.
 
 const block = { paper: 792, left: 72, width: 468, top: 72, height: 648 };
-const SMITH = { id: 'q-0001-ref', key: 'Smi24', title: 'Widgets and their {B}ounds', authors: 'Smith, Jane', year: '2024', arxiv: '', pdf: `sha256:${'a'.repeat(64)}`, tex: true, results: 3, stubs: 0, cited_unread: 0, proofs: 0, digested: '2026-12-04T10:00:00+00:00' };
+const SMITH = { removable: false, removal_reason: 'cited', id: 'q-0001-ref', key: 'Smi24', title: 'Widgets and their {B}ounds', authors: 'Smith, Jane', year: '2024', arxiv: '', pdf: `sha256:${'a'.repeat(64)}`, tex: true, results: 3, stubs: 0, cited_unread: 0, proofs: 0, digested: '2026-12-04T10:00:00+00:00' };
 const OKAFOR = { id: 'q-0010-ref', key: 'Oka22', title: 'Gadget towers', authors: 'Okafor, Ngozi and Ravel, B. and Halberd, C.', year: '2022', arxiv: '2209.01234', pdf: null, tex: false, results: 2, stubs: 2, cited_unread: 2, proofs: 0, digested: null };
 const KOVAC = { id: 'q-0020-ref', key: 'Kov12', title: 'Graded quivers', authors: 'Kova{\\v{c}}, Ana', year: '2012', arxiv: '', pdf: null, tex: false, results: 0, stubs: 0, cited_unread: 0, proofs: 0, digested: null };
 /** A work Smith 2024's own bibliography named when it was digested, titled by the reference as that paper printed it, which its Theorem 1.3 cites. */
@@ -491,4 +491,20 @@ test('a library task waits in Review under Waiting for an agent, naming its work
 	await expect(row).toContainText('Taken back from the agent.');
 	await expect(row).toContainText('Okafor et al. 2022');
 	expect(await current(page)).toBe('Review');
+});
+
+test('a protected work explains Delete on focus and on click without opening a tab or posting', async ({ page }) => {
+	const { posted } = await open(page, 720);
+	const row = library(page).locator('tbody tr').filter({ hasText: 'Widgets and their Bounds' });
+	const remove = row.getByRole('button', { name: 'Delete Widgets and their Bounds from the library' });
+	await remove.focus();
+	await expect(page.getByRole('tooltip')).toContainText('A document in this quilt cites this work');
+	await remove.click();
+	const dialog = page.getByRole('dialog', { name: /Why can’t I delete/ });
+	await expect(dialog).toContainText('A document in this quilt cites this work');
+	await expect(dialog.getByRole('button')).toHaveText(['Close']);
+	await dialog.getByRole('button').click();
+	await expect(remove).toBeFocused();
+	await expect(library(page).getByRole('tab')).toHaveCount(1);
+	expect(posted).toEqual([]);
 });

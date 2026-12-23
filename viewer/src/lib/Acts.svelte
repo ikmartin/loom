@@ -71,7 +71,7 @@
 			<h3>{words.acts.entry}</h3>
 			<button role="menuitem" use:hovercard={{ text: words.acts.editHint, place: 'beside', delay: QUICK }} onclick={() => ((open = false), void details.edit(work.id, box?.querySelector<HTMLElement>('.toggle')))}>{words.acts.edit}</button>
 			<button role="menuitem" use:hovercard={{ text: words.acts.copyHint, place: 'beside', delay: QUICK }} onclick={() => ((open = false), void shelf.copy(work.id))}>{words.acts.copy}</button>
-			{#if work.removable}<button role="menuitem" use:hovercard={{ text: words.acts.removeHint, place: 'beside', delay: QUICK }} onclick={() => ((open = false), shelf.remove(work.id))}>{words.acts.remove}</button>{/if}
+			{#if work.removable && !details.work}<button role="menuitem" use:hovercard={{ text: words.acts.removeHint, place: 'beside', delay: QUICK }} onclick={() => ((open = false), box?.querySelector<HTMLElement>('.toggle')?.focus(), (shelf.deleting = work.id))}>{words.acts.remove}</button>{/if}
 			<p>{foot}</p>
 		</div>
 	{/if}

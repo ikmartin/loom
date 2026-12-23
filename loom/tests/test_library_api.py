@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from loom import records
-from loom.library import api, find, store
+from loom.library import api, find, store, tasks
 from loom.library.node import Node
 from loom.serve import Session, listen
 
@@ -57,6 +57,7 @@ def test_the_works_a_work_s_results_and_a_node_with_its_neighbours_are_served(se
     status, got = _ask(port, "GET", "/api/library")
     assert status == 200 and got["fetch"] is True and got["tasks"] == [] and got["cited"] == []
     (work,) = got["works"]
+    assert not work["removable"] and work["removal_reason"] == "source"
     assert (work["key"], work["authors"], work["year"], work["arxiv"], work["results"], work["stubs"], work["pdf"]) == ("Smi24", "Smith, Jane", "2024", "2401.01234", 3, 1, None)  # fmt: skip
     status, got = _ask(port, "GET", "/api/library/work?id=q-0001-ref")
     assert [(n["number"], n["stub"], n.get("matches")) for n in got["nodes"]] == [("1.1", False, "extracted"), ("1.2", False, "unconfirmed"), ("1.10", True, None)]  # fmt: skip
@@ -132,10 +133,28 @@ def test_the_works_the_document_cites_are_named_by_their_reference(
     store.write(quilt, [Node("q-0006-ref", "reference", "@misc{bf,\n  note = {K. Behrend, The cone.},\n}\n")], how="extracted", by="loom")  # fmt: skip
     got = _ask(port, "GET", "/api/library")[1]
     # biblatex's date gives the year where no year is written; a work a digest made from a paper's bibliography says so, titled by its note
+    assert [w["removal_reason"] for w in got["works"]] == ["cited", "origin", "origin"]
     assert got["cited"] == [REF.id] and [w["year"] for w in got["works"]] == ["2024", "2022", ""]
     assert [(w["title"], w["cited_by_work"]) for w in got["works"][1:]] == [("", False), ("K. Behrend, The cone.", True)]  # fmt: skip
     # of the results the document cites, those not read, each once however often it is cited
     assert [w["cited_unread"] for w in got["works"]] == [1, 0, 0]
+
+
+def test_a_link_or_a_new_task_prevents_deletion_even_after_the_list_was_read(served: tuple[int, Path, Session]) -> None:
+    port, quilt, _ = served
+    one = Node("q-0005-ref", "reference", "@misc{one, title={One}}")
+    two = Node("q-0006-ref", "reference", "@misc{two, title={Two}}")
+    store.write(quilt, [one, two], how="added", by="person")
+
+    def reasons() -> list[str]:
+        return [w["removal_reason"] for w in _ask(port, "GET", "/api/library")[1]["works"]]
+
+    assert reasons() == ["source", "", ""]
+    store.write(quilt, [Node("q-0007", "lemma", source=REF.id, number="7", mentions=(one.id,))], how="stub", by="loom")
+    tasks.ask(quilt, "digest", two.id, by="person")
+    for w in (one, two):
+        assert _ask(port, "POST", "/api/library/remove", {"work": w.id})[0] == 409
+    assert reasons() == ["source", "linked", "task"]
 
 
 def test_each_citation_names_the_result_or_proof_of_the_document_it_stands_in(monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip

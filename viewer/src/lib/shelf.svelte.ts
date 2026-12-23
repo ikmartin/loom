@@ -16,8 +16,8 @@ export const FILTERS: Record<Filter, (w: Work, cited: Set<string>) => boolean> =
 export type Column = 'title' | 'authors' | 'year' | 'holds' | 'digested';
 /** What the person can ask of a work: a digest by scope, its source fetched, or a task for an agent. */
 export type Act = 'used' | 'all' | 'one' | 'fetch' | 'digest' | 'stubs';
-/** The one message: what the last act on a work said, whether it still runs, and what the person can do from it: put back the PDF a work was given or the details it had, replace one its marks stand on, or take the work out. */
-export type Said = { work: string; text: string; running: boolean; undo?: () => void; replace?: () => void; remove?: () => void };
+/** The one message: what the last act on a work said, whether it still runs, and what the person can do from it: put back the PDF a work was given or the details it had, or replace one its marks stand on. */
+export type Said = { work: string; text: string; running: boolean; undo?: () => void; replace?: () => void };
 
 const MARKS = 'loom.digest-marks';
 const nameOf = (w?: Work) => (w ? short(w) : '');
@@ -66,6 +66,8 @@ class Library {
 	busy = $state<Record<string, boolean>>({});
 	/** What the last act said, on which work, while it runs and once it is done, until the next act or its ×. */
 	said = $state<Said | null>(null);
+	/** The work whose deletion the person is considering, by id so a refresh updates its attachments and restrictions. */
+	deleting = $state<string | null>(null);
 	/** The quilt's own PDFs, by path, to give a work its PDF from. */
 	pdfs = $state<string[]>([]);
 	#restored = false;
@@ -256,11 +258,11 @@ class Library {
 		return answer;
 	}
 
-	/** Take work `id`, added by hand, out of the library, once the person says so in the message. */
-	remove(id: string): void {
-		const w = this.work(id);
-		const name = nameOf(w);
-		this.said = { work: id, text: words.acts.removing(name, !!w?.pdf, !!w?.tex), running: false, remove: () => void this.#run(id, 'remove', () => send('/api/library/remove', { work: id })).then((answer) => this.#say(id, answer, () => words.acts.removed(name))) };
+	/** Delete a work after confirmation. The server checks again under the library lock. */
+	async remove(id: string): Promise<void> {
+		const name = nameOf(this.work(id));
+		const answer = await this.#run(id, 'remove', () => send('/api/library/remove', { work: id }));
+		this.#say(id, answer, () => words.acts.removed(name));
 	}
 
 	/** Put back the PDF of hash `pdf` as work `id`'s, or leave it none where that is ''. */

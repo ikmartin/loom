@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './policed';
 import { SERVED } from '../../playwright.config';
 import { pdf } from './stand-in';
 
@@ -100,10 +101,21 @@ test('works are added by number, by entry, by a .bib and by a PDF, nothing befor
 	await act('copy its BibTeX entry');
 	await expect(said(page)).toContainText('Copied the BibTeX entry of Okafor 2024.');
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ENTRY);
-	await act('remove it from the library…');
-	await expect(said(page)).toContainText('Remove Okafor 2024 from the library, with the PDF loom keeps of it? This cannot be undone.');
+	const remove = row.getByRole('button', { name: /^Delete / });
+	await remove.click();
+	const question = page.getByRole('dialog', { name: 'Delete from the library?' });
+	await expect(question).toContainText('Gadget <b>towers</b>');
+	await expect(question).toContainText('okaforGadgetBTowers2024');
+	await expect(question).toContainText('PDF');
+	await expect(question).toContainText('This cannot be undone.');
+	await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(remove).toBeFocused();
+	await remove.press('Enter');
+	await question.getByRole('button', { name: 'Cancel' }).click();
 	expect(writes.filter((w) => w.endsWith('remove'))).toEqual([]);
-	await said(page).getByRole('button', { name: 'Remove', exact: true }).click();
+	await remove.click();
+	await question.getByRole('button', { name: 'Delete' }).click();
 	await expect(said(page)).toContainText('Removed Okafor 2024 from the library.');
 	await expect(works(page)).toHaveCount(51);
 });
@@ -290,7 +302,7 @@ test('the removal question names each document that goes, and the list says whic
 	await row.hover();
 	await row.getByRole('button', { name: 'digest…' }).click();
 	await page.getByRole('menuitem', { name: 'remove it from the library…' }).click();
-	await expect(said(page)).toContainText('Remove Ravel 2020 from the library, with the PDF and the TeX source loom keeps of it?');
+	await expect(page.getByRole('dialog', { name: 'Delete from the library?' })).toContainText('PDF and TeX source');
 	await page.unrouteAll({ behavior: 'ignoreErrors' }); // the list may be asked for again as the test ends
 });
 
@@ -379,9 +391,7 @@ async function having(page: Page, ...entries: string[]): Promise<void> {
 }
 
 async function edit(page: Page, title: string): Promise<void> {
-	await row(page, title).hover();
-	await row(page, title).getByRole('button', { name: 'digest…' }).click();
-	await page.getByRole('menuitem', { name: 'edit details…' }).click();
+	await row(page, title).getByRole('button', { name: /^Edit details for / }).click();
 	await expect(form(page)).toBeVisible();
 }
 
@@ -476,7 +486,7 @@ test('Cancel and Escape ask before what was typed goes, as another work’s form
 	await edit(page, 'Escaped one');
 	await page.keyboard.press('Escape');
 	await expect(form(page)).toHaveCount(0);
-	await expect(row(page, 'Escaped one').getByRole('button', { name: 'digest…' })).toBeFocused();
+	await expect(row(page, 'Escaped one').getByRole('button', { name: /^Edit details for / })).toBeFocused();
 	await edit(page, 'Escaped one');
 	await detail(page, 'Title').fill('');
 	await expect(form(page).getByRole('status')).toHaveText('It needs a title.');
@@ -510,4 +520,31 @@ test('Cancel and Escape ask before what was typed goes, as another work’s form
 	await page.getByRole('menuitem', { name: 'edit details…' }).click();
 	await button(page, 'Discard them').click();
 	await expect(detail(page, 'Title')).toHaveValue('Escaped two');
+});
+
+test('the Works row keeps a search through editing, cancellation and deletion, with no tab opened', async ({ page }) => {
+	await having(page, '@misc{trailA, title={Field sample A}}', '@misc{trailB, title={Field sample B}}');
+	const search = page.getByRole('searchbox');
+	await search.fill('Field sample');
+	const tabs = page.getByRole('tablist', { name: 'Works and the works open' }).getByRole('tab');
+	await edit(page, 'Field sample A');
+	await detail(page, 'Title').fill('Field sample corrected');
+	await button(page, 'Save').click();
+	const changed = row(page, 'Field sample corrected');
+	await expect(changed).toBeVisible();
+	const remove = changed.getByRole('button', { name: /^Delete / });
+	await remove.click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+	await expect(search).toHaveValue('Field sample');
+	await expect(remove).toBeFocused();
+	await remove.click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+	await expect(changed).toHaveCount(0);
+	await expect(search).toHaveValue('Field sample');
+	await expect(works(page)).toHaveCount(1);
+	await expect(works(page)).toContainText('Field sample B');
+	await expect(tabs).toHaveCount(1);
+	await library(page, false);
+	await expect(row(page, 'Field sample B')).toBeVisible();
+	await expect(row(page, 'Field sample corrected')).toHaveCount(0);
 });

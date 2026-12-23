@@ -208,11 +208,22 @@ def add(quilt: Path, items: list[dict[str, Any]], *, by: str) -> list[dict[str, 
     return out
 
 
-def removable(quilt: Path, lib: store.Library, cited: Iterable[str]) -> set[str]:
-    """The works that may be taken out: added by hand (`store.added`), with no result, none of the documents' `cited` works, named by no node, and asked of no agent."""
-    named = {x for n in lib.nodes.values() for x in (n.source, node.parent(n.id), *n.uses, *n.mentions)}
+def removal_reasons(quilt: Path, lib: store.Library, cited: Iterable[str]) -> dict[str, str]:
+    """Each work and the first reason the viewer should give for keeping it, empty where it may go."""
+    added = store.added(quilt)
+    sources = {n.source for n in lib.nodes.values()}
+    named = {x for n in lib.nodes.values() for x in (node.parent(n.id), *n.uses, *n.mentions) if x}
     asked = {t.record for t, state in tasks.standing(quilt) if state == "open"}
-    return (store.added(quilt) & set(lib.nodes)) - named - asked - set(cited)
+    reasons = {"cited": set(cited), "source": sources, "linked": named, "task": asked}
+    return {
+        w.id: next((why for why, ids in reasons.items() if w.id in ids), "" if w.id in added else "origin")
+        for w in lib.works()
+    }
+
+
+def removable(quilt: Path, lib: store.Library, cited: Iterable[str]) -> set[str]:
+    """Only works added by hand that nothing rests on may go."""
+    return {i for i, reason in removal_reasons(quilt, lib, cited).items() if not reason}
 
 
 def remove(quilt: Path, work: str, cited: Iterable[str], *, by: str) -> None:

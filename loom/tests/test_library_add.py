@@ -507,6 +507,7 @@ def test_a_work_added_by_hand_is_taken_out_with_its_pdf_unless_something_rests_o
     one, two, three = (_add(tmp_path, r)["id"] for r in add.read(tmp_path, "@misc{a, title={A}} @misc{b, title={B}} @misc{c, title={C}}"))  # fmt: skip
     kept = [fetch.attach(tmp_path, i, d, ".pdf", by="person") for i, d in ((one, b"%PDF-1"), (two, b"%PDF-1"), (three, b"%PDF-3"))]  # fmt: skip
     store.write(tmp_path, [Node("q-000A", "lemma", number="1", source=two)], how="stub", by="loom")
+    assert add.removal_reasons(tmp_path, store.load(tmp_path), [one]) == {one: "cited", two: "source", three: ""}
     for held, cited in ((two, []), (one, [one])):
         with pytest.raises(records.Refused):
             add.remove(tmp_path, held, cited, by="person")
@@ -557,6 +558,7 @@ def test_the_viewer_reads_looks_up_adds_and_removes_from_its_own_page_alone(serv
     conn.request("GET", "/api/library")
     (work,) = json.loads(conn.getresponse().read())["works"]
     assert (work["id"], work["removable"], work["cited_by_work"], work["arxiv"]) == (made, True, False, "2401.01234v2")
+    assert work["removal_reason"] == ""
     assert work["entry"].startswith("@misc{vanderberg")
     assert _post(port, "/api/library/remove", {"work": made})[0] == 200 and _works(quilt) == []
     assert _post(port, "/api/library/remove", {"work": made})[1]["error"] == "not-removable"

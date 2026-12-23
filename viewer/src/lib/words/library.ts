@@ -15,7 +15,7 @@ export const library = {
 	tabs: {
 		label: 'Works and the works open',
 		works: 'Works',
-		worksHint: 'Every work the bibliographies of this quilt’s documents name, those you added, and any other you gave a PDF or digested, listed as a reference manager lists them. Click one to read it in a tab of its own.',
+		worksHint: 'Every work the bibliographies of this quilt’s documents name, those you added, and any other you gave a PDF or digested, listed as a reference manager lists them. Click a title to read it. Edit changes the library entry. Delete asks first or explains why the work must stay.',
 		close: (work: string) => `Close ${work}`,
 		/** A close's hover card; a work the list leaves out (`listed` false) opens again from a result's Uses. */
 		closeHint: (listed: boolean) => `Close this work’s tab; it opens again from ${listed ? 'Works' : 'a result’s Uses'}.`
@@ -34,6 +34,11 @@ export const library = {
 		none: 'No work matches.',
 		problems: (n: number) => `${plural(n, 'file', 'files')} of the library did not read, and loom passes over ${n === 1 ? 'it' : 'them'}.`,
 		rekeyed: (title: string, was: string, key: string) => `A bibliography has another work under the key ${was}, so “${title}”, which you added, is now ${key}.`,
+		actions: 'Actions',
+		edit: 'Edit',
+		editLabel: (name: string) => `Edit details for ${name}`,
+		delete: 'Delete',
+		deleteLabel: (name: string) => `Delete ${name} from the library`,
 		open: (work: string) => `Open ${work} in a tab of its own`
 	},
 	/** `add works…`, beside the list's search and in the empty list, and the panel it opens: its field and files, a row for each thing read, and what Add did. */
@@ -113,7 +118,7 @@ export const library = {
 		people: 'One name a line, as Last, First',
 		keyHint: 'What you cite it by. Loom makes it from the authors, title and year until you type one.',
 		/** Why a key stays, by `loom serve`'s code. */
-		fixed: { cited: 'Documents cite it by this key, so it stays.', bib: 'Documents cite it by this key, so it stays.', paper: 'It came with another work’s bibliography, and its key stays.' } as Record<string, string>,
+		fixed: { cited: 'Documents cite it by this key, so it stays.', bib: 'This key belongs to a bibliography, so it stays.', paper: 'Loom can only change the key of a work recorded as added by hand.' } as Record<string, string>,
 		bib: 'The document’s own .bib file, which the paper prints from, is not changed.',
 		kept: (key: string) => `The key stays ${key}.`,
 		names: 'One name a line, as Last, First.',
@@ -220,7 +225,7 @@ export const library = {
 		give: (has: boolean) => (has ? 'replace its PDF…' : 'give it its PDF…'),
 		giveHint: (has: boolean, row: boolean) => `${has ? 'Replace the PDF it has with one of the quilt’s' : 'Keep one of the quilt’s PDFs as this work’s, to read it here'}. A PDF dropped from the Finder on ${row ? 'its row or its tab' : 'its tab'} does the same.`,
 		noPdfs: (row: boolean) => `The quilt holds no PDF to give it; drop one from the Finder on ${row ? 'its row or its tab' : 'its tab'}.`,
-		/** The menu's part on the entry itself: correcting it, copying it, and taking out a work added by hand, asked first in the message. */
+		/** The menu's part on the entry itself: correcting it, copying it, and taking out a work added by hand, after confirmation. */
 		entry: 'Its entry',
 		edit: 'edit details…',
 		editHint: 'Correct its title, authors, year, arXiv number, DOI or key, or anything else its BibTeX says',
@@ -231,9 +236,22 @@ export const library = {
 		copied: (w: string) => `Copied the BibTeX entry of ${w}.`,
 		notCopied: 'The browser did not let loom copy it.',
 		remove: 'remove it from the library…',
-		removeHint: 'You added it by hand, loom holds no results of it, and no document cites it.',
-		removing: (w: string, pdf: boolean, tex: boolean) => `Remove ${w} from the library${pdf || tex ? `, with the ${[pdf && 'PDF', tex && 'TeX source'].filter(Boolean).join(' and the ')} loom keeps of it` : ''}? This cannot be undone.`,
-		removeIt: 'Remove',
+		removeHint: 'Delete this work from the library…',
+		blocked: (reason?: string) =>
+			({
+				cited: 'A document in this quilt cites this work. Loom keeps cited works in the library.',
+				source: 'The library holds results or other material from this work.',
+				linked: 'Another library entry refers to this work.',
+				task: 'An agent has an open task for this work. You can drop the task in Review.',
+				origin: 'Loom only deletes works recorded as added by hand. It keeps entries from bibliographies.'
+			})[reason ?? ''] ?? 'Loom only deletes works added by hand that nothing else uses.',
+		cannotDelete: 'Why can’t I delete this work?',
+		confirmDelete: 'Delete from the library?',
+		removing: (pdf: boolean, tex: boolean) => {
+			const files = [pdf && 'PDF', tex && 'TeX source'].filter(Boolean).join(' and ');
+			return `Loom will delete this entry${files ? ` and its stored ${files}. Files shared with other works stay in the library` : ''}. This cannot be undone.`;
+		},
+		close: 'Close',
 		removed: (w: string) => `Removed ${w} from the library.`,
 		/** The one message an act leaves, in the column's foot: while it runs, then what it did, until the next act or its ×. */
 		busy: {
